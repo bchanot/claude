@@ -448,22 +448,22 @@ else
   ok "T18q5 skipped (no shellcheck)"
 fi
 
-echo "T19 — installed hooks == emitted hooks in the config repo (LRN-114 drift gate)"
-if [ -d "$HERE/../.githooks" ]; then
-  chk "T19a pre-commit installed == emitted"  'diff -q <(_gitflow_emit_pre_commit) "$HERE/../.githooks/pre-commit" >/dev/null'
-  chk "T19b post-commit installed == emitted" 'diff -q <(_gitflow_emit_push_hook post-commit) "$HERE/../.githooks/post-commit" >/dev/null'
-  chk "T19c post-merge installed == emitted"  'diff -q <(_gitflow_emit_push_hook post-merge) "$HERE/../.githooks/post-merge" >/dev/null'
-  chk "T19e reference-transaction installed == emitted" 'diff -q <(_gitflow_emit_reference_transaction) "$HERE/../.githooks/reference-transaction" >/dev/null'
-else
-  ok "T19 skipped (no .githooks next to the lib)"
-fi
-if [ -d "$HERE/../githooks" ]; then
-  for h in "${GITFLOW_HOOKS[@]}"; do
-    chk "T19d global githooks/$h == emitted" "diff -q <(_gitflow_emit_hook $h) \"$HERE/../githooks/$h\" >/dev/null"
-  done
-else
-  ok "T19d skipped (no githooks/ next to the lib — run make link)"
-fi
+echo "T19 — installed hooks == emitted hooks in the config repo (LRN-114 drift gate), executable, POSIX-clean"
+for dir in .githooks githooks; do
+  if [ -d "$HERE/../$dir" ]; then
+    for h in "${GITFLOW_HOOKS[@]}"; do
+      chk "T19 $dir/$h installed == emitted, executable" "diff -q <(_gitflow_emit_hook $h) \"$HERE/../$dir/$h\" >/dev/null && [ -x \"$HERE/../$dir/$h\" ]"
+    done
+  else
+    ok "T19 skipped (no $dir next to the lib)"
+  fi
+done
+for h in "${GITFLOW_HOOKS[@]}"; do
+  _gitflow_emit_hook "$h" > "$WORK/emit-$h"
+  chk "T19s emitted $h passes sh -n" "sh -n \"$WORK/emit-$h\""
+  if command -v dash >/dev/null 2>&1; then chk "T19s emitted $h passes dash -n" "dash -n \"$WORK/emit-$h\""; fi
+  if command -v shellcheck >/dev/null 2>&1; then chk "T19s emitted $h is shellcheck -s sh clean" "shellcheck -s sh \"$WORK/emit-$h\""; fi
+done
 
 echo "T20 — reconcile-hooks: a stale .githooks/ is refreshed, a current one is left alone"
 newrepo rec; echo a>a; hookon; gitflow_init >/dev/null 2>&1
@@ -568,8 +568,8 @@ git config gitflow.protect false; git checkout -q main
 chk "T23j gitflow.protect=false → develop deletable (foreign-clone opt-out)" \
     'git branch -D develop >/dev/null 2>&1 && ! git rev-parse --verify -q refs/heads/develop >/dev/null'
 git config --unset gitflow.protect
-chk "T23k CLI: hooks verb lists the four hooks" \
-    '[ "$(bash "$HERE/gitflow.sh" hooks | tr "\n" " ")" = "pre-commit post-commit post-merge reference-transaction " ]'
+chk "T23k CLI: hooks verb lists the five hooks" \
+    '[ "$(bash "$HERE/gitflow.sh" hooks | tr "\n" " ")" = "pre-commit post-commit post-merge reference-transaction commit-msg " ]'
 
 echo "T24 — remote copy removed after a verified merge (best effort; never a base, never an unmerged tip)"
 newrepo rdel; echo a>a; hookon; gitflow_init >/dev/null 2>&1
@@ -843,6 +843,37 @@ newrepo rtr; echo a>a; hookon; gitflow_init >/dev/null 2>&1
 git update-ref refs/remotes/fork/alphalink/develop HEAD
 gitflow_start feature r >/dev/null 2>&1
 chk "T32q remote-only marker: develop delete still blocked" '! git branch -D develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
+echo "T33 — commit-msg: Alphalink trailer on vendor patch branches only"
+vendorrepo vtr; gitflow_install_hook
+ed1="$WORK/ed-subject.sh"; printf '#!/bin/sh\n{ echo "fix the thing"; echo; echo body; cat "$1"; } > "$1.n" && mv "$1.n" "$1"\n' > "$ed1"; chmod +x "$ed1"
+git checkout -q -b alphalink/feature/ppp_proxy alphalink/upstream
+echo a>t1; git add t1; GIT_EDITOR="$ed1" git commit -q
+chk "T33a editor commit: subject kept, trailer in the trailer block" \
+    '[ "$(git log -1 --format=%s)" = "fix the thing" ] && [ "$(git log -1 --format="%(trailers:key=Alphalink,valueonly,separator=%x2C)")" = feature/ppp_proxy ]'
+echo b>t2; git add t2
+chk "T33b empty message still aborts the commit" '! GIT_EDITOR=true git commit -q >/dev/null 2>&1 && [ "$(git log -1 --format=%s)" = "fix the thing" ]'
+git commit -q -m t2 -m "$(printf 'Alphalink: feature/one\nAlphalink: feature/two\nSigned-off-by: A <a@b>')"
+chk "T33c two wrong trailers → exactly one right one, other trailer kept" \
+    '[ "$(git log -1 --format=%B | grep -c "^Alphalink:")" = 1 ] && git log -1 --format=%B | grep -qx "Alphalink: feature/ppp_proxy" && git log -1 --format=%B | grep -q "^Signed-off-by: A"'
+git commit -q --amend --no-edit
+chk "T33d amend keeps exactly one trailer" '[ "$(git log -1 --format=%B | grep -c "^Alphalink:")" = 1 ]'
+git checkout -q -b alphalink/backport/fix1 alphalink/upstream; echo c>t5; git add t5; git commit -q -m t5
+chk "T33e backport branch → backport/fix1" '[ "$(git log -1 --format="%(trailers:key=Alphalink,valueonly,separator=%x2C)")" = backport/fix1 ]'
+git checkout -q -b alphalink/chore/c alphalink/develop; echo c>t3; git add t3; git commit -q -m t3
+chk "T33f no trailer on a chore" '! git log -1 --format=%B | grep -q "^Alphalink:"'
+git checkout -q -b side alphalink/feature/ppp_proxy; echo s>t6; git add t6; git commit -q -m side
+git checkout -q alphalink/feature/ppp_proxy; git merge -q --no-ff -m "merge side" side
+chk "T33g merge commit: no trailer" '! git log -1 --format=%B | grep -q "^Alphalink:"'
+git checkout -q --detach; echo d>t4; git add t4
+chk "T33h detached HEAD: commit ok, no trailer" 'git commit -q -m t4 && ! git log -1 --format=%B | grep -q "^Alphalink:"'
+git checkout -q -b "alphalink/feature/bad@name" alphalink/upstream; echo e>t7; git add t7
+chk "T33i unsafe name: commit ok, no trailer" 'git commit -q -m t7 && ! git log -1 --format=%B | grep -q "^Alphalink:"'
+git checkout -q alphalink/feature/ppp_proxy
+printf 'direct run\n' > "$WORK/msg"
+chk "T33k the hook under dash writes the trailer" '"$HOOKSH" .githooks/commit-msg "$WORK/msg" && grep -qx "Alphalink: feature/ppp_proxy" "$WORK/msg"'
+newrepo vtrstd; echo a>a; git add a; git commit -q -m a; git branch develop; gitflow_install_hook
+git checkout -q -b alphalink/feature/x; echo f>f; git add f; git commit -q -m f
+chk "T33j standard repo: no trailer" '! git log -1 --format=%B | grep -q "^Alphalink:"'
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]
