@@ -59,6 +59,13 @@ vendorrepo() { local p="${2:-master}"; newrepo "$1"; git symbolic-ref HEAD "refs
                git checkout -q "$p"; }
 # Run emitted hooks through dash when present (the Debian builders' /bin/sh).
 HOOKSH="$(command -v dash || echo sh)"
+# packs_clean <cmd> <branch>... → run `git <cmd>` (pack-refs --all or gc -q): it
+# must succeed, print no BLOCKED, and leave no loose copy of the named branches
+# (a vetoed prune still exits 0 and keeps the loose file — the real symptom).
+packs_clean() { local cmd="$1" out b gd; shift; gd="$(git rev-parse --git-dir)"
+                if [ "$cmd" = gc ]; then out="$(git gc -q 2>&1)" || return 1; else out="$(git pack-refs --all 2>&1)" || return 1; fi
+                if printf '%s' "$out" | grep -q BLOCKED; then return 1; fi
+                for b in "$@"; do [ ! -e "$gd/refs/heads/$b" ] || return 1; done; }
 ```
 
 Then, just before the final `echo` / `echo "==== RESULT` lines, add:
@@ -507,7 +514,8 @@ bash "$HERE/gitflow.sh" init --vendor >/dev/null 2>&1
 chk "T29e upstream on main → alphalink/main (CLI)" 'git rev-parse --verify -q refs/heads/alphalink/main >/dev/null && ! git rev-parse --verify -q refs/heads/alphalink/master >/dev/null'
 newrepo vinitbad; git symbolic-ref HEAD refs/heads/trunk; echo u>u; git add u; git commit -q -m up
 chk "T29f not on master/main → refused, nothing created" '! gitflow_init --vendor >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads/alphalink)" ]'
-chk "T29g extra argument refused"           '! gitflow_init --vendor extra >/dev/null 2>&1'
+newrepo vinitarg; git symbolic-ref HEAD refs/heads/master; echo u>u; git add u; git commit -q -m up
+chk "T29g extra argument refused, nothing created" '! gitflow_init --vendor extra >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads/alphalink)" ]'
 ```
 
 - [ ] **Step 2: Run to verify failure** — Expected FAIL in T29 only.
@@ -604,8 +612,8 @@ chk "T30n patch tags not pushed"                 '[ -z "$(git ls-remote --tags o
 dup_rc=0; gitflow_deliver 1.15.0-alphalink2~rc1 >/dev/null 2>&1 || dup_rc=$?
 chk "T30f same version again → rc 2"             "[ $dup_rc -eq 2 ]"
 chk "T30g nothing new on develop → refused"      '! gitflow_deliver 1.15.0-alphalink3 >/dev/null 2>&1 && ! git rev-parse -q --verify refs/tags/alphalink/1.15.0-alphalink3 >/dev/null'
-git -C "$bare" tag alphalink/9.9 "$(git rev-parse alphalink/master)"
 gitflow_start chore c9 >/dev/null 2>&1; echo z>z9; git add z9; git commit -q -m z9; gitflow_finish >/dev/null 2>&1
+git -C "$bare" tag alphalink/9.9 "$(git rev-parse alphalink/master)"   # after the finish: a pull would fetch it otherwise
 chk "T30o tag already on origin → refused"       '! gitflow_deliver 9.9 >/dev/null 2>&1 && ! git rev-parse -q --verify refs/tags/alphalink/9.9 >/dev/null'
 other="$WORK/vdel-other"; git clone -q "$bare" "$other" 2>/dev/null
 ( cd "$other" && git config core.hooksPath /dev/null && git config user.email o@o && git config user.name o \
@@ -613,7 +621,7 @@ other="$WORK/vdel-other"; git clone -q "$bare" "$other" 2>/dev/null
 gitflow_deliver 1.15.0-alphalink4 >/dev/null 2>&1
 chk "T30p deliver syncs alphalink/develop from origin first" 'git merge-base --is-ancestor "$(git -C "$bare" rev-parse alphalink/develop)" alphalink/master'
 for bad in "1.0 beta" "v1.0" "1.0^" '1.0;rm' ""; do
-  chk "T30h version '$bad' refused" "! gitflow_deliver '$bad' >/dev/null 2>&1"
+  chk "T30h version '$bad' refused by the allowlist" "gitflow_deliver '$bad' 2>&1 >/dev/null | grep -qE 'must start with a digit|Debian version characters only'"
 done
 chk "T30i mangle 2:1.2~rc1-1" '[ "$(_gitflow_dep14_mangle "2:1.2~rc1-1")" = "2%1.2_rc1-1" ]'
 chk "T30j mangle 1...2."      '[ "$(_gitflow_dep14_mangle "1...2.")" = "1.#.#.2.#" ]'
@@ -777,23 +785,26 @@ git reset -q --hard
 echo "T32 — reference-transaction: pack-refs passes, real deletions stay blocked (both models)"
 newrepo rtp; echo a>a; hookon; gitflow_init >/dev/null 2>&1
 gitflow_start feature w >/dev/null 2>&1
-chk "T32a pack-refs --all, loose main/develop → passes, bases kept" 'git pack-refs --all >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null && git rev-parse --verify -q refs/heads/main >/dev/null'
+chk "T32a pack-refs --all, loose main/develop → loose copies pruned, no BLOCKED, bases kept" 'packs_clean pack-refs develop main && git rev-parse --verify -q refs/heads/develop >/dev/null && git rev-parse --verify -q refs/heads/main >/dev/null'
 git checkout -q develop; echo b >> a; git -c core.hooksPath=/dev/null commit -q -am b; git checkout -q feature/w
-chk "T32b pack-refs again (packed + newer loose develop) → passes" 'git pack-refs --all >/dev/null 2>&1'
+chk "T32b pack-refs again (packed + newer loose develop) → pruned, no BLOCKED" 'packs_clean pack-refs develop'
 chk "T32c branch -D packed develop → blocked"    '! git branch -D develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
 oid="$(git rev-parse develop)"
 chk "T32d update-ref -d develop <its oid> (packed) → blocked" "! git update-ref -d refs/heads/develop $oid >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null"
 chk "T32e rename packed develop → blocked"       '! git branch -m develop dev2 >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
-chk "T32f gc (runs pack-refs) → passes"          'git gc -q >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
+git checkout -q develop; echo c >> a; git -c core.hooksPath=/dev/null commit -q -am c; git checkout -q feature/w   # develop loose again
+chk "T32f gc (runs pack-refs) → loose develop pruned, no BLOCKED" 'packs_clean gc develop && git rev-parse --verify -q refs/heads/develop >/dev/null'
 vendorrepo vrt; git branch develop; gitflow_install_hook
 git checkout -q -b alphalink/feature/w alphalink/upstream
 chk "T32g vendor: legacy develop deletable"      'git branch -D develop >/dev/null 2>&1 && ! git rev-parse --verify -q refs/heads/develop >/dev/null'
 chk "T32h vendor: alphalink/develop delete blocked" '! git branch -D alphalink/develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/develop >/dev/null'
 chk "T32i vendor: alphalink/upstream delete blocked" '! git branch -D alphalink/upstream >/dev/null 2>&1'
 chk "T32j vendor: update-ref -d alphalink/master blocked" '! git update-ref -d refs/heads/alphalink/master >/dev/null 2>&1'
-chk "T32k vendor: pack-refs passes"               'git pack-refs --all >/dev/null 2>&1'
+chk "T32k vendor: pack-refs prunes the loose vendor bases, no BLOCKED" 'packs_clean pack-refs alphalink/develop alphalink/master alphalink/upstream'
 chk "T32l vendor: packed alphalink/develop branch -D blocked" '! git branch -D alphalink/develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/develop >/dev/null'
 git branch alphalink/main alphalink/master
+git branch alphalink/main alphalink/master
+chk "T32r one transaction deleting BOTH prod names → blocked" "! printf 'start\\ndelete refs/heads/alphalink/main\\ndelete refs/heads/alphalink/master\\nprepare\\ncommit\\n' | git update-ref --stdin >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/master >/dev/null && git rev-parse --verify -q refs/heads/alphalink/main >/dev/null"
 chk "T32p two prod names: the extra one is deletable, the last one is not" 'git branch -D alphalink/main >/dev/null 2>&1 && ! git branch -D alphalink/master >/dev/null 2>&1'
 newrepo vmig; echo a>a; hookon; gitflow_init >/dev/null 2>&1
 git branch alphalink/main main; git branch alphalink/develop develop; git branch alphalink/upstream main
@@ -810,7 +821,7 @@ chk "T32q remote-only marker: develop delete still blocked" '! git branch -D dev
 - [ ] **Step 2: Run to verify failure**
 
 Run: `make test suite=lib/gitflow-test.sh`
-Expected FAIL: T31a (alphalink/* bases allowed; legacy develop/main blocked), T31b, T31c; T32a, T32b, T32f, T32k (pack-refs blocked by the old hook), T32g, T32h, T32i, T32j, T32l, T32m, T32p. Everything else ok.
+Expected FAIL exactly: T31a rows alphalink/master, alphalink/develop, alphalink/upstream (allowed by the old hook), develop, main (blocked by it); T31b (3 lines), T31c; T32a, T32b, T32f, T32k (the old hook vetoes the prune: loose copies stay, BLOCKED printed); T32g, T32h, T32i, T32j, T32l, T32m, T32p, T32r. Everything else ok (T31d, T31e, T32c, T32d, T32e, T32n, T32q pass under the old hook too).
 
 - [ ] **Step 3: Implement the emitters**
 
@@ -872,7 +883,8 @@ Replace the whole `_gitflow_emit_reference_transaction` function (its comment bl
 # branch; of two prod names the extra one may go. pack-refs prunes each loose
 # ref with `<oid> 0…0 <ref>` once packed-refs holds `<oid> <ref>` and has
 # released packed-refs.lock; a real deletion or rename runs with that lock held
-# (probe, git 2.56, 2026-11-30). Only the `prepared` call can veto.
+# (probe, git 2.56, 2026-11-30). stdin is read whole first, so one transaction
+# deleting BOTH prod names is refused. Only the `prepared` call can veto.
 _gitflow_emit_reference_transaction() {
 cat <<HOOK
 #!/bin/sh
@@ -882,7 +894,9 @@ cat <<HOOK
 # Mirrors gitflow_protected_base (lib/gitflow.sh). A loose ref pruned by
 # pack-refs after packing (same value in packed-refs, no lock held) passes.
 [ "\$1" = prepared ] || exit 0
-gd= ml=- mr=-
+lines=\$(cat)
+gd='' ml=- mr=-
+printf '%s\\n' "\$lines" | {
 while read -r old new ref; do
   case "\$new" in *[!0]*) continue ;; esac     # new value not all-zeros → an update, not a deletion
   case "\$ref" in
@@ -908,10 +922,16 @@ while read -r old new ref; do
       [ "\$ml" = x ] && continue ;;            # vendor fork: upstream or legacy names
     refs/heads/$GITFLOW_VENDOR/master)
       [ -z "\$ml\$mr" ] && continue             # standard repo: not a base
-      git rev-parse -q --verify "refs/heads/$GITFLOW_VENDOR/main" >/dev/null && continue ;;
+      if git rev-parse -q --verify "refs/heads/$GITFLOW_VENDOR/main" >/dev/null \\
+         && ! printf '%s\\n' "\$lines" | grep -qE '^[0-9a-f]+ 0+ refs/heads/$GITFLOW_VENDOR/main\$'; then
+        continue                               # the other prod name stays: this one is the extra
+      fi ;;
     refs/heads/$GITFLOW_VENDOR/main)
       [ -z "\$ml\$mr" ] && continue
-      git rev-parse -q --verify "refs/heads/$GITFLOW_VENDOR/master" >/dev/null && continue ;;
+      if git rev-parse -q --verify "refs/heads/$GITFLOW_VENDOR/master" >/dev/null \\
+         && ! printf '%s\\n' "\$lines" | grep -qE '^[0-9a-f]+ 0+ refs/heads/$GITFLOW_VENDOR/master\$'; then
+        continue
+      fi ;;
     *)
       [ -z "\$ml\$mr" ] && continue ;;
   esac
@@ -919,6 +939,8 @@ while read -r old new ref; do
   echo "  Bases are never deleted or renamed. A merged working branch: gitflow.sh delete <branch> (vendor fork: lib/gitflow-vendor.md)" >&2
   exit 1
 done
+exit 0
+} || exit 1
 exit 0
 HOOK
 }
@@ -1014,7 +1036,7 @@ git checkout -q -b alphalink/feature/x; echo f>f; git add f; git commit -q -m f
 chk "T33j standard repo: no trailer" '! git log -1 --format=%B | grep -q "^Alphalink:"'
 ```
 
-- [ ] **Step 2: Run to verify failure** — Expected FAIL: T23k, T33, the new T19 commit-msg lines, plus the T19 installed-copy lines already red since Task 5.
+- [ ] **Step 2: Run to verify failure** — Expected FAIL exactly: T23k; T33a, T33c, T33d, T33e, T33k (no commit-msg hook yet; T33b, T33f-T33j pass without it); the T19 installed-copy lines for pre-commit and reference-transaction (red since Task 5). GITFLOW_HOOKS still has 4 entries at this step, so no commit-msg T19 line exists yet.
 
 - [ ] **Step 3: Implement**
 
@@ -1271,7 +1293,7 @@ The hooks
 
 - [ ] **Step 8: Sweep for stale citers (LRN-164, LRN-169)**
 
-Run: `git grep -n -e 'four hooks' -e 'three hooks' -e 'prepare-commit-msg' -- ':!docs/superpowers' ':!CHANGELOG.md' ':!MIGRATION.md'`
+Run: `git grep -n -e 'four hooks' -e 'three hooks' -e 'prepare-commit-msg' -- ':!docs/superpowers' ':!CHANGELOG.md' ':!MIGRATION.md' ':!.claude/memory' ':!.claude/tasks'` (registries are append-only, plans are history: never edited here)
 Expected: no hit. Fix any hit in the same commit.
 
 - [ ] **Step 9: Run the doctrine census** — `make test suite=lib/tests/doctrine-citers.test.sh`, Expected green.
@@ -1320,7 +1342,7 @@ for h in $(bash lib/gitflow.sh hooks); do cp -p "$tmp/$h" "githooks/$h"; cp -p "
 ```bash
 d="$(mktemp -d)"; git -C "$d" init -q -b main; git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
 git -C "$d" branch develop
-git -C "$d" pack-refs --all && echo "pack-refs ok"
+git -C "$d" pack-refs --all 2>&1 | grep -q BLOCKED || { [ ! -e "$d/.git/refs/heads/develop" ] && echo "pack-refs ok"; }
 git -C "$d" checkout -q -b feature/x; git -C "$d" branch -D develop 2>&1 | grep -q BLOCKED && echo "develop still protected"
 ```
 
