@@ -656,6 +656,59 @@ chk "T27n prod found on a remote-tracking copy" '[ "$(_gitflow_vendor_prod)" = a
 chk "T27p remote-only marker: develop and main stay protected" 'gitflow_protected_base develop && gitflow_protected_base main && gitflow_protected_base alphalink/develop'
 cd "$WORK/vstd" || exit 1
 chk "T27o standard resolvers unchanged" '[ "$(_gitflow_main) $(_gitflow_develop)" = "main develop" ]'
+echo "T28 — vendor start / finish / delete"
+vendorrepo vflow; git branch develop    # a legacy plain develop that must never be touched
+legacy_dev="$(git rev-parse develop)"
+gitflow_start feature px >/dev/null 2>&1
+chk "T28a start → alphalink/feature/px"              '[ "$(git symbolic-ref --short HEAD)" = alphalink/feature/px ]'
+chk "T28b … forked from alphalink/upstream, not develop" 'git merge-base --is-ancestor alphalink/upstream HEAD && ! git merge-base --is-ancestor alphalink/develop HEAD'
+echo p>p.txt; git add p.txt; git commit -q -m "patch p"
+prod_before="$(git rev-parse alphalink/master)"
+gitflow_finish >/dev/null 2>&1
+chk "T28c finish merged into alphalink/develop"      'grep -q "Merge alphalink/feature/px into alphalink/develop" < <(git log alphalink/develop --oneline)'
+chk "T28d patch branch kept, HEAD back on it"        'git rev-parse --verify -q refs/heads/alphalink/feature/px >/dev/null && [ "$(git symbolic-ref --short HEAD)" = alphalink/feature/px ]'
+chk "T28e prod untouched"                            "[ \"\$(git rev-parse alphalink/master)\" = \"$prod_before\" ]"
+chk "T28f legacy plain develop never touched"        "[ \"\$(git rev-parse develop)\" = \"$legacy_dev\" ]"
+# upstream bump in progress: new upstream base, a release on it, a patch on it
+git checkout -q master; echo up2 >> up.txt; git commit -q -am "upstream 2"
+git update-ref refs/heads/alphalink/upstream HEAD
+git branch alphalink/release/2.0 alphalink/upstream
+git checkout -q -b alphalink/feature/py alphalink/upstream; echo q>q.txt; git add q.txt; git commit -q -m "patch q"
+dev_before="$(git rev-parse alphalink/develop)"
+gitflow_finish >/dev/null 2>&1
+chk "T28g bump: merged into the release on the new base" 'grep -q "Merge alphalink/feature/py into alphalink/release/2.0" < <(git log alphalink/release/2.0 --oneline)'
+chk "T28h bump: alphalink/develop (old base) untouched" "[ \"\$(git rev-parse alphalink/develop)\" = \"$dev_before\" ]"
+git checkout -q -b alphalink/feature/old alphalink/master; echo o>o.txt; git add o.txt; git commit -q -m old
+old_rc=0; gitflow_finish >/dev/null 2>&1 || old_rc=$?
+chk "T28i branch not on alphalink/upstream → rc 2"   "[ $old_rc -eq 2 ]"
+git checkout -q alphalink/feature/py
+chk "T28j assertion: short form 'feature py' accepted" 'gitflow_finish feature py >/dev/null 2>&1'
+chk "T28k assertion: wrong name refused"             '! gitflow_finish feature nope >/dev/null 2>&1'
+gitflow_start chore c1 >/dev/null 2>&1
+chk "T28l chore → alphalink/chore/c1 off alphalink/develop" '[ "$(git symbolic-ref --short HEAD)" = alphalink/chore/c1 ] && git merge-base --is-ancestor alphalink/develop HEAD'
+echo c>c.txt; git add c.txt; git commit -q -m chore
+gitflow_finish >/dev/null 2>&1
+chk "T28m chore merged into alphalink/develop and deleted" 'grep -q "Merge alphalink/chore/c1 into alphalink/develop" < <(git log alphalink/develop --oneline) && ! git rev-parse --verify -q refs/heads/alphalink/chore/c1 >/dev/null'
+git checkout -q alphalink/release/2.0
+rel_rc=0; gitflow_finish >/dev/null 2>&1 || rel_rc=$?
+chk "T28n release finish refused (rc 2)"             "[ $rel_rc -eq 2 ]"
+git checkout -q alphalink/develop
+d_rc=0; gitflow_delete alphalink/feature/px >/dev/null 2>&1 || d_rc=$?
+chk "T28o delete a patch branch → rc 7, kept"        "[ $d_rc -eq 7 ] && git rev-parse --verify -q refs/heads/alphalink/feature/px >/dev/null"
+b_rc=0; gitflow_delete alphalink/develop >/dev/null 2>&1 || b_rc=$?
+chk "T28p delete alphalink/develop → rc 6"           "[ $b_rc -eq 6 ]"
+chk "T28s start hotfix refused"                      '! gitflow_start hotfix h >/dev/null 2>&1'
+chk "T28t start with an unsafe name refused"         '! gitflow_start feature "bad name" >/dev/null 2>&1 && ! git rev-parse --verify -q "refs/heads/alphalink/feature/bad name" >/dev/null 2>&1'
+chk "T28u CLI type verb knows backport in a vendor fork" 'bash "$HERE/gitflow.sh" type alphalink/backport/x | grep -qx backport'
+cd "$WORK/vremote" || exit 1
+# shellcheck disable=SC2034  # read by the deferred chk evals
+rs_out="$(gitflow_start chore x 2>&1)"; rs_rc=$?
+chk "T28q fresh clone: missing local base → rc 3, says git switch" "[ $rs_rc -eq 3 ] && printf '%s' \"\$rs_out\" | grep -q 'git switch alphalink/develop'"
+vendorrepo vdwim
+git branch -D alphalink/upstream >/dev/null 2>&1
+git update-ref refs/remotes/alphalink/upstream HEAD   # a remote NAMED alphalink: DWIM would resolve alphalink/upstream to it
+dw_rc=0; gitflow_start feature z >/dev/null 2>&1 || dw_rc=$?
+chk "T28r remote named alphalink: missing local alphalink/upstream → rc 3, nothing created" "[ $dw_rc -eq 3 ] && ! git rev-parse --verify -q refs/heads/alphalink/feature/z >/dev/null"
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]

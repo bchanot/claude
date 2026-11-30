@@ -230,16 +230,31 @@ _gitflow_sync_base() {
 }
 
 gitflow_start() {
-  local type="${1:-}" name="${2:-}" base
+  local type="${1:-}" name="${2:-}" base br model LC_ALL=C
+  model="$(gitflow_model)"
   base="$(gitflow_base_for "$type")" || return 2
   [ -n "$name" ] || { echo "gitflow_start: missing <name>" >&2; return 2; }
-  git rev-parse --verify -q "$base" >/dev/null \
-    || { echo "gitflow_start: base '$base' missing — run 'gitflow init' first" >&2; return 3; }
+  br="$type/$name"
+  if [ "$model" = vendor ]; then
+    # whole-string allowlist: the name ends up in the trailer and in tag names (LRN-121)
+    case "$name" in *[!A-Za-z0-9._-]*) echo "gitflow_start: name '$name' — letters, digits, . _ - only" >&2; return 2 ;; esac
+    br="$GITFLOW_VENDOR/$type/$name"
+  fi
+  if ! git rev-parse --verify -q "refs/heads/$base" >/dev/null; then
+    if [ "$model" = standard ]; then
+      echo "gitflow_start: base '$base' missing — run 'gitflow init' first" >&2
+    elif [ -n "$(git for-each-ref --count=1 --format=x "refs/remotes/*/$base" 2>/dev/null)" ]; then
+      echo "gitflow_start: base '$base' missing locally — a remote-tracking copy exists: git switch $base, then re-run" >&2
+    else
+      echo "gitflow_start: base '$base' missing — vendor fork without its bases (lib/gitflow-vendor.md)" >&2
+    fi
+    return 3
+  fi
   git checkout -q "$base" || return 1
   _gitflow_sync_base   # best-effort sync; warns on divergence, never blocks
-  git checkout -q -b "$type/$name" || return 1
-  _gitflow_push_branch "$type/$name"
-  echo "$type/$name"
+  git checkout -q -b "$br" || return 1
+  _gitflow_push_branch "$br"
+  echo "$br"
 }
 
 # ── finish (directed merge + hotfix fan-out) ─────────────────────────────────
@@ -269,9 +284,10 @@ _gitflow_merge_into_open_releases() {   # <source>
 # dead (proven by gitflow-test.sh T22a).
 gitflow_merged_into_base() {
   local br="$1" base
-  for base in "$GITFLOW_DEVELOP" "$GITFLOW_MAIN"; do
+  for base in "$(_gitflow_develop)" "$(_gitflow_main 2>/dev/null)"; do
+    [ -n "$base" ] || continue
     git rev-parse --verify -q "refs/heads/$base" >/dev/null || continue
-    if git merge-base --is-ancestor "$br" "$base" 2>/dev/null; then return 0; fi
+    if git merge-base --is-ancestor "$br" "refs/heads/$base" 2>/dev/null; then return 0; fi
   done
   return 1
 }
@@ -310,7 +326,7 @@ _gitflow_delete_remote() {
   fi
   tip="${out%%[[:space:]]*}"
   if ! gitflow_merged_into_base "$tip"; then
-    echo "gitflow: origin/$br holds commits not merged into $GITFLOW_DEVELOP or $GITFLOW_MAIN — remote copy KEPT" >&2
+    echo "gitflow: origin/$br holds commits not merged into $(_gitflow_develop) or $(_gitflow_main 2>/dev/null) — remote copy KEPT" >&2
     return 0
   fi
   if _gitflow_timeout git push -q origin --delete "$br" >/dev/null 2>&1; then
@@ -324,19 +340,20 @@ _gitflow_delete_remote() {
 # _gitflow_checkout_containing_base <br> → leave <br>, landing on the base that
 # contains it (develop first, main for a branch merged into main only).
 _gitflow_checkout_containing_base() {
-  local br="$1"
-  if git merge-base --is-ancestor "$br" "$GITFLOW_DEVELOP" 2>/dev/null; then
-    git checkout -q "$GITFLOW_DEVELOP"
+  local br="$1" dev main
+  dev="$(_gitflow_develop)"; main="$(_gitflow_main 2>/dev/null)"
+  if git merge-base --is-ancestor "$br" "refs/heads/$dev" 2>/dev/null; then
+    git checkout -q "$dev"
   else
-    git checkout -q "$GITFLOW_MAIN"
+    git checkout -q "$main"
   fi
 }
 
 # gitflow_delete <branch> → the one sanctioned way to delete a branch, local
 # copy then origin copy. finish calls it after its merges; the CLI exposes it
 # for a branch merged elsewhere (a Gitea PR, a hand merge). Refuses, branch
-# KEPT: rc 2 no such branch · rc 6 protected base (main/develop are never
-# deleted) · rc 5 not merged into develop or main.
+# KEPT: rc 2 no such branch · rc 6 protected base (never deleted) · rc 5 not
+# merged into a base · rc 7 vendor patch branch (permanent).
 gitflow_delete() {
   local br="${1:-}"
   if [ -z "$br" ] || ! git rev-parse --verify -q "refs/heads/$br" >/dev/null; then
@@ -345,8 +362,14 @@ gitflow_delete() {
   if gitflow_protected_base "$br"; then
     echo "gitflow: REFUSED — '$br' is a protected base, never deleted" >&2; return 6
   fi
+  if [ "$(gitflow_model)" = vendor ]; then
+    case "$(gitflow_branch_type "$br")" in
+      feature|bugfix|backport)
+        echo "gitflow: REFUSED — '$br' is a permanent patch branch, never deleted (archive it by hand under $GITFLOW_VENDOR/archived/)" >&2; return 7 ;;
+    esac
+  fi
   if ! gitflow_merged_into_base "$br"; then
-    echo "gitflow: REFUSED — '$br' is not merged into $GITFLOW_DEVELOP or $GITFLOW_MAIN — branch kept" >&2
+    echo "gitflow: REFUSED — '$br' is not merged into $(_gitflow_develop) or $(_gitflow_main 2>/dev/null) — branch kept" >&2
     return 5
   fi
   _gitflow_checkout_containing_base "$br"
@@ -394,6 +417,40 @@ _gitflow_purge_transient() {
   return 0
 }
 
+# Vendor-fork finish (lib/gitflow-vendor.md). A patch branch (feature, bugfix,
+# backport) must descend from <vendor>/upstream; it merges --no-ff into every
+# integration branch already on that base (<vendor>/develop, open
+# <vendor>/release/*) and is KEPT — permanent, never purged nor deleted. During
+# an upstream bump this sends a branch built on the new base into the release,
+# never into a develop still on the old base. A chore merges into
+# <vendor>/develop and is deleted. A release is an upstream bump: the project
+# runbook integrates it. rc 0 merged · rc 2 refused · rc 4 conflict.
+_gitflow_finish_vendor() {
+  local br="$1" type="$2" up="$GITFLOW_VENDOR/upstream" dev="$GITFLOW_VENDOR/develop" t
+  local -a targets=()
+  case "$type" in
+    feature|bugfix|backport)
+      git merge-base --is-ancestor "refs/heads/$up" "$br" 2>/dev/null \
+        || { echo "gitflow_finish: '$br' does not descend from $up — it belongs to an older upstream base (lib/gitflow-vendor.md § Upstream bump)" >&2; return 2; }
+      while IFS= read -r t; do
+        t="${t#refs/heads/}"
+        git merge-base --is-ancestor "refs/heads/$up" "refs/heads/$t" 2>/dev/null && targets+=("$t")
+      done < <(git for-each-ref --format='%(refname)' "refs/heads/$dev" "refs/heads/$GITFLOW_VENDOR/release/")
+      [ "${#targets[@]}" -gt 0 ] \
+        || { echo "gitflow_finish: no integration branch on $up ($dev or $GITFLOW_VENDOR/release/*) — nothing to merge into" >&2; return 2; }
+      for t in "${targets[@]}"; do
+        _gitflow_merge_into "$t" "$br" || return $?
+      done
+      git checkout -q "$br" || return 1
+      echo "gitflow: $br kept (permanent patch branch)" >&2 ;;
+    chore)
+      _gitflow_merge_into "$dev" "$br" && gitflow_delete "$br" ;;
+    release)
+      echo "gitflow_finish: '$br' is an upstream bump — integrate it with the project runbook (pseudomerge), not finish" >&2; return 2 ;;
+    *) echo "gitflow_finish: '$br' is not a finishable vendor branch" >&2; return 2 ;;
+  esac
+}
+
 # gitflow_finish [<type> <name>] → directed merge of the CURRENT branch per its
 # type, then gitflow_delete (refuses main/develop and anything unmerged). WHEN
 # to call this is the human gate (SKILL.md).
@@ -405,15 +462,21 @@ _gitflow_purge_transient() {
 # trap: `finish bugfix audit-bugs` run from feature/audit-tokens merged the wrong
 # branch — args were silently ignored. See BLK-015 / LRN-089.) No args = unchanged.
 gitflow_finish() {
-  local br type req_type="${1:-}" req_name="${2:-}"
+  local br type model req_type="${1:-}" req_name="${2:-}"
   br="$(git symbolic-ref --short -q HEAD)" || { echo "gitflow_finish: detached HEAD" >&2; return 3; }
+  model="$(gitflow_model)"
   if [ -n "$req_type" ] || [ -n "$req_name" ]; then
-    [ "$req_type/$req_name" = "$br" ] || {
+    [ "$req_type/$req_name" = "$br" ] \
+      || { [ "$model" = vendor ] && [ "$GITFLOW_VENDOR/$req_type/$req_name" = "$br" ]; } \
+      || {
       echo "gitflow_finish: operates on the current branch '$br', but you asked '$req_type/$req_name' — checkout '$req_type/$req_name' first (or run finish with no args)." >&2
       return 2
     }
   fi
   type="$(gitflow_branch_type "$br")"
+  if [ "$model" = vendor ]; then
+    _gitflow_finish_vendor "$br" "$type"; return $?
+  fi
   case "$type" in
     feature|bugfix)
       _gitflow_purge_transient   # BDR-065 auto-cleanup, on HEAD, pre-merge; never blocks
