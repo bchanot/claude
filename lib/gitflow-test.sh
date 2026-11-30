@@ -32,6 +32,13 @@ vendorrepo() { local p="${2:-master}"; newrepo "$1"; git symbolic-ref HEAD "refs
                git checkout -q "$p"; }
 # Run emitted hooks through dash when present (the Debian builders' /bin/sh).
 HOOKSH="$(command -v dash || echo sh)"
+# packs_clean <cmd> <branch>... → run `git <cmd>` (pack-refs --all or gc -q): it
+# must succeed, print no BLOCKED, and leave no loose copy of the named branches
+# (a vetoed prune still exits 0 and keeps the loose file — the real symptom).
+packs_clean() { local cmd="$1" out b gd; shift; gd="$(git rev-parse --git-dir)"
+                if [ "$cmd" = gc ]; then out="$(git gc -q 2>&1)" || return 1; else out="$(git pack-refs --all 2>&1)" || return 1; fi
+                if printf '%s' "$out" | grep -q BLOCKED; then return 1; fi
+                for b in "$@"; do [ ! -e "$gd/refs/heads/$b" ] || return 1; done; }
 
 echo "T1 — pure predicates"
 chk "type feature"        '[ "$(gitflow_branch_type feature/x)" = feature ]'
@@ -766,6 +773,76 @@ chk "T30j mangle 1...2."      '[ "$(_gitflow_dep14_mangle "1...2.")" = "1.#.#.2.
 chk "T30k mangle 1.lock"      '[ "$(_gitflow_dep14_mangle "1.lock")" = "1.#lock" ]'
 cd "$WORK/vstd" || exit 1
 chk "T30l standard repo → deliver refused" '! gitflow_deliver 1.0 >/dev/null 2>&1'
+echo "T31 — vendor pre-commit: bases blocked with no allowlist, Claude's files refused, coherent with the lib"
+vendorrepo vpc; git branch develop; git branch main; gitflow_install_hook
+for br in alphalink/master alphalink/develop alphalink/upstream alphalink/feature/x alphalink/chore/c develop main master feature/x; do
+  if gitflow_protected_base "$br"; then lib=protected; else lib=open; fi
+  git checkout -q "$br" 2>/dev/null || git checkout -q -b "$br" 2>/dev/null
+  printf 'x\n' >> up.txt; git add up.txt
+  if "$HOOKSH" .githooks/pre-commit 2>/dev/null; then hook=allow; else hook=block; fi
+  git restore --staged up.txt 2>/dev/null || true; git checkout -q -- up.txt
+  if { [ "$lib" = protected ] && [ "$hook" = block ]; } || { [ "$lib" = open ] && [ "$hook" = allow ]; }; then
+    ok "T31a coherent($br): lib=$lib hook=$hook"
+  else
+    no "T31a DRIFT($br): lib=$lib hook=$hook"
+  fi
+done
+git checkout -q alphalink/develop
+printf 'x\n' >> up.txt; git add up.txt
+# shellcheck disable=SC2034
+pc_out="$("$HOOKSH" .githooks/pre-commit 2>&1)"
+chk "T31c message names the vendor base" "printf '%s\n' \"\$pc_out\" | grep -qx \"gitflow pre-commit: BLOCKED — direct commit on 'alphalink/develop' (vendor fork base).\""
+git reset -q --hard
+git checkout -q alphalink/feature/x
+for p in .claude/memory/x.md .claude/tasks/t.md docs/superpowers/plans/p.md; do
+  mkdir -p "$(dirname "$p")"; echo m > "$p"; git add "$p"
+  chk "T31b $p on a patch branch → blocked (Claude's files never committed in a fork)" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
+  git reset -q; rm -rf .claude docs
+done
+git config gitflow.protect false
+printf 'x\n' >> up.txt; git add up.txt
+chk "T31d gitflow.protect=false still opts out in a vendor fork" '"$HOOKSH" .githooks/pre-commit 2>/dev/null'
+git config --unset gitflow.protect; git reset -q --hard
+newrepo vpcr; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+git update-ref refs/remotes/fork/alphalink/develop HEAD   # vendor marker on a remote only
+git checkout -q develop; echo x>>a; git add a
+chk "T31e remote-only marker: develop still protected" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
+git reset -q --hard
+
+echo "T32 — reference-transaction: pack-refs passes, real deletions stay blocked (both models)"
+newrepo rtp; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+gitflow_start feature w >/dev/null 2>&1
+chk "T32a pack-refs --all, loose main/develop → loose copies pruned, no BLOCKED, bases kept" 'packs_clean pack-refs develop main && git rev-parse --verify -q refs/heads/develop >/dev/null && git rev-parse --verify -q refs/heads/main >/dev/null'
+git checkout -q develop; echo b >> a; git -c core.hooksPath=/dev/null commit -q -am b; git checkout -q feature/w
+chk "T32b pack-refs again (packed + newer loose develop) → pruned, no BLOCKED" 'packs_clean pack-refs develop'
+chk "T32c branch -D packed develop → blocked"    '! git branch -D develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
+oid="$(git rev-parse develop)"
+chk "T32d update-ref -d develop <its oid> (packed) → blocked" "! git update-ref -d refs/heads/develop $oid >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null"
+chk "T32e rename packed develop → blocked"       '! git branch -m develop dev2 >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
+git checkout -q develop; echo c >> a; git -c core.hooksPath=/dev/null commit -q -am c; git checkout -q feature/w   # develop loose again
+chk "T32f gc (runs pack-refs) → loose develop pruned, no BLOCKED" 'packs_clean gc develop && git rev-parse --verify -q refs/heads/develop >/dev/null'
+vendorrepo vrt; git branch develop; gitflow_install_hook
+git checkout -q -b alphalink/feature/w alphalink/upstream
+chk "T32g vendor: legacy develop deletable"      'git branch -D develop >/dev/null 2>&1 && ! git rev-parse --verify -q refs/heads/develop >/dev/null'
+chk "T32h vendor: alphalink/develop delete blocked" '! git branch -D alphalink/develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/develop >/dev/null'
+chk "T32i vendor: alphalink/upstream delete blocked" '! git branch -D alphalink/upstream >/dev/null 2>&1'
+chk "T32j vendor: update-ref -d alphalink/master blocked" '! git update-ref -d refs/heads/alphalink/master >/dev/null 2>&1'
+chk "T32k vendor: pack-refs prunes the loose vendor bases, no BLOCKED" 'packs_clean pack-refs alphalink/develop alphalink/master alphalink/upstream'
+chk "T32l vendor: packed alphalink/develop branch -D blocked" '! git branch -D alphalink/develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/develop >/dev/null'
+git branch alphalink/main alphalink/master
+git branch alphalink/main alphalink/master
+chk "T32r one transaction deleting BOTH prod names → blocked" "! printf 'start\\ndelete refs/heads/alphalink/main\\ndelete refs/heads/alphalink/master\\nprepare\\ncommit\\n' | git update-ref --stdin >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/master >/dev/null && git rev-parse --verify -q refs/heads/alphalink/main >/dev/null"
+chk "T32p two prod names: the extra one is deletable, the last one is not" 'git branch -D alphalink/main >/dev/null 2>&1 && ! git branch -D alphalink/master >/dev/null 2>&1'
+newrepo vmig; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+git branch alphalink/main main; git branch alphalink/develop develop; git branch alphalink/upstream main
+git checkout -q alphalink/develop
+chk "T32m migration: once alphalink/develop exists locally, old develop and main delete" 'git branch -D develop >/dev/null 2>&1 && git branch -D main >/dev/null 2>&1'
+newrepo stdal; echo a>a; hookon; gitflow_init >/dev/null 2>&1; git branch alphalink/master
+chk "T32n standard repo: alphalink/master is not a base, deletable" 'git branch -D alphalink/master >/dev/null 2>&1'
+newrepo rtr; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+git update-ref refs/remotes/fork/alphalink/develop HEAD
+gitflow_start feature r >/dev/null 2>&1
+chk "T32q remote-only marker: develop delete still blocked" '! git branch -D develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]
