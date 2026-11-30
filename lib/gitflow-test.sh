@@ -709,6 +709,25 @@ git branch -D alphalink/upstream >/dev/null 2>&1
 git update-ref refs/remotes/alphalink/upstream HEAD   # a remote NAMED alphalink: DWIM would resolve alphalink/upstream to it
 dw_rc=0; gitflow_start feature z >/dev/null 2>&1 || dw_rc=$?
 chk "T28r remote named alphalink: missing local alphalink/upstream → rc 3, nothing created" "[ $dw_rc -eq 3 ] && ! git rev-parse --verify -q refs/heads/alphalink/feature/z >/dev/null"
+echo "T29 — init: standard init refused in a vendor fork, init --vendor creates the bases"
+newrepo vinit; git symbolic-ref HEAD refs/heads/master; echo u>u; git add u; git commit -q -m up
+git remote add origin https://example.invalid/upstream/project.git
+# shellcheck disable=SC2034
+iv_out="$(gitflow_init --vendor 2>&1)"
+chk "T29a three bases at HEAD" \
+    'h=$(git rev-parse HEAD); [ "$(git rev-parse alphalink/master)" = "$h" ] && [ "$(git rev-parse alphalink/develop)" = "$h" ] && [ "$(git rev-parse alphalink/upstream)" = "$h" ]'
+chk "T29b no file, no commit, master kept"  '[ -z "$(git status --porcelain)" ] && [ "$(git rev-list --count HEAD)" = 1 ] && [ ! -e .gitignore ] && [ ! -d .githooks ] && git rev-parse --verify -q refs/heads/master >/dev/null'
+chk "T29h next steps name origin's URL"     'printf "%s" "$iv_out" | grep -q "origin = https://example.invalid/upstream/project.git"'
+chk "T29c second run refused"               '! gitflow_init --vendor >/dev/null 2>&1'
+std_rc=0; gitflow_init >/dev/null 2>&1 || std_rc=$?
+chk "T29d standard init refused (rc 2), master not renamed, no develop" "[ $std_rc -eq 2 ] && git rev-parse --verify -q refs/heads/master >/dev/null && ! git rev-parse --verify -q refs/heads/main >/dev/null && ! git rev-parse --verify -q refs/heads/develop >/dev/null"
+newrepo vinitmain; git symbolic-ref HEAD refs/heads/main; echo u>u; git add u; git commit -q -m up
+bash "$HERE/gitflow.sh" init --vendor >/dev/null 2>&1
+chk "T29e upstream on main → alphalink/main (CLI)" 'git rev-parse --verify -q refs/heads/alphalink/main >/dev/null && ! git rev-parse --verify -q refs/heads/alphalink/master >/dev/null'
+newrepo vinitbad; git symbolic-ref HEAD refs/heads/trunk; echo u>u; git add u; git commit -q -m up
+chk "T29f not on master/main → refused, nothing created" '! gitflow_init --vendor >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads/alphalink)" ]'
+newrepo vinitarg; git symbolic-ref HEAD refs/heads/master; echo u>u; git add u; git commit -q -m up
+chk "T29g extra argument refused, nothing created" '! gitflow_init --vendor extra >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads/alphalink)" ]'
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]

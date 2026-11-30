@@ -549,12 +549,46 @@ _gitflow_adopt_socle() {
   git branch -q -d "$br"
 }
 
+# gitflow_init --vendor → turn a clone of an external project into an
+# Alphalink vendor fork (lib/gitflow-vendor.md): create <vendor>/<prod>,
+# <vendor>/develop and <vendor>/upstream at HEAD in ONE ref transaction. <prod>
+# is the current branch, which must be upstream's default (master or main).
+# Writes no file and makes no commit: the fork's tree stays upstream's, the
+# global hooks protect it. Names origin's URL: the push hooks push there, so it
+# must be the Alphalink repo before the first start.
+# rc 2 refused (nothing changed) · rc 1 transaction failed.
+_gitflow_init_vendor() {
+  local cur head url v="$GITFLOW_VENDOR"
+  cur="$(git symbolic-ref --short -q HEAD)" \
+    || { echo "gitflow_init --vendor: detached HEAD — checkout upstream's master or main first" >&2; return 2; }
+  case "$cur" in master|main) ;; *) echo "gitflow_init --vendor: on '$cur' — checkout upstream's default branch (master or main) first" >&2; return 2 ;; esac
+  head="$(git rev-parse -q --verify HEAD)" || { echo "gitflow_init --vendor: no commit yet" >&2; return 2; }
+  if [ "$(gitflow_model)" = vendor ] \
+     || [ -n "$(git for-each-ref --count=1 --format=x "refs/heads/$v/master" "refs/heads/$v/main" "refs/heads/$v/upstream")" ]; then
+    echo "gitflow_init --vendor: already a vendor fork ($v/* bases exist) — nothing done" >&2; return 2
+  fi
+  printf 'start\ncreate refs/heads/%s/%s %s\ncreate refs/heads/%s/develop %s\ncreate refs/heads/%s/upstream %s\nprepare\ncommit\n' \
+         "$v" "$cur" "$head" "$v" "$head" "$v" "$head" | git update-ref --stdin >/dev/null \
+    || { echo "gitflow_init --vendor: ref transaction failed — nothing created" >&2; return 1; }
+  url="$(git remote get-url origin 2>/dev/null || echo none)"
+  echo "gitflow: vendor fork ready — $v/$cur (prod), $v/develop, $v/upstream at ${head:0:10}" >&2
+  echo "  origin = $url — the push hooks push there: it must be the Alphalink repo (keep upstream under another remote) before gitflow.sh start (lib/gitflow-vendor.md)" >&2
+}
+
 # gitflow_init [msg] → idempotent. Order matters (full BLK-010 closure):
 # reconcile .gitignore + write the versioned hook FIRST, so the fresh root
 # commit / existing adoption commit EMBED them; activate the hook LAST so the
 # bootstrap commits are never self-blocked by the hook they install.
 gitflow_init() {
   git rev-parse --git-dir >/dev/null 2>&1 || { echo "gitflow_init: not a git repo" >&2; return 1; }
+  if [ "${1:-}" = --vendor ]; then
+    [ $# -eq 1 ] || { echo "gitflow_init: --vendor takes no other argument" >&2; return 2; }
+    _gitflow_init_vendor; return $?
+  fi
+  if [ "$(gitflow_model)" = vendor ]; then
+    echo "gitflow_init: vendor fork — gitflow init would rename master and commit into upstream's tree; nothing to do (lib/gitflow-vendor.md)" >&2
+    return 2
+  fi
   # identity precheck — without it the root/socle commit fails mid-run (see fatal
   # guard in _gitflow_init_existing). Fail loud up front instead of half-applying.
   { [ -n "$(git config user.name)" ] && [ -n "$(git config user.email)" ]; } \
@@ -800,6 +834,6 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     global-hooks)   gitflow_global_hooks "$@" ;;
     emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start|finish|delete <br>|merged <br>|push-mode|init|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start|finish|delete <br>|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
   esac
 fi
