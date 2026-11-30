@@ -163,8 +163,8 @@ Push discipline lives in `lib/gitflow.sh`: `start` pushes the branch,
 `finish` pushes each merge target, and the post-commit / post-merge hooks
 push every commit as it lands (warn, never block, on failure). `finish`
 deletes the merged branch through `gitflow_delete`, which refuses
-`main`/`develop` and any branch not merged into develop or main (`git branch
--d` alone proves nothing once the branch has an auto-pushed upstream), then
+`main`/`develop`/`master` (any mode) and any branch not merged into develop or main (`git branch
+-d` alone proves nothing once the branch has an auto-pushed upstream; in a vendor fork it also refuses `alphalink/latest`, `upstream/latest` and the permanent patch branches (lib/gitflow-vendor.md)), then
 removes the `origin/` copy once its tip passes the same check (best effort:
 unreachable origin or an unmerged remote tip keeps it, loudly). A
 fourth hook, `reference-transaction`, vetoes any deletion or rename of
