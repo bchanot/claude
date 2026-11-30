@@ -16,6 +16,12 @@ _GITFLOW_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # ── branch model ─────────────────────────────────────────────────────────────
 GITFLOW_MAIN="main"
 GITFLOW_DEVELOP="develop"
+# Vendor-fork mode (lib/gitflow-vendor.md): an Alphalink fork of an external
+# project keeps upstream's tree and branch names and puts everything Alphalink
+# under one ref namespace. Detected by the ref <vendor>/develop, never by a
+# config key (BDR-111, BDR-112). The trailer key marks every patch commit.
+GITFLOW_VENDOR="alphalink"
+GITFLOW_VENDOR_TRAILER="Alphalink"
 # template resolved relative to the lib; overridable for tests.
 GITFLOW_GITIGNORE_TEMPLATE="${GITFLOW_GITIGNORE_TEMPLATE:-$_GITFLOW_LIB_DIR/../templates/gitignore/standard.gitignore}"
 # Transient planning artifacts (superpowers spec/plan). A feature/bugfix run
@@ -31,9 +37,68 @@ GITFLOW_HOOKS=(pre-commit post-commit post-merge reference-transaction)
 
 # ── predicates / pure helpers ────────────────────────────────────────────────
 
+# gitflow_model → stdout vendor | standard, rc 0. vendor iff the ref
+# <vendor>/develop exists as a local branch or a remote-tracking copy (a fresh
+# clone of a fork has only the latter, LRN-302). The one reader skills call
+# (`gitflow.sh model`). Outside a repo → standard (callers then fail on bases).
+gitflow_model() {
+  if [ -n "$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR/develop" "refs/remotes/*/$GITFLOW_VENDOR/develop" 2>/dev/null)" ]; then
+    echo vendor
+  else
+    echo standard
+  fi
+}
+
+# _gitflow_vendor_local → rc 0 iff <vendor>/develop exists as a LOCAL branch.
+# Only then are upstream's main/develop released from protection: a marker seen
+# only on a remote (a fork added as a second remote, a fresh clone) keeps both
+# base sets protected (fail closed). Mirrored by the hooks.
+_gitflow_vendor_local() {
+  git rev-parse --verify -q "refs/heads/$GITFLOW_VENDOR/develop" >/dev/null 2>&1
+}
+
+# _gitflow_vendor_prod → stdout <vendor>/master or <vendor>/main: the prod base
+# is named like upstream's default branch. Found as a local branch or a
+# remote-tracking copy. rc 3 when neither or both exist (named on stderr).
+_gitflow_vendor_prod() {
+  local n found=""
+  for n in master main; do
+    if git rev-parse --verify -q "refs/heads/$GITFLOW_VENDOR/$n" >/dev/null \
+       || [ -n "$(git for-each-ref --count=1 --format=x "refs/remotes/*/$GITFLOW_VENDOR/$n" 2>/dev/null)" ]; then
+      [ -z "$found" ] || { echo "gitflow: both $GITFLOW_VENDOR/master and $GITFLOW_VENDOR/main exist — keep the one named like upstream's default branch" >&2; return 3; }
+      found="$GITFLOW_VENDOR/$n"
+    fi
+  done
+  [ -n "$found" ] || { echo "gitflow: vendor fork without $GITFLOW_VENDOR/master or $GITFLOW_VENDOR/main" >&2; return 3; }
+  echo "$found"
+}
+
+# _gitflow_main / _gitflow_develop → the prod / integration base of the repo's model.
+_gitflow_main() {
+  if [ "$(gitflow_model)" = vendor ]; then _gitflow_vendor_prod; else echo "$GITFLOW_MAIN"; fi
+}
+_gitflow_develop() {
+  if [ "$(gitflow_model)" = vendor ]; then echo "$GITFLOW_VENDOR/develop"; else echo "$GITFLOW_DEVELOP"; fi
+}
+
 # echo the gitflow type of a branch: feature|bugfix|release|hotfix|chore|main|develop|other
+# (vendor fork: feature|bugfix|backport|release|chore|main|develop|upstream|other)
 gitflow_branch_type() {
-  local br="${1:-$(git symbolic-ref --short -q HEAD 2>/dev/null)}"
+  local br="${1:-$(git symbolic-ref --short -q HEAD 2>/dev/null)}" v="$GITFLOW_VENDOR"
+  if [ "$(gitflow_model)" = vendor ]; then
+    case "$br" in
+      "$v/master"|"$v/main") echo main ;;
+      "$v/develop")          echo develop ;;
+      "$v/upstream")         echo upstream ;;
+      "$v/feature/"*)        echo feature ;;
+      "$v/bugfix/"*)         echo bugfix ;;
+      "$v/backport/"*)       echo backport ;;
+      "$v/release/"*)        echo release ;;
+      "$v/chore/"*)          echo chore ;;
+      *)                     echo other ;;
+    esac
+    return 0
+  fi
   case "$br" in
     "$GITFLOW_MAIN")    echo main ;;
     "$GITFLOW_DEVELOP") echo develop ;;
@@ -48,14 +113,31 @@ gitflow_branch_type() {
 
 # THE shared predicate — rc 0 iff (given or current) branch is a protected base.
 # Consumed by: start/finish (here), the assistance skills (aiguillage), and the
-# pre-commit hook (mirrored, coherence-tested — see gitflow-test.sh T10).
+# pre-commit hook (mirrored, coherence-tested — see gitflow-test.sh T10, T31).
+# Vendor fork: <vendor>/master|main|develop|upstream always; main/develop only
+# while the vendor marker is not a local branch (remote-only → both sets).
 gitflow_protected_base() {
-  local br="${1:-$(git symbolic-ref --short -q HEAD 2>/dev/null)}"
+  local br="${1:-$(git symbolic-ref --short -q HEAD 2>/dev/null)}" v="$GITFLOW_VENDOR"
+  if [ "$(gitflow_model)" = vendor ]; then
+    case "$br" in "$v/master"|"$v/main"|"$v/develop"|"$v/upstream") return 0 ;; esac
+    _gitflow_vendor_local && return 1
+  fi
   [ "$br" = "$GITFLOW_MAIN" ] || [ "$br" = "$GITFLOW_DEVELOP" ]
 }
 
-# echo the base a given type must fork from.
+# echo the base a given type must fork from. Vendor fork: patch branches and
+# the bump release fork from <vendor>/upstream (never develop), a chore from
+# <vendor>/develop; no hotfix (urgent fix = bugfix branch, then deliver).
 gitflow_base_for() {
+  if [ "$(gitflow_model)" = vendor ]; then
+    case "$1" in
+      feature|bugfix|backport|release) echo "$GITFLOW_VENDOR/upstream" ;;
+      chore) echo "$GITFLOW_VENDOR/develop" ;;
+      hotfix) echo "gitflow: no hotfix in a vendor fork — urgent fix = bugfix branch, then deliver (lib/gitflow-vendor.md)" >&2; return 2 ;;
+      *) echo "gitflow: unknown type '$1'" >&2; return 2 ;;
+    esac
+    return 0
+  fi
   case "$1" in
     feature|bugfix|release|chore) echo "$GITFLOW_DEVELOP" ;;
     hotfix)                 echo "$GITFLOW_MAIN" ;;
@@ -636,6 +718,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   cmd="${1:-}"; shift 2>/dev/null || true
   case "$cmd" in
     type)           gitflow_branch_type "$@" ;;
+    model)          gitflow_model ;;
     protected-base) gitflow_protected_base "$@" ;;
     base-for)       gitflow_base_for "$@" ;;
     release-open)   gitflow_release_open ;;
@@ -654,6 +737,6 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     global-hooks)   gitflow_global_hooks "$@" ;;
     emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|protected-base|base-for|release-open|start|finish|delete <br>|merged <br>|push-mode|init|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start|finish|delete <br>|merged <br>|push-mode|init|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
   esac
 fi

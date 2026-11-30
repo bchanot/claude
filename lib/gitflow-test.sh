@@ -22,6 +22,16 @@ newrepo() { local d="$WORK/$1"; rm -rf "$d"; mkdir -p "$d"; cd "$d" || exit 1; g
             git config user.email t@t && git config user.name t && \
             git config core.hooksPath /dev/null || exit 1; }   # hooks off during setup
 hookon() { git config --unset core.hooksPath 2>/dev/null || true; }  # use repo default .githooks
+# vendorrepo <name> [prod] → upstream history on <prod> (default master) plus the
+# three vendor bases at HEAD and one extra commit on alphalink/develop, so a
+# branch forked from alphalink/upstream is NOT a descendant of develop. Hooks off.
+vendorrepo() { local p="${2:-master}"; newrepo "$1"; git symbolic-ref HEAD "refs/heads/$p"; \
+               echo up > up.txt; git add up.txt; git commit -q -m "upstream 1"; \
+               git branch "alphalink/$p"; git branch alphalink/develop; git branch alphalink/upstream; \
+               git checkout -q alphalink/develop; echo d > dev.txt; git add dev.txt; git commit -q -m "dev 1"; \
+               git checkout -q "$p"; }
+# Run emitted hooks through dash when present (the Debian builders' /bin/sh).
+HOOKSH="$(command -v dash || echo sh)"
 
 echo "T1 — pure predicates"
 chk "type feature"        '[ "$(gitflow_branch_type feature/x)" = feature ]'
@@ -606,6 +616,46 @@ nogit_out="$(bash "$HERE/gitflow.sh" start chore x 2>&1)"; nogit_rc=$?
 chk "T25a rc non-zero"       "[ $nogit_rc -ne 0 ]"
 chk "T25b names the missing base" 'printf "%s" "$nogit_out" | grep -q "base .develop. missing"'
 
+
+echo "T26 — vendor model detection (ref alphalink/develop, local or remote-tracking)"
+newrepo vstd; echo a>a; git add a; git commit -q -m a; git branch develop
+chk "T26a standard repo (develop, no alphalink/develop) → standard" '[ "$(gitflow_model)" = standard ]'
+vendorrepo vdet
+chk "T26b local alphalink/develop → vendor" '[ "$(gitflow_model)" = vendor ] && _gitflow_vendor_local'
+newrepo vremote; echo a>a; git add a; git commit -q -m a
+git update-ref refs/remotes/origin/alphalink/develop HEAD
+git update-ref refs/remotes/origin/alphalink/master HEAD
+chk "T26c remote-tracking alphalink/develop only → vendor, no local marker" '[ "$(gitflow_model)" = vendor ] && ! _gitflow_vendor_local'
+newrepo vpersonal; echo a>a; git add a; git commit -q -m a; git branch develop; git branch alphalink/feature/x
+chk "T26d personal fork of a standard repo (no alphalink/develop) → standard" '[ "$(gitflow_model)" = standard ]'
+cd "$WORK/vdet" || exit 1
+chk "T26e CLI model verb" '[ "$(bash "$HERE/gitflow.sh" model)" = vendor ]'
+
+echo "T27 — vendor predicates"
+cd "$WORK/vdet" || exit 1
+chk "T27a type alphalink/feature"           '[ "$(gitflow_branch_type alphalink/feature/x)" = feature ]'
+chk "T27b type alphalink/backport"          '[ "$(gitflow_branch_type alphalink/backport/x)" = backport ]'
+chk "T27c type alphalink/master = main"     '[ "$(gitflow_branch_type alphalink/master)" = main ]'
+chk "T27d type alphalink/upstream"          '[ "$(gitflow_branch_type alphalink/upstream)" = upstream ]'
+chk "T27e plain feature/x in a vendor fork = other" '[ "$(gitflow_branch_type feature/x)" = other ]'
+chk "T27f protected: alphalink/master main develop upstream" \
+    'gitflow_protected_base alphalink/master && gitflow_protected_base alphalink/main && gitflow_protected_base alphalink/develop && gitflow_protected_base alphalink/upstream'
+chk "T27g local marker: develop main master and a patch branch are open" \
+    '! gitflow_protected_base develop && ! gitflow_protected_base main && ! gitflow_protected_base master && ! gitflow_protected_base alphalink/feature/x'
+chk "T27h base feature bugfix backport release = alphalink/upstream" \
+    '[ "$(gitflow_base_for feature) $(gitflow_base_for bugfix) $(gitflow_base_for backport) $(gitflow_base_for release)" = "alphalink/upstream alphalink/upstream alphalink/upstream alphalink/upstream" ]'
+chk "T27i base chore = alphalink/develop"   '[ "$(gitflow_base_for chore)" = alphalink/develop ]'
+chk "T27j hotfix refused in a vendor fork"  '! gitflow_base_for hotfix >/dev/null 2>&1'
+chk "T27k prod resolves to alphalink/master" '[ "$(_gitflow_vendor_prod)" = alphalink/master ]'
+chk "T27l resolvers" '[ "$(_gitflow_main) $(_gitflow_develop)" = "alphalink/master alphalink/develop" ]'
+git branch alphalink/main
+chk "T27m both alphalink/master and alphalink/main → rc 3" '! _gitflow_vendor_prod >/dev/null 2>&1'
+git branch -D alphalink/main >/dev/null 2>&1
+cd "$WORK/vremote" || exit 1
+chk "T27n prod found on a remote-tracking copy" '[ "$(_gitflow_vendor_prod)" = alphalink/master ]'
+chk "T27p remote-only marker: develop and main stay protected" 'gitflow_protected_base develop && gitflow_protected_base main && gitflow_protected_base alphalink/develop'
+cd "$WORK/vstd" || exit 1
+chk "T27o standard resolvers unchanged" '[ "$(_gitflow_main) $(_gitflow_develop)" = "main develop" ]'
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]
