@@ -29,6 +29,11 @@ If a flow should stay fully silent on a trivial run, that is the FLOW's gate
 policy (e.g. hotfix skipping the journal line), not this snippet's concern —
 tune it there.
 
+Vendor fork (`bash ~/.claude/lib/gitflow.sh model` prints `vendor`,
+lib/gitflow-vendor.md): commit NOTHING. The registries stay local and
+untracked (the pre-commit refuses `.claude/` there). Report
+`memory kept local (vendor fork)` instead of a commit hash.
+
 ## WRITE (before the commit)
 
 Registry entries and journal lines are written only by `lib/memory.sh`,

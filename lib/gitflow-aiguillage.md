@@ -47,3 +47,15 @@ at finish — that is the gitflow definition of a hotfix. Invoked from `develop`
 `/hotfix` therefore starts a `bugfix/*` (off develop): a `hotfix/*` there would
 miss develop's code and later merge to prod. The small-fix routing is unchanged;
 only the branch type follows the base.
+
+## Vendor fork (`gitflow.sh model` prints `vendor`, lib/gitflow-vendor.md)
+
+Replace the check by `bash "$HOME/.claude/lib/gitflow.sh" type`: WORKING only
+when it prints `feature`, `bugfix`, `backport`, `chore` or `release`; any
+other answer (upstream's `master`/`main`/`develop`, a base, `other`) → `start`.
+The lib maps the names: `start feature|bugfix|backport <name>` creates
+`alphalink/<type>/<name>` off `upstream/latest`, `start chore <name>`
+`alphalink/chore/<name>` off `alphalink/latest`. `/hotfix` starts a `bugfix`
+(no hotfix in a vendor fork). `/capitalize` `/close` `/prune-memory`
+`/reconcile` make NO commit in a vendor fork (Claude's files stay local): they
+skip the aiguillage and the finish. `/doc` and `/refactor` start a chore as usual.

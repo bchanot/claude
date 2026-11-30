@@ -29,6 +29,41 @@ fi
 #   git config gitflow.protect false
 [ "$(git config --bool --default true gitflow.protect)" = false ] && exit 0
 
+# Vendor fork (lib/gitflow-vendor.md): the ref alphalink/latest exists. In any vendor
+# fork Claude's files (.claude/, docs/superpowers/) are refused on every branch:
+# they would be exported as patches. The vendor bases take NO allowlist. Only a
+# LOCAL marker releases upstream's main/develop; a remote-only marker or a
+# detection failure keeps both base sets protected.
+# The marker is the EXACT ref: for-each-ref also lists refs below the name
+# (alphalink/latest/x), so the output is filtered whole-line.
+if ml=$(git for-each-ref --format='%(refname)' "refs/heads/alphalink/latest" 2>/dev/null); then
+  if printf '%s\n' "$ml" | grep -qx "refs/heads/alphalink/latest"; then ml=x; else ml=; fi
+else ml=error; fi
+if mr=$(git for-each-ref --format='%(refname)' "refs/remotes/*/alphalink/latest" 2>/dev/null); then
+  if printf '%s\n' "$mr" | LC_ALL=C grep -qE "^refs/remotes/.+/alphalink/latest$"; then mr=x; else mr=; fi
+else mr=error; fi
+case "$ml$mr" in
+  *x*|*error*)
+    # pathspec test: no path quoting, case-insensitive (.Claude on a case-folding checkout)
+    git diff --cached --quiet --no-renames -- ':(icase).claude' ':(icase)docs/superpowers'
+    case $? in
+      0) ;;
+      1) echo "gitflow pre-commit: BLOCKED — .claude/ or docs/superpowers/ staged in a vendor fork (Claude's files stay local here)." >&2
+         exit 1 ;;
+      *) echo "gitflow pre-commit: cannot list staged paths: BLOCKED" >&2; exit 1 ;;
+    esac ;;
+esac
+case "$br" in
+  alphalink/latest|upstream/latest)
+    case "$ml$mr" in
+      *x*|*error*)
+        echo "gitflow pre-commit: BLOCKED — direct commit on '$br' (vendor fork base)." >&2
+        echo "  Commit on a patch branch (gitflow.sh start feature|bugfix|backport <name>) or a chore, then finish (lib/gitflow-vendor.md)." >&2
+        exit 1 ;;
+    esac ;;
+esac
+[ "$ml" = x ] && exit 0                                     # vendor fork: every other branch is a working branch
+
 case "$br" in
   main|develop) ;;                        # protected — keep checking
   *) exit 0 ;;                                              # working branch — allow

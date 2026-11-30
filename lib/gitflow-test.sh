@@ -22,6 +22,24 @@ newrepo() { local d="$WORK/$1"; rm -rf "$d"; mkdir -p "$d"; cd "$d" || exit 1; g
             git config user.email t@t && git config user.name t && \
             git config core.hooksPath /dev/null || exit 1; }   # hooks off during setup
 hookon() { git config --unset core.hooksPath 2>/dev/null || true; }  # use repo default .githooks
+# vendorrepo <name> → upstream history on master plus the two vendor bases at
+# HEAD (upstream/latest, alphalink/latest) and one extra commit on
+# alphalink/latest, so a branch forked from upstream/latest is NOT a
+# descendant of alphalink/latest. Hooks off.
+vendorrepo() { newrepo "$1"; git symbolic-ref HEAD refs/heads/master; \
+               echo up > up.txt; git add up.txt; git commit -q -m "upstream 1"; \
+               git branch upstream/latest; git branch alphalink/latest; \
+               git checkout -q alphalink/latest; echo d > dev.txt; git add dev.txt; git commit -q -m "dev 1"; \
+               git checkout -q master; }
+# Run emitted hooks through dash when present (the Debian builders' /bin/sh).
+HOOKSH="$(command -v dash || echo sh)"
+# packs_clean <cmd> <branch>... → run `git <cmd>` (pack-refs --all or gc -q): it
+# must succeed, print no BLOCKED, and leave no loose copy of the named branches
+# (a vetoed prune still exits 0 and keeps the loose file — the real symptom).
+packs_clean() { local cmd="$1" out b gd; shift; gd="$(git rev-parse --git-dir)"
+                if [ "$cmd" = gc ]; then out="$(git gc -q 2>&1)" || return 1; else out="$(git pack-refs --all 2>&1)" || return 1; fi
+                if printf '%s' "$out" | grep -q BLOCKED; then return 1; fi
+                for b in "$@"; do [ ! -e "$gd/refs/heads/$b" ] || return 1; done; }
 
 echo "T1 — pure predicates"
 chk "type feature"        '[ "$(gitflow_branch_type feature/x)" = feature ]'
@@ -431,22 +449,22 @@ else
   ok "T18q5 skipped (no shellcheck)"
 fi
 
-echo "T19 — installed hooks == emitted hooks in the config repo (LRN-114 drift gate)"
-if [ -d "$HERE/../.githooks" ]; then
-  chk "T19a pre-commit installed == emitted"  'diff -q <(_gitflow_emit_pre_commit) "$HERE/../.githooks/pre-commit" >/dev/null'
-  chk "T19b post-commit installed == emitted" 'diff -q <(_gitflow_emit_push_hook post-commit) "$HERE/../.githooks/post-commit" >/dev/null'
-  chk "T19c post-merge installed == emitted"  'diff -q <(_gitflow_emit_push_hook post-merge) "$HERE/../.githooks/post-merge" >/dev/null'
-  chk "T19e reference-transaction installed == emitted" 'diff -q <(_gitflow_emit_reference_transaction) "$HERE/../.githooks/reference-transaction" >/dev/null'
-else
-  ok "T19 skipped (no .githooks next to the lib)"
-fi
-if [ -d "$HERE/../githooks" ]; then
-  for h in "${GITFLOW_HOOKS[@]}"; do
-    chk "T19d global githooks/$h == emitted" "diff -q <(_gitflow_emit_hook $h) \"$HERE/../githooks/$h\" >/dev/null"
-  done
-else
-  ok "T19d skipped (no githooks/ next to the lib — run make link)"
-fi
+echo "T19 — installed hooks == emitted hooks in the config repo (LRN-114 drift gate), executable, POSIX-clean"
+for dir in .githooks githooks; do
+  if [ -d "$HERE/../$dir" ]; then
+    for h in "${GITFLOW_HOOKS[@]}"; do
+      chk "T19 $dir/$h installed == emitted, executable" "diff -q <(_gitflow_emit_hook $h) \"$HERE/../$dir/$h\" >/dev/null && [ -x \"$HERE/../$dir/$h\" ]"
+    done
+  else
+    ok "T19 skipped (no $dir next to the lib)"
+  fi
+done
+for h in "${GITFLOW_HOOKS[@]}"; do
+  _gitflow_emit_hook "$h" > "$WORK/emit-$h"
+  chk "T19s emitted $h passes sh -n" "sh -n \"$WORK/emit-$h\""
+  if command -v dash >/dev/null 2>&1; then chk "T19s emitted $h passes dash -n" "dash -n \"$WORK/emit-$h\""; fi
+  if command -v shellcheck >/dev/null 2>&1; then chk "T19s emitted $h is shellcheck -s sh clean" "shellcheck -s sh \"$WORK/emit-$h\""; fi
+done
 
 echo "T20 — reconcile-hooks: a stale .githooks/ is refreshed, a current one is left alone"
 newrepo rec; echo a>a; hookon; gitflow_init >/dev/null 2>&1
@@ -551,8 +569,8 @@ git config gitflow.protect false; git checkout -q main
 chk "T23j gitflow.protect=false → develop deletable (foreign-clone opt-out)" \
     'git branch -D develop >/dev/null 2>&1 && ! git rev-parse --verify -q refs/heads/develop >/dev/null'
 git config --unset gitflow.protect
-chk "T23k CLI: hooks verb lists the four hooks" \
-    '[ "$(bash "$HERE/gitflow.sh" hooks | tr "\n" " ")" = "pre-commit post-commit post-merge reference-transaction " ]'
+chk "T23k CLI: hooks verb lists the five hooks" \
+    '[ "$(bash "$HERE/gitflow.sh" hooks | tr "\n" " ")" = "pre-commit post-commit post-merge reference-transaction commit-msg " ]'
 
 echo "T24 — remote copy removed after a verified merge (best effort; never a base, never an unmerged tip)"
 newrepo rdel; echo a>a; hookon; gitflow_init >/dev/null 2>&1
@@ -606,6 +624,375 @@ nogit_out="$(bash "$HERE/gitflow.sh" start chore x 2>&1)"; nogit_rc=$?
 chk "T25a rc non-zero"       "[ $nogit_rc -ne 0 ]"
 chk "T25b names the missing base" 'printf "%s" "$nogit_out" | grep -q "base .develop. missing"'
 
+
+echo "T26 — vendor model detection (ref alphalink/latest, local or remote-tracking)"
+newrepo vstd; echo a>a; git add a; git commit -q -m a; git branch develop
+chk "T26a standard repo (develop, no alphalink/latest) → standard" '[ "$(gitflow_model)" = standard ]'
+vendorrepo vdet
+chk "T26b local alphalink/latest → vendor" '[ "$(gitflow_model)" = vendor ] && _gitflow_vendor_local'
+newrepo vremote; echo a>a; git add a; git commit -q -m a
+git update-ref refs/remotes/origin/alphalink/latest HEAD
+chk "T26c remote-tracking alphalink/latest only → vendor, no local marker" '[ "$(gitflow_model)" = vendor ] && ! _gitflow_vendor_local'
+newrepo vpersonal; echo a>a; git add a; git commit -q -m a; git branch develop; git branch alphalink/feature/x; git branch upstream/latest
+chk "T26d personal fork of a standard repo (no alphalink/latest) → standard" '[ "$(gitflow_model)" = standard ]'
+cd "$WORK/vdet" || exit 1
+chk "T26e CLI model verb" '[ "$(bash "$HERE/gitflow.sh" model)" = vendor ]'
+
+echo "T27 — vendor predicates"
+cd "$WORK/vdet" || exit 1
+chk "T27a type alphalink/feature"           '[ "$(gitflow_branch_type alphalink/feature/x)" = feature ]'
+chk "T27b type alphalink/backport"          '[ "$(gitflow_branch_type alphalink/backport/x)" = backport ]'
+chk "T27c type alphalink/latest = develop"  '[ "$(gitflow_branch_type alphalink/latest)" = develop ]'
+chk "T27d type upstream/latest"             '[ "$(gitflow_branch_type upstream/latest)" = upstream ]'
+chk "T27e plain feature/x in a vendor fork = other" '[ "$(gitflow_branch_type feature/x)" = other ]'
+chk "T27f protected: alphalink/latest and upstream/latest" \
+    'gitflow_protected_base alphalink/latest && gitflow_protected_base upstream/latest'
+chk "T27g local marker: develop, main, master and a patch branch are open" \
+    '! gitflow_protected_base develop && ! gitflow_protected_base main && ! gitflow_protected_base master && ! gitflow_protected_base alphalink/feature/x'
+chk "T27h base feature bugfix backport release = upstream/latest" \
+    '[ "$(gitflow_base_for feature) $(gitflow_base_for bugfix) $(gitflow_base_for backport) $(gitflow_base_for release)" = "upstream/latest upstream/latest upstream/latest upstream/latest" ]'
+chk "T27i base chore = alphalink/latest"    '[ "$(gitflow_base_for chore)" = alphalink/latest ]'
+chk "T27j hotfix refused in a vendor fork"  '! gitflow_base_for hotfix >/dev/null 2>&1'
+chk "T27k no prod or pre-DEP-14 vendor name is a base" \
+    'pn=0; for n in master main develop upstream; do gitflow_protected_base "alphalink/$n" && pn=1; done; [ $pn -eq 0 ]'
+chk "T27l resolvers: one vendor base" '[ "$(_gitflow_main) $(_gitflow_develop)" = "alphalink/latest alphalink/latest" ]'
+cd "$WORK/vremote" || exit 1
+chk "T27m remote-only marker: develop and main stay protected, vendor bases too" \
+    'gitflow_protected_base develop && gitflow_protected_base main && gitflow_protected_base alphalink/latest && gitflow_protected_base upstream/latest'
+cd "$WORK/vstd" || exit 1
+chk "T27n standard resolvers unchanged" '[ "$(_gitflow_main) $(_gitflow_develop)" = "main develop" ]'
+
+echo "T28 — vendor start / finish / delete"
+vendorrepo vflow; git branch develop    # a legacy plain develop that must never be touched
+legacy_dev="$(git rev-parse develop)"
+gitflow_start feature px >/dev/null 2>&1
+chk "T28a start → alphalink/feature/px"              '[ "$(git symbolic-ref --short HEAD)" = alphalink/feature/px ]'
+chk "T28b … forked from upstream/latest, not alphalink/latest" 'git merge-base --is-ancestor upstream/latest HEAD && ! git merge-base --is-ancestor alphalink/latest HEAD'
+echo p>p.txt; git add p.txt; git commit -q -m "patch p"
+base_before="$(git rev-parse upstream/latest)"
+gitflow_finish >/dev/null 2>&1
+chk "T28c finish merged into alphalink/latest"       'grep -q "Merge alphalink/feature/px into alphalink/latest" < <(git log alphalink/latest --oneline)'
+chk "T28d patch branch kept, HEAD back on it"        'git rev-parse --verify -q refs/heads/alphalink/feature/px >/dev/null && [ "$(git symbolic-ref --short HEAD)" = alphalink/feature/px ]'
+chk "T28e upstream/latest untouched"                 "[ \"\$(git rev-parse upstream/latest)\" = \"$base_before\" ]"
+chk "T28f legacy plain develop never touched"        "[ \"\$(git rev-parse develop)\" = \"$legacy_dev\" ]"
+# upstream bump in progress: new upstream base, a release on it, a patch on it
+git checkout -q master; echo up2 >> up.txt; git commit -q -am "upstream 2"
+git update-ref refs/heads/upstream/latest HEAD
+git branch alphalink/release/2.0 upstream/latest
+git checkout -q -b alphalink/feature/py upstream/latest; echo q>q.txt; git add q.txt; git commit -q -m "patch q"
+dev_before="$(git rev-parse alphalink/latest)"
+gitflow_finish >/dev/null 2>&1
+chk "T28g bump: merged into the release on the new base" 'grep -q "Merge alphalink/feature/py into alphalink/release/2.0" < <(git log alphalink/release/2.0 --oneline)'
+chk "T28h bump: alphalink/latest (old base) untouched" "[ \"\$(git rev-parse alphalink/latest)\" = \"$dev_before\" ]"
+git checkout -q -b alphalink/feature/old alphalink/latest; echo o>o.txt; git add o.txt; git commit -q -m old
+old_rc=0; gitflow_finish >/dev/null 2>&1 || old_rc=$?
+chk "T28i branch not on upstream/latest → rc 2"      "[ $old_rc -eq 2 ]"
+git checkout -q alphalink/feature/py
+chk "T28j assertion: short form 'feature py' accepted" 'gitflow_finish feature py >/dev/null 2>&1'
+chk "T28k assertion: wrong name refused"             '! gitflow_finish feature nope >/dev/null 2>&1'
+gitflow_start chore c1 >/dev/null 2>&1
+chk "T28l chore → alphalink/chore/c1 off alphalink/latest" '[ "$(git symbolic-ref --short HEAD)" = alphalink/chore/c1 ] && git merge-base --is-ancestor alphalink/latest HEAD'
+echo c>c.txt; git add c.txt; git commit -q -m chore
+gitflow_finish >/dev/null 2>&1
+chk "T28m chore merged into alphalink/latest and deleted" 'grep -q "Merge alphalink/chore/c1 into alphalink/latest" < <(git log alphalink/latest --oneline) && ! git rev-parse --verify -q refs/heads/alphalink/chore/c1 >/dev/null'
+git checkout -q alphalink/release/2.0
+rel_rc=0; gitflow_finish >/dev/null 2>&1 || rel_rc=$?
+chk "T28n release finish refused (rc 2)"             "[ $rel_rc -eq 2 ]"
+git checkout -q alphalink/latest
+d_rc=0; gitflow_delete alphalink/feature/px >/dev/null 2>&1 || d_rc=$?
+chk "T28o delete a patch branch → rc 7, kept"        "[ $d_rc -eq 7 ] && git rev-parse --verify -q refs/heads/alphalink/feature/px >/dev/null"
+b_rc=0; gitflow_delete alphalink/latest >/dev/null 2>&1 || b_rc=$?
+chk "T28p delete alphalink/latest → rc 6"            "[ $b_rc -eq 6 ]"
+u_rc=0; gitflow_delete upstream/latest >/dev/null 2>&1 || u_rc=$?
+chk "T28w delete upstream/latest → rc 6"             "[ $u_rc -eq 6 ]"
+chk "T28s start hotfix refused"                      '! gitflow_start hotfix h >/dev/null 2>&1'
+chk "T28t start with an unsafe name refused"         '! gitflow_start feature "bad name" >/dev/null 2>&1 && ! git rev-parse --verify -q "refs/heads/alphalink/feature/bad name" >/dev/null 2>&1'
+chk "T28v start with a git-invalid name refused, HEAD unmoved" 'h0=$(git symbolic-ref HEAD); ! gitflow_start feature "a..b" >/dev/null 2>&1 && [ "$(git symbolic-ref HEAD)" = "$h0" ]'
+chk "T28u CLI type verb knows backport in a vendor fork" 'bash "$HERE/gitflow.sh" type alphalink/backport/x | grep -qx backport'
+cd "$WORK/vremote" || exit 1
+# shellcheck disable=SC2034  # read by the deferred chk evals
+rs_out="$(gitflow_start chore x 2>&1)"; rs_rc=$?
+chk "T28q fresh clone: missing local base → rc 3, prints git switch -c … --track origin/…" "[ $rs_rc -eq 3 ] && printf '%s' \"\$rs_out\" | grep -qF 'git switch -c alphalink/latest --track origin/alphalink/latest'"
+vendorrepo vdwim
+git branch -D upstream/latest >/dev/null 2>&1
+git update-ref refs/remotes/upstream/latest HEAD   # a remote NAMED upstream: DWIM would resolve upstream/latest to it
+dw_rc=0; gitflow_start feature z >/dev/null 2>&1 || dw_rc=$?
+chk "T28r remote named upstream: missing local upstream/latest → rc 3, nothing created" "[ $dw_rc -eq 3 ] && ! git rev-parse --verify -q refs/heads/alphalink/feature/z >/dev/null"
+
+echo "T29 — init: standard init refused in a vendor fork, init --vendor creates the two bases"
+newrepo vinit; git symbolic-ref HEAD refs/heads/master; echo u>u; git add u; git commit -q -m up
+git remote add origin https://example.invalid/upstream/project.git
+# shellcheck disable=SC2034
+iv_out="$(gitflow_init --vendor 2>&1)"
+chk "T29a both bases at HEAD" \
+    'h=$(git rev-parse HEAD); [ "$(git rev-parse alphalink/latest)" = "$h" ] && [ "$(git rev-parse upstream/latest)" = "$h" ]'
+chk "T29b no file, no commit, master kept"  '[ -z "$(git status --porcelain)" ] && [ "$(git rev-list --count HEAD)" = 1 ] && [ ! -e .gitignore ] && [ ! -d .githooks ] && git rev-parse --verify -q refs/heads/master >/dev/null'
+chk "T29h next steps name origin's URL"     'printf "%s" "$iv_out" | grep -q "origin = https://example.invalid/upstream/project.git"'
+chk "T29i next steps recommend the upstreamvcs remote name" 'printf "%s" "$iv_out" | grep -q upstreamvcs'
+chk "T29c second run refused"               '! gitflow_init --vendor >/dev/null 2>&1'
+std_rc=0; gitflow_init >/dev/null 2>&1 || std_rc=$?
+chk "T29d standard init refused (rc 2), master not renamed, no develop" "[ $std_rc -eq 2 ] && git rev-parse --verify -q refs/heads/master >/dev/null && ! git rev-parse --verify -q refs/heads/main >/dev/null && ! git rev-parse --verify -q refs/heads/develop >/dev/null"
+newrepo vinitany; git symbolic-ref HEAD refs/heads/trunk; echo u>u; git add u; git commit -q -m up
+bash "$HERE/gitflow.sh" init --vendor >/dev/null 2>&1
+chk "T29e any current branch name works (CLI)" 'git rev-parse --verify -q refs/heads/alphalink/latest >/dev/null && git rev-parse --verify -q refs/heads/upstream/latest >/dev/null'
+newrepo vinitdet; echo u>u; git add u; git commit -q -m up; git checkout -q --detach
+gitflow_init --vendor >/dev/null 2>&1
+chk "T29f detached HEAD works: only a commit is required" 'git rev-parse --verify -q refs/heads/alphalink/latest >/dev/null && git rev-parse --verify -q refs/heads/upstream/latest >/dev/null'
+newrepo vinitarg; git symbolic-ref HEAD refs/heads/master; echo u>u; git add u; git commit -q -m up
+chk "T29g extra argument refused, nothing created" '! gitflow_init --vendor extra >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads/alphalink refs/heads/upstream)" ]'
+newrepo vinitup; git symbolic-ref HEAD refs/heads/master; echo u>u; git add u; git commit -q -m up; git branch upstream/latest
+chk "T29j an existing upstream/latest refuses, alphalink/latest not created" '! gitflow_init --vendor >/dev/null 2>&1 && ! git rev-parse -q --verify refs/heads/alphalink/latest >/dev/null'
+newrepo vinitmk; git symbolic-ref HEAD refs/heads/master; echo u>u; git add u; git commit -q -m up
+git update-ref refs/remotes/origin/alphalink/latest HEAD
+chk "T29k a remote-only marker refuses, nothing created" '! gitflow_init --vendor >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads/alphalink refs/heads/upstream)" ]'
+newrepo vinitempty
+chk "T29l no commit yet → refused, nothing created" '! gitflow_init --vendor >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads)" ]'
+newrepo vinitcred; git symbolic-ref HEAD refs/heads/master; echo u>u; git add u; git commit -q -m up
+git remote add origin https://u:s3cr3t@example.invalid/r.git
+# shellcheck disable=SC2034  # read by the deferred chk evals
+cred_out="$(gitflow_init --vendor 2>&1)"
+chk "T29m origin's URL printed without userinfo (no password in the output)" '! printf "%s" "$cred_out" | grep -q s3cr3t && printf "%s" "$cred_out" | grep -qF "https://example.invalid/r.git"'
+
+echo "T30 — vendor deliver: annotated tag on alphalink/latest, no merge, no patch tags, tag pushed by deliver (auto mode)"
+vendorrepo vdel
+bare="$WORK/vdel.git"; git init -q --bare "$bare"; git remote add origin "$bare"
+git push -q origin alphalink/latest upstream/latest 2>/dev/null
+gitflow_start feature a >/dev/null 2>&1; echo a > fa; git add fa; git commit -q -m fa; gitflow_finish >/dev/null 2>&1
+latest_before="$(git rev-parse alphalink/latest)"
+# shellcheck disable=SC2034  # read by the deferred chk evals
+del_out="$(gitflow_deliver 1.15.0-alphalink2~rc1 2>"$WORK/del.err")"
+chk "T30a annotated tag, ~ mangled to _"         '[ "$(git cat-file -t refs/tags/alphalink/1.15.0-alphalink2_rc1)" = tag ]'
+chk "T30b tag on the tip of alphalink/latest, no merge commit" "[ \"\$(git rev-parse 'refs/tags/alphalink/1.15.0-alphalink2_rc1^{commit}')\" = $latest_before ] && [ \"\$(git rev-parse alphalink/latest)\" = $latest_before ]"
+chk "T30c stdout = the tag"                      '[ "$del_out" = alphalink/1.15.0-alphalink2_rc1 ]'
+chk "T30d tag message = the version"             '[ "$(git tag -l --format="%(contents:subject)" alphalink/1.15.0-alphalink2_rc1)" = "1.15.0-alphalink2~rc1" ]'
+chk "T30e auto-push mode: deliver pushed its own tag to origin" '[ -n "$(git ls-remote --tags origin refs/tags/alphalink/1.15.0-alphalink2_rc1)" ]'
+chk "T30f no patch tag created"                  '[ -z "$(git tag -l "alphalink/patches/*")" ]'
+dup_rc=0; gitflow_deliver 1.15.0-alphalink2~rc1 >/dev/null 2>&1 || dup_rc=$?
+chk "T30g same version again → rc 2"             "[ $dup_rc -eq 2 ]"
+# shellcheck disable=SC2034
+nn_err="$(gitflow_deliver 1.15.0-alphalink3 2>&1 >/dev/null)"; nn_rc=$?
+chk "T30h HEAD already carries a delivery tag → rc 2, 'nothing new', no tag" "[ $nn_rc -eq 2 ] && ! git rev-parse -q --verify refs/tags/alphalink/1.15.0-alphalink3 >/dev/null && printf '%s' \"\$nn_err\" | grep -q 'nothing new'"
+gitflow_start chore c9 >/dev/null 2>&1; echo z>z9; git add z9; git commit -q -m z9; gitflow_finish >/dev/null 2>&1
+git -C "$bare" tag alphalink/9.9 "$(git rev-parse alphalink/latest)"   # after the finish: a pull would fetch it otherwise
+chk "T30i tag already on origin → refused"       '! gitflow_deliver 9.9 >/dev/null 2>&1 && ! git rev-parse -q --verify refs/tags/alphalink/9.9 >/dev/null'
+other="$WORK/vdel-other"; git clone -q "$bare" "$other" 2>/dev/null
+( cd "$other" && git config core.hooksPath /dev/null && git config user.email o@o && git config user.name o \
+  && git checkout -q alphalink/latest && echo x>x && git add x && git commit -q -m "from elsewhere" && git push -q origin alphalink/latest 2>/dev/null )
+gitflow_deliver 1.15.0-alphalink4 >/dev/null 2>&1
+chk "T30j deliver syncs alphalink/latest from origin first" '[ "$(git rev-parse "refs/tags/alphalink/1.15.0-alphalink4^{commit}")" = "$(git -C "$bare" rev-parse alphalink/latest)" ]'
+git checkout -q alphalink/latest; echo l>lloc; git add lloc; git -c core.hooksPath=/dev/null commit -q -m "local only"
+( cd "$other" && git pull -q origin alphalink/latest 2>/dev/null; echo y>y && git add y && git commit -q -m "origin only" && git push -q origin alphalink/latest 2>/dev/null )
+latest_before="$(git rev-parse alphalink/latest)"
+div_rc=0; gitflow_deliver 1.15.0-alphalink5 >/dev/null 2>&1 || div_rc=$?
+chk "T30k alphalink/latest diverged from origin → rc 2, no tag, branch unmoved" "[ $div_rc -eq 2 ] && ! git rev-parse -q --verify refs/tags/alphalink/1.15.0-alphalink5 >/dev/null && [ \"\$(git rev-parse alphalink/latest)\" = $latest_before ]"
+for bad in "1.0 beta" "v1.0" "1.0^" '1.0;rm' ""; do
+  chk "T30l version '$bad' refused by the allowlist" "{ gitflow_deliver '$bad' 2>&1 >/dev/null || true; } | grep -qE 'must start with a digit|Debian version characters only'"
+done
+chk "T30m mangle 2:1.2~rc1-1" '[ "$(_gitflow_dep14_mangle "2:1.2~rc1-1")" = "2%1.2_rc1-1" ]'
+chk "T30n mangle 1...2."      '[ "$(_gitflow_dep14_mangle "1...2.")" = "1.#.#.2.#" ]'
+chk "T30o mangle 1.lock"      '[ "$(_gitflow_dep14_mangle "1.lock")" = "1.#lock" ]'
+vendorrepo vdelm; bare2="$WORK/vdelm.git"; git init -q --bare "$bare2"; git remote add origin "$bare2"
+git push -q origin alphalink/latest upstream/latest 2>/dev/null; git config gitflow.autopush false
+git checkout -q alphalink/latest; echo a>ah; git add ah; git commit -q -m "ahead of origin"
+# shellcheck disable=SC2034
+mn_err="$(gitflow_deliver 2.1 2>&1 >/dev/null)"; mn_rc=$?
+chk "T30t manual-push mode, no tracking, HEAD ahead of origin: tagged, branch push and tag push commands printed, nothing pushed" "[ $mn_rc -eq 0 ] && ! git rev-parse -q --verify 'alphalink/latest@{u}' >/dev/null 2>&1 && [ \"\$(git cat-file -t refs/tags/alphalink/2.1)\" = tag ] && printf '%s' \"\$mn_err\" | grep -qF 'git push origin alphalink/latest' && printf '%s' \"\$mn_err\" | grep -qF 'git push origin refs/tags/alphalink/2.1' && [ -z \"\$(git ls-remote --tags origin 'refs/tags/alphalink/*')\" ]"
+oth2="$WORK/vdelm-other"; git clone -q "$bare2" "$oth2" 2>/dev/null
+( cd "$oth2" && git config core.hooksPath /dev/null && git config user.email o@o && git config user.name o \
+  && git checkout -q alphalink/latest && echo x>x && git add x && git commit -q -m "from elsewhere" && git push -q origin alphalink/latest 2>/dev/null )
+# no fetch here: deliver itself fetches origin's alphalink/latest (no upstream tracking)
+lg_rc=0
+# shellcheck disable=SC2034  # read by the deferred chk evals
+lg_err="$(gitflow_deliver 2.2 2>&1 >/dev/null)" || lg_rc=$?
+chk "T30u no tracking, origin/alphalink/latest ahead → rc 2 'behind or diverged', no tag" "[ $lg_rc -eq 2 ] && ! git rev-parse -q --verify refs/tags/alphalink/2.2 >/dev/null && printf '%s' \"\$lg_err\" | grep -q 'behind or diverged'"
+cd "$WORK/vstd" || exit 1
+chk "T30p standard repo → deliver refused" '! gitflow_deliver 1.0 >/dev/null 2>&1'
+vendorrepo vdelcl; git checkout -q alphalink/latest; mkdir debian
+printf 'accel-ppp (1:2.0~rc1-1) bookworm; urgency=medium\n\n  * x\n' > debian/changelog
+git add debian/changelog; git commit -q -m changelog
+cl_rc=0
+# shellcheck disable=SC2034  # read by the deferred chk evals
+cl_err="$(gitflow_deliver 2.0 2>&1 >/dev/null)" || cl_rc=$?
+chk "T30q changelog names another version → rc 2, no tag, names debian/changelog" "[ $cl_rc -eq 2 ] && [ -z \"\$(git tag -l 'alphalink/*')\" ] && printf '%s' \"\$cl_err\" | grep -q debian/changelog"
+printf 'garbage\n' > debian/changelog; git commit -q -am "broken changelog"
+chk "T30r changelog first line without parentheses → refused, no tag" '! gitflow_deliver 2.0 >/dev/null 2>&1 && [ -z "$(git tag -l "alphalink/*")" ]'
+printf 'accel-ppp (1:2.0~rc1-1) bookworm; urgency=medium\n' > debian/changelog; git commit -q -am "changelog ok"
+# shellcheck disable=SC2034  # read by the deferred chk evals
+cl_out="$(gitflow_deliver '1:2.0~rc1-1' 2>/dev/null)"
+chk "T30s changelog matches → tag alphalink/1%2.0_rc1-1 (epoch and tilde mangled)" '[ "$cl_out" = "alphalink/1%2.0_rc1-1" ] && [ "$(git cat-file -t "refs/tags/alphalink/1%2.0_rc1-1")" = tag ]'
+
+echo "T31 — vendor pre-commit: bases blocked with no allowlist, Claude's files refused, coherent with the lib"
+vendorrepo vpc; git branch develop; git branch main; gitflow_install_hook
+for br in alphalink/latest upstream/latest alphalink/feature/x alphalink/chore/c develop main master feature/x; do
+  if gitflow_protected_base "$br"; then lib=protected; else lib=open; fi
+  git checkout -q "$br" 2>/dev/null || git checkout -q -b "$br" 2>/dev/null
+  printf 'x\n' >> up.txt; git add up.txt
+  if "$HOOKSH" .githooks/pre-commit 2>/dev/null; then hook=allow; else hook=block; fi
+  git restore --staged up.txt 2>/dev/null || true; git checkout -q -- up.txt
+  if { [ "$lib" = protected ] && [ "$hook" = block ]; } || { [ "$lib" = open ] && [ "$hook" = allow ]; }; then
+    ok "T31a coherent($br): lib=$lib hook=$hook"
+  else
+    no "T31a DRIFT($br): lib=$lib hook=$hook"
+  fi
+done
+git checkout -q alphalink/latest
+printf 'x\n' >> up.txt; git add up.txt
+# shellcheck disable=SC2034
+pc_out="$("$HOOKSH" .githooks/pre-commit 2>&1)"
+chk "T31c message names the vendor base" "printf '%s\n' \"\$pc_out\" | grep -qx \"gitflow pre-commit: BLOCKED — direct commit on 'alphalink/latest' (vendor fork base).\""
+git reset -q --hard
+git checkout -q alphalink/feature/x
+for p in .claude/memory/x.md .claude/tasks/t.md docs/superpowers/plans/p.md; do
+  mkdir -p "$(dirname "$p")"; echo m > "$p"; git add "$p"
+  chk "T31b $p on a patch branch → blocked (Claude's files never committed in a fork)" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
+  git reset -q; rm -rf .claude docs
+done
+git config gitflow.protect false
+printf 'x\n' >> up.txt; git add up.txt
+chk "T31d gitflow.protect=false still opts out in a vendor fork" '"$HOOKSH" .githooks/pre-commit 2>/dev/null'
+git config --unset gitflow.protect; git reset -q --hard
+mkdir -p .claude/memory; echo m > ".claude/memory/décision.md"; git add ".claude/memory/décision.md"
+chk "T31g a non-ASCII path under .claude/ is blocked (pathspec, no quoting)" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
+git reset -q; rm -rf .claude
+mkdir -p .Claude; echo m > .Claude/x; git add .Claude/x
+chk "T31h .Claude/ (other case) is blocked" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
+git reset -q; rm -rf .Claude
+mkdir -p src; echo c > src/a.c; git add src/a.c
+chk "T31i an ordinary file on a patch branch still commits" 'GITFLOW_NO_PUSH=1 git commit -q -m c >/dev/null 2>&1'
+newrepo vpcr; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+git update-ref refs/remotes/fork/alphalink/latest HEAD   # vendor marker on a remote only
+git checkout -q develop; echo x>>a; git add a
+chk "T31e remote-only marker: develop still protected" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
+git reset -q --hard
+chk "T31f no pre-DEP-14 vendor name in the lib source or in any emitted hook" '! grep -qE "(alphalink|[$]GITFLOW_VENDOR|[$]v|<vendor>)/(master|main|develop|upstream)" "$HERE/gitflow.sh" "$WORK"/emit-*'
+
+echo "T32 — reference-transaction: pack-refs passes, real deletions stay blocked (both models)"
+newrepo rtp; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+gitflow_start feature w >/dev/null 2>&1
+chk "T32a pack-refs --all, loose main/develop → loose copies pruned, no BLOCKED, bases kept" 'packs_clean pack-refs develop main && git rev-parse --verify -q refs/heads/develop >/dev/null && git rev-parse --verify -q refs/heads/main >/dev/null'
+git checkout -q develop; echo b >> a; git -c core.hooksPath=/dev/null commit -q -am b; git checkout -q feature/w
+chk "T32b pack-refs again (packed + newer loose develop) → pruned, no BLOCKED" 'packs_clean pack-refs develop'
+chk "T32c branch -D packed develop → blocked"    '! git branch -D develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
+oid="$(git rev-parse develop)"
+chk "T32d update-ref -d develop <its oid> (packed) → blocked" "! git update-ref -d refs/heads/develop $oid >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null"
+chk "T32e rename packed develop → blocked"       '! git branch -m develop dev2 >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
+git checkout -q develop; echo c >> a; git -c core.hooksPath=/dev/null commit -q -am c; git checkout -q feature/w   # develop loose again
+chk "T32f gc (runs pack-refs) → loose develop pruned, no BLOCKED" 'packs_clean gc develop && git rev-parse --verify -q refs/heads/develop >/dev/null'
+vendorrepo vrt; git branch develop; gitflow_install_hook
+git checkout -q -b alphalink/feature/w upstream/latest
+chk "T32g vendor: legacy develop deletable"      'git branch -D develop >/dev/null 2>&1 && ! git rev-parse --verify -q refs/heads/develop >/dev/null'
+chk "T32h vendor: alphalink/latest delete blocked" '! git branch -D alphalink/latest >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/latest >/dev/null'
+chk "T32i vendor: upstream/latest delete blocked" '! git branch -D upstream/latest >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/upstream/latest >/dev/null'
+chk "T32j vendor: update-ref -d alphalink/latest blocked" '! git update-ref -d refs/heads/alphalink/latest >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/latest >/dev/null'
+chk "T32k vendor: pack-refs prunes the loose vendor bases, no BLOCKED" 'packs_clean pack-refs alphalink/latest upstream/latest'
+chk "T32l vendor: packed alphalink/latest branch -D blocked" '! git branch -D alphalink/latest >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/latest >/dev/null'
+oid="$(git rev-parse upstream/latest)"
+chk "T32m vendor: packed upstream/latest, update-ref -d <oid> and rename blocked" "! git update-ref -d refs/heads/upstream/latest $oid >/dev/null 2>&1 && ! git branch -m upstream/latest upstream/other >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/upstream/latest >/dev/null"
+git branch tmpx
+chk "T32n vendor: a harmless ref first, a base second, one transaction → blocked, nothing deleted" "! printf 'start\\ndelete refs/heads/tmpx\\ndelete refs/heads/upstream/latest\\nprepare\\ncommit\\n' | git update-ref --stdin >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/tmpx >/dev/null && git rev-parse --verify -q refs/heads/upstream/latest >/dev/null"
+newrepo vmig; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+git branch alphalink/latest develop; git branch upstream/latest main
+git checkout -q alphalink/latest
+chk "T32o migration: once alphalink/latest exists locally, old develop and main delete" 'git branch -D develop >/dev/null 2>&1 && git branch -D main >/dev/null 2>&1'
+newrepo stdal; echo a>a; hookon; gitflow_init >/dev/null 2>&1; git branch upstream/latest
+chk "T32p standard repo: upstream/latest is not a base, deletable" 'git branch -D upstream/latest >/dev/null 2>&1'
+newrepo rtr; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+git update-ref refs/remotes/fork/alphalink/latest HEAD
+gitflow_start feature r >/dev/null 2>&1
+chk "T32q remote-only marker: develop delete still blocked" '! git branch -D develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
+echo "T33 — commit-msg: Alphalink and Gbp-Pq trailers on vendor patch branches only"
+vendorrepo vtr; gitflow_install_hook
+ed1="$WORK/ed-subject.sh"; printf '#!/bin/sh\n{ echo "fix the thing"; echo; echo body; cat "$1"; } > "$1.n" && mv "$1.n" "$1"\n' > "$ed1"; chmod +x "$ed1"
+git checkout -q -b alphalink/feature/ppp_proxy upstream/latest
+echo a>t1; git add t1; GIT_EDITOR="$ed1" git commit -q
+chk "T33a editor commit: subject kept, both trailers in the trailer block" \
+    '[ "$(git log -1 --format=%s)" = "fix the thing" ] && [ "$(git log -1 --format="%(trailers:key=Alphalink,valueonly,separator=%x2C)")" = feature/ppp_proxy ] && [ "$(git log -1 --format="%(trailers:key=Gbp-Pq,valueonly,separator=%x2C)")" = "Topic feature/ppp_proxy" ]'
+echo b>t2; git add t2
+chk "T33b empty message still aborts the commit" '! GIT_EDITOR=true git commit -q >/dev/null 2>&1 && [ "$(git log -1 --format=%s)" = "fix the thing" ]'
+git commit -q -m t2 -m "$(printf 'Alphalink: feature/one\nAlphalink: feature/two\nGbp-Pq: Topic feature/one\nGbp-Pq: Topic bugfix/two\nGbp-Pq: Name 0001-keep.patch\nSigned-off-by: A <a@b>')"
+chk "T33c two wrong trailers of each key → exactly one Alphalink and one Gbp-Pq: Topic, other trailer kept" \
+    '[ "$(git log -1 --format=%B | grep -c "^Alphalink:")" = 1 ] && [ "$(git log -1 --format=%B | grep -c "^Gbp-Pq: Topic")" = 1 ] && git log -1 --format=%B | grep -qx "Alphalink: feature/ppp_proxy" && git log -1 --format=%B | grep -qx "Gbp-Pq: Topic feature/ppp_proxy" && git log -1 --format=%B | grep -qx "Gbp-Pq: Name 0001-keep.patch" && git log -1 --format=%B | grep -q "^Signed-off-by: A"'
+git commit -q --amend --no-edit
+chk "T33d amend keeps exactly one of each" '[ "$(git log -1 --format=%B | grep -c "^Alphalink:")" = 1 ] && [ "$(git log -1 --format=%B | grep -c "^Gbp-Pq: Topic")" = 1 ]'
+git checkout -q -b alphalink/backport/fix1 upstream/latest; echo c>t5; git add t5; git commit -q -m t5
+chk "T33e backport branch → backport/fix1 on both trailers" '[ "$(git log -1 --format="%(trailers:key=Alphalink,valueonly,separator=%x2C)")" = backport/fix1 ] && [ "$(git log -1 --format="%(trailers:key=Gbp-Pq,valueonly,separator=%x2C)")" = "Topic backport/fix1" ]'
+git checkout -q -b alphalink/chore/c alphalink/latest; echo c>t3; git add t3; git commit -q -m t3
+chk "T33f no trailer on a chore" '! git log -1 --format=%B | grep -qE "^(Alphalink|Gbp-Pq):"'
+git checkout -q -b side alphalink/feature/ppp_proxy; echo s>t6; git add t6; git commit -q -m side
+git checkout -q alphalink/feature/ppp_proxy; git merge -q --no-ff -m "merge side" side
+chk "T33g merge commit: no trailer" '! git log -1 --format=%B | grep -qE "^(Alphalink|Gbp-Pq):"'
+git checkout -q --detach; echo d>t4; git add t4
+chk "T33h detached HEAD: commit ok, no trailer" 'git commit -q -m t4 && ! git log -1 --format=%B | grep -qE "^(Alphalink|Gbp-Pq):"'
+git checkout -q -b "alphalink/feature/bad@name" upstream/latest; echo e>t7; git add t7
+chk "T33i unsafe name: commit ok, no trailer" 'git commit -q -m t7 && ! git log -1 --format=%B | grep -qE "^(Alphalink|Gbp-Pq):"'
+git checkout -q alphalink/feature/ppp_proxy
+printf 'direct run\n' > "$WORK/msg"
+chk "T33k the hook under dash writes both trailers" '"$HOOKSH" .githooks/commit-msg "$WORK/msg" && grep -qx "Alphalink: feature/ppp_proxy" "$WORK/msg" && grep -qx "Gbp-Pq: Topic feature/ppp_proxy" "$WORK/msg"'
+git checkout -q -b alphalink/feature/sub upstream/latest; echo e1>e1; git add e1
+git commit -q -m "Alphalink: rebrand the login banner"
+chk "T33l a subject starting with Alphalink: survives, both trailers once" \
+    '[ "$(git log -1 --format=%s)" = "Alphalink: rebrand the login banner" ] && [ "$(git log -1 --format=%B | grep -c "^Alphalink: feature/sub")" = 1 ] && [ "$(git log -1 --format=%B | grep -c "^Gbp-Pq: Topic")" = 1 ]'
+echo e2>e2; git add e2
+git commit -q -m "subject" -m "$(printf 'body line\nAlphalink: not a trailer\nlast body line')" -m "Signed-off-by: A <a@b>"
+chk "T33m a body line starting with Alphalink: is kept, trailers added once" \
+    'git log -1 --format=%B | grep -qx "Alphalink: not a trailer" && [ "$(git log -1 --format=%B | grep -c "^Alphalink: feature/sub")" = 1 ]'
+echo e3>e3; git add e3
+git commit -q -m "subject 3" -m "$(printf 'alphalink: feature/old\nGbp-Pq: topic feature/old\nGbp-Pq: Name 0001-x.patch')"
+chk "T33n lower-case trailers are replaced, not duplicated; Gbp-Pq: Name kept" \
+    '[ "$(git log -1 --format=%B | grep -ci "^alphalink:")" = 1 ] && [ "$(git log -1 --format=%B | grep -ci "^gbp-pq: topic")" = 1 ] && git log -1 --format=%B | grep -qx "Alphalink: feature/sub" && git log -1 --format=%B | grep -qx "Gbp-Pq: Name 0001-x.patch"'
+newrepo vtrstd; echo a>a; git add a; git commit -q -m a; git branch develop; gitflow_install_hook
+git checkout -q -b alphalink/feature/x; echo f>f; git add f; git commit -q -m f
+chk "T33j standard repo: no trailer" '! git log -1 --format=%B | grep -qE "^(Alphalink|Gbp-Pq):"'
+
+echo "T34 — gitflow_delete never deletes main, develop or master, in any mode"
+vendorrepo vdelbase; git branch develop; git branch main
+for b in develop main; do
+  db_rc=0; GITFLOW_NO_PUSH=1 gitflow_delete "$b" >/dev/null 2>&1 || db_rc=$?
+  chk "T34a vendor fork, local marker, $b merged → rc 6, kept" "[ $db_rc -eq 6 ] && git rev-parse --verify -q refs/heads/$b >/dev/null"
+done
+newrepo vdelstd; git symbolic-ref HEAD refs/heads/trunk; echo a>a; git add a; git commit -q -m a; git branch master
+db_rc=0; GITFLOW_NO_PUSH=1 gitflow_delete master >/dev/null 2>&1 || db_rc=$?
+chk "T34b standard repo, master merged → rc 6, kept" "[ $db_rc -eq 6 ] && git rev-parse --verify -q refs/heads/master >/dev/null"
+
+echo "T35 — exact vendor marker: a branch below alphalink/latest is not the marker"
+newrepo vprefix; git symbolic-ref HEAD refs/heads/master; echo a>a; git add a; git commit -q -m a; git branch develop; git branch alphalink/latest/x
+chk "T35a only alphalink/latest/x → model standard" '[ "$(gitflow_model)" = standard ]'
+gitflow_install_hook
+git checkout -q develop; echo b>>a; git add a
+chk "T35b pre-commit still blocks a commit on develop" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
+git reset -q --hard; git checkout -q master
+chk "T35c reference-transaction still blocks git branch -D develop" '! git branch -D develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
+git checkout -q -b alphalink/feature/y; echo f>f; git add f; GITFLOW_NO_PUSH=1 git commit -q -m f >/dev/null 2>&1
+chk "T35d commit-msg adds no trailer on alphalink/feature/y" '! git log -1 --format=%B | grep -qE "^(Alphalink|Gbp-Pq):"'
+
+echo "T36 — vendor finish decides on origin's state (fetch, fast-forward the bases, skip a release gone on origin)"
+vendorrepo vfo; bare3="$WORK/vfo.git"; git init -q --bare "$bare3"; git remote add origin "$bare3"
+git push -q origin alphalink/latest upstream/latest 2>/dev/null
+gitflow_start feature fa >/dev/null 2>&1; echo a > fa; git add fa; git commit -q -m fa
+oth3="$WORK/vfo-other"; git clone -q "$bare3" "$oth3" 2>/dev/null
+( cd "$oth3" && git config core.hooksPath /dev/null && git config user.email o@o && git config user.name o \
+  && git checkout -q alphalink/latest && echo x>x && git add x && git commit -q -m "from elsewhere" && git push -q origin alphalink/latest 2>/dev/null )
+remote_tip="$(git -C "$bare3" rev-parse alphalink/latest)"
+gitflow_finish >/dev/null 2>&1
+chk "T36a origin's alphalink/latest ahead → finish merges into the updated latest" "git merge-base --is-ancestor $remote_tip alphalink/latest && grep -q 'Merge alphalink/feature/fa into alphalink/latest' < <(git log alphalink/latest --oneline)"
+vendorrepo vfr; bare4="$WORK/vfr.git"; git init -q --bare "$bare4"; git remote add origin "$bare4"
+git push -q origin alphalink/latest upstream/latest 2>/dev/null
+git branch alphalink/release/2.0 upstream/latest; git push -q -u origin alphalink/release/2.0 2>/dev/null
+git push -q origin --delete alphalink/release/2.0 2>/dev/null
+gitflow_start feature fb >/dev/null 2>&1; echo b > fb; git add fb; git commit -q -m fb
+# shellcheck disable=SC2034  # read by the deferred chk evals
+fb_err="$(gitflow_finish 2>&1 >/dev/null)"; fb_rc=$?
+chk "T36b release deleted on origin → skipped (noted), not recreated there, latest still merged" "[ $fb_rc -eq 0 ] && printf '%s' \"\$fb_err\" | grep -q 'alphalink/release/2.0 was deleted on origin' && [ -z \"\$(git ls-remote --heads origin alphalink/release/2.0)\" ] && grep -q 'Merge alphalink/feature/fb into alphalink/latest' < <(git log alphalink/latest --oneline)"
+vendorrepo vfu; bare5="$WORK/vfu.git"; git init -q --bare "$bare5"; git remote add origin "$bare5"
+git push -q origin alphalink/latest upstream/latest 2>/dev/null
+gitflow_start feature fc >/dev/null 2>&1; echo c > fc.txt; git add fc.txt; git commit -q -m fc
+oth5="$WORK/vfu-other"; git clone -q "$bare5" "$oth5" 2>/dev/null
+( cd "$oth5" && git config core.hooksPath /dev/null && git config user.email o@o && git config user.name o \
+  && git checkout -q upstream/latest && echo u2>u2 && git add u2 && git commit -q -m "upstream 2" && git push -q origin upstream/latest 2>/dev/null )
+fc_rc=0
+# shellcheck disable=SC2034  # read by the deferred chk evals
+fc_err="$(gitflow_finish 2>&1 >/dev/null)" || fc_rc=$?
+chk "T36c origin's upstream/latest ahead, patch on the old base → upstream/latest fast-forwarded, rc 2 'does not descend'" "[ $fc_rc -eq 2 ] && [ \"\$(git rev-parse upstream/latest)\" = \"\$(git -C \"$bare5\" rev-parse upstream/latest)\" ] && printf '%s' \"\$fc_err\" | grep -q 'does not descend'"
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]

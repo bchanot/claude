@@ -39,7 +39,10 @@ bash ~/.claude/lib/gitflow.sh init [msg]          # main+develop; root-commit (f
 bash ~/.claude/lib/gitflow.sh start <type> <name> # branch from the correct base
 bash ~/.claude/lib/gitflow.sh finish              # directed merge of the CURRENT branch — HUMAN-GATED (below)
 bash ~/.claude/lib/gitflow.sh delete <branch>    # delete a merged branch, local + origin copy — refuses main/develop + anything unmerged
-bash ~/.claude/lib/gitflow.sh protected-base [br] # rc 0 on main/develop — the shared predicate
+bash ~/.claude/lib/gitflow.sh protected-base [br] # rc 0 on a protected base (main/develop; vendor fork: alphalink/latest, upstream/latest) — the shared predicate
+bash ~/.claude/lib/gitflow.sh model               # vendor | standard — vendor fork = ref alphalink/latest exists (lib/gitflow-vendor.md)
+bash ~/.claude/lib/gitflow.sh init --vendor       # turn a clone of an external project into a vendor fork (alphalink/latest + upstream/latest)
+bash ~/.claude/lib/gitflow.sh deliver <version>   # vendor fork: annotated tag alphalink/<version> on alphalink/latest, no merge, tag pushed in auto-push mode — HUMAN-GATED like finish
 bash ~/.claude/lib/gitflow.sh push-mode           # auto | manual | invalid on stdout, rc 0: the only way a skill reads gitflow.autopush; pushes nothing
 ```
 
@@ -50,6 +53,8 @@ bash ~/.claude/lib/gitflow.sh push-mode           # auto | manual | invalid on s
 | `feature/*` · `bugfix/*` · `chore/*` | develop | delete local + `origin/` copy |
 | `release/*` | main + develop | delete local + `origin/` copy |
 | `hotfix/*` | main + develop + any open `release/*` | delete local + `origin/` copy |
+
+In a vendor fork the names and the finish rules differ (DEP-14 names, no prod branch, patch branches kept, release refused, `deliver` tags): lib/gitflow-vendor.md.
 
 `delete` is `gitflow_delete`, the only path that removes a branch: it refuses
 `main`/`develop` (rc 6) and any branch not merged into develop or main (rc 5),
@@ -106,12 +111,14 @@ stays human-gated.
 | `~/.claude/lib/gitflow.sh` absent (foreign machine, links broken) | STOP; remedy = `bash link.sh` from the config repo. Never emulate the model by hand-git |
 | `finish` rc=4 — merge conflict (message: "resolve, commit, re-run finish") | The conflict sits in the tree ON the target branch. Show conflicted files, resolve WITH the user (it's shared-branch content), `git add` + commit, re-checkout the SOURCE branch, re-run `finish`. The human GO already given covers completing THIS merge — no new gate. A fan-out (hotfix/release) interrupted mid-way resumes on re-run; already-merged targets no-op ("Already up to date") |
 | `start` rc=2 — bad/missing type or name | Fix the arguments (`<type>/<name>`), retry once |
-| `start` rc=3 — base branch missing | `gitflow init` first, then retry `start` |
+| `start` rc=3 — base branch missing | Standard repo: `gitflow init` first, then retry `start`. Vendor fork: run the printed `git switch -c <base> --track <remote>/<base>` (fresh clone), never `init` |
 | `start`/`finish` rc=1 — checkout failed (dirty tree blocking, or branch already exists) | Report git's message verbatim; if the branch exists, ask resume-it vs new name. Never fall back to raw `git checkout -b` |
 | finish warning "transient artifacts … purge skipped, finishing without it" | Non-fatal BY CONTRACT (purge is best-effort, never aborts a finish) — finish continues; clean `docs/superpowers/` by hand later |
 | `init` rc=1 — socle commit failed | Recoverable: aborted BEFORE hook activation by design; fix the cause (hooks, perms), re-run `init` |
 | `delete`/`finish` rc=5 — branch not merged into develop or main | The branch still holds unmerged work: KEEP it, report it, never fall back to `git branch -d`/`-D`. Merge first (human gate), then re-run |
-| `delete` rc=6 — protected base | `main`/`develop` are never deleted. Stop; the request itself is the defect to report |
+| `delete` rc=6 — protected base | `main`/`develop` (and `master`) are never deleted by the lib, in any mode. Stop; the request itself is the defect to report |
+| `delete` rc=7 — vendor patch branch | Permanent by design: never deleted. Archive by hand under `alphalink/archived/` if the user asks |
+| `deliver` rc=2 — refused (tag exists here or on origin, `alphalink/latest` behind origin (tracked or not), "nothing new since the last delivery", `debian/changelog` names another version, bad version) | Nothing was tagged. Read the stderr line, fix the cause (sync with origin, update the changelog or pass its version), re-run once the human gives the signal again. Never tag by hand. rc=1 = git failed: the printed command is the manual step. On success the tag is pushed by `deliver` itself in auto-push mode; in manual-push mode (or when the stderr says the push failed) hand the printed `git push origin refs/tags/alphalink/<v>` to the user, and the branch push too when it says `alphalink/latest` is ahead of origin |
 | `delete`/`finish` warning "remote copy KEPT" or "NOT removed" | Non-fatal BY CONTRACT (remote cleanup is best-effort). KEPT = origin/<br> has a tip the bases lack: fetch, look, merge or leave it — never `git push --delete` by hand. NOT removed = origin unreachable or refused: report the printed command to the user |
 | `delete`/`finish` warning "origin/<br> left in place (manual push mode)" | Expected in manual-push mode or with an invalid `gitflow.autopush` (the verb's `gitflow.sh push-mode:` line precedes it), not a failure. Pass the printed `git push origin --delete <br>` to the user; never run it (manual mode: Claude never pushes, even when asked in the turn; the user runs it with `!`. `push --delete` is also denied by settings) |
 | Hook stderr "gitflow post-commit: gitflow.autopush unreadable (git rc <n>) — NOT pushed, treated as manual push mode" (post-merge likewise), or `start`/`finish`/`delete` stderr "gitflow.sh push-mode: gitflow.autopush='<v>' is not a boolean" / "could not read gitflow.autopush" | Fail closed BY CONTRACT: the value is invalid, so nothing was pushed. Report the line to the user, who fixes the value by hand (`git config` on the key is denied to Claude); hand any pending push to the user as `! git push …`. Never retry the push |

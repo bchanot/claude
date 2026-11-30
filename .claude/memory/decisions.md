@@ -1668,3 +1668,17 @@ Supersedes [[BDR-030]].
 - **Why**: Fable reaches reflection without routing (BDR-150); measured opus spend on execution/drafting; effect line makes advisor value countable.
 - **Alternatives rejected**: route main/agent to Fable (BDR-150); reject report without ADVISOR line (retry cost, server tool unforceable); central rule only (LRN-303); advisor on executors (never observed called from sonnet); 3rd call after confirmation (deferred anyway).
 - **Refs**: feature/advisor-mandatory-gp-routing 29e348e a2f8c3e 9632e19 cfc0201 83e483b 6a0384c; contract .claude/tasks/contracts/2026-11-26-advisor-mandatory-gp-routing-1934.md; amends [[BDR-150]] [[BDR-155]] [[BDR-077]] [[BDR-066]]; [[LRN-312]] [[LRN-313]] [[EVAL-061]].
+
+## BDR-159 — Vendor-fork gitflow = DEP-14 names (alphalink/latest + upstream/latest), tag-only deliver, Alphalink + Gbp-Pq trailers [accepted] (2026-11-30)
+- **Context**: user 2026-11-30: Alphalink forks of external projects (accel-ppp, FRR, ifupdown2) need conventional names, Debian practice (PackagingWithGit, gbp, DEP-14), own branch model separate from standard Alphalink repos.
+- **Decision**: vendor mode iff exact ref alphalink/latest (local or remote-tracking). Bases alphalink/latest (integration, gbp debian-branch) + upstream/latest (upstream base). No prod branch: `gitflow.sh deliver <v>` = annotated tag alphalink/<DEP-14 mangled v> on latest, lag/tag/changelog checks, own tag pushed in auto-push mode. Patch branches alphalink/{feature,bugfix,backport}/* off upstream/latest, permanent, finish merges into every integration branch containing upstream/latest. commit-msg hook writes `Alphalink: <type>/<name>` + `Gbp-Pq: Topic <type>/<name>`. Only LOCAL marker releases main/develop; master never a base. debian/gbp.conf template + upstreamvcs remote in lib/gitflow-vendor.md.
+- **Why**: DEP-14/gbp names = Debian tooling works untranslated; tag pins whole patch series (per-branch patch tags dropped); trailer makes patches findable + gbp pq topics.
+- **Alternatives rejected**: alphalink/master|main|develop|upstream (first version, superseded same day: non-DEP-14, prod branch redundant with tag); config key gitflow.model (BDR-111/112); per-branch patch tags.
+- **Refs**: feature/gitflow-vendor-mode deee788 045d0a1 c0a77f7 ce02e03 287e020; contract .claude/tasks/contracts/2026-11-30-gitflow-vendor-dep14-1736.md (supersedes -1339); lib/gitflow-vendor.md.
+
+## BDR-160 — gitflow delete never removes main/develop/master in any mode [accepted] (2026-11-30)
+- **Context**: security gate 2026-11-30 BLOCK HIGH: local alphalink/latest (creatable ungated via init --vendor / git branch / DWIM switch) released main/develop, then `gitflow.sh delete develop` deleted it + pushed --delete.
+- **Decision**: gitflow_delete + _gitflow_delete_remote refuse main, develop, master in every mode (rc 6, nothing pushed). Legacy branches of migrated fork deleted by hand by user. Marker creation ask rules = user-side settings.json.
+- **Why**: lib verb must never be path to deleting a long-lived base, whatever model detection says; defence in depth behind ref-tx hook.
+- **Alternatives rejected**: rely on hooks only (marker releases them); refuse init --vendor in repos with develop (upstreams may have develop).
+- **Refs**: ce02e03 T34a-b; contract 1736 criterion 7.

@@ -20,7 +20,7 @@ Not a collection of prompts — an operating layer on top of Claude Code:
   `core.hooksPath` at `~/.claude/githooks`), every commit pushed by
   post-commit and post-merge hooks (nothing pushed in a repo the user puts
   in manual-push mode, where a PreToolUse hook also refuses Claude's own
-  `git push`), `main`/`develop` undeletable by a reference-transaction hook,
+  `git push`), `main`/`develop` undeletable by a reference-transaction hook (`alphalink/latest`/`upstream/latest` in a vendor fork, whose patch commits get their trailers from a commit-msg hook),
   package and archive extraction into system directories refused by a
   PreToolUse hook (here or on a VM over ssh), deny-first permission rules, secrets kept in `~/.claude/.env` and
   never in config files.
@@ -289,7 +289,7 @@ a different package, ships its own conflicting `graphify` bin) — see
 | `/seo` | Full SEO/GEO audit — real Search Console + CrUX field data when a Google account is connected (`make seo-connect`) |
 | `/impeccable` | Design verbs (audit, polish, bolder…) + deterministic anti-slop detector (`npx impeccable detect`) |
 | `/commit-change` | Smart commit grouping from staged/unstaged changes |
-| `/gitflow` | Gitflow branch operations — bootstrap main+develop, start a typed branch, directed merge |
+| `/gitflow` | Gitflow branch operations — bootstrap main+develop, start a typed branch, directed merge; vendor-fork mode (`init --vendor`, tag-only `deliver`) |
 | `/release-candidate` | Cut a versioned release — finalize version.txt + CHANGELOG, merge develop→main, tag, push (auto-push mode, tag on your go; manual push mode: one `! git push --atomic` command you run) |
 | `/deploy` | Compose the deploy checklist from a project's committed runbook (delta only); you run it, the skill resumes cold on your report |
 | `/graphify` | Codebase knowledge graph — navigation for large-scope tasks |

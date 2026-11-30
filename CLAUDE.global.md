@@ -173,7 +173,7 @@ Every git action follows gitflow, inside a skill or for an ad-hoc commit.
 memory, docs, cleanup, `/refactor`, `/tour` fixes) · `release/*` (off develop
 → main + back-merge develop) · `hotfix/*` (off main → main + develop + any
 open release; prod incidents only, a small fix on develop is a `bugfix`).
-`master` → `main` everywhere.
+`master` → `main` everywhere (vendor fork: lib/gitflow-vendor.md).
 
 Never commit code on `main` or `develop`: branch first as `<type>/<name>`
 (a commit under the `.claude/{memory,tasks,audits,deploy}/` allowlist that
@@ -201,7 +201,7 @@ only by `finish` or `delete`, local and `origin/` copy alike: never
 `main`/`develop`, never a tip not merged into develop or main (explicit
 ancestor check; `git branch -d` proves nothing once the branch has an
 auto-pushed upstream). The reference-transaction hook vetoes any deletion
-or rename of `main`/`develop`. The four hooks run in every repo: `make
+or rename of `main`/`develop`. The five hooks run in every repo: `make
 link` generates `githooks/` and sets the global `core.hooksPath`; a repo
 that ran `gitflow init` (new/onboarded projects) keeps its own `.githooks/`,
 refreshed at session start. Human-set opt-outs: `git config
