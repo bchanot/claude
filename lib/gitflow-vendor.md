@@ -75,6 +75,8 @@ The bump stays a project runbook. Around it:
 - `origin` must be the Alphalink repo: the push hooks push to `origin`.
 - Claude's files (`.claude/`, `docs/superpowers/`) are never committed in a
   vendor fork (pre-commit refuses them): memory, specs and plans stay local.
+  Keep them out of `git status` with `.git/info/exclude` (`.claude/` and
+  `docs/superpowers/`), since a commit of them is refused.
 - Migrating an existing fork: create the `alphalink/*` bases at the old
   commits first (the repo becomes a vendor fork), then delete the old base
   names; never `git branch -m` a base. Non-base branches (patch, archived,

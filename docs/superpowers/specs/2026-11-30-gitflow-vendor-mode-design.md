@@ -26,6 +26,9 @@ Alphalink repo.
 - Hooks decide at runtime (one global hook set per machine, BDR-095).
   A detection failure (for-each-ref non-zero) protects the union of both
   base sets (fail closed, BDR-114).
+- `main`/`develop` are released only on a LOCAL `alphalink/develop`
+  marker; `.claude/` and `docs/superpowers/` are refused by the pre-commit
+  in a vendor fork.
 
 ## 2. Refs in vendor mode
 
@@ -101,13 +104,16 @@ Standard mode: no behaviour change. Vendor mode, per function:
   `merge --no-ff alphalink/develop -m "Deliver <version>"`; annotated tag
   `alphalink/<v>` (message `<version>`); for each local patch branch whose
   tip is an ancestor of the delivered commit, lightweight tag
-  `alphalink/patches/<v>/<type>/<name>`. Pushes nothing (BDR-113); prints
-  the push command. Conflict → rc 4 like finish.
+  `alphalink/patches/<v>/<type>/<name>`. Pushes the prod merge like finish
+  in auto-push mode, the annotated delivery tag follows via
+  `--follow-tags`; patch tags stay local (BDR-113), their push command is
+  printed. Refuses (rc 2) when develop or prod lags origin. Conflict →
+  rc 4 like finish.
 - CLI usage line gains `model`, `deliver <version>`, `init [--vendor]`.
 
 ## 4. Hooks
 
-`GITFLOW_HOOKS` gains `prepare-commit-msg` (5 hooks). All copies
+`GITFLOW_HOOKS` gains `commit-msg` (5 hooks). All copies
 (`githooks/`, `.githooks/`) regenerated with `emit-hook > file` in the same
 commit (LRN-114, LRN-200).
 
@@ -124,7 +130,7 @@ commit (LRN-114, LRN-200).
   after packing (probe on git 2.56: a real deletion or rename always also
   emits a `0000 0000` line for a packed ref, and a loose-only deletion has
   no packed entry). Opt-out unchanged. Messages name the mode's bases.
-- **prepare-commit-msg** (new): exit 0 at once unless `$2` is empty,
+- **commit-msg** (new, runs after the editor): exit 0 at once unless `$2` is empty,
   `message`, `template` or `commit`; HEAD is a branch
   `alphalink/(feature|bugfix|backport)/<name>` with `<name>` matching
   `^[A-Za-z0-9._-]+$`; the repo is in vendor mode. Then
@@ -181,7 +187,7 @@ commit (LRN-114, LRN-200).
 - deliver: merge + tags, mangling cases (`~`, `:`, `..`), version refusal
   (space, `^`, leading letter), existing tag refused, patch tags only for
   included branches.
-- prepare-commit-msg: adds, replaces without duplicate (another trailer
+- commit-msg: adds, replaces without duplicate (another trailer
   after it), skips merge and detached HEAD and standard repos, never fails.
 - Locks updated: T23k hook list, T19 drift (5 hooks), shellcheck `-s sh`
   on the new hook (T18q5), portability census.

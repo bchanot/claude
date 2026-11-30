@@ -706,6 +706,7 @@ b_rc=0; gitflow_delete alphalink/develop >/dev/null 2>&1 || b_rc=$?
 chk "T28p delete alphalink/develop → rc 6"           "[ $b_rc -eq 6 ]"
 chk "T28s start hotfix refused"                      '! gitflow_start hotfix h >/dev/null 2>&1'
 chk "T28t start with an unsafe name refused"         '! gitflow_start feature "bad name" >/dev/null 2>&1 && ! git rev-parse --verify -q "refs/heads/alphalink/feature/bad name" >/dev/null 2>&1'
+chk "T28v start with a git-invalid name refused, HEAD unmoved" 'h0=$(git symbolic-ref HEAD); ! gitflow_start feature "a..b" >/dev/null 2>&1 && [ "$(git symbolic-ref HEAD)" = "$h0" ]'
 chk "T28u CLI type verb knows backport in a vendor fork" 'bash "$HERE/gitflow.sh" type alphalink/backport/x | grep -qx backport'
 cd "$WORK/vremote" || exit 1
 # shellcheck disable=SC2034  # read by the deferred chk evals
@@ -765,6 +766,11 @@ other="$WORK/vdel-other"; git clone -q "$bare" "$other" 2>/dev/null
   && git checkout -q alphalink/develop && echo x>x && git add x && git commit -q -m "from elsewhere" && git push -q origin alphalink/develop 2>/dev/null )
 gitflow_deliver 1.15.0-alphalink4 >/dev/null 2>&1
 chk "T30p deliver syncs alphalink/develop from origin first" 'git merge-base --is-ancestor "$(git -C "$bare" rev-parse alphalink/develop)" alphalink/master'
+git checkout -q alphalink/develop; echo l>lloc; git add lloc; git -c core.hooksPath=/dev/null commit -q -m "local only"
+( cd "$other" && git pull -q origin alphalink/develop 2>/dev/null; echo y>y && git add y && git commit -q -m "origin only" && git push -q origin alphalink/develop 2>/dev/null )
+prod_before="$(git rev-parse alphalink/master)"
+div_rc=0; gitflow_deliver 1.15.0-alphalink5 >/dev/null 2>&1 || div_rc=$?
+chk "T30q develop diverged from origin → rc 2, no tag, prod unmoved" "[ $div_rc -eq 2 ] && ! git rev-parse -q --verify refs/tags/alphalink/1.15.0-alphalink5 >/dev/null && [ \"\$(git rev-parse alphalink/master)\" = $prod_before ]"
 for bad in "1.0 beta" "v1.0" "1.0^" '1.0;rm' ""; do
   chk "T30h version '$bad' refused by the allowlist" "{ gitflow_deliver '$bad' 2>&1 >/dev/null || true; } | grep -qE 'must start with a digit|Debian version characters only'"
 done

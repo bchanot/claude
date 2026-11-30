@@ -53,7 +53,7 @@ only the branch type follows the base.
 Replace the check by `bash "$HOME/.claude/lib/gitflow.sh" type`: WORKING only
 when it prints `feature`, `bugfix`, `backport`, `chore` or `release`; any
 other answer (upstream's `master`/`main`/`develop`, a base, `other`) → `start`.
-The lib maps the names: `start feature|bugfix <name>` creates
+The lib maps the names: `start feature|bugfix|backport <name>` creates
 `alphalink/<type>/<name>` off `alphalink/upstream`, `start chore <name>`
 `alphalink/chore/<name>` off `alphalink/develop`. `/hotfix` starts a `bugfix`
 (no hotfix in a vendor fork). `/capitalize` `/close` `/prune-memory`

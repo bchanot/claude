@@ -239,6 +239,7 @@ gitflow_start() {
     # whole-string allowlist: the name ends up in the trailer and in tag names (LRN-121)
     case "$name" in *[!A-Za-z0-9._-]*) echo "gitflow_start: name '$name' — letters, digits, . _ - only" >&2; return 2 ;; esac
     br="$GITFLOW_VENDOR/$type/$name"
+    git check-ref-format --branch "$br" >/dev/null 2>&1 || { echo "gitflow_start: '$br' is not a valid branch name" >&2; return 2; }
   fi
   if ! git rev-parse --verify -q "refs/heads/$base" >/dev/null; then
     if [ "$model" = standard ]; then
@@ -520,6 +521,14 @@ _gitflow_patch_tip() {
   [ -n "$best" ] && git rev-parse "$best"
 }
 
+# _gitflow_lags_upstream <branch> → rc 0 (and says so) when the checked-out
+# branch is behind its upstream after the sync: it could not fast-forward.
+_gitflow_lags_upstream() {
+  git rev-parse -q --verify '@{u}' >/dev/null 2>&1 || return 1
+  [ "$(git rev-list --count 'HEAD..@{u}' 2>/dev/null || echo 0)" -gt 0 ] || return 1
+  echo "gitflow_deliver: $1 is behind or diverged from its upstream — reconcile it with origin first (nothing merged, no tag)" >&2
+}
+
 # gitflow_deliver <version> → vendor-fork delivery (lib/gitflow-vendor.md):
 # fast-forward <vendor>/develop and prod from origin, merge develop --no-ff into
 # prod, tag it <vendor>/<v> (annotated, DEP-14 mangled) and tag every patch
@@ -528,7 +537,8 @@ _gitflow_patch_tip() {
 # like finish. Tags first, then pushes prod like finish does (auto-push mode
 # only): git's --follow-tags sends the annotated delivery tag along, never the
 # lightweight patch tags (BDR-113): their push command is printed.
-# stdout: the delivery tag. rc 2 refused · rc 4 conflict · rc 1 git failure.
+# stdout: the delivery tag. rc 2 refused (incl. develop or prod behind or
+# diverged from origin, checked after each sync) · rc 4 conflict · rc 1 git failure.
 gitflow_deliver() {
   local ver="${1:-}" v="$GITFLOW_VENDOR" prod dev tagv tb tip out rc LC_ALL=C
   [ "$(gitflow_model)" = vendor ] || { echo "gitflow_deliver: not a vendor fork (no $v/develop) — a standard repo releases with /release-candidate" >&2; return 2; }
@@ -550,11 +560,13 @@ gitflow_deliver() {
   git rev-parse --verify -q "refs/heads/$prod" >/dev/null && git rev-parse --verify -q "refs/heads/$dev" >/dev/null \
     || { echo "gitflow_deliver: $prod and $dev must exist as local branches" >&2; return 2; }
   git checkout -q "$dev" || return 1
-  _gitflow_sync_base                       # never ship a develop that lags origin's
+  _gitflow_sync_base
+  _gitflow_lags_upstream "$dev" && return 2   # never ship a develop that lags origin's
   [ -n "$(git rev-list -n1 "refs/heads/$prod..refs/heads/$dev")" ] \
     || { echo "gitflow_deliver: $dev holds nothing new for $prod" >&2; return 2; }
   git checkout -q "$prod" || return 1
   _gitflow_sync_base
+  _gitflow_lags_upstream "$prod" && return 2
   git merge --no-ff -q -m "Deliver $ver" "refs/heads/$dev" \
     || { echo "gitflow: conflict merging $dev → $prod — git merge --abort, resolve on a branch, re-run deliver" >&2; return 4; }
   if ! git tag -a -m "$ver" "$v/$tagv"; then
@@ -573,6 +585,7 @@ gitflow_deliver() {
              "refs/remotes/origin/$v/feature/" "refs/remotes/origin/$v/bugfix/" "refs/remotes/origin/$v/backport/")
   _gitflow_push_branch "$prod"
   echo "gitflow: delivered $ver — patch tags stay local; push them by hand: git push origin 'refs/tags/$v/patches/$tagv/*:refs/tags/$v/patches/$tagv/*'" >&2
+  _gitflow_push_off && echo "gitflow: push is off — the delivery tag is not pushed either: git push origin refs/tags/$v/$tagv" >&2
   echo "$v/$tagv"
 }
 
