@@ -29,13 +29,13 @@ fi
 #   git config gitflow.protect false
 [ "$(git config --bool --default true gitflow.protect)" = false ] && exit 0
 
-# Vendor fork (lib/gitflow-vendor.md): the ref alphalink/develop exists. In any vendor
+# Vendor fork (lib/gitflow-vendor.md): the ref alphalink/latest exists. In any vendor
 # fork Claude's files (.claude/, docs/superpowers/) are refused on every branch:
 # they would be exported as patches. The vendor bases take NO allowlist. Only a
 # LOCAL marker releases upstream's main/develop; a remote-only marker or a
 # detection failure keeps both base sets protected.
-ml=$(git for-each-ref --count=1 --format=x "refs/heads/alphalink/develop" 2>/dev/null) || ml=error
-mr=$(git for-each-ref --count=1 --format=x "refs/remotes/*/alphalink/develop" 2>/dev/null) || mr=error
+ml=$(git for-each-ref --count=1 --format=x "refs/heads/alphalink/latest" 2>/dev/null) || ml=error
+mr=$(git for-each-ref --count=1 --format=x "refs/remotes/*/alphalink/latest" 2>/dev/null) || mr=error
 case "$ml$mr" in
   *x*)
     vs=$(git diff --cached --name-only --no-renames) || { echo "gitflow pre-commit: cannot list staged paths: BLOCKED" >&2; exit 1; }
@@ -45,7 +45,7 @@ case "$ml$mr" in
     fi ;;
 esac
 case "$br" in
-  alphalink/master|alphalink/main|alphalink/develop|alphalink/upstream)
+  alphalink/latest|upstream/latest)
     case "$ml$mr" in
       *x*|*error*)
         echo "gitflow pre-commit: BLOCKED — direct commit on '$br' (vendor fork base)." >&2
