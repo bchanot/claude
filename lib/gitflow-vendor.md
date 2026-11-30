@@ -145,16 +145,18 @@ The bump stays a project runbook. Around it:
   vendor fork (pre-commit refuses them): memory, specs and plans stay local.
   Keep them out of `git status` with `.git/info/exclude` (`.claude/` and
   `docs/superpowers/`).
-- Migrating an existing fork, in this order. (1) Create `alphalink/latest` at
-  the right commit: the repo becomes a vendor fork. (2) A branch named
-  `upstream`, local or on a remote, blocks `upstream/latest` (a ref cannot be
-  both a file and a directory): delete or rename it locally and on each remote
-  (lift the server-side protection first), then run `git fetch --prune` in
-  every clone. (3) Create and push `upstream/latest`. (4) Delete the other old
-  base names. Never `git branch -m` a base. Non-base branches (patch,
-  archived, deprecated) may be renamed into `alphalink/`. Remove a repo-local
-  `.githooks/` and its local `core.hooksPath` so the global hooks apply.
-  Rename upstream's remote to `upstreamvcs` (`git remote rename upstream
-  upstreamvcs`), DEP-14's name.
+- Migrating an existing fork: the user runs every step by hand (deleting
+  branches, lifting server-side protection, removing hooks and config are
+  refused to Claude); Claude writes the commands. In this order. (1) Create
+  `alphalink/latest` at the right commit: the repo becomes a vendor fork. (2)
+  A branch named `upstream`, local or on a remote, blocks `upstream/latest` (a
+  ref cannot be both a file and a directory): delete or rename it locally and
+  on each remote (lift the server-side protection first), then run `git fetch
+  --prune` in every clone. (3) Create and push `upstream/latest`. (4) Delete
+  the other old base names. Never `git branch -m` a base. Non-base branches
+  (patch, archived, deprecated) may be renamed into `alphalink/`. Remove a
+  repo-local `.githooks/` and its local `core.hooksPath` so the global hooks
+  apply. Rename upstream's remote to `upstreamvcs` (`git remote rename
+  upstream upstreamvcs`), DEP-14's name.
 - Skills other than the aiguillage, capitalize and gitflow do not know this
   convention: in a migrated fork they find no `develop` and skip branch work.
