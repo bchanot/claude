@@ -496,6 +496,86 @@ gitflow_finish() {
   esac
 }
 
+# _gitflow_dep14_mangle <version> → the DEP-14 tag form of a Debian version:
+# ':'→'%', '~'→'_', a '#' between adjacent dots, a trailing '.'→'.#', a
+# trailing '.lock'→'.#lock'. Pure string function; validate before calling.
+_gitflow_dep14_mangle() {
+  local s="$1"
+  s="${s//:/%}"; s="${s//\~/_}"
+  while [ "$s" != "${s//../.#.}" ]; do s="${s//../.#.}"; done
+  case "$s" in *.lock) s="${s%.lock}.#lock" ;; *.) s="$s#" ;; esac
+  echo "$s"
+}
+
+# _gitflow_patch_tip <type>/<name> → stdout the most advanced copy of the patch
+# branch (local, or origin's) that the checked-out commit contains; rc 1 when
+# no copy is contained.
+_gitflow_patch_tip() {
+  local tb="$1" v="$GITFLOW_VENDOR" ref best=""
+  for ref in "refs/heads/$v/$tb" "refs/remotes/origin/$v/$tb"; do
+    git rev-parse -q --verify "$ref" >/dev/null || continue
+    git merge-base --is-ancestor "$ref" HEAD 2>/dev/null || continue
+    if [ -z "$best" ] || git merge-base --is-ancestor "$best" "$ref" 2>/dev/null; then best="$ref"; fi
+  done
+  [ -n "$best" ] && git rev-parse "$best"
+}
+
+# gitflow_deliver <version> → vendor-fork delivery (lib/gitflow-vendor.md):
+# fast-forward <vendor>/develop and prod from origin, merge develop --no-ff into
+# prod, tag it <vendor>/<v> (annotated, DEP-14 mangled) and tag every patch
+# branch the delivered commit contains <vendor>/patches/<v>/<type>/<name>
+# (lightweight, local or origin's copy). Runs only on an explicit human signal,
+# like finish. Tags first, then pushes prod like finish does (auto-push mode
+# only): git's --follow-tags sends the annotated delivery tag along, never the
+# lightweight patch tags (BDR-113): their push command is printed.
+# stdout: the delivery tag. rc 2 refused · rc 4 conflict · rc 1 git failure.
+gitflow_deliver() {
+  local ver="${1:-}" v="$GITFLOW_VENDOR" prod dev tagv tb tip out rc LC_ALL=C
+  [ "$(gitflow_model)" = vendor ] || { echo "gitflow_deliver: not a vendor fork (no $v/develop) — a standard repo releases with /release-candidate" >&2; return 2; }
+  case "$ver" in [0-9]*) ;; *) echo "gitflow_deliver: version '$ver' must start with a digit" >&2; return 2 ;; esac
+  case "$ver" in *[!A-Za-z0-9.+~:-]*) echo "gitflow_deliver: version '$ver' — Debian version characters only (A-Z a-z 0-9 . + ~ : -)" >&2; return 2 ;; esac
+  tagv="$(_gitflow_dep14_mangle "$ver")"
+  git check-ref-format "refs/tags/$v/$tagv" || { echo "gitflow_deliver: '$v/$tagv' is not a valid tag name" >&2; return 2; }
+  if git rev-parse -q --verify "refs/tags/$v/$tagv" >/dev/null; then echo "gitflow_deliver: tag $v/$tagv already exists" >&2; return 2; fi
+  if git remote get-url origin >/dev/null 2>&1; then
+    out="$(_gitflow_timeout git ls-remote --tags origin "refs/tags/$v/$tagv" 2>/dev/null)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+      echo "gitflow_deliver: origin unreachable — cannot check that tag $v/$tagv is new there" >&2
+    elif [ -n "$out" ]; then
+      echo "gitflow_deliver: tag $v/$tagv already exists on origin" >&2; return 2
+    fi
+  fi
+  prod="$(_gitflow_vendor_prod)" || return 2
+  dev="$v/develop"
+  git rev-parse --verify -q "refs/heads/$prod" >/dev/null && git rev-parse --verify -q "refs/heads/$dev" >/dev/null \
+    || { echo "gitflow_deliver: $prod and $dev must exist as local branches" >&2; return 2; }
+  git checkout -q "$dev" || return 1
+  _gitflow_sync_base                       # never ship a develop that lags origin's
+  [ -n "$(git rev-list -n1 "refs/heads/$prod..refs/heads/$dev")" ] \
+    || { echo "gitflow_deliver: $dev holds nothing new for $prod" >&2; return 2; }
+  git checkout -q "$prod" || return 1
+  _gitflow_sync_base
+  git merge --no-ff -q -m "Deliver $ver" "refs/heads/$dev" \
+    || { echo "gitflow: conflict merging $dev → $prod — git merge --abort, resolve on a branch, re-run deliver" >&2; return 4; }
+  if ! git tag -a -m "$ver" "$v/$tagv"; then
+    echo "gitflow: $prod merged but NOT tagged and NOT pushed — by hand: git tag -a -m '$ver' $v/$tagv $prod" >&2
+    return 1
+  fi
+  while IFS= read -r tb; do
+    tb="${tb#refs/heads/$v/}"; tb="${tb#refs/remotes/origin/$v/}"
+    if tip="$(_gitflow_patch_tip "$tb")"; then
+      git rev-parse -q --verify "refs/tags/$v/patches/$tagv/$tb" >/dev/null \
+        || git tag "$v/patches/$tagv/$tb" "$tip" || echo "gitflow: tag $v/patches/$tagv/$tb not created" >&2
+    else
+      echo "gitflow: $v/$tb not in $ver — no patch tag" >&2
+    fi
+  done < <(git for-each-ref --format='%(refname)' "refs/heads/$v/feature/" "refs/heads/$v/bugfix/" "refs/heads/$v/backport/" \
+             "refs/remotes/origin/$v/feature/" "refs/remotes/origin/$v/bugfix/" "refs/remotes/origin/$v/backport/")
+  _gitflow_push_branch "$prod"
+  echo "gitflow: delivered $ver — patch tags stay local; push them by hand: git push origin 'refs/tags/$v/patches/$tagv/*:refs/tags/$v/patches/$tagv/*'" >&2
+  echo "$v/$tagv"
+}
+
 # ── init (resolves BLK-010) + reconcile + hook install ───────────────────────
 
 _gitflow_init_fresh() {            # unborn HEAD → deterministic root commit on main
@@ -821,6 +901,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     release-open)   gitflow_release_open ;;
     start)          gitflow_start "$@" ;;
     finish)         gitflow_finish "$@" ;;
+    deliver)        gitflow_deliver "$@" ;;
     delete)         gitflow_delete "$@" ;;
     merged)         [ -n "${1:-}" ] || { echo "usage: gitflow.sh merged <branch>" >&2; exit 2; }
                     gitflow_merged_into_base "$1" ;;
@@ -834,6 +915,6 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     global-hooks)   gitflow_global_hooks "$@" ;;
     emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start|finish|delete <br>|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start|finish|deliver <version>|delete <br>|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
   esac
 fi

@@ -728,6 +728,44 @@ newrepo vinitbad; git symbolic-ref HEAD refs/heads/trunk; echo u>u; git add u; g
 chk "T29f not on master/main → refused, nothing created" '! gitflow_init --vendor >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads/alphalink)" ]'
 newrepo vinitarg; git symbolic-ref HEAD refs/heads/master; echo u>u; git add u; git commit -q -m up
 chk "T29g extra argument refused, nothing created" '! gitflow_init --vendor extra >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads/alphalink)" ]'
+echo "T30 — vendor deliver: develop → prod, DEP-14 tag, patch-state tags"
+vendorrepo vdel
+bare="$WORK/vdel.git"; git init -q --bare "$bare"; git remote add origin "$bare"
+git push -q origin alphalink/master alphalink/develop alphalink/upstream 2>/dev/null
+gitflow_start feature a >/dev/null 2>&1; echo a>fa; git add fa; git commit -q -m fa; gitflow_finish >/dev/null 2>&1
+gitflow_start feature remote >/dev/null 2>&1; echo r>fr; git add fr; git commit -q -m fr; gitflow_finish >/dev/null 2>&1
+git push -q origin alphalink/feature/remote 2>/dev/null
+git checkout -q alphalink/develop; git branch -D alphalink/feature/remote >/dev/null 2>&1   # only origin's copy left
+git checkout -q -b alphalink/feature/notmerged alphalink/upstream; echo n>fn; git add fn; git commit -q -m fn
+git checkout -q alphalink/develop
+# shellcheck disable=SC2034  # read by the deferred chk evals
+del_out="$(gitflow_deliver 1.15.0-alphalink2~rc1 2>"$WORK/del.err")"
+chk "T30a prod got the --no-ff delivery merge"   'grep -q "Deliver 1.15.0-alphalink2~rc1" < <(git log alphalink/master --oneline -1)'
+chk "T30b annotated tag, ~ mangled to _"         '[ "$(git cat-file -t refs/tags/alphalink/1.15.0-alphalink2_rc1)" = tag ]'
+chk "T30c stdout = the tag"                      '[ "$del_out" = alphalink/1.15.0-alphalink2_rc1 ]'
+chk "T30d patch tag for the delivered local branch" '[ "$(git rev-parse refs/tags/alphalink/patches/1.15.0-alphalink2_rc1/feature/a)" = "$(git rev-parse alphalink/feature/a)" ]'
+chk "T30m patch tag for a delivered branch known only on origin" '[ "$(git rev-parse refs/tags/alphalink/patches/1.15.0-alphalink2_rc1/feature/remote)" = "$(git rev-parse origin/alphalink/feature/remote)" ]'
+chk "T30e no patch tag for a branch not delivered, named on stderr" '! git rev-parse -q --verify refs/tags/alphalink/patches/1.15.0-alphalink2_rc1/feature/notmerged >/dev/null && grep -q "notmerged" "$WORK/del.err"'
+chk "T30n patch tags not pushed"                 '[ -z "$(git ls-remote --tags origin "refs/tags/alphalink/patches/*")" ]'
+dup_rc=0; gitflow_deliver 1.15.0-alphalink2~rc1 >/dev/null 2>&1 || dup_rc=$?
+chk "T30f same version again → rc 2"             "[ $dup_rc -eq 2 ]"
+chk "T30g nothing new on develop → refused"      '! gitflow_deliver 1.15.0-alphalink3 >/dev/null 2>&1 && ! git rev-parse -q --verify refs/tags/alphalink/1.15.0-alphalink3 >/dev/null'
+gitflow_start chore c9 >/dev/null 2>&1; echo z>z9; git add z9; git commit -q -m z9; gitflow_finish >/dev/null 2>&1
+git -C "$bare" tag alphalink/9.9 "$(git rev-parse alphalink/master)"   # after the finish: a pull would fetch it otherwise
+chk "T30o tag already on origin → refused"       '! gitflow_deliver 9.9 >/dev/null 2>&1 && ! git rev-parse -q --verify refs/tags/alphalink/9.9 >/dev/null'
+other="$WORK/vdel-other"; git clone -q "$bare" "$other" 2>/dev/null
+( cd "$other" && git config core.hooksPath /dev/null && git config user.email o@o && git config user.name o \
+  && git checkout -q alphalink/develop && echo x>x && git add x && git commit -q -m "from elsewhere" && git push -q origin alphalink/develop 2>/dev/null )
+gitflow_deliver 1.15.0-alphalink4 >/dev/null 2>&1
+chk "T30p deliver syncs alphalink/develop from origin first" 'git merge-base --is-ancestor "$(git -C "$bare" rev-parse alphalink/develop)" alphalink/master'
+for bad in "1.0 beta" "v1.0" "1.0^" '1.0;rm' ""; do
+  chk "T30h version '$bad' refused by the allowlist" "{ gitflow_deliver '$bad' 2>&1 >/dev/null || true; } | grep -qE 'must start with a digit|Debian version characters only'"
+done
+chk "T30i mangle 2:1.2~rc1-1" '[ "$(_gitflow_dep14_mangle "2:1.2~rc1-1")" = "2%1.2_rc1-1" ]'
+chk "T30j mangle 1...2."      '[ "$(_gitflow_dep14_mangle "1...2.")" = "1.#.#.2.#" ]'
+chk "T30k mangle 1.lock"      '[ "$(_gitflow_dep14_mangle "1.lock")" = "1.#lock" ]'
+cd "$WORK/vstd" || exit 1
+chk "T30l standard repo → deliver refused" '! gitflow_deliver 1.0 >/dev/null 2>&1'
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]
