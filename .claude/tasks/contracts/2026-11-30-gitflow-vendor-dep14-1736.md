@@ -21,7 +21,7 @@ Q: upstream remote name / A: internal (DEP-14): docs recommend naming the upstre
 Q: team how-to doc / A: separate task after the accel-ppp migration (tracked in accel-ppp TODO)
 
 ## ACCEPTANCE CRITERIA
-1. lib/gitflow-test.sh fully green (0 failed, T19 included), and no suite of `make test` red outside the pre-existing set recorded in .superpowers/sdd/2026-11-30-gitflow-vendor-mode/baseline-make-test.log, with no FAIL line beyond it except known timing flakes [wording pending user confirmation]
+1. lib/gitflow-test.sh fully green (0 failed, T19 included), and no new failure in the other `make test` suites against .superpowers/sdd/2026-11-30-gitflow-vendor-mode/baseline-make-test.log (known timing flakes aside) [gated 2026-11-30: user accepted "suite gitflow verte, aucune nouvelle panne par rapport à baseline-make-test.log"]
    CHECK: cd /Users/b.chanot/Documents/claude && make test suite=lib/gitflow-test.sh 2>&1 | tee /Users/b.chanot/.claude/jobs/029cb83f/tmp/gate-gitflow.log | grep -q '==== RESULT: [0-9]* passed, 0 failed ====' && echo GITFLOW-GREEN
    EXPECT: GITFLOW-GREEN
    EVIDENCE: pending
