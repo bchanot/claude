@@ -4,20 +4,22 @@
 
 **Goal:** Rename the already-implemented vendor-fork mode of `lib/gitflow.sh` and its hooks to DEP-14 names: `alphalink/latest` (integration branch, gbp `debian-branch`, vendor marker) and `upstream/latest` (upstream base, outside the vendor prefix); no production branch (a delivery is an annotated tag on `alphalink/latest`, no merge, no patch tags); the commit-msg hook writes `Alphalink:` and `Gbp-Pq: Topic` trailers; docs gain the Debian/gbp section.
 
-**Architecture:** Unchanged from the first plan (`2026-11-30-gitflow-vendor-mode.md`): one detection predicate (`gitflow_model`) plus a local-marker predicate (`_gitflow_vendor_local`) drive the lib; vendor-only paths live in `_gitflow_finish_vendor`, `_gitflow_init_vendor`, `gitflow_deliver`; the hooks are POSIX sh that inline the same names at emit time. What changes: two constants carry the two names (`GITFLOW_VENDOR_LATEST`, `GITFLOW_VENDOR_UPSTREAM`), the prod resolver and the patch-tag helper disappear, `deliver` shrinks to checks plus one tag.
+**Architecture:** Unchanged from the first plan (`2026-11-30-gitflow-vendor-mode.md`): one detection predicate (`gitflow_model`) plus a local-marker predicate (`_gitflow_vendor_local`) drive the lib; vendor-only paths live in `_gitflow_finish_vendor`, `_gitflow_init_vendor`, `gitflow_deliver`; the hooks are POSIX sh that inline the same names at emit time. What changes: two constants carry the two names (`GITFLOW_VENDOR_LATEST`, `GITFLOW_VENDOR_UPSTREAM`), the prod resolver and the patch-tag helper disappear, `deliver` shrinks to checks plus one tag (pushed by `deliver` itself in auto-push mode).
 
 **Tech Stack:** bash (lib, tests), POSIX sh (hooks; `/bin/dash` on this Mac and on the Debian builders), git 2.56 here / 2.39 on the builders, shellcheck.
 
-**Contract (binding):** `.claude/tasks/contracts/2026-11-30-gitflow-vendor-dep14-1736.md`. Previous contract `2026-11-30-gitflow-vendor-mode-1339.md` holds wherever the new one is silent. Spec to rewrite in Task 3: `docs/superpowers/specs/2026-11-30-gitflow-vendor-mode-design.md`. Base: branch `feature/gitflow-vendor-mode`, HEAD `2b8862d`.
+**Contract (binding):** `.claude/tasks/contracts/2026-11-30-gitflow-vendor-dep14-1736.md`. Previous contract `2026-11-30-gitflow-vendor-mode-1339.md` holds wherever the new one is silent. Spec to rewrite in Task 4: `docs/superpowers/specs/2026-11-30-gitflow-vendor-mode-design.md`. Base: branch `feature/gitflow-vendor-mode`, HEAD `2b8862d`.
 
 ## Global Constraints
 
-- All design decisions are closed (contract + the brief of this plan). Names are exactly: `alphalink/latest`, `upstream/latest`, `alphalink/<type>/<name>` (`feature|bugfix|backport|release|chore`), tag `alphalink/<DEP-14 mangled version>`, trailers `Alphalink: <type>/<name>` and `Gbp-Pq: Topic <type>/<name>`. No `alphalink/master|main|develop|upstream` name survives anywhere in lib, hooks, tests or docs (T31f guards the lib and the emitted hooks, Task 3 Step 6 greps the docs).
+- All design decisions are closed (contract + the brief of this plan). Names are exactly: `alphalink/latest`, `upstream/latest`, `alphalink/<type>/<name>` (`feature|bugfix|backport|release|chore`), tag `alphalink/<DEP-14 mangled version>`, trailers `Alphalink: <type>/<name>` and `Gbp-Pq: Topic <type>/<name>`. No `alphalink/master|main|develop|upstream` name survives anywhere in lib, hooks, tests or docs (T31f guards the lib source and the emitted hooks, Task 4 Step 6 greps the docs).
 - Vendor mode iff the ref `alphalink/latest` exists, local or remote-tracking (`refs/remotes/*/alphalink/latest`). Only a LOCAL marker releases upstream's `main`/`develop`/`master`; a remote-only marker or a detection failure keeps both base sets protected (fail closed). Standard mode is unchanged.
 - Protected vendor bases, in the lib predicate, the pre-commit and the reference-transaction: exactly `alphalink/latest` and `upstream/latest`. In a standard repo `alphalink/*` (other than the marker itself, which makes the repo vendor) and `upstream/*` are not bases.
-- `~/.claude/lib` and `~/.claude/githooks` are symlinks into this working tree: the lib is live for every Claude session the moment it is saved, the hooks for every repo of the machine the moment `githooks/` is written. So: Task 2 edits the lib in one batch and checks `bash -n` before anything else; Tasks 1-3 never write `githooks/` or `.githooks/`; only Task 4 does, and the user runs the install commands (the auto-mode classifier refused Claude doing it last time).
-- Between Task 2 and Task 4 the T19 installed-copy checks are expected red for the three changed hooks (6 checks, listed in Task 2). If a session starts in this repo while `core.hooksPath` is `.githooks`, `hooks/session-start.sh` runs `reconcile-hooks` and may rewrite `.githooks/` by itself from the live lib: then the three `.githooks/*` T19 checks go green early. That is harmless (same bytes as Task 4); Task 4 still `cmp`s and copies both dirs.
-- Tests run only through `make test suite=lib/gitflow-test.sh` (about 35 minutes, output buffered), `make test suite=lib/tests/doctrine-citers.test.sh`, and `make test` (Task 4). This plan allows three runs of the gitflow suite before the final `make test`: Run A (Task 1, red), Run B (Task 2, green but 6 T19), Run C (inside the final `make test`, fully green). Do not add runs.
+- `~/.claude/lib` and `~/.claude/githooks` are symlinks into this working tree: the lib is live for every Claude session the moment it is saved, the hooks for every repo of the machine the moment `githooks/` is written. `hooks/session-start.sh` runs `reconcile-hooks` from the live lib under `set -u` at every session start, and the `.githooks/` of onboarded repos are re-emitted from it: a half-edited lib (an emitter reading `GITFLOW_VENDOR_LATEST` before the constant exists, an unset variable emptying a hook's case list) breaks or empties the hooks of every repo. So Task 2 never edits `lib/gitflow.sh` in place: every edit goes to a working copy, the copy is gated, and ONE `mv` publishes it. Tasks 1, 2 and 4 never write `githooks/` or `.githooks/`; only Task 3 does, and the user runs its install command (the auto-mode classifier refused Claude doing it last time).
+- Order: Task 1 tests, Task 2 lib, Task 3 rollout of the installed hooks, Task 4 docs (last). No `gitflow.sh init --vendor` and no migration of any fork (accel-ppp included) until Task 3's checks pass: the installed hooks must match the lib first.
+- Between Task 2 and Task 3 the T19 installed-copy checks are expected red for the three changed hooks (6 checks, listed in Task 2). If a session starts in this repo while `core.hooksPath` is `.githooks`, `hooks/session-start.sh` may rewrite `.githooks/` by itself from the live lib: then the three `.githooks/*` T19 checks go green early. That is harmless (same bytes as Task 3); Task 3 still diffs and installs both dirs.
+- Rollback restores the lib, its test and BOTH hook dirs together, never the hooks alone: onboarded repos' `.githooks/` are re-emitted from the live lib at the next session start, so a rolled-back `githooks/` with a new lib is undone at once. Before Task 2's commit: `git checkout 6218b37 -- lib/gitflow.sh lib/gitflow-test.sh githooks .githooks` (or `HEAD`, whichever is the last good state). After the commits: `git revert --no-edit <task-2-commit> [<rollout-commit>]` on the branch. If a vetoing hook blocks git itself, the user runs the same command with the hooks bypassed: `git -c core.hooksPath=/dev/null <command>`.
+- Tests run only through `make test suite=...`. The gitflow suite takes about 35 minutes (output buffered). This plan runs it twice: Run A (Task 1, red) and Run B (Task 2, green except 6 T19 lines). The one full green run is ship-feature's GATE 0 (the contract's CHECK), launched with `GATES_TIMEOUT=3000` because `lib/gates.sh` defaults to 600 s per check. Task 3 runs every other suite once (`make test suite="<SUITES entries except lib/gitflow-test.sh>"`) and compares with the baseline log. Do not add gitflow runs.
 - Red/green lists below were derived by tracing the code of HEAD `2b8862d` against the new tests, not by running them. A deviation is a signal to stop and read the failing check, never to edit the list or the test until it matches.
 - Foreign-code style of `lib/gitflow.sh` (BDR-124): comment block above each function, inline helpers, long lines allowed, `local` declarations, rc codes in comments. Hooks: POSIX `#!/bin/sh`, `shellcheck -s sh` clean, BSD+GNU portable, the commit-msg hook never fails a commit.
 - `settings.json` has an unrelated uncommitted change, `.active-profile` and `skills/*` extras are untracked: never stage them. Commit with explicit paths (`git commit -m ... -- <paths>`), never `git add -A`.
@@ -25,18 +27,19 @@
 
 ## Decisions taken inside the plan (not in the brief, internal only)
 
-- **`_gitflow_main` in vendor mode returns `alphalink/latest`**, same as `_gitflow_develop`. What the callers need: `gitflow_merged_into_base` (is the branch contained in a base: only `alphalink/latest` holds finished work), `_gitflow_checkout_containing_base` (land on the base that contains the branch: always `alphalink/latest`), the two "not merged into ..." messages (now through a new one-line helper `_gitflow_bases_text`, so a vendor fork prints `alphalink/latest`, never "alphalink/latest or alphalink/latest"; standard text is byte-identical). No caller needs a second vendor base.
-- **Reference-transaction: the buffered stdin (`lines=$(cat)` plus the `printf | { ...; }` subshell) is dropped.** It existed only for the prod-pair rule (a grep over the whole transaction). Without it the hook reads git's stdin directly in a plain `while read` loop and an `exit 1` exits the hook itself. Git ignores EPIPE when a hook stops reading early (the opt-out `exit 0` already did that). T32n locks that a harmless ref listed before a base still gets the whole transaction vetoed.
+- **`_gitflow_main` in vendor mode returns `alphalink/latest`**, same as `_gitflow_develop`. What the callers need: `gitflow_merged_into_base` (is the branch contained in a base: only `alphalink/latest` holds finished work), `_gitflow_checkout_containing_base` (land on the base that contains the branch: always `alphalink/latest`), the two "not merged into ..." messages (now through a new one-line helper `_gitflow_bases_text`, so a vendor fork prints `alphalink/latest`, never "alphalink/latest or alphalink/latest"; standard text is byte-identical). No caller needs a second vendor base, so the two callers lose their `2>/dev/null` on `_gitflow_main` and the `[ -n "$base" ] || continue` guard that only covered `_gitflow_vendor_prod` failing.
+- **Reference-transaction keeps reading stdin whole first** (`lines=$(cat)`, then the loop over `"$lines"` in the existing `printf | { ...; } || exit 1` subshell). Only the prod-pair rule is removed. The hook therefore never exits before git's writer has finished: no EPIPE risk on any git version (2.39 on the builders included). T32n locks that a harmless ref listed before a base still gets the whole transaction vetoed.
 - **`gitflow.sh type` output tokens kept**: `alphalink/latest` prints `develop`, `upstream/latest` prints `upstream` (old tokens, same roles; the aiguillage treats any non-working answer alike). Listed in Open points.
 - **Two internal constants** `GITFLOW_VENDOR_LATEST="$GITFLOW_VENDOR/latest"` and `GITFLOW_VENDOR_UPSTREAM="upstream/latest"`, so the emitters interpolate one name each (the file already does this with `GITFLOW_MAIN`/`GITFLOW_DEVELOP`).
+- **`deliver` pushes its own tag.** The tag is annotated, so `--follow-tags` (used by every branch push of the lib) would carry it with any later push of any branch. Ruling: in auto-push mode `gitflow_deliver` pushes `refs/tags/<vendor>/<v>` explicitly right after tagging (a failure warns and never fails the delivery, rc stays 0); in manual-push mode (or `GITFLOW_NO_PUSH=1`) it prints the command. No origin: it says so. T30e locks the first, T30t the second.
 - **`deliver` leaves HEAD on `alphalink/latest`** (it checks it out to read and sync it), like the old deliver left HEAD on prod.
 
 ## Review Focus
 
 1. A remote named `upstream` makes `upstream/latest` DWIM-resolve to a remote-tracking ref: every lib check uses `refs/heads/...`, T28r plants the trap and expects rc 3 with nothing created. The docs advise naming the upstream remote `upstreamvcs`.
 2. Fresh clone of a fork (`origin/alphalink/latest` only): vendor detected, `start` names the missing local base, `main`/`develop` stay protected until the local marker exists (T26c, T27m, T28q, T31e, T32q).
-3. `git gc` / `git pack-refs` pass while `branch -D`, `update-ref -d <oid>` and `branch -m` of a packed base stay blocked, and a transaction that lists a harmless ref before a base is vetoed whole now that stdin is no longer buffered (T32a-f, T32k-n).
-4. `deliver` refuses in this order and tags nothing: not vendor, version allowlist, tag exists locally, tag exists on origin, `alphalink/latest` lags origin, HEAD already carries an `alphalink/*` tag, `debian/changelog` names another version. It never merges, never tags patch branches, never pushes (T30).
+3. `git gc` / `git pack-refs` pass while `branch -D`, `update-ref -d <oid>` and `branch -m` of a packed base stay blocked, and a transaction that lists a harmless ref before a base is vetoed whole, stdin being drained whole before the loop (T32a-f, T32k-n).
+4. `deliver` refuses in this order and tags nothing: not vendor, version allowlist, tag exists locally, tag exists on origin, `alphalink/latest` lags origin (tracked or not), HEAD already carries an `alphalink/*` tag, `debian/changelog` names another version. The lag check also works without upstream tracking (it compares with `origin/alphalink/latest`, T30u). It never merges, never tags patch branches, pushes only its own tag (explicitly, auto-push mode only; T30e, T30t).
 5. commit-msg: after any edit the message has exactly one `Alphalink:` and exactly one `Gbp-Pq: Topic` line, other trailers kept, empty message still aborts, merge/detached/standard/unsafe name untouched (T33).
 6. `init --vendor` needs only a commit (detached allowed), creates both bases in one transaction, refuses when the marker (local or remote) or either base exists (T29).
 
@@ -160,7 +163,7 @@ chk "T28u CLI type verb knows backport in a vendor fork" 'bash "$HERE/gitflow.sh
 cd "$WORK/vremote" || exit 1
 # shellcheck disable=SC2034  # read by the deferred chk evals
 rs_out="$(gitflow_start chore x 2>&1)"; rs_rc=$?
-chk "T28q fresh clone: missing local base → rc 3, says git switch" "[ $rs_rc -eq 3 ] && printf '%s' \"\$rs_out\" | grep -q 'git switch alphalink/latest'"
+chk "T28q fresh clone: missing local base → rc 3, prints git switch -c … --track origin/…" "[ $rs_rc -eq 3 ] && printf '%s' \"\$rs_out\" | grep -qF 'git switch -c alphalink/latest --track origin/alphalink/latest'"
 vendorrepo vdwim
 git branch -D upstream/latest >/dev/null 2>&1
 git update-ref refs/remotes/upstream/latest HEAD   # a remote NAMED upstream: DWIM would resolve upstream/latest to it
@@ -196,7 +199,7 @@ chk "T29k a remote-only marker refuses, nothing created" '! gitflow_init --vendo
 newrepo vinitempty
 chk "T29l no commit yet → refused, nothing created" '! gitflow_init --vendor >/dev/null 2>&1 && [ -z "$(git for-each-ref refs/heads)" ]'
 
-echo "T30 — vendor deliver: annotated tag on alphalink/latest, no merge, no patch tags"
+echo "T30 — vendor deliver: annotated tag on alphalink/latest, no merge, no patch tags, tag pushed by deliver (auto mode)"
 vendorrepo vdel
 bare="$WORK/vdel.git"; git init -q --bare "$bare"; git remote add origin "$bare"
 git push -q origin alphalink/latest upstream/latest 2>/dev/null
@@ -208,7 +211,7 @@ chk "T30a annotated tag, ~ mangled to _"         '[ "$(git cat-file -t refs/tags
 chk "T30b tag on the tip of alphalink/latest, no merge commit" "[ \"\$(git rev-parse 'refs/tags/alphalink/1.15.0-alphalink2_rc1^{commit}')\" = $latest_before ] && [ \"\$(git rev-parse alphalink/latest)\" = $latest_before ]"
 chk "T30c stdout = the tag"                      '[ "$del_out" = alphalink/1.15.0-alphalink2_rc1 ]'
 chk "T30d tag message = the version"             '[ "$(git tag -l --format="%(contents:subject)" alphalink/1.15.0-alphalink2_rc1)" = "1.15.0-alphalink2~rc1" ]'
-chk "T30e push command printed, nothing pushed"  'grep -q "git push origin refs/tags/alphalink/1.15.0-alphalink2_rc1" "$WORK/del.err" && [ -z "$(git ls-remote --tags origin "refs/tags/alphalink/*")" ]'
+chk "T30e auto-push mode: deliver pushed its own tag to origin" '[ -n "$(git ls-remote --tags origin refs/tags/alphalink/1.15.0-alphalink2_rc1)" ]'
 chk "T30f no patch tag created"                  '[ -z "$(git tag -l "alphalink/patches/*")" ]'
 dup_rc=0; gitflow_deliver 1.15.0-alphalink2~rc1 >/dev/null 2>&1 || dup_rc=$?
 chk "T30g same version again → rc 2"             "[ $dup_rc -eq 2 ]"
@@ -234,6 +237,18 @@ done
 chk "T30m mangle 2:1.2~rc1-1" '[ "$(_gitflow_dep14_mangle "2:1.2~rc1-1")" = "2%1.2_rc1-1" ]'
 chk "T30n mangle 1...2."      '[ "$(_gitflow_dep14_mangle "1...2.")" = "1.#.#.2.#" ]'
 chk "T30o mangle 1.lock"      '[ "$(_gitflow_dep14_mangle "1.lock")" = "1.#lock" ]'
+vendorrepo vdelm; bare2="$WORK/vdelm.git"; git init -q --bare "$bare2"; git remote add origin "$bare2"
+git push -q origin alphalink/latest upstream/latest 2>/dev/null; git config gitflow.autopush false
+git checkout -q alphalink/latest; echo a>ah; git add ah; git commit -q -m "ahead of origin"
+# shellcheck disable=SC2034
+mn_err="$(gitflow_deliver 2.1 2>&1 >/dev/null)"; mn_rc=$?
+chk "T30t manual-push mode, no tracking, HEAD ahead of origin: tagged, branch push and tag push commands printed, nothing pushed" "[ $mn_rc -eq 0 ] && ! git rev-parse -q --verify 'alphalink/latest@{u}' >/dev/null 2>&1 && [ \"\$(git cat-file -t refs/tags/alphalink/2.1)\" = tag ] && printf '%s' \"\$mn_err\" | grep -qF 'git push origin alphalink/latest' && printf '%s' \"\$mn_err\" | grep -qF 'git push origin refs/tags/alphalink/2.1' && [ -z \"\$(git ls-remote --tags origin 'refs/tags/alphalink/*')\" ]"
+oth2="$WORK/vdelm-other"; git clone -q "$bare2" "$oth2" 2>/dev/null
+( cd "$oth2" && git config core.hooksPath /dev/null && git config user.email o@o && git config user.name o \
+  && git checkout -q alphalink/latest && echo x>x && git add x && git commit -q -m "from elsewhere" && git push -q origin alphalink/latest 2>/dev/null )
+git fetch -q origin   # remote-tracking ref only: alphalink/latest still has no upstream
+lg_rc=0; lg_err="$(gitflow_deliver 2.2 2>&1 >/dev/null)" || lg_rc=$?
+chk "T30u no tracking, origin/alphalink/latest ahead → rc 2 'behind or diverged', no tag" "[ $lg_rc -eq 2 ] && ! git rev-parse -q --verify refs/tags/alphalink/2.2 >/dev/null && printf '%s' \"\$lg_err\" | grep -q 'behind or diverged'"
 cd "$WORK/vstd" || exit 1
 chk "T30p standard repo → deliver refused" '! gitflow_deliver 1.0 >/dev/null 2>&1'
 vendorrepo vdelcl; git checkout -q alphalink/latest; mkdir debian
@@ -282,7 +297,7 @@ git update-ref refs/remotes/fork/alphalink/latest HEAD   # vendor marker on a re
 git checkout -q develop; echo x>>a; git add a
 chk "T31e remote-only marker: develop still protected" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
 git reset -q --hard
-chk "T31f no pre-DEP-14 vendor name in the lib or in any emitted hook" '! grep -qE "alphalink/(master|main|develop|upstream)" "$HERE/gitflow.sh" "$WORK"/emit-*'
+chk "T31f no pre-DEP-14 vendor name in the lib source or in any emitted hook" '! grep -qE "(alphalink|[$]GITFLOW_VENDOR|[$]v|<vendor>)/(master|main|develop|upstream)" "$HERE/gitflow.sh" "$WORK"/emit-*'
 ```
 
 - [ ] **Step 3: Replace the T32 vendor part and T33 (lines 830-882)**
@@ -355,14 +370,14 @@ Expected: no output (the file's own `# shellcheck disable=SC2016` header and the
 Run: `cd /Users/b.chanot/Documents/claude && make test suite=lib/gitflow-test.sh 2>&1 | tee /tmp/gf-dep14-runA.log | tail -3`
 Then: `grep '^  FAIL' /tmp/gf-dep14-runA.log | awk '{print $2}' | sort | uniq -c`
 
-Expected: the result line is `==== RESULT: N passed, 66 failed ====` and the FAIL ids are exactly these 66 (id, count):
+Expected: the result line is `==== RESULT: N passed, 68 failed ====` and the FAIL ids are exactly these 68 (id, count):
 
 ```
 T26: b c e                                   (3)
 T27: a b c d e f g h i j l m                 (12; k and n pass)
 T28: a c d f g j l m o p q u w               (13; b e h i k n r s t v pass)
 T29: a e f i j k                             (6; b c d g h l pass)
-T30: a b c d e h j q s, and l x5             (14; f g i k m n o p r pass)
+T30: a b c d e h j q s t u, and l x5      (16; f g i k m n o p r pass)
 T31: b x3, c, f                              (5; a x8, d, e pass)
 T32: g h i j l m n o                         (8; a-f, k, p, q pass)
 T33: a c d e k                               (5; b f g h i j pass)
@@ -377,23 +392,48 @@ Every FAIL outside T26-T33, or a different count in the lists above, means stop 
 ### Task 2: Lib and emitters to DEP-14 names, Run B
 
 **Files:**
-- Modify: `lib/gitflow.sh` (blocks below; line numbers are those of HEAD `2b8862d`; apply BOTTOM-UP so earlier line numbers stay valid)
+- Modify: `lib/gitflow.sh`, through a working copy `$NEW` (blocks below; line numbers are those of the unedited file at HEAD `2b8862d`, +2 after Step 2; apply BOTTOM-UP after Step 2 and anchor on the quoted first and last lines)
 - Do NOT touch `githooks/`, `.githooks/`.
 
 **Interfaces:**
-- Produces: constants `GITFLOW_VENDOR_LATEST` (`alphalink/latest`), `GITFLOW_VENDOR_UPSTREAM` (`upstream/latest`); `gitflow_model` marker = `alphalink/latest`; `_gitflow_vendor_prod` and `_gitflow_patch_tip` removed; `_gitflow_main`/`_gitflow_develop` both `alphalink/latest` in a vendor fork; new `_gitflow_bases_text`; `gitflow_deliver <version>` (stdout tag name, rc 2 refused, rc 1 git failure; rc 4 gone); `_gitflow_init_vendor`; emitters pre-commit, reference-transaction, commit-msg.
+- Produces: constants `GITFLOW_VENDOR_LATEST` (`alphalink/latest`), `GITFLOW_VENDOR_UPSTREAM` (`upstream/latest`); `gitflow_model` marker = `alphalink/latest`; `_gitflow_vendor_prod` and `_gitflow_patch_tip` removed; `_gitflow_main`/`_gitflow_develop` both `alphalink/latest` in a vendor fork; new `_gitflow_bases_text`; `gitflow_deliver <version>` (stdout tag name, rc 2 refused, rc 1 git failure; rc 4 gone; pushes its own tag in auto-push mode); `_gitflow_lags_upstream <branch>` also compares with `origin/<branch>` when there is no upstream tracking; `_gitflow_init_vendor`; emitters pre-commit, reference-transaction, commit-msg; `gitflow_start` rc 3 hint `git switch -c <base> --track origin/<base>`.
 
-Apply all edits, then verify as one unit: `bash -n lib/gitflow.sh && echo SYNTAX-OK`. If it fails, fix before doing anything else (the lib is live).
+**Why a working copy.** `lib/gitflow.sh` is live (symlinked): `hooks/session-start.sh` runs `reconcile-hooks` from it under `set -u` at every session start and rewrites the `.githooks/` of onboarded repos from its emitters. A lib saved half-way (an emitter that reads `$GITFLOW_VENDOR_LATEST` before the constant exists, a variable unset under `set -u`) emits hooks with an empty case list or aborts the reconcile, in every repo. So every edit below goes to `$NEW`, the copy is gated (Step 12), and ONE rename publishes it (Step 13).
 
-- [ ] **Step 1: commit-msg emitter, replace lines 911-944** (from the comment `# Emit the commit-msg hook (vendor fork, ...` through the closing `}` of `_gitflow_emit_commit_msg`):
+- [ ] **Step 1: working copy**
+
+```bash
+cd /Users/b.chanot/Documents/claude
+NEW="$(mktemp -d)/gitflow.sh"; cp -p lib/gitflow.sh "$NEW"; echo "$NEW"
+```
+
+Use the printed absolute path as the target of every Edit below (`$NEW` stands for it). Never edit `lib/gitflow.sh` itself before Step 13.
+
+- [ ] **Step 2: constants FIRST, replace lines 19-24** (comment `# Vendor-fork mode (...` through `GITFLOW_VENDOR_TRAILER="Alphalink"`). This is the only edit that shifts lines (6 old lines become 8): every other step below is located by its quoted first and last lines, not by number, and the numbers given are those of the unedited file, +2 after this step.
+
+Apply it before any emitter edit: no emitter of the copy may ever read a constant that is not defined above it.
+
+```bash
+# Vendor-fork mode (lib/gitflow-vendor.md): an Alphalink fork of an external
+# project follows DEP-14: everything Alphalink under one ref namespace, the
+# upstream base outside it. Detected by the ref <vendor>/latest, never by a
+# config key (BDR-111, BDR-112). The trailer key marks every patch commit.
+GITFLOW_VENDOR="alphalink"
+GITFLOW_VENDOR_TRAILER="Alphalink"
+GITFLOW_VENDOR_LATEST="$GITFLOW_VENDOR/latest"      # integration branch and vendor marker
+GITFLOW_VENDOR_UPSTREAM="upstream/latest"           # upstream base, outside the vendor prefix
+```
+
+- [ ] **Step 3: commit-msg emitter, replace lines 911-944** (from the comment `# Emit the commit-msg hook (vendor fork, ...` through the closing `}` of `_gitflow_emit_commit_msg`):
 
 ```bash
 # Emit the commit-msg hook (vendor fork, lib/gitflow-vendor.md): on
 # <vendor>/(feature|bugfix|backport)/<name>, set the two trailers that mark
 # every patch commit: "<Trailer>: <type>/<name>" (the fork's build refuses a
 # patch without it) and "Gbp-Pq: Topic <type>/<name>" (gbp pq export groups
-# the patches by topic). Every existing line of either key goes first, then
-# both are added in one interpret-trailers call. Runs after the editor, so a
+# the patches by topic). Every `Alphalink:` and `Gbp-Pq: Topic` line is
+# replaced; `Gbp-Pq: Name` is kept (gbp pq import writes it, export reuses it).
+# Both trailers are added in one interpret-trailers call. Runs after the editor, so a
 # message left empty stays empty and git still aborts. Never fails a commit;
 # does nothing in a standard repo, on a merge, or on a detached HEAD (rebase
 # picks). `git am` runs no commit-msg.
@@ -426,7 +466,7 @@ HOOK
 }
 ```
 
-- [ ] **Step 2: reference-transaction emitter, replace lines 840-909** (comment block `# Emit the reference-transaction hook: ...` through the closing `}` of `_gitflow_emit_reference_transaction`):
+- [ ] **Step 4: reference-transaction emitter, replace lines 840-909** (comment block `# Emit the reference-transaction hook: ...` through the closing `}` of `_gitflow_emit_reference_transaction`). Only the prod-pair rule goes: the `lines=$(cat)` drain and the `printf | { ...; } || exit 1` subshell stay as they are in the live lib:
 
 ```bash
 # Emit the reference-transaction hook: vetoes the deletion of a protected base
@@ -438,9 +478,9 @@ HOOK
 # branch. pack-refs prunes each loose ref with `<oid> 0…0 <ref>` once
 # packed-refs holds `<oid> <ref>` and has released packed-refs.lock; a real
 # deletion or rename runs with that lock held (probe, git 2.56, 2026-11-30).
-# stdin is read line by line: each line is judged alone, so no buffering is
-# needed (the old prod-pair rule was the only reader of the whole transaction).
-# Only the `prepared` call can veto.
+# stdin is drained whole first (`lines=$(cat)`), then read line by line: the
+# hook never exits before git's writer has finished, so there is no EPIPE on
+# any git version. Each line is judged alone. Only the `prepared` call can veto.
 _gitflow_emit_reference_transaction() {
 cat <<HOOK
 #!/bin/sh
@@ -450,7 +490,9 @@ cat <<HOOK
 # Mirrors gitflow_protected_base (lib/gitflow.sh). A loose ref pruned by
 # pack-refs after packing (same value in packed-refs, no lock held) passes.
 [ "\$1" = prepared ] || exit 0
+lines=\$(cat)
 gd='' ml=- mr=-
+printf '%s\\n' "\$lines" | {
 while read -r old new ref; do
   case "\$new" in *[!0]*) continue ;; esac     # new value not all-zeros → an update, not a deletion
   case "\$ref" in
@@ -482,11 +524,13 @@ while read -r old new ref; do
   exit 1
 done
 exit 0
+} || exit 1
+exit 0
 HOOK
 }
 ```
 
-- [ ] **Step 3: pre-commit emitter, four single-line edits** inside `_gitflow_emit_pre_commit` (use Edit; each `old_string` is unique):
+- [ ] **Step 5: pre-commit emitter, four single-line edits** inside `_gitflow_emit_pre_commit` (use Edit; each `old_string` is unique):
 
 1. line 755, old: `# Vendor fork (lib/gitflow-vendor.md): the ref $GITFLOW_VENDOR/develop exists. In any vendor` → new: `# Vendor fork (lib/gitflow-vendor.md): the ref $GITFLOW_VENDOR_LATEST exists. In any vendor`
 2. line 760, old: `ml=\$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR/develop" 2>/dev/null) || ml=error` → new: `ml=\$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR_LATEST" 2>/dev/null) || ml=error`
@@ -495,7 +539,7 @@ HOOK
 
 (Edits 2 and 3 appear once each in the pre-commit emitter; the reference-transaction and commit-msg emitters were already rewritten in Steps 1-2, so the strings are unique at this point.)
 
-- [ ] **Step 4: `_gitflow_init_vendor`, replace lines 645-669** (comment block `# gitflow_init --vendor → ...` through the closing `}`):
+- [ ] **Step 6: `_gitflow_init_vendor`, replace lines 645-669** (comment block `# gitflow_init --vendor → ...` through the closing `}`):
 
 ```bash
 # gitflow_init --vendor → turn a clone of an external project into an
@@ -525,27 +569,45 @@ _gitflow_init_vendor() {
 }
 ```
 
-- [ ] **Step 5: `_gitflow_patch_tip`, `_gitflow_lags_upstream`, `gitflow_deliver`: replace lines 511-590** (from the comment `# _gitflow_patch_tip <type>/<name> → ...` through the closing `}` of `gitflow_deliver`; `_gitflow_dep14_mangle` above it stays):
+- [ ] **Step 7: `_gitflow_patch_tip`, `_gitflow_lags_upstream`, `gitflow_deliver`: replace lines 511-590** (from the comment `# _gitflow_patch_tip <type>/<name> → ...` through the closing `}` of `gitflow_deliver`; `_gitflow_dep14_mangle` above it stays):
 
 ```bash
 # _gitflow_lags_upstream <branch> → rc 0 (and says so) when the checked-out
-# branch is behind its upstream after the sync: it could not fast-forward.
+# branch is behind or diverged from origin after the sync: it could not
+# fast-forward. The reference is its upstream; without upstream tracking, the
+# remote-tracking copy origin/<branch> when one exists (what the last fetch or
+# push recorded). A HEAD ahead of that reference is no refusal (rc 1), but the
+# note says the branch must be pushed too: a tag pushed alone points at commits
+# origin does not hold.
 _gitflow_lags_upstream() {
-  git rev-parse -q --verify '@{u}' >/dev/null 2>&1 || return 1
-  [ "$(git rev-list --count 'HEAD..@{u}' 2>/dev/null || echo 0)" -gt 0 ] || return 1
-  echo "gitflow_deliver: $1 is behind or diverged from its upstream — reconcile it with origin first (no tag)" >&2
+  local ref='@{u}'
+  if ! git rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+    ref="refs/remotes/origin/$1"
+    git rev-parse -q --verify "$ref" >/dev/null 2>&1 || return 1
+  fi
+  if [ "$(git rev-list --count "HEAD..$ref" 2>/dev/null || echo 0)" -gt 0 ]; then
+    echo "gitflow_deliver: $1 is behind or diverged from origin — reconcile it with origin first (no tag)" >&2
+    return 0
+  fi
+  if [ "$(git rev-list --count "$ref..HEAD" 2>/dev/null || echo 0)" -gt 0 ]; then
+    echo "gitflow_deliver: $1 is ahead of origin — the branch must be pushed too: git push origin $1" >&2
+  fi
+  return 1
 }
 
 # gitflow_deliver <version> → vendor-fork delivery (lib/gitflow-vendor.md):
 # annotated tag <vendor>/<v> (DEP-14 mangled, message <v>) on the tip of
 # <vendor>/latest. No merge (there is no prod branch) and no patch tags: the
 # delivery tag already pins every patch branch's state. Runs only on an
-# explicit human signal, like finish. Pushes nothing: the tag rides no branch
-# push, so its push command is printed. Refused, nothing tagged, when the tag
-# exists here or on origin, when <vendor>/latest lags or diverges from origin's
-# after the sync, when its tip already carries a <vendor>/* tag, or when its
-# debian/changelog names another version than <v> (gbp tags what the changelog
-# says; an unreadable first line counts as another version).
+# explicit human signal, like finish. Pushes only its own tag: the annotated
+# tag would otherwise ride any later `push --follow-tags` of any branch, so in
+# auto-push mode it is pushed explicitly (a failure warns, the delivery stands),
+# in manual-push mode (or GITFLOW_NO_PUSH=1) the command is printed. Refused,
+# nothing tagged, when the tag exists here or on origin, when <vendor>/latest
+# lags or diverges from origin's after the sync (tracked or not, see
+# _gitflow_lags_upstream), when its tip already carries a <vendor>/* tag, or
+# when its debian/changelog names another version than <v> (gbp tags what the
+# changelog says; an unreadable first line counts as another version).
 # stdout: the tag. rc 2 refused · rc 1 git failure.
 gitflow_deliver() {
   local ver="${1:-}" v="$GITFLOW_VENDOR" latest="$GITFLOW_VENDOR_LATEST" tagv out rc old first clver LC_ALL=C
@@ -578,12 +640,20 @@ gitflow_deliver() {
   fi
   git tag -a -m "$ver" "$v/$tagv" \
     || { echo "gitflow: $latest NOT tagged — by hand: git tag -a -m '$ver' $v/$tagv $latest" >&2; return 1; }
-  echo "gitflow: delivered $ver — the tag rides no branch push; push it: git push origin refs/tags/$v/$tagv" >&2
+  if _gitflow_push_off; then
+    echo "gitflow: delivered $ver — push is off, push the tag by hand: git push origin refs/tags/$v/$tagv" >&2
+  elif ! git remote get-url origin >/dev/null 2>&1; then
+    echo "gitflow: delivered $ver — no origin, the tag stays local" >&2
+  elif _gitflow_timeout git push -q origin "refs/tags/$v/$tagv" >/dev/null 2>&1; then
+    echo "gitflow: delivered $ver — tag $v/$tagv pushed to origin" >&2
+  else
+    echo "gitflow: delivered $ver — push of tag $v/$tagv FAILED, push it by hand: git push origin refs/tags/$v/$tagv" >&2
+  fi
   echo "$v/$tagv"
 }
 ```
 
-- [ ] **Step 6: `_gitflow_finish_vendor`, replace lines 421-453** (comment block `# Vendor-fork finish (...` through the closing `}`):
+- [ ] **Step 8: `_gitflow_finish_vendor`, replace lines 421-453** (comment block `# Vendor-fork finish (...` through the closing `}`):
 
 ```bash
 # Vendor-fork finish (lib/gitflow-vendor.md). A patch branch (feature, bugfix,
@@ -621,14 +691,30 @@ _gitflow_finish_vendor() {
 }
 ```
 
-- [ ] **Step 7: two "not merged into" messages** (use Edit; each `old_string` unique):
+- [ ] **Step 9: start hint, the two base-walking callers, two "not merged into" messages** (use Edit; each `old_string` unique)
 
-1. in `_gitflow_delete_remote`, old: `echo "gitflow: origin/$br holds commits not merged into $(_gitflow_develop) or $(_gitflow_main 2>/dev/null) — remote copy KEPT" >&2` → new: `echo "gitflow: origin/$br holds commits not merged into $(_gitflow_bases_text) — remote copy KEPT" >&2`
-2. in `gitflow_delete`, old: `echo "gitflow: REFUSED — '$br' is not merged into $(_gitflow_develop) or $(_gitflow_main 2>/dev/null) — branch kept" >&2` → new: `echo "gitflow: REFUSED — '$br' is not merged into $(_gitflow_bases_text) — branch kept" >&2`
+1. in `gitflow_start` (vendor branch of the missing-base block, line 248), old: `echo "gitflow_start: base '$base' missing locally — a remote-tracking copy exists: git switch $base, then re-run" >&2` → new: `echo "gitflow_start: base '$base' missing locally — a remote-tracking copy exists: git switch -c $base --track origin/$base, then re-run" >&2` (`git switch <base>` DWIM fails for `upstream/latest` when a remote is named `upstream`; the explicit form works).
+2. in `gitflow_merged_into_base` (lines 287-293), replace the loop head:
 
-Standard text stays byte-identical (`develop or main`). `gitflow_merged_into_base` and `_gitflow_checkout_containing_base` need no edit: in a vendor fork their two bases are the same `alphalink/latest`, so the second pass of the loop is a repeat and the checkout always lands there.
+old:
+```
+  for base in "$(_gitflow_develop)" "$(_gitflow_main 2>/dev/null)"; do
+    [ -n "$base" ] || continue
+    git rev-parse --verify -q "refs/heads/$base" >/dev/null || continue
+```
+new:
+```
+  for base in "$(_gitflow_develop)" "$(_gitflow_main)"; do
+    git rev-parse --verify -q "refs/heads/$base" >/dev/null || continue
+```
+(the `2>/dev/null` and the empty-name guard only covered `_gitflow_vendor_prod` failing; nothing can fail now.)
+3. in `_gitflow_checkout_containing_base` (line 345), old: `dev="$(_gitflow_develop)"; main="$(_gitflow_main 2>/dev/null)"` → new: `dev="$(_gitflow_develop)"; main="$(_gitflow_main)"`.
+4. in `_gitflow_delete_remote`, old: `echo "gitflow: origin/$br holds commits not merged into $(_gitflow_develop) or $(_gitflow_main 2>/dev/null) — remote copy KEPT" >&2` → new: `echo "gitflow: origin/$br holds commits not merged into $(_gitflow_bases_text) — remote copy KEPT" >&2`
+5. in `gitflow_delete`, old: `echo "gitflow: REFUSED — '$br' is not merged into $(_gitflow_develop) or $(_gitflow_main 2>/dev/null) — branch kept" >&2` → new: `echo "gitflow: REFUSED — '$br' is not merged into $(_gitflow_bases_text) — branch kept" >&2`
 
-- [ ] **Step 8: predicates, replace lines 114-146** (comment `# THE shared predicate ...` through the closing `}` of `gitflow_base_for`):
+Standard text stays byte-identical (`develop or main`). In a vendor fork both resolvers return `alphalink/latest`, so the second pass of the `merged_into_base` loop is a repeat and the checkout always lands on `alphalink/latest`.
+
+- [ ] **Step 10: predicates, replace lines 114-146** (comment `# THE shared predicate ...` through the closing `}` of `gitflow_base_for`):
 
 ```bash
 # THE shared predicate — rc 0 iff (given or current) branch is a protected base.
@@ -666,7 +752,7 @@ gitflow_base_for() {
 }
 ```
 
-- [ ] **Step 9: detection, resolvers, branch type, replace lines 40-112** (comment `# gitflow_model → ...` through the closing `}` of `gitflow_branch_type`):
+- [ ] **Step 11: detection, resolvers, branch type, replace lines 40-112** (comment `# gitflow_model → ...` through the closing `}` of `gitflow_branch_type`):
 
 ```bash
 # gitflow_model → stdout vendor | standard, rc 0. vendor iff the ref
@@ -736,49 +822,52 @@ gitflow_branch_type() {
 }
 ```
 
-- [ ] **Step 10: constants, replace lines 19-24** (comment `# Vendor-fork mode (...` through `GITFLOW_VENDOR_TRAILER="Alphalink"`):
-
-```bash
-# Vendor-fork mode (lib/gitflow-vendor.md): an Alphalink fork of an external
-# project follows DEP-14: everything Alphalink under one ref namespace, the
-# upstream base outside it. Detected by the ref <vendor>/latest, never by a
-# config key (BDR-111, BDR-112). The trailer key marks every patch commit.
-GITFLOW_VENDOR="alphalink"
-GITFLOW_VENDOR_TRAILER="Alphalink"
-GITFLOW_VENDOR_LATEST="$GITFLOW_VENDOR/latest"      # integration branch and vendor marker
-GITFLOW_VENDOR_UPSTREAM="upstream/latest"           # upstream base, outside the vendor prefix
-```
-
-- [ ] **Step 11: self-check the lib before any test run**
+- [ ] **Step 12: gate the working copy (nothing is live yet)**
 
 ```bash
 cd /Users/b.chanot/Documents/claude
-bash -n lib/gitflow.sh && echo SYNTAX-OK
-grep -nE 'alphalink/(master|main|develop|upstream)|_gitflow_vendor_prod|_gitflow_patch_tip|vendor_prod' lib/gitflow.sh || echo NO-OLD-NAME
-for h in $(bash lib/gitflow.sh hooks); do bash lib/gitflow.sh emit-hook "$h" | sh -n && dash -n <(bash lib/gitflow.sh emit-hook "$h") && echo "emit $h ok"; done
+bash -n "$NEW" && echo SYNTAX-OK
+grep -nE '(alphalink|\$GITFLOW_VENDOR|\$v|<vendor>)/(master|main|develop|upstream)|_gitflow_vendor_prod|_gitflow_patch_tip|vendor_prod' "$NEW" || echo NO-OLD-NAME
+hd="$(dirname "$NEW")"
+for h in $(bash "$NEW" hooks); do
+  bash "$NEW" emit-hook "$h" > "$hd/emit-$h" \
+    && sh -n "$hd/emit-$h" && dash -n "$hd/emit-$h" && shellcheck -s sh "$hd/emit-$h" \
+    && [ -s "$hd/emit-$h" ] && echo "emit $h ok"
+done
+bash "$NEW" model && bash "$NEW" hooks
 ```
 
-Expected: `SYNTAX-OK`, `NO-OLD-NAME`, five `emit <h> ok` lines. (This does not write `githooks/` or `.githooks/`; `emit-hook` prints to stdout.)
+Expected: `SYNTAX-OK`, `NO-OLD-NAME`, five `emit <h> ok` lines, `standard` (this repo has no `alphalink/latest`) and the five hook names (`pre-commit`, `post-commit`, `post-merge`, `reference-transaction`, `commit-msg`). The old-name pattern is the one of T31f (the lib source as well as the emitted hooks). `emit-hook` prints to stdout: nothing in `githooks/` or `.githooks/` is written. Any failure: fix it in `$NEW`, re-run this step. Do not go on before everything is green.
 
-- [ ] **Step 12: Run B (green except six T19 checks)**
+- [ ] **Step 13: publish the copy: ONE rename, then re-check the live file**
+
+```bash
+cd /Users/b.chanot/Documents/claude
+cp -p "$NEW" lib/.gitflow.sh.new && mv lib/.gitflow.sh.new lib/gitflow.sh   # same-directory rename: atomic, a reader sees the old or the new file, never half
+bash -n lib/gitflow.sh && bash lib/gitflow.sh model && echo LIVE-OK
+```
+
+Expected: `standard` then `LIVE-OK`. (The temp dir of `$NEW` is left in place: no recursive delete is run.) If anything is wrong after the rename, use the pre-commit form of the rollback in Global Constraints (`git checkout 6218b37 -- lib/gitflow.sh lib/gitflow-test.sh githooks .githooks`: the lib, its test and both hook dirs together).
+
+- [ ] **Step 14: Run B (green except six T19 lines)**
 
 Run: `make test suite=lib/gitflow-test.sh 2>&1 | tee /tmp/gf-dep14-runB.log | tail -3`
 Then: `grep '^  FAIL' /tmp/gf-dep14-runB.log`
 
-Expected: `==== RESULT: N passed, 6 failed ====` and exactly these 6 FAIL lines, nothing else:
+Expected: `==== RESULT: N passed, 6 failed ====` and exactly 6 FAIL lines, each starting with `  FAIL T19 <dir>/<hook> installed == emitted, executable` (`chk` appends ` [ expression ]` to the label), for these dir/hook pairs, nothing else:
 
 ```
-FAIL T19 .githooks/pre-commit installed == emitted, executable
-FAIL T19 .githooks/reference-transaction installed == emitted, executable
-FAIL T19 .githooks/commit-msg installed == emitted, executable
-FAIL T19 githooks/pre-commit installed == emitted, executable
-FAIL T19 githooks/reference-transaction installed == emitted, executable
-FAIL T19 githooks/commit-msg installed == emitted, executable
+.githooks/pre-commit
+.githooks/reference-transaction
+.githooks/commit-msg
+githooks/pre-commit
+githooks/reference-transaction
+githooks/commit-msg
 ```
 
 (`post-commit` and `post-merge` are unchanged, their T19 checks stay green. All of T26-T33, including T31f, T32a-T32q and T33a-T33k, must be green. If the three `.githooks/*` lines are green already because `session-start` reconciled them, that is the harmless case described in Global Constraints.) Any other FAIL: stop, read it, fix the lib or the test that is wrong, and rerun only if the cause is understood (each run is 35 minutes).
 
-- [ ] **Step 13: Commit lib and tests**
+- [ ] **Step 15: Commit lib and tests**
 
 ```bash
 git commit -m "feat(gitflow): vendor fork to DEP-14 names (alphalink/latest, upstream/latest), tag-only deliver, Gbp-Pq trailer" -- lib/gitflow.sh lib/gitflow-test.sh
@@ -786,12 +875,91 @@ git commit -m "feat(gitflow): vendor fork to DEP-14 names (alphalink/latest, ups
 
 ---
 
-### Task 3: Docs, spec, citers
+### Task 3: Rollout of the installed hooks and the other suites (right after Task 2)
+
+**Files:**
+- Regenerate: `githooks/pre-commit`, `githooks/reference-transaction`, `githooks/commit-msg`, `.githooks/pre-commit`, `.githooks/reference-transaction`, `.githooks/commit-msg` (the two push hooks come out byte-identical and are copied unchanged)
+
+This makes the new hooks live for every repo of the machine. The auto-mode classifier refused Claude doing the install last time: the user runs Step 1. Claude runs Steps 2-5. Until this task's checks pass, no `gitflow.sh init --vendor` and no fork migration anywhere (Global Constraints).
+
+Rollback, if anything misbehaves after Step 1: the lib, its test and BOTH hook dirs go back together (onboarded repos' `.githooks/` are re-emitted from the live lib at the next session start, so hooks rolled back alone are undone at once). Before the rollout commit: `git checkout 6218b37 -- lib/gitflow.sh lib/gitflow-test.sh githooks .githooks` (or `HEAD`). After the commits: `git revert --no-edit <task-2-commit> <rollout-commit>` on the branch. A vetoing hook can block ordinary git commands: the user then runs the same command with the hooks bypassed, `git -c core.hooksPath=/dev/null <command>`.
+
+- [ ] **Step 1 (USER): install.** In a terminal, in `~/Documents/claude`:
+
+```bash
+bash -c 'source lib/gitflow.sh && _gitflow_write_hook githooks && _gitflow_write_hook .githooks'
+```
+
+`_gitflow_write_hook` writes the five hooks into the given directory and sets their mode, nothing else: no `core.hooksPath`, no config. Two things to know. The emitted bytes were already checked in Task 2 Step 12 (`sh -n`, `dash -n`, `shellcheck -s sh`). And this framework repo carries `.githooks/pre-commit`, so the session-start reconcile may set a LOCAL `core.hooksPath=.githooks` in it (pre-existing behaviour, not caused by this plan): keep it, or unset it with `git config --unset core.hooksPath`. Then the user says "installed".
+
+- [ ] **Step 2 (Claude): fast check, installed == emitted and executable, both dirs**
+
+```bash
+cd /Users/b.chanot/Documents/claude
+for d in githooks .githooks; do
+  for h in $(bash lib/gitflow.sh hooks); do
+    if diff -q <(bash lib/gitflow.sh emit-hook "$h") "$d/$h" >/dev/null && [ -x "$d/$h" ]; then echo "ok $d/$h"; else echo "BAD $d/$h"; fi
+  done
+done
+git status --short githooks .githooks
+```
+
+Expected: ten `ok` lines, no `BAD`; `git status` lists exactly the three changed hooks of each dir (6 lines, the push hooks unmodified). Any `BAD`: stop, roll back as above.
+
+- [ ] **Step 3 (Claude): live behaviour in throwaway repos**
+
+```bash
+cd /Users/b.chanot/Documents/claude
+d="$(mktemp -d)"; echo "$d"
+git -C "$d" init -q -b master; git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
+git -C "$d" branch alphalink/latest; git -C "$d" branch upstream/latest; git -C "$d" branch develop
+git -C "$d" pack-refs --all 2>&1 | grep -q BLOCKED || { [ ! -e "$d/.git/refs/heads/alphalink/latest" ] && echo "pack-refs ok"; }
+git -C "$d" checkout -q -b alphalink/feature/x
+git -C "$d" branch -D alphalink/latest 2>&1 | grep -q BLOCKED && echo "alphalink/latest protected"
+git -C "$d" branch -D upstream/latest 2>&1 | grep -q BLOCKED && echo "upstream/latest protected"
+git -C "$d" branch -D develop >/dev/null 2>&1 && echo "legacy develop deletable"
+s="$(mktemp -d)"; git -C "$s" init -q -b main; git -C "$s" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
+git -C "$s" branch develop; git -C "$s" pack-refs --all 2>&1 | grep -q BLOCKED || { [ ! -e "$s/.git/refs/heads/develop" ] && echo "standard pack-refs ok"; }
+git -C "$s" checkout -q -b feature/x; git -C "$s" branch -D develop 2>&1 | grep -q BLOCKED && echo "standard develop still protected"
+grep -nE '(alphalink|\$GITFLOW_VENDOR|\$v|<vendor>)/(master|main|develop|upstream)' lib/gitflow.sh githooks/* .githooks/* || echo NO-OLD-NAME-IN-LIB-AND-HOOKS
+```
+
+Expected lines, all of them: `pack-refs ok`, `alphalink/latest protected`, `upstream/latest protected`, `legacy develop deletable`, `standard pack-refs ok`, `standard develop still protected`, `NO-OLD-NAME-IN-LIB-AND-HOOKS`. (The two temp dirs are left in place: no recursive delete is run.)
+
+- [ ] **Step 4 (Claude): every other suite, compared with the baseline.** The gitflow suite is not re-run here (about 35 minutes; Run B already proved the lib, Step 2 proves the installed hooks).
+
+```bash
+cd /Users/b.chanot/Documents/claude
+make test suite="lib/tests/*.test.sh lib/seo-data/*.test.sh lib/tests/run-*.sh skills/prune-memory/tests/run-deterministic.sh" 2>&1 | tee /tmp/gf-dep14-rollout.log | tail -5
+grep -E 'FAIL|failed' /tmp/gf-dep14-rollout.log
+grep -E 'FAIL|failed' .superpowers/sdd/2026-11-30-gitflow-vendor-mode/baseline-make-test.log
+```
+
+The suite list is the Makefile's `SUITES` minus `lib/gitflow-test.sh`. Expected: doctrine-citers, portability-census, review-guards G5, precommit-failclosed, session-digest, push-guard green, and the red suites (if any) identical to the baseline's (known timing flakes aside). A new red suite: stop and report, roll back as above, do not commit.
+
+- [ ] **Step 5 (Claude): commit**
+
+```bash
+git commit -m "chore(gitflow): regenerate installed hooks (DEP-14 vendor names, Gbp-Pq trailer)" -- githooks .githooks
+```
+
+- [ ] **Step 6: Closing note and hand-off facts for the final report**
+
+- Gitflow suite runs in this plan: Run A red (68 FAIL as listed), Run B (6 T19 lines red). The one full green run is ship-feature's GATE 0 (the contract's CHECK, `lib/gitflow-test.sh` through `lib/gates.sh`): it must be launched with `GATES_TIMEOUT=3000`, because the gates default is 600 s per check and the suite lasts about 35 minutes. After this task T19 is green for all ten checks.
+- The user still owns: `settings.json` (`ask` rule on `bash *gitflow.sh deliver*`, classifier prose naming the bases), Gitea/GitLab protection of `alphalink/latest` and `upstream/latest`, the accel-ppp migration, the team how-to document.
+- Accel-ppp hand-off (the migration itself waits for this task's checks, and for Task 4's docs):
+  - `build-deb.sh`'s delivery tag lookup must move to `alphalink/<DEP-14 mangled version>` (`:` to `%`, `~` to `_`).
+  - RC builds are not delivered: `deliver` requires the top of `debian/changelog` to equal the version, so an RC is delivered only with a changelog that says the RC string.
+  - The existing `upstream` branch blocks `upstream/latest` (ref directory/file conflict). Order: create `alphalink/latest`; delete or rename `upstream` locally and on each remote (lift the server-side protection first) and run `git fetch --prune` in every clone; then create and push `upstream/latest`. Name upstream's remote `upstreamvcs`.
+
+---
+
+### Task 4: Docs, spec, citers (last)
 
 **Files:**
 - Rewrite: `lib/gitflow-vendor.md`, `docs/superpowers/specs/2026-11-30-gitflow-vendor-mode-design.md`
 - Modify: `lib/gitflow-aiguillage.md` (lines 57-58), `skills/gitflow/SKILL.md` (lines 42-45, 57, rows after line 120), `templates/settings/SETTINGS.md` (lines 171-172)
-- Checked, no edit needed (they cite no vendor ref name; Step 5 proves it): `lib/capitalize-commit.md`, `skills/capitalize/SKILL.md`, `ARCHITECTURE.md`, `CLAUDE.global.md` (stays 320 lines)
+- Checked, no edit needed (they cite no vendor ref name; Step 6 check 2 proves it): `lib/capitalize-commit.md`, `skills/capitalize/SKILL.md`, `ARCHITECTURE.md`, `CLAUDE.global.md` (stays 320 lines)
 
 Prose rules (writing-style): no em-dash, no emoji, short sentences. Names exact.
 
@@ -854,12 +1022,17 @@ the series.
   refused: the bump is the project runbook.
 - `gitflow.sh deliver <version>` (explicit human signal): puts the annotated
   tag `alphalink/<mangled version>` on the tip of `alphalink/latest`, message
-  = the version. No merge, no patch tags, no push: it prints
+  = the version. No merge, no patch tags. It pushes only its own tag: an
+  annotated tag rides any later `git push --follow-tags` of any branch, so in
+  auto-push mode `deliver` pushes it explicitly (a failed push only warns), and
+  in manual-push mode it prints
   `git push origin refs/tags/alphalink/<mangled version>` for you to run.
+  Push `alphalink/latest` too when `deliver` says it is ahead of origin.
   Refused (rc 2, nothing tagged) when the tag exists here or on origin, when
-  `alphalink/latest` lags origin, when its tip already carries an `alphalink/*`
-  tag ("nothing new since the last delivery"), or when `debian/changelog`
-  exists at the tip and its first line names another version.
+  `alphalink/latest` lags origin (its upstream, or `origin/alphalink/latest`
+  when it tracks nothing), when its tip already carries an `alphalink/*` tag
+  ("nothing new since the last delivery"), or when `debian/changelog` exists at
+  the tip and its first line names another version.
 - `gitflow.sh delete` refuses a patch branch (rc 7): archive it by hand under
   `alphalink/archived/`.
 
@@ -871,9 +1044,10 @@ the series.
   `develop`, `main` and `master` may go once the marker is local. `pack-refs`
   and `gc` pass.
 - commit-msg: on a patch branch, sets `Alphalink: <type>/<name>` and
-  `Gbp-Pq: Topic <type>/<name>` (one line each, after the editor; every older
-  line of either key is replaced). `git am` and `--no-verify` skip it: the
-  fork's build catches a missing trailer.
+  `Gbp-Pq: Topic <type>/<name>` (one line each, after the editor). Every
+  `Alphalink:` and `Gbp-Pq: Topic` line is replaced; `Gbp-Pq: Name` is kept
+  (`gbp pq import` writes it, `gbp pq export` reuses it). `git am` and
+  `--no-verify` skip it: the fork's build catches a missing trailer.
 
 ## Debian and gbp
 
@@ -892,12 +1066,19 @@ upstream-tag = <upstream's tag format, e.g. %(version)s or v%(version)s>
   `upstream/latest` ambiguous (git resolves it to the remote-tracking ref).
 - `gitflow.sh deliver` produces the same tag name gbp would (`debian-tag`),
   and checks the changelog version first, as gbp does when it tags.
+- Delivery recipe: `gitflow.sh start chore <v>`, `gbp dch --ignore-branch` (or
+  `dch -v <v>`), commit the changelog on the chore, `gitflow.sh finish`, then
+  `gitflow.sh deliver <v>`. The top of `debian/changelog` must equal `<v>`.
+- In a fork whose build generates `debian/patches` (accel-ppp's `build-deb.sh`
+  does), never commit the output of `gbp pq export`: the generated series and
+  the committed one would collide. The `Gbp-Pq: Topic` trailer is metadata for
+  local `gbp pq` use.
 - `alphalink/<NN-codename>` is only for the day two Debian releases coexist
   (`alphalink/12-bookworm`). Create it by hand from `alphalink/latest`. The lib
   does not manage it.
-- The `Gbp-Pq: Topic` trailer lets `gbp pq export` group the patches by
-  feature: they land under `debian/patches/<type>/<name>/`. The `Alphalink:`
-  trailer is the fork's own marker.
+- The `Gbp-Pq: Topic` trailer lets a local `gbp pq export` group the patches
+  by feature: they land under `debian/patches/<type>/<name>/`. The
+  `Alphalink:` trailer is the fork's own marker.
 - Reading list: https://wiki.debian.org/PackagingWithGit,
   https://honk.sigxcpu.org/projects/git-buildpackage/manual-html/gbp.branch.naming.html,
   https://dep-team.pages.debian.net/deps/dep14/ (branch and tag names),
@@ -920,11 +1101,17 @@ The bump stays a project runbook. Around it:
   vendor fork (pre-commit refuses them): memory, specs and plans stay local.
   Keep them out of `git status` with `.git/info/exclude` (`.claude/` and
   `docs/superpowers/`).
-- Migrating an existing fork: create `alphalink/latest` and `upstream/latest`
-  at the right commits first (the repo becomes a vendor fork), then delete the
-  old base names. Never `git branch -m` a base. Non-base branches (patch,
+- Migrating an existing fork, in this order. (1) Create `alphalink/latest` at
+  the right commit: the repo becomes a vendor fork. (2) A branch named
+  `upstream`, local or on a remote, blocks `upstream/latest` (a ref cannot be
+  both a file and a directory): delete or rename it locally and on each remote
+  (lift the server-side protection first), then run `git fetch --prune` in
+  every clone. (3) Create and push `upstream/latest`. (4) Delete the other old
+  base names. Never `git branch -m` a base. Non-base branches (patch,
   archived, deprecated) may be renamed into `alphalink/`. Remove a repo-local
   `.githooks/` and its local `core.hooksPath` so the global hooks apply.
+  Rename upstream's remote to `upstreamvcs` (`git remote rename upstream
+  upstreamvcs`), DEP-14's name.
 - Skills other than the aiguillage, capitalize and gitflow do not know this
   convention: in a migrated fork they find no `develop` and skip branch work.
 ````
@@ -946,13 +1133,13 @@ new:
 
 1. old: `# rc 0 on a protected base (main/develop; vendor fork: alphalink/master|main|develop|upstream) — the shared predicate` → new: `# rc 0 on a protected base (main/develop; vendor fork: alphalink/latest, upstream/latest) — the shared predicate`
 2. old: `# vendor | standard — vendor fork = ref alphalink/develop exists (lib/gitflow-vendor.md)` → new: `# vendor | standard — vendor fork = ref alphalink/latest exists (lib/gitflow-vendor.md)`
-3. old: `# turn a clone of an external project into an alphalink/* vendor fork` → new: `# turn a clone of an external project into a vendor fork (alphalink/latest + upstream/latest)`; and old: `# vendor fork: develop → prod + tags — HUMAN-GATED like finish` → new: `# vendor fork: annotated tag alphalink/<version> on alphalink/latest, no merge, no push — HUMAN-GATED like finish`
+3. old: `# turn a clone of an external project into an alphalink/* vendor fork` → new: `# turn a clone of an external project into a vendor fork (alphalink/latest + upstream/latest)`; and old: `# vendor fork: develop → prod + tags — HUMAN-GATED like finish` → new: `# vendor fork: annotated tag alphalink/<version> on alphalink/latest, no merge, tag pushed in auto-push mode — HUMAN-GATED like finish`
 4. old: `In a vendor fork the names and the finish rules differ (patch branches kept, release refused, \`deliver\`): lib/gitflow-vendor.md.` → new: `In a vendor fork the names and the finish rules differ (DEP-14 names, no prod branch, patch branches kept, release refused, \`deliver\` tags): lib/gitflow-vendor.md.`
 
 Then add this row to the failure-modes table, directly after the `delete rc=7` row (line 120):
 
 ```
-| `deliver` rc=2 — refused (tag exists here or on origin, `alphalink/latest` behind origin, "nothing new since the last delivery", `debian/changelog` names another version, bad version) | Nothing was tagged. Read the stderr line, fix the cause (sync with origin, update the changelog or pass its version), re-run once the human gives the signal again. Never tag by hand. rc=1 = git failed: the printed command is the manual step. On success the tag is NOT pushed: hand the printed `git push origin refs/tags/alphalink/<v>` to the user |
+| `deliver` rc=2 — refused (tag exists here or on origin, `alphalink/latest` behind origin (tracked or not), "nothing new since the last delivery", `debian/changelog` names another version, bad version) | Nothing was tagged. Read the stderr line, fix the cause (sync with origin, update the changelog or pass its version), re-run once the human gives the signal again. Never tag by hand. rc=1 = git failed: the printed command is the manual step. On success the tag is pushed by `deliver` itself in auto-push mode; in manual-push mode (or when the stderr says the push failed) hand the printed `git push origin refs/tags/alphalink/<v>` to the user, and the branch push too when it says `alphalink/latest` is ahead of origin |
 ```
 
 - [ ] **Step 4: `templates/settings/SETTINGS.md`.** Edit (lines 171-172):
@@ -1058,13 +1245,17 @@ Standard mode: no behaviour change. Vendor mode:
 - `gitflow_deliver <version>` (CLI `deliver`), vendor only, explicit human
   signal like `finish`. In this order: version allowlist, mangling and
   check-ref-format; refuse if tag `alphalink/<v>` exists locally or on origin;
-  check out `alphalink/latest`, sync from origin, refuse if it lags; refuse if
+  check out `alphalink/latest`, sync from origin, refuse if it lags (its
+  upstream, or `origin/alphalink/latest` when it tracks nothing; ahead of it,
+  the note says to push the branch too); refuse if
   HEAD already carries an `alphalink/*` tag ("nothing new since the last
   delivery"); if HEAD has `debian/changelog`, its first line's version (between
   the first parentheses) must equal `<version>`, else rc 2; then annotated tag
-  `alphalink/<mangled>` on HEAD, message = version. No merge, no patch tags, no
-  push: it prints `git push origin refs/tags/alphalink/<mangled>` (the tag rides
-  no branch push). stdout = the tag name. rc 2 refused, rc 1 git failure.
+  `alphalink/<mangled>` on HEAD, message = version. No merge, no patch tags. It
+  pushes only its own tag: explicitly in auto-push mode (an annotated tag would
+  ride any later `push --follow-tags`; a failed push warns, the delivery
+  stands), printed as `git push origin refs/tags/alphalink/<mangled>` in
+  manual-push mode. stdout = the tag name. rc 2 refused, rc 1 git failure.
 - CLI usage line: `model`, `deliver <version>`, `init [--vendor]`.
 
 ## 4. Hooks
@@ -1080,14 +1271,16 @@ from `emit-hook` in a final rollout task (LRN-114, LRN-200).
   value on a candidate ref is a deletion, unless the ref is not a base in the
   detected mode, or the old value is non-zero and the common-dir `packed-refs`
   already holds `<old> <ref>` with no `packed-refs.lock` (the loose copy pruned
-  by `pack-refs`; probe on git 2.56). Each line is judged alone, so stdin is
-  read line by line, no buffering. In standard mode `alphalink/*` and
+  by `pack-refs`; probe on git 2.56). stdin is drained whole first
+  (`lines=$(cat)`), then read line by line, so the hook never exits before
+  git's writer has finished (no EPIPE on any git version); each line is judged
+  alone. In standard mode `alphalink/*` and
   `upstream/*` are not bases. Opt-out unchanged.
 - **commit-msg** (after the editor): on `alphalink/(feature|bugfix|backport)/<name>`
   with a safe name, in a vendor fork, not a merge, not detached, non-empty
-  message: delete every `Alphalink:` and `Gbp-Pq:` line, then add
-  `Alphalink: <type>/<name>` and `Gbp-Pq: Topic <type>/<name>` in one
-  `git interpret-trailers --in-place` call. Any failure exits 0.
+  message: every `Alphalink:` and `Gbp-Pq: Topic` line is replaced (`Gbp-Pq: Name`
+  is kept), by `Alphalink: <type>/<name>` and `Gbp-Pq: Topic <type>/<name>` added
+  in one `git interpret-trailers --in-place` call. Any failure exits 0.
 
 ## 5. Docs and doctrine
 
@@ -1107,8 +1300,9 @@ from `emit-hook` in a final rollout task (LRN-114, LRN-200).
   marker). T27 predicates, resolvers, no pre-DEP-14 name is a base.
 - T28 start/finish/delete (bump flow, chore, release refused, rc 6/7, remote
   named `upstream` trap). T29 init (any branch, detached, refusals).
-- T30 deliver (tag only, no merge, nothing pushed, no patch tags, refusals:
-  duplicate, already tagged, origin tag, lagging, allowlist, changelog
+- T30 deliver (tag only, no merge, tag pushed in auto-push mode and only
+  printed in manual mode, no patch tags, refusals: duplicate, already tagged,
+  origin tag, lagging with and without upstream tracking, allowlist, changelog
   mismatch and match, epoch and tilde mangling).
 - T31 pre-commit coherence with the lib and no old name left. T32
   reference-transaction (pack-refs, packed deletes and renames, multi-line
@@ -1126,8 +1320,8 @@ the vendor bases (per repo, manual), the other skills (they degrade in a fork),
 
 ```bash
 cd /Users/b.chanot/Documents/claude
-# 1. no pre-DEP-14 vendor name left (history files excluded: the first plan, .claude/)
-grep -rnE 'alphalink/(master|main|develop|upstream)' lib skills templates ARCHITECTURE.md CLAUDE.global.md githooks .githooks docs/superpowers/specs || echo NO-OLD-NAME-IN-SCOPE
+# 1. no pre-DEP-14 vendor name left (history files excluded: the first plan, .claude/); same pattern as T31f
+grep -rnE '(alphalink|\$GITFLOW_VENDOR|\$v|<vendor>)/(master|main|develop|upstream)' lib skills templates ARCHITECTURE.md CLAUDE.global.md githooks .githooks docs/superpowers/specs || echo NO-OLD-NAME-IN-SCOPE
 # 2. the two files that cite no ref name really cite none
 grep -nE 'alphalink|upstream/latest' lib/capitalize-commit.md skills/capitalize/SKILL.md ARCHITECTURE.md CLAUDE.global.md || echo NO-NAME-CITED
 # 3. CLAUDE.global.md still 320 lines
@@ -1137,91 +1331,13 @@ grep -c '—' lib/gitflow-vendor.md docs/superpowers/specs/2026-11-30-gitflow-ve
 make test suite=lib/tests/doctrine-citers.test.sh
 ```
 
-Expected: `githooks` and `.githooks` still hold the OLD names until Task 4, so check 1 prints those two dirs' hits: that is expected here (re-run it after Task 4: it must print `NO-OLD-NAME-IN-SCOPE`). Everything else: `NO-NAME-CITED`, `320 CLAUDE.global.md`, em-dash counts `0`, doctrine-citers green. If `alphalink/latest` or `upstream/latest` shows up in a file of check 2 because someone edited it since, update the plan note, not the rule.
+Expected: `NO-OLD-NAME-IN-SCOPE` (the hook dirs were regenerated by Task 3, the lib by Task 2, so nothing is left to excuse). Everything else: `NO-NAME-CITED`, `320 CLAUDE.global.md`, em-dash counts `0`, doctrine-citers green. If `alphalink/latest` or `upstream/latest` shows up in a file of check 2 because someone edited it since, update the plan note, not the rule.
 
 - [ ] **Step 7: Commit docs (the plan is a transient artifact, committed with them and purged at finish, BDR-065)**
 
 ```bash
 git commit -m "docs(gitflow): vendor fork DEP-14 names, Debian/gbp section, deliver tag-only, spec rewritten" -- lib/gitflow-vendor.md lib/gitflow-aiguillage.md skills/gitflow/SKILL.md templates/settings/SETTINGS.md docs/superpowers/specs/2026-11-30-gitflow-vendor-mode-design.md docs/superpowers/plans/2026-11-30-gitflow-vendor-dep14.md
 ```
-
----
-
-### Task 4: Rollout of the installed hooks, full suite, commit
-
-**Files:**
-- Regenerate: `githooks/pre-commit`, `githooks/reference-transaction`, `githooks/commit-msg`, `.githooks/pre-commit`, `.githooks/reference-transaction`, `.githooks/commit-msg` (the two push hooks come out byte-identical and are copied unchanged)
-
-This makes the new hooks live for every repo of the machine. The auto-mode classifier refused Claude doing the generate-and-copy last time: the user runs Step 1. Claude runs Steps 2-4.
-
-Rollback, if anything misbehaves after Step 1 (a vetoing hook can block ordinary git commands, so the hooks are bypassed for this one command; the user runs it):
-
-```
-git -C ~/Documents/claude -c core.hooksPath=/dev/null checkout HEAD -- githooks .githooks
-```
-
-- [ ] **Step 1 (USER): generate into a temp dir, check, install.** Open a bash shell (`bash`) and paste, with no leading `!`:
-
-```bash
-cd ~/Documents/claude
-tmp="$(mktemp -d)"; echo "temp dir: $tmp"
-bash -c 'source lib/gitflow.sh && _gitflow_write_hook "$1"' _ "$tmp"
-ok=1
-for h in $(bash lib/gitflow.sh hooks); do
-  if [ -s "$tmp/$h" ] && [ -x "$tmp/$h" ] && sh -n "$tmp/$h" && dash -n "$tmp/$h" \
-     && shellcheck -s sh "$tmp/$h" && cmp -s "$tmp/$h" <(bash lib/gitflow.sh emit-hook "$h"); then
-    echo "checked $h"
-  else
-    echo "BAD $h"; ok=0
-  fi
-done
-if [ "$ok" = 1 ]; then
-  for h in $(bash lib/gitflow.sh hooks); do cp -p "$tmp/$h" "githooks/$h" && cp -p "$tmp/$h" ".githooks/$h"; done
-  echo installed
-else
-  echo "NOT installed: fix the BAD hook, nothing was copied"
-fi
-```
-
-Expected output: the `temp dir:` line (a real `/var/folders/...` path), five `checked <hook>` lines, `installed`. Any `BAD`: nothing was copied; tell Claude, who stops. Then the user says "installed".
-
-- [ ] **Step 2 (Claude): confirm the copy and check the live behaviour in throwaway repos**
-
-```bash
-cd /Users/b.chanot/Documents/claude
-git status --short githooks .githooks     # expect exactly the 3 changed hooks in each dir (6 lines), push hooks unmodified
-d="$(mktemp -d)"; echo "$d"
-git -C "$d" init -q -b master; git -C "$d" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
-git -C "$d" branch alphalink/latest; git -C "$d" branch upstream/latest; git -C "$d" branch develop
-git -C "$d" pack-refs --all 2>&1 | grep -q BLOCKED || { [ ! -e "$d/.git/refs/heads/alphalink/latest" ] && echo "pack-refs ok"; }
-git -C "$d" checkout -q -b alphalink/feature/x
-git -C "$d" branch -D alphalink/latest 2>&1 | grep -q BLOCKED && echo "alphalink/latest protected"
-git -C "$d" branch -D upstream/latest 2>&1 | grep -q BLOCKED && echo "upstream/latest protected"
-git -C "$d" branch -D develop >/dev/null 2>&1 && echo "legacy develop deletable"
-s="$(mktemp -d)"; git -C "$s" init -q -b main; git -C "$s" -c user.name=t -c user.email=t@t commit -q --allow-empty -m a
-git -C "$s" branch develop; git -C "$s" pack-refs --all 2>&1 | grep -q BLOCKED || { [ ! -e "$s/.git/refs/heads/develop" ] && echo "standard pack-refs ok"; }
-git -C "$s" checkout -q -b feature/x; git -C "$s" branch -D develop 2>&1 | grep -q BLOCKED && echo "standard develop still protected"
-```
-
-Expected lines, all of them: `pack-refs ok`, `alphalink/latest protected`, `upstream/latest protected`, `legacy develop deletable`, `standard pack-refs ok`, `standard develop still protected`. (The two temp dirs are left in place: no recursive delete is run.) Re-run the Task 3 Step 6 check 1: it must now print `NO-OLD-NAME-IN-SCOPE`.
-
-- [ ] **Step 3 (Claude): full suite, Run C**
-
-Run: `make test 2>&1 | tee /tmp/gf-dep14-runC.log | tail -5`
-Then the contract's own check: `make test suite=lib/gitflow-test.sh 2>&1 | tee /Users/b.chanot/.claude/jobs/029cb83f/tmp/gate-gitflow.log | grep -q '==== RESULT: [0-9]* passed, 0 failed ====' && echo GITFLOW-GREEN` is satisfied by the gitflow section of `make test`; do not run the suite a fourth time unless the `make test` log lacks `0 failed` for `lib/gitflow-test.sh`.
-
-Expected: gitflow suite `0 failed` (T19 now green for all ten checks, T26-T33 green); doctrine-citers, portability-census, review-guards G5, precommit-failclosed, session-digest, push-guard green. Any suite red must be only in the pre-existing set recorded in `.superpowers/sdd/2026-11-30-gitflow-vendor-mode/baseline-make-test.log` (known timing flakes aside); compare with `grep -E 'FAIL|failed' /tmp/gf-dep14-runC.log` against that file. A new red suite: stop and report, do not commit.
-
-- [ ] **Step 4 (Claude): commit**
-
-```bash
-git commit -m "chore(gitflow): regenerate installed hooks (DEP-14 vendor names, Gbp-Pq trailer)" -- githooks .githooks
-```
-
-- [ ] **Step 5: Hand-off facts for the final report**
-
-- Run counts: Run A red (66 FAIL as listed), Run B (6 T19 red), Run C green.
-- The user still owns: `settings.json` (`ask` rule on `bash *gitflow.sh deliver*`, classifier prose naming the bases), Gitea/GitLab protection of `alphalink/latest` and `upstream/latest`, the accel-ppp migration (create the two names at the right commits first, then drop the old ones, per `lib/gitflow-vendor.md`), the team how-to document.
 
 ---
 
@@ -1234,5 +1350,5 @@ git commit -m "chore(gitflow): regenerate installed hooks (DEP-14 vendor names, 
 
 1. RESOLVED (controller ruling 2026-11-30): the sed deletes only `Gbp-Pq: Topic` lines; `Gbp-Pq: Name <file>.patch` (written by `gbp pq import`, reused by `gbp pq export`) is kept; T33c asserts it survives.
 2. **`gitflow.sh type` tokens.** `alphalink/latest` prints `develop` and `upstream/latest` prints `upstream` (the old tokens, kept so no skill text changes). No new name was invented; if the user wants `latest` printed instead, it touches `gitflow_branch_type`, T27c and any skill that reads `type`.
-3. **Repos already migrated with the old marker.** A fork that already carries `alphalink/develop` (old convention) is seen as standard after Task 4, and its `alphalink/master|main|develop|upstream` are no longer protected. The brief closes "no compatibility shim"; confirm no fork was migrated with the old names (the accel-ppp migration is queued after this task).
+3. **Repos already migrated with the old marker.** A fork that already carries `alphalink/develop` (old convention) is seen as standard once Task 2 publishes the lib (and its hooks once Task 3 installs them), and its `alphalink/master|main|develop|upstream` are no longer protected. The brief closes "no compatibility shim"; confirm no fork was migrated with the old names (the accel-ppp migration is queued after this task).
 4. **`deliver` and legacy `alphalink/patches/*` tags.** The "HEAD already carries an `alphalink/*` tag" refusal matches any tag under `alphalink/`, legacy patch-state tags included. They point at patch-branch tips, never at the `--no-ff` merge tip of `alphalink/latest`, so they cannot trip it in practice; if a migrated fork keeps them and a fast-forwarded tip ever equals one, narrow the pattern to exclude `alphalink/patches/*`.
