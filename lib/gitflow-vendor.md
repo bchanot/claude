@@ -14,9 +14,11 @@ unchanged.
 A repo is a vendor fork iff the ref `alphalink/latest` exists, as a local
 branch or a remote-tracking copy. No config key. Skills read it with
 `bash ~/.claude/lib/gitflow.sh model` (`vendor` or `standard`). Upstream's
-`main`, `develop` and `master` lose their protection only once
-`alphalink/latest` is a local branch. A marker seen only on a remote, or a
-detection failure, keeps both base sets protected.
+`main` and `develop` lose their protection only once `alphalink/latest` is a
+local branch. `master` is never a gitflow base, in any mode (the standard
+base is `main`). A marker seen only on a remote, or a detection failure, keeps
+both base sets protected. The match is exact: a branch below the name
+(`alphalink/latest/x`) is not the marker.
 
 ## Refs
 
@@ -68,20 +70,24 @@ the series.
   `debian/changelog` exists at the tip and its first line names another
   version.
 - `gitflow.sh delete` refuses a patch branch (rc 7): archive it by hand under
-  `alphalink/archived/`.
+  `alphalink/archived/`. It never deletes `main`, `develop` or `master` (rc 6,
+  any mode): a legacy branch of a migrated fork is deleted by hand.
 
 ## Hooks
 
 - pre-commit: no direct commit on `alphalink/latest` or `upstream/latest`, no
   allowlist. On every branch, `.claude/` and `docs/superpowers/` are refused.
 - reference-transaction: the two bases are never deleted or renamed. Legacy
-  `develop`, `main` and `master` may go once the marker is local. `pack-refs`
-  and `gc` pass.
+  `develop` and `main` may go once the marker is local (by hand, not through
+  `gitflow.sh delete`). `pack-refs` and `gc` pass.
 - commit-msg: on a patch branch, sets `Alphalink: <type>/<name>` and
   `Gbp-Pq: Topic <type>/<name>` (one line each, after the editor). Every
-  `Alphalink:` and `Gbp-Pq: Topic` line is replaced; `Gbp-Pq: Name` is kept
-  (`gbp pq import` writes it, `gbp pq export` reuses it). `git am` and
-  `--no-verify` skip it: the fork's build catches a missing trailer.
+  `Alphalink:` and `Gbp-Pq: Topic` line of the last paragraph is replaced
+  (keys case-insensitive, never the subject); `Gbp-Pq: Name` is kept
+  (`gbp pq import` writes it, `gbp pq export` reuses it). `git am`,
+  `git cherry-pick`, `git revert` and `--no-verify` skip it: after a pick on
+  a patch branch, run `git commit --amend --no-edit` to add the trailers. The
+  fork's build catches a missing trailer.
 
 ## Debian and gbp
 

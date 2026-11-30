@@ -22,13 +22,16 @@ git-buildpackage (gbp) so `debian/gbp.conf` needs no translation.
   `GITFLOW_VENDOR_UPSTREAM=upstream/latest`, inlined into the hooks at emit
   time. No config key (BDR-111, BDR-112).
 - Vendor mode iff `refs/heads/alphalink/latest` or
-  `refs/remotes/*/alphalink/latest` exists (`git for-each-ref --count=1`).
+  `refs/remotes/<remote>/alphalink/latest` exists, matched exactly
+  (`alphalink/latest/<x>` is no marker).
   `gitflow.sh model` prints `vendor` or `standard`.
 - Hooks decide at runtime (one global hook set per machine, BDR-095). A
   detection failure protects both base sets (fail closed, BDR-114).
-- `main`, `develop`, `master` are released only on a LOCAL `alphalink/latest`.
-  `.claude/` and `docs/superpowers/` are refused by the pre-commit in a vendor
-  fork.
+- `main` and `develop` are released only on a LOCAL `alphalink/latest`;
+  `master` is never a gitflow base, in any mode. `gitflow.sh delete` never
+  deletes `main`, `develop` or `master`: a legacy branch of a migrated fork is
+  deleted by hand. `.claude/` and `docs/superpowers/` are refused by the
+  pre-commit in a vendor fork.
 
 ## 2. Refs
 
