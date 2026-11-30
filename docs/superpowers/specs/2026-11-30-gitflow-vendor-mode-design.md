@@ -1,199 +1,156 @@
-# Gitflow vendor-fork mode — design
+# Gitflow vendor-fork mode, DEP-14 names: design
 
-Contract: `.claude/tasks/contracts/2026-11-30-gitflow-vendor-mode-1339.md`
-(request verbatim, settled clarifications). Approved in chat on 2026-11-30.
+Contracts: `.claude/tasks/contracts/2026-11-30-gitflow-vendor-dep14-1736.md`
+(binding), `.claude/tasks/contracts/2026-11-30-gitflow-vendor-mode-1339.md`
+(holds where the first is silent). Supersedes the first design of 2026-11-30,
+which used `alphalink/{master|main,develop,upstream}`.
 
 ## Goal
 
-An Alphalink fork of an external project (accel-ppp, FRR, ifupdown2…) keeps
-upstream's tree and branch names untouched and puts everything Alphalink
-under one ref namespace, `alphalink/` (DEP-14 vendor namespace). The
-gitflow lib and hooks follow that convention in such a repo and keep the
-current convention everywhere else, including a personal fork of a standard
-Alphalink repo.
+An Alphalink fork of an external project (accel-ppp, FRR, ifupdown2...) keeps
+upstream's tree and branch names untouched and follows DEP-14, the Debian
+packaging convention: Alphalink work under `alphalink/`, upstream's base in
+`upstream/latest`, deliveries as tags. The gitflow lib and hooks follow that
+convention in such a repo and keep the current convention everywhere else,
+including a personal fork of a standard Alphalink repo. Names are the ones of
+git-buildpackage (gbp) so `debian/gbp.conf` needs no translation.
 
 ## 1. Detection
 
-- Vendor name: constant `GITFLOW_VENDOR="alphalink"` in `lib/gitflow.sh`,
-  inlined into the hooks at emit time. Trailer key: `Alphalink`
-  (`GITFLOW_VENDOR_TRAILER`). No config key (BDR-111, BDR-112).
-- A repo is in vendor mode iff `refs/heads/alphalink/develop` or
-  `refs/remotes/*/alphalink/develop` exists
-  (`git for-each-ref --count=1`). The ref travels with every clone; a
-  standard Alphalink repo never has it.
-- New lib verb `gitflow.sh model` → prints `vendor` or `standard`, rc 0.
-  The one reader for skills.
-- Hooks decide at runtime (one global hook set per machine, BDR-095).
-  A detection failure (for-each-ref non-zero) protects the union of both
-  base sets (fail closed, BDR-114).
-- `main`/`develop` are released only on a LOCAL `alphalink/develop`
-  marker; `.claude/` and `docs/superpowers/` are refused by the pre-commit
-  in a vendor fork.
+- Constants in `lib/gitflow.sh`: `GITFLOW_VENDOR="alphalink"`,
+  `GITFLOW_VENDOR_TRAILER="Alphalink"`, `GITFLOW_VENDOR_LATEST=alphalink/latest`,
+  `GITFLOW_VENDOR_UPSTREAM=upstream/latest`, inlined into the hooks at emit
+  time. No config key (BDR-111, BDR-112).
+- Vendor mode iff `refs/heads/alphalink/latest` or
+  `refs/remotes/*/alphalink/latest` exists (`git for-each-ref --count=1`).
+  `gitflow.sh model` prints `vendor` or `standard`.
+- Hooks decide at runtime (one global hook set per machine, BDR-095). A
+  detection failure protects both base sets (fail closed, BDR-114).
+- `main`, `develop`, `master` are released only on a LOCAL `alphalink/latest`.
+  `.claude/` and `docs/superpowers/` are refused by the pre-commit in a vendor
+  fork.
 
-## 2. Refs in vendor mode
+## 2. Refs
 
 | Ref | Role | Protected |
 |---|---|---|
-| `alphalink/master` or `alphalink/main` | production, named like upstream's default branch | yes |
-| `alphalink/develop` | integration | yes |
-| `alphalink/upstream` | upstream base in use, moved at each bump | yes |
+| `alphalink/latest` | integration, gbp `debian-branch`, vendor marker | yes |
+| `upstream/latest` | upstream base in use, gbp `upstream-branch` | yes |
 | `alphalink/feature/*`, `alphalink/bugfix/*`, `alphalink/backport/*` | permanent patch branches | no (never deleted by the lib) |
 | `alphalink/release/<v>` | upstream bump preparation | no |
-| `alphalink/chore/*` | maintenance off develop | no |
+| `alphalink/chore/*` | maintenance off `alphalink/latest` | no |
 | `alphalink/archived/*`, `alphalink/deprecated/*` | history | no |
-| tag `alphalink/<version>` | delivery (annotated) | — |
-| tags `alphalink/patches/<version>/<type>/<name>` | patch branch state at a delivery (lightweight) | — |
+| `alphalink/<NN-codename>` | two coexisting Debian releases; by hand, outside the lib | no |
+| tag `alphalink/<version>` | delivery, annotated | n/a |
 
-`<version>` in a tag name is DEP-14 mangled: `:`→`%`, `~`→`_`, `..`→`.#.`,
-a trailing `.`→`.#`, a trailing `.lock`→`.#lock`. The raw version is first
-validated whole-string, `LC_ALL=C`, against `^[0-9][A-Za-z0-9.+~:-]*$`
-(Debian version charset, LRN-121/LRN-198). Prod name resolution: whichever
-of `alphalink/master` / `alphalink/main` exists (local first, then
-remote-tracking); both or neither → error naming them.
+There is no production branch and there are no patch-state tags: the
+annotated delivery tag pins every patch branch's state. `<version>` in a tag
+name is DEP-14 mangled (`:` to `%`, `~` to `_`, `..` to `.#.`, a trailing `.`
+to `.#`, a trailing `.lock` to `.#lock`), after a whole-string allowlist under
+`LC_ALL=C`: `^[0-9][A-Za-z0-9.+~:-]*$` (LRN-121, LRN-198).
 
-In vendor mode `main`, `master` and `develop` are not protected: they are
-upstream's names or legacy ones, and the migration of an existing fork
-deletes them after creating the `alphalink/*` names.
+## 3. Lib
 
-## 3. Lib (`lib/gitflow.sh`)
+Standard mode: no behaviour change. Vendor mode:
 
-Standard mode: no behaviour change. Vendor mode, per function:
-
-- `gitflow_branch_type`: `alphalink/feature|bugfix|backport|release|chore/*`
-  → that type (`backport` is new, vendor only); the three bases → `main`,
-  `develop`, `upstream`; anything else → `other`.
-- `gitflow_protected_base`: the three vendor bases.
-- `gitflow_base_for`: feature, bugfix, backport, release →
-  `alphalink/upstream`; chore → `alphalink/develop`; hotfix → rc 2,
-  "no hotfix in a vendor fork: urgent fix = bugfix branch, then deliver".
-- `gitflow_start <type> <name>`: name validated `^[A-Za-z0-9._-]+$`
-  (vendor); creates `alphalink/<type>/<name>` from the base; missing local
-  base → rc 3, message names the base and, when a remote-tracking copy
-  exists, `git switch <base>` (LRN-302). Echoes the branch, pushes as today.
-- `gitflow_finish [<type> <name>]`: the assertion accepts `<type>/<name>`
-  or `alphalink/<type>/<name>` equal to HEAD (BLK-015).
-  - feature, bugfix, backport: HEAD must descend from `alphalink/upstream`
-    (else rc 2, "rebase it on alphalink/upstream"). Candidates =
-    `alphalink/develop` and every local `alphalink/release/*`; a candidate
-    is a target only if it already contains `alphalink/upstream`; no
-    target → rc 2. `--no-ff` merge into each
-    (existing `_gitflow_merge_into`, push as today), then checkout back to
-    the patch branch. No transient purge (BDR-065 is standard-only), no
-    delete. Effect: during a bump, a branch rebased on the new upstream
-    goes into the release, never into a develop still on the old base.
-  - chore: merge into `alphalink/develop`, then `gitflow_delete`.
-  - release: rc 2, "vendor release = upstream bump: integrate it with the
-    project runbook (pseudomerge), not finish".
-- `gitflow_merged_into_base`, `_gitflow_checkout_containing_base`,
-  `_gitflow_delete_remote` messages: vendor bases.
-- `gitflow_delete`: a patch branch (feature, bugfix, backport) → rc 7,
-  "permanent patch branch, never deleted (archive it by hand under
-  alphalink/archived/)". New rc, documented in skills/gitflow/SKILL.md.
-- `gitflow_init`: in vendor mode → rc 2, "vendor fork: gitflow init would
-  rename master and commit into upstream's tree; use init --vendor".
-  `gitflow_init --vendor`: HEAD must be on `master` or `main` (that name
-  becomes the prod name), no `alphalink/*` base may exist; creates
-  `alphalink/<prod>`, `alphalink/develop`, `alphalink/upstream` at HEAD in
-  one `update-ref --stdin` transaction (create). No commit, no `.gitignore`,
-  no `.githooks/` (the global hooks cover the repo). Prints next steps.
-- New `gitflow_deliver <version>` (CLI `deliver`), vendor only, runs on an
-  explicit human signal like `finish` (doctrine; the ask rule for it is a
-  user-side settings.json addition, named in the final report):
-  validate + mangle the version; refuse if tag `alphalink/<v>` exists or
-  `alphalink/develop` holds nothing new for prod; checkout prod, sync,
-  `merge --no-ff alphalink/develop -m "Deliver <version>"`; annotated tag
-  `alphalink/<v>` (message `<version>`); for each local patch branch whose
-  tip is an ancestor of the delivered commit, lightweight tag
-  `alphalink/patches/<v>/<type>/<name>`. Pushes the prod merge like finish
-  in auto-push mode, the annotated delivery tag follows via
-  `--follow-tags`; patch tags stay local (BDR-113), their push command is
-  printed. Refuses (rc 2) when develop or prod lags origin. Conflict →
-  rc 4 like finish.
-- CLI usage line gains `model`, `deliver <version>`, `init [--vendor]`.
+- `gitflow_branch_type`: `alphalink/{feature,bugfix,backport,release,chore}/*`
+  give that type; `alphalink/latest` gives `develop`, `upstream/latest` gives
+  `upstream`; anything else `other`.
+- `gitflow_protected_base`: `alphalink/latest` and `upstream/latest`.
+- `_gitflow_main` and `_gitflow_develop` both return `alphalink/latest` (no
+  prod): `gitflow_merged_into_base` and `_gitflow_checkout_containing_base` use
+  the one base, messages go through `_gitflow_bases_text`.
+- `gitflow_base_for`: feature, bugfix, backport, release give `upstream/latest`;
+  chore gives `alphalink/latest`; hotfix is refused (rc 2).
+- `gitflow_start <type> <name>`: name allowlisted (`^[A-Za-z0-9._-]+$`),
+  creates `alphalink/<type>/<name>`. A missing local base gives rc 3 and names
+  `git switch -c <base> --track <remote>/<base>` for the remote-tracking
+  copy found (LRN-302). Checks use
+  `refs/heads/...` so a remote named `upstream` cannot resolve the base.
+- `gitflow_finish [<type> <name>]`: assertion accepts `<type>/<name>` or
+  `alphalink/<type>/<name>` equal to HEAD (BLK-015).
+  - feature, bugfix, backport: HEAD must descend from `upstream/latest` (else
+    rc 2). Targets: each integration branch (`alphalink/latest`, every
+    local `alphalink/release/*`) that already contains `upstream/latest`; none
+    gives rc 2. `--no-ff` merge into each, back to the patch branch, kept. No transient purge.
+  - chore: merge into `alphalink/latest`, then `gitflow_delete`.
+  - release: rc 2 (the bump is the project runbook).
+- `gitflow_delete`: a patch branch gives rc 7, a protected base rc 6.
+- `gitflow_init --vendor`: needs only a commit (any branch name, detached
+  allowed). Creates `alphalink/latest` and `upstream/latest` at HEAD in one
+  `update-ref --stdin` transaction. No file, no commit. Prints origin's URL
+  and recommends the remote name `upstreamvcs` (a remote named `upstream`
+  makes `upstream/latest` ambiguous). Refuses (rc 2) when the marker or either
+  base exists. Standard `init` refuses a vendor fork.
+- `gitflow_deliver <version>` (CLI `deliver`), vendor only, explicit human
+  signal like `finish`. In this order: version allowlist, mangling and
+  check-ref-format; refuse if tag `alphalink/<v>` exists locally or on origin;
+  check out `alphalink/latest`, sync from origin, refuse if it lags (its
+  upstream, or `origin/alphalink/latest`, fetched first, when it tracks
+  nothing; ahead of it, the note says to push the branch too); refuse if
+  HEAD already carries an `alphalink/*` tag ("nothing new since the last
+  delivery"); if HEAD has `debian/changelog`, its first line's version (between
+  the first parentheses) must equal `<version>`, else rc 2; then annotated tag
+  `alphalink/<mangled>` on HEAD, message = version. No merge, no patch tags. It
+  pushes only its own tag: explicitly in auto-push mode (an annotated tag would
+  ride any later `push --follow-tags`; a failed push warns, the delivery
+  stands), printed as `git push origin refs/tags/alphalink/<mangled>` in
+  manual-push mode. stdout = the tag name. rc 2 refused, rc 1 git failure.
+- CLI usage line: `model`, `deliver <version>`, `init [--vendor]`.
 
 ## 4. Hooks
 
-`GITFLOW_HOOKS` gains `commit-msg` (5 hooks). All copies
-(`githooks/`, `.githooks/`) regenerated with `emit-hook > file` in the same
-commit (LRN-114, LRN-200).
+`GITFLOW_HOOKS` has five hooks. `githooks/` and `.githooks/` are regenerated
+from `emit-hook` in a final rollout task (LRN-114, LRN-200).
 
-- **pre-commit**: after the `gitflow.protect` opt-out, detect the mode.
-  Vendor: block a direct commit on the three vendor bases, with no
-  allowlist (anything committed on a base of a fork is exported as a
-  patch); every other branch allowed. Standard: unchanged (allowlist kept,
-  BDR-139). Detection failure → block on either set.
-- **reference-transaction** (`prepared` phase only, as today): a line with
-  an all-zero new value on a candidate ref (standard or vendor base names)
-  is a deletion unless (a) the ref is not a base in the detected mode, or
-  (b) the old value is non-zero and the common-dir `packed-refs` already
-  holds exactly `<old> <ref>` — the loose copy pruned by `pack-refs`
-  after packing (probe on git 2.56: a real deletion or rename always also
-  emits a `0000 0000` line for a packed ref, and a loose-only deletion has
-  no packed entry). Opt-out unchanged. Messages name the mode's bases.
-- **commit-msg** (new, runs after the editor): exit 0 at once unless `$2` is empty,
-  `message`, `template` or `commit`; HEAD is a branch
-  `alphalink/(feature|bugfix|backport)/<name>` with `<name>` matching
-  `^[A-Za-z0-9._-]+$`; the repo is in vendor mode. Then
-  `git interpret-trailers --in-place --if-exists replace --trailer
-  "Alphalink: <type>/<name>" "$1"`. Any failure → exit 0 (never blocks a
-  commit). Detached HEAD (rebase picks) → nothing.
+- **pre-commit**: after the `gitflow.protect` opt-out, detect the mode. Vendor:
+  block a direct commit on `alphalink/latest` and `upstream/latest` with no
+  allowlist, refuse `.claude/` and `docs/superpowers/` on every branch; every
+  other branch allowed. Standard: unchanged. Detection failure blocks both sets.
+- **reference-transaction** (`prepared` only): a line with an all-zero new
+  value on a candidate ref is a deletion, unless the ref is not a base in the
+  detected mode, or the old value is non-zero and the common-dir `packed-refs`
+  already holds `<old> <ref>` with no `packed-refs.lock` (the loose copy pruned
+  by `pack-refs`; probe on git 2.56). stdin is drained whole first
+  (`lines=$(cat)`), then read line by line, so the hook never exits before
+  git's writer has finished (no EPIPE on any git version); each line is judged
+  alone. In standard mode `alphalink/*` and
+  `upstream/*` are not bases. Opt-out unchanged.
+- **commit-msg** (after the editor): on `alphalink/(feature|bugfix|backport)/<name>`
+  with a safe name, in a vendor fork, not a merge, not detached, non-empty
+  message: every `Alphalink:` and `Gbp-Pq: Topic` line is replaced (`Gbp-Pq: Name`
+  is kept), by `Alphalink: <type>/<name>` and `Gbp-Pq: Topic <type>/<name>` added
+  in one `git interpret-trailers --in-place` call. Any failure exits 0.
 
-## 5. Skills and doctrine
+## 5. Docs and doctrine
 
-- New `lib/gitflow-vendor.md`: the convention (sections 1-4 for humans),
-  `origin` must be the Alphalink repo (push hooks push to origin),
-  migration of an existing fork (create the `alphalink/*` names, then
-  delete the old ones; never `branch -m`), Claude memory never committed
-  in a vendor fork.
-- `CLAUDE.global.md` gitflow section: "`master` → `main` everywhere" →
-  standard repos only, a vendor fork follows `lib/gitflow-vendor.md`;
-  "four hooks" → five; stays at or under 320 lines (BDR-062).
-- `lib/gitflow-aiguillage.md`: vendor rows (`gitflow.sh model`, bases from
-  `base-for`; memory/doc skills in a vendor fork make no commit).
-- `lib/capitalize-commit.md` and `skills/capitalize/SKILL.md` 5C: vendor
-  fork → write the registries, commit nothing, no branch, no finish.
-- `skills/gitflow/SKILL.md`: vendor section pointer, `deliver`, rc 7.
-- `ARCHITECTURE.md`, `templates/settings/SETTINGS.md`: five hooks.
-- Other skills (decision (a)): unchanged; in a migrated fork `develop` no
-  longer exists, so they see a repo without gitflow and skip branch
-  operations. A test locks that no lib path merges into a plain `develop`
-  in vendor mode.
-- `settings.json` is user-maintained and has an unrelated uncommitted
-  change: not touched. The final report lists the user-side edits (ask
-  rule on `gitflow.sh deliver`, classifier prose naming four hooks and the
-  standard bases).
+- `lib/gitflow-vendor.md`: the convention for humans, the Debian and gbp
+  section (`debian/gbp.conf` template, `upstreamvcs`, `alphalink/<NN-codename>`,
+  `Gbp-Pq: Topic` and `gbp pq export`, DEP-3 and DEP-14 links), upstream bump,
+  rules for Claude.
+- `lib/gitflow-aiguillage.md`, `skills/gitflow/SKILL.md`,
+  `templates/settings/SETTINGS.md`: the new names, `deliver` rows.
+- `lib/capitalize-commit.md`, `skills/capitalize/SKILL.md`: a vendor fork
+  commits nothing (no ref name cited, unchanged).
+- `CLAUDE.global.md` (320 lines) and `ARCHITECTURE.md` cite no vendor name.
 
-## 6. Tests (`lib/gitflow-test.sh`, new sections)
+## 6. Tests (`lib/gitflow-test.sh`)
 
-- Detection: local ref, remote-tracking only, absent, personal fork of a
-  standard repo (has `develop`, no `alphalink/develop`) → standard.
-- Predicates: types, protected bases, base-for (incl. hotfix refusal).
-- T10-style coherence: lib predicate = pre-commit verdict for vendor and
-  standard branch lists.
-- pre-commit: commit refused on each vendor base (no allowlist), allowed on
-  patch branches and on legacy `develop`/`main` in vendor mode.
-- reference-transaction: `pack-refs --all` with loose and packed
-  protected bases passes (both modes); `branch -D`, `update-ref -d` (with
-  and without old value) and rename of a packed and of a loose base are
-  still blocked; legacy `develop` deletable in vendor mode; vendor base
-  deletion blocked.
-- start/finish: patch branch from upstream; finish merges into develop and
-  into a release on the same base only, keeps the branch, refuses a branch
-  not on upstream; never touches a legacy `develop`; chore deleted;
-  release refused; assertion short and long forms; delete rc 7.
-- init: standard init refused in vendor mode; `init --vendor` creates the
-  three refs, master and main variants, refuses when bases exist, writes
-  no file.
-- deliver: merge + tags, mangling cases (`~`, `:`, `..`), version refusal
-  (space, `^`, leading letter), existing tag refused, patch tags only for
-  included branches.
-- commit-msg: adds, replaces without duplicate (another trailer
-  after it), skips merge and detached HEAD and standard repos, never fails.
-- Locks updated: T23k hook list, T19 drift (5 hooks), shellcheck `-s sh`
-  on the new hook (T18q5), portability census.
+- T26 detection (local, remote-only, personal fork with `upstream/latest` but no
+  marker). T27 predicates, resolvers, no pre-DEP-14 name is a base.
+- T28 start/finish/delete (bump flow, chore, release refused, rc 6/7, remote
+  named `upstream` trap). T29 init (any branch, detached, refusals).
+- T30 deliver (tag only, no merge, tag pushed in auto-push mode and only
+  printed in manual mode, no patch tags, refusals: duplicate, already tagged,
+  origin tag, lagging with and without upstream tracking, allowlist, changelog
+  mismatch and match, epoch and tilde mangling).
+- T31 pre-commit coherence with the lib and no old name left. T32
+  reference-transaction (pack-refs, packed deletes and renames, multi-line
+  transaction, migration, standard mode). T33 commit-msg (both trailers).
+- T19 loops and T23k unchanged.
 
 ## Out of scope
 
-Upstream bump automation (stays a project runbook), Gitea/GitLab branch
-protection of the vendor bases (manual, per repo), sweep of the other
-skills (decision (a)), settings.json edits.
+Upstream bump automation (project runbook), Gitea/GitLab branch protection of
+the vendor bases (per repo, manual), the other skills (they degrade in a fork),
+`settings.json` edits (user side), the team how-to document (separate task).

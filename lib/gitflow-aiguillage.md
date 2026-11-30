@@ -54,8 +54,8 @@ Replace the check by `bash "$HOME/.claude/lib/gitflow.sh" type`: WORKING only
 when it prints `feature`, `bugfix`, `backport`, `chore` or `release`; any
 other answer (upstream's `master`/`main`/`develop`, a base, `other`) → `start`.
 The lib maps the names: `start feature|bugfix|backport <name>` creates
-`alphalink/<type>/<name>` off `alphalink/upstream`, `start chore <name>`
-`alphalink/chore/<name>` off `alphalink/develop`. `/hotfix` starts a `bugfix`
+`alphalink/<type>/<name>` off `upstream/latest`, `start chore <name>`
+`alphalink/chore/<name>` off `alphalink/latest`. `/hotfix` starts a `bugfix`
 (no hotfix in a vendor fork). `/capitalize` `/close` `/prune-memory`
 `/reconcile` make NO commit in a vendor fork (Claude's files stay local): they
 skip the aiguillage and the finish. `/doc` and `/refactor` start a chore as usual.
