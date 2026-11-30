@@ -1,6 +1,12 @@
 # TODO
 
 ## Open (reconciled 2026-11-12 before 3.0.0, /reconcile on the BDR-125 phases; full pass 2026-10-23)
+
+### Vendor-fork gitflow (user 2026-11-30; recovery after /clear: this section + .superpowers/sdd/2026-11-30-gitflow-vendor-mode/progress.md + contract .claude/tasks/contracts/2026-11-30-gitflow-vendor-mode-1339.md)
+- [x] Tasks 1-8 + final fix wave on feature/gitflow-vendor-mode (c04d959..b177e53, gitflow suite 332/0; hooks regenerated and live since ae750c8, installed by the user). Names alphalink/develop|master|upstream: superseded by the next line
+- [ ] DEP-14 rework (user 2026-11-30: "DEP-14 partout, gbp.conf oui, tes recommandations pour le reste"): NEW contract superseding 1339, spec + plan revision, challenge, implementation on the same branch. Target: `alphalink/latest` (vendor marker, integration, gbp debian-branch) · `upstream/latest` (upstream base, outside the vendor prefix) · no prod branch: deliver = lag check + annotated tag `alphalink/<version>` (DEP-14 mangling) on alphalink/latest · `alphalink/<NN-codename>` only when two Debian releases coexist (manual) · per-branch patch tags dropped (the delivery tag pins the series; build-deb.sh --series at the tag) · patch branches kept `alphalink/{feature,bugfix,backport}/*`, chore/release/archived/deprecated under alphalink/ · commit-msg writes `Alphalink: <type>/<name>` + `Gbp-Pq: Topic <type>/<name>` · lib/gitflow-vendor.md gains the debian/gbp.conf template (debian-branch, upstream-branch, debian-tag=alphalink/%(version)s, upstream-tag)
+- [ ] Then ship-feature STEP 5-9: GATE 0 (criterion 1 reword asked to the user: "gitflow suite green, no new failure vs baseline-make-test.log"), verifier, security, opus code review, capitalize, doc-sync, `gitflow finish` on the user's go
+- [ ] User-side after merge: settings.json `ask` on `bash *gitflow.sh deliver*`; classifier prose still names four hooks and only main/develop as bases
 Done history before 2026-10-08 removed 2026-10-23 (git keeps it: `git log -p -- .claude/tasks/TODO.md`); decisions live in `.claude/memory/`.
 
 ### Done, triage and loop levers (user 2026-11-20: "oui lance une session neuve avec les six leviers")
