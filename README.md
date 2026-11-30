@@ -22,8 +22,9 @@ Not a collection of prompts — an operating layer on top of Claude Code:
   in manual-push mode, where a PreToolUse hook also refuses Claude's own
   `git push`), `main`/`develop` undeletable by a reference-transaction hook (`alphalink/latest`/`upstream/latest` in a vendor fork, whose patch commits get their trailers from a commit-msg hook),
   package and archive extraction into system directories refused by a
-  PreToolUse hook (here or on a VM over ssh), deny-first permission rules, secrets kept in `~/.claude/.env` and
-  never in config files.
+  PreToolUse hook (here or on a VM over ssh), unbounded poll loops and
+  `pgrep -f` waits refused by another, deny-first permission rules,
+  secrets kept in `~/.claude/.env` and never in config files.
 - **Templates and memory** seed every project with persistent registries
   (decisions, learnings, blockers, journal, evals) — what a session
   learns, the next session knows.
@@ -297,6 +298,7 @@ a different package, ships its own conflicting `graphify` bin) — see
 | `/health` | Code quality dashboard (gstack) — setup diagnostic is `make doctor` |
 | `/status` | Consolidated project snapshot — plugins, git, GSD milestone |
 | `/skills-perso` | List personal (user-created) skills |
+| `/disk-clean` | Find rebuildable disk residue (Rust target/debug, docker build cache, old Playwright browsers, tmp, node_modules), nothing goes before you pick it; Claude then runs only `cargo clean` and `docker builder prune`, the rest is a `!` command you run |
 | `/audit-delta` | Recurring audit of changes since last run (norms, bugs, dead code, security) |
 | `/capitalize` | Flush uncapitalized context + reconcile TODO before /clear or /compact (`--ritual` adds the end-of-session reflection) |
 | `/prune-memory` | Curate and compress the .claude/memory/ registries; rewrite noisy recall entries and propose promotions from `/memory-feedback` |

@@ -2245,22 +2245,31 @@ Supersedes [[LRN-310]].
 - **Pattern**: settings `advisorModel` change does not reach a live older session; mechanism not established (one case, not tested live).
 - **Application**: advisor tool missing while settings set `advisorModel` → tell user to type `/advisor` or relaunch (lib/effort-shift.md § Advisor note). Exclude such sessions from advisor tallies.
 
-## LRN-315 — for-each-ref pattern is a prefix match: exact ref existence needs %(refname) + grep -x (2026-11-30)
+## LRN-315 — Disk cleanup ran before asking; pgrep chained with ; gates nothing (2026-11-27)
+**Context**: home 85%, user asked "fais le ménage". Claude ran `cargo clean` x3 + `docker builder prune` (~135G) with no confirm; `pgrep … ;` chained before cleans, so busy check gated nothing (cargo test was running elsewhere, luck only).
+**Lesson**: disk cleanup = destructive even when rebuildable. Measure, show table, ask per category, then act. A guard chained with `;` is a print, not a gate: test its output, skip on match.
+**Apply**: use /disk-clean (scan.sh read-only, AskUserQuestion gate, Claude runs only cargo clean --profile dev + docker builder prune, rest as `!` cmds). Any ad-hoc cleanup: ask first.
+
+## LRN-316 — pgrep -f in a Bash call matches its own shell and sibling loops (2026-11-27)
+**Context**: Bash tool runs each command as `bash -c '... eval <text> ...'`, so the shell argv holds the full command text.
+**Lesson**: `pgrep -f <pat>` inside a Bash call always matches its own shell. `-A` (ignore ancestors) drops self only: a sibling loop holding the same pattern still matches (tested). `pgrep -x <name>` misleads for scripts run via interpreter (comm = bash).
+**Apply**: wait on the job's own end: completion notification, or exit marker (`cmd >out 2>&1; echo "rc=$?" >>out`) polled with a `$SECONDS` bound. Never an unbounded wait loop: foreground calls outlive the tool timeout.
+## LRN-317 — for-each-ref pattern is a prefix match: exact ref existence needs %(refname) + grep -x (2026-11-30)
 - **Context**: vendor marker detection 2026-11-30 used `git for-each-ref --count=1 refs/heads/alphalink/latest`; security scan showed branch alphalink/latest/x also matched → hooks saw vendor fork, released main/develop, lib rev-parse disagreed.
 - **Pattern**: for-each-ref pattern matches literally OR as prefix up to `/` (refs/heads/feature lists refs/heads/feature/x); `*` in refs/remotes/*/x spans slashes. Exact presence → `--format=%(refname)` + `grep -qx` (remotes: `grep -qE '^refs/remotes/.+/<name>$'`), keep for-each-ref error → `error` for fail-closed.
 - **Apply**: every ref-existence test in hooks/lib that gates protection.
 
-## LRN-316 — Pathspec magic in hooks fails open under GIT_LITERAL_PATHSPECS (Magit) (2026-11-30)
+## LRN-318 — Pathspec magic in hooks fails open under GIT_LITERAL_PATHSPECS (Magit) (2026-11-30)
 - **Context**: vendor pre-commit guard moved to `git diff --cached --quiet -- ':(icase).claude'` (beats C-quoted non-ASCII paths); re-scan 2026-11-30: GIT_LITERAL_PATHSPECS=1 / `git --literal-pathspecs` (Magit default) turns pathspec magic off → guard matches nothing, fail open.
 - **Pattern**: pathspec magic in a hook depends on caller env. Force `GIT_LITERAL_PATHSPECS=0` on that call, or list names `-z` and match bytes yourself.
 - **Apply**: any guard/hook using `:(icase)`, `:(glob)`, `:(exclude)` pathspecs. Open follow-up in framework TODO.
 
-## LRN-317 — cherry-pick, revert, am run no commit-msg: amend --no-edit to add trailers (2026-11-30)
+## LRN-319 — cherry-pick, revert, am run no commit-msg: amend --no-edit to add trailers (2026-11-30)
 - **Context**: commit-msg hook adds Alphalink/Gbp-Pq trailers on vendor patch branches; opus review 2026-11-30: cherry-pick (backport fill), revert, am run no commit-msg → commits without trailers, build gate refuses them.
 - **Pattern**: commit-msg runs on `git commit` (incl. --amend --no-edit), not on cherry-pick/revert without -e, nor am. After a pick: `git commit --amend --no-edit`.
 - **Apply**: any trailer/message-enforcing hook; document the gap, do not assume coverage.
 
-## LRN-318 — Long suites (>10 min) run by the controller in background; nothing writes the script during a run (2026-11-30)
+## LRN-320 — Long suites (>10 min) run by the controller in background; nothing writes the script during a run (2026-11-30)
 - **Context**: DEP-14 SDD run 2026-11-30: gitflow suite = ~35 min via make (buffered); earlier implementer idled re-reporting on a background job; bash reads scripts incrementally while running.
 - **Pattern**: controller (main loop) runs long suites with run_in_background and reads the log on notification; implementers stop before the run; nothing writes the lib, the test file or hook dirs while a run is in flight; parallelize only read-only work (reviews, working-copy edits) meanwhile.
 - **Apply**: every SDD/ship-feature run whose suite exceeds the 10-min foreground timeout.
