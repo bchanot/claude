@@ -168,7 +168,9 @@ deletes the merged branch through `gitflow_delete`, which refuses
 removes the `origin/` copy once its tip passes the same check (best effort:
 unreachable origin or an unmerged remote tip keeps it, loudly). A
 fourth hook, `reference-transaction`, vetoes any deletion or rename of
-`main`/`develop` at the ref layer. The hooks
+`main`/`develop` at the ref layer (in a vendor fork the `alphalink/*` bases,
+lib/gitflow-vendor.md); a fifth, `commit-msg`, writes the vendor trailer.
+The hooks
 reach every repo two ways: `make link` generates `githooks/` from the lib
 and sets git's global `core.hooksPath` to `~/.claude/githooks` (a repo's own
 local `core.hooksPath` wins, by git's rules), and `hooks/session-start.sh`
