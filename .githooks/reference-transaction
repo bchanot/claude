@@ -25,12 +25,17 @@ while read -r old new ref; do
             fi ;;
   esac
   if [ "$ml" = - ]; then
-    ml=$(git for-each-ref --count=1 --format=x "refs/heads/alphalink/latest" 2>/dev/null) || ml=error
-    mr=$(git for-each-ref --count=1 --format=x "refs/remotes/*/alphalink/latest" 2>/dev/null) || mr=error
+    # exact marker ref, not a ref below it (alphalink/latest/x): filter the listing whole-line
+    if ml=$(git for-each-ref --format='%(refname)' "refs/heads/alphalink/latest" 2>/dev/null); then
+      if printf '%s\n' "$ml" | grep -qx "refs/heads/alphalink/latest"; then ml=x; else ml=; fi
+    else ml=error; fi
+    if mr=$(git for-each-ref --format='%(refname)' "refs/remotes/*/alphalink/latest" 2>/dev/null); then
+      if printf '%s\n' "$mr" | LC_ALL=C grep -qE "^refs/remotes/.+/alphalink/latest$"; then mr=x; else mr=; fi
+    else mr=error; fi
   fi
   case "$ref" in
     refs/heads/main|refs/heads/develop)
-      [ "$ml" = x ] && continue ;;            # vendor fork: upstream or legacy names
+      [ "$ml" = x ] && continue ;;            # vendor fork: upstream's or the fork's old names
     *)
       [ -z "$ml$mr" ] && continue ;;          # standard repo: not a base
   esac

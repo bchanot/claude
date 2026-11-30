@@ -34,15 +34,24 @@ fi
 # they would be exported as patches. The vendor bases take NO allowlist. Only a
 # LOCAL marker releases upstream's main/develop; a remote-only marker or a
 # detection failure keeps both base sets protected.
-ml=$(git for-each-ref --count=1 --format=x "refs/heads/alphalink/latest" 2>/dev/null) || ml=error
-mr=$(git for-each-ref --count=1 --format=x "refs/remotes/*/alphalink/latest" 2>/dev/null) || mr=error
+# The marker is the EXACT ref: for-each-ref also lists refs below the name
+# (alphalink/latest/x), so the output is filtered whole-line.
+if ml=$(git for-each-ref --format='%(refname)' "refs/heads/alphalink/latest" 2>/dev/null); then
+  if printf '%s\n' "$ml" | grep -qx "refs/heads/alphalink/latest"; then ml=x; else ml=; fi
+else ml=error; fi
+if mr=$(git for-each-ref --format='%(refname)' "refs/remotes/*/alphalink/latest" 2>/dev/null); then
+  if printf '%s\n' "$mr" | LC_ALL=C grep -qE "^refs/remotes/.+/alphalink/latest$"; then mr=x; else mr=; fi
+else mr=error; fi
 case "$ml$mr" in
-  *x*)
-    vs=$(git diff --cached --name-only --no-renames) || { echo "gitflow pre-commit: cannot list staged paths: BLOCKED" >&2; exit 1; }
-    if printf '%s\n' "$vs" | grep -qE '^(\.claude|docs/superpowers)/'; then
-      echo "gitflow pre-commit: BLOCKED — .claude/ or docs/superpowers/ staged in a vendor fork (Claude's files stay local here)." >&2
-      exit 1
-    fi ;;
+  *x*|*error*)
+    # pathspec test: no path quoting, case-insensitive (.Claude on a case-folding checkout)
+    git diff --cached --quiet --no-renames -- ':(icase).claude' ':(icase)docs/superpowers'
+    case $? in
+      0) ;;
+      1) echo "gitflow pre-commit: BLOCKED — .claude/ or docs/superpowers/ staged in a vendor fork (Claude's files stay local here)." >&2
+         exit 1 ;;
+      *) echo "gitflow pre-commit: cannot list staged paths: BLOCKED" >&2; exit 1 ;;
+    esac ;;
 esac
 case "$br" in
   alphalink/latest|upstream/latest)
