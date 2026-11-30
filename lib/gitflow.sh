@@ -17,11 +17,13 @@ _GITFLOW_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 GITFLOW_MAIN="main"
 GITFLOW_DEVELOP="develop"
 # Vendor-fork mode (lib/gitflow-vendor.md): an Alphalink fork of an external
-# project keeps upstream's tree and branch names and puts everything Alphalink
-# under one ref namespace. Detected by the ref <vendor>/develop, never by a
+# project follows DEP-14: everything Alphalink under one ref namespace, the
+# upstream base outside it. Detected by the ref <vendor>/latest, never by a
 # config key (BDR-111, BDR-112). The trailer key marks every patch commit.
 GITFLOW_VENDOR="alphalink"
 GITFLOW_VENDOR_TRAILER="Alphalink"
+GITFLOW_VENDOR_LATEST="$GITFLOW_VENDOR/latest"      # integration branch and vendor marker
+GITFLOW_VENDOR_UPSTREAM="upstream/latest"           # upstream base, outside the vendor prefix
 # template resolved relative to the lib; overridable for tests.
 GITFLOW_GITIGNORE_TEMPLATE="${GITFLOW_GITIGNORE_TEMPLATE:-$_GITFLOW_LIB_DIR/../templates/gitignore/standard.gitignore}"
 # Transient planning artifacts (superpowers spec/plan). A feature/bugfix run
@@ -38,64 +40,56 @@ GITFLOW_HOOKS=(pre-commit post-commit post-merge reference-transaction commit-ms
 # ── predicates / pure helpers ────────────────────────────────────────────────
 
 # gitflow_model → stdout vendor | standard, rc 0. vendor iff the ref
-# <vendor>/develop exists as a local branch or a remote-tracking copy (a fresh
+# <vendor>/latest exists as a local branch or a remote-tracking copy (a fresh
 # clone of a fork has only the latter, LRN-302). The one reader skills call
 # (`gitflow.sh model`). Outside a repo → standard (callers then fail on bases).
 gitflow_model() {
-  if [ -n "$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR/develop" "refs/remotes/*/$GITFLOW_VENDOR/develop" 2>/dev/null)" ]; then
+  if [ -n "$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR_LATEST" "refs/remotes/*/$GITFLOW_VENDOR_LATEST" 2>/dev/null)" ]; then
     echo vendor
   else
     echo standard
   fi
 }
 
-# _gitflow_vendor_local → rc 0 iff <vendor>/develop exists as a LOCAL branch.
+# _gitflow_vendor_local → rc 0 iff <vendor>/latest exists as a LOCAL branch.
 # Only then are upstream's main/develop released from protection: a marker seen
 # only on a remote (a fork added as a second remote, a fresh clone) keeps both
 # base sets protected (fail closed). Mirrored by the hooks.
 _gitflow_vendor_local() {
-  git rev-parse --verify -q "refs/heads/$GITFLOW_VENDOR/develop" >/dev/null 2>&1
+  git rev-parse --verify -q "refs/heads/$GITFLOW_VENDOR_LATEST" >/dev/null 2>&1
 }
 
-# _gitflow_vendor_prod → stdout <vendor>/master or <vendor>/main: the prod base
-# is named like upstream's default branch. Found as a local branch or a
-# remote-tracking copy. rc 3 when neither or both exist (named on stderr).
-_gitflow_vendor_prod() {
-  local n found=""
-  for n in master main; do
-    if git rev-parse --verify -q "refs/heads/$GITFLOW_VENDOR/$n" >/dev/null \
-       || [ -n "$(git for-each-ref --count=1 --format=x "refs/remotes/*/$GITFLOW_VENDOR/$n" 2>/dev/null)" ]; then
-      [ -z "$found" ] || { echo "gitflow: both $GITFLOW_VENDOR/master and $GITFLOW_VENDOR/main exist — keep the one named like upstream's default branch" >&2; return 3; }
-      found="$GITFLOW_VENDOR/$n"
-    fi
-  done
-  [ -n "$found" ] || { echo "gitflow: vendor fork without $GITFLOW_VENDOR/master or $GITFLOW_VENDOR/main" >&2; return 3; }
-  echo "$found"
-}
-
-# _gitflow_main / _gitflow_develop → the prod / integration base of the repo's model.
+# _gitflow_main / _gitflow_develop → the prod / integration base of the repo's
+# model. A vendor fork has no prod branch (a delivery is a tag): both name
+# <vendor>/latest, the only base that holds finished work.
 _gitflow_main() {
-  if [ "$(gitflow_model)" = vendor ]; then _gitflow_vendor_prod; else echo "$GITFLOW_MAIN"; fi
+  if [ "$(gitflow_model)" = vendor ]; then echo "$GITFLOW_VENDOR_LATEST"; else echo "$GITFLOW_MAIN"; fi
 }
 _gitflow_develop() {
-  if [ "$(gitflow_model)" = vendor ]; then echo "$GITFLOW_VENDOR/develop"; else echo "$GITFLOW_DEVELOP"; fi
+  if [ "$(gitflow_model)" = vendor ]; then echo "$GITFLOW_VENDOR_LATEST"; else echo "$GITFLOW_DEVELOP"; fi
+}
+
+# _gitflow_bases_text → the base names for a message: "develop or main", or
+# just "<vendor>/latest" in a vendor fork (one base, never "x or x").
+_gitflow_bases_text() {
+  if [ "$(gitflow_model)" = vendor ]; then echo "$GITFLOW_VENDOR_LATEST"; else echo "$GITFLOW_DEVELOP or $GITFLOW_MAIN"; fi
 }
 
 # echo the gitflow type of a branch: feature|bugfix|release|hotfix|chore|main|develop|other
-# (vendor fork: feature|bugfix|backport|release|chore|main|develop|upstream|other)
+# (vendor fork: feature|bugfix|backport|release|chore|develop|upstream|other;
+# <vendor>/latest prints develop, upstream/latest prints upstream)
 gitflow_branch_type() {
   local br="${1:-$(git symbolic-ref --short -q HEAD 2>/dev/null)}" v="$GITFLOW_VENDOR"
   if [ "$(gitflow_model)" = vendor ]; then
     case "$br" in
-      "$v/master"|"$v/main") echo main ;;
-      "$v/develop")          echo develop ;;
-      "$v/upstream")         echo upstream ;;
-      "$v/feature/"*)        echo feature ;;
-      "$v/bugfix/"*)         echo bugfix ;;
-      "$v/backport/"*)       echo backport ;;
-      "$v/release/"*)        echo release ;;
-      "$v/chore/"*)          echo chore ;;
-      *)                     echo other ;;
+      "$GITFLOW_VENDOR_LATEST")   echo develop ;;
+      "$GITFLOW_VENDOR_UPSTREAM") echo upstream ;;
+      "$v/feature/"*)             echo feature ;;
+      "$v/bugfix/"*)              echo bugfix ;;
+      "$v/backport/"*)            echo backport ;;
+      "$v/release/"*)             echo release ;;
+      "$v/chore/"*)               echo chore ;;
+      *)                          echo other ;;
     esac
     return 0
   fi
@@ -114,25 +108,25 @@ gitflow_branch_type() {
 # THE shared predicate — rc 0 iff (given or current) branch is a protected base.
 # Consumed by: start/finish (here), the assistance skills (aiguillage), and the
 # pre-commit hook (mirrored, coherence-tested — see gitflow-test.sh T10, T31).
-# Vendor fork: <vendor>/master|main|develop|upstream always; main/develop only
+# Vendor fork: <vendor>/latest and upstream/latest always; main/develop only
 # while the vendor marker is not a local branch (remote-only → both sets).
 gitflow_protected_base() {
-  local br="${1:-$(git symbolic-ref --short -q HEAD 2>/dev/null)}" v="$GITFLOW_VENDOR"
+  local br="${1:-$(git symbolic-ref --short -q HEAD 2>/dev/null)}"
   if [ "$(gitflow_model)" = vendor ]; then
-    case "$br" in "$v/master"|"$v/main"|"$v/develop"|"$v/upstream") return 0 ;; esac
+    case "$br" in "$GITFLOW_VENDOR_LATEST"|"$GITFLOW_VENDOR_UPSTREAM") return 0 ;; esac
     _gitflow_vendor_local && return 1
   fi
   [ "$br" = "$GITFLOW_MAIN" ] || [ "$br" = "$GITFLOW_DEVELOP" ]
 }
 
 # echo the base a given type must fork from. Vendor fork: patch branches and
-# the bump release fork from <vendor>/upstream (never develop), a chore from
-# <vendor>/develop; no hotfix (urgent fix = bugfix branch, then deliver).
+# the bump release fork from upstream/latest (never from latest), a chore from
+# <vendor>/latest; no hotfix (urgent fix = bugfix branch, then deliver).
 gitflow_base_for() {
   if [ "$(gitflow_model)" = vendor ]; then
     case "$1" in
-      feature|bugfix|backport|release) echo "$GITFLOW_VENDOR/upstream" ;;
-      chore) echo "$GITFLOW_VENDOR/develop" ;;
+      feature|bugfix|backport|release) echo "$GITFLOW_VENDOR_UPSTREAM" ;;
+      chore) echo "$GITFLOW_VENDOR_LATEST" ;;
       hotfix) echo "gitflow: no hotfix in a vendor fork — urgent fix = bugfix branch, then deliver (lib/gitflow-vendor.md)" >&2; return 2 ;;
       *) echo "gitflow: unknown type '$1'" >&2; return 2 ;;
     esac
@@ -230,7 +224,7 @@ _gitflow_sync_base() {
 }
 
 gitflow_start() {
-  local type="${1:-}" name="${2:-}" base br model LC_ALL=C
+  local type="${1:-}" name="${2:-}" base br model rt LC_ALL=C
   model="$(gitflow_model)"
   base="$(gitflow_base_for "$type")" || return 2
   [ -n "$name" ] || { echo "gitflow_start: missing <name>" >&2; return 2; }
@@ -244,8 +238,8 @@ gitflow_start() {
   if ! git rev-parse --verify -q "refs/heads/$base" >/dev/null; then
     if [ "$model" = standard ]; then
       echo "gitflow_start: base '$base' missing — run 'gitflow init' first" >&2
-    elif [ -n "$(git for-each-ref --count=1 --format=x "refs/remotes/*/$base" 2>/dev/null)" ]; then
-      echo "gitflow_start: base '$base' missing locally — a remote-tracking copy exists: git switch $base, then re-run" >&2
+    elif rt="$(git for-each-ref --count=1 --format='%(refname:lstrip=2)' "refs/remotes/*/$base" 2>/dev/null)" && [ -n "$rt" ]; then
+      echo "gitflow_start: base '$base' missing locally — a remote-tracking copy exists: git switch -c $base --track $rt, then re-run" >&2
     else
       echo "gitflow_start: base '$base' missing — vendor fork without its bases (lib/gitflow-vendor.md)" >&2
     fi
@@ -285,8 +279,7 @@ _gitflow_merge_into_open_releases() {   # <source>
 # dead (proven by gitflow-test.sh T22a).
 gitflow_merged_into_base() {
   local br="$1" base
-  for base in "$(_gitflow_develop)" "$(_gitflow_main 2>/dev/null)"; do
-    [ -n "$base" ] || continue
+  for base in "$(_gitflow_develop)" "$(_gitflow_main)"; do
     git rev-parse --verify -q "refs/heads/$base" >/dev/null || continue
     if git merge-base --is-ancestor "$br" "refs/heads/$base" 2>/dev/null; then return 0; fi
   done
@@ -327,7 +320,7 @@ _gitflow_delete_remote() {
   fi
   tip="${out%%[[:space:]]*}"
   if ! gitflow_merged_into_base "$tip"; then
-    echo "gitflow: origin/$br holds commits not merged into $(_gitflow_develop) or $(_gitflow_main 2>/dev/null) — remote copy KEPT" >&2
+    echo "gitflow: origin/$br holds commits not merged into $(_gitflow_bases_text) — remote copy KEPT" >&2
     return 0
   fi
   if _gitflow_timeout git push -q origin --delete "$br" >/dev/null 2>&1; then
@@ -342,7 +335,7 @@ _gitflow_delete_remote() {
 # contains it (develop first, main for a branch merged into main only).
 _gitflow_checkout_containing_base() {
   local br="$1" dev main
-  dev="$(_gitflow_develop)"; main="$(_gitflow_main 2>/dev/null)"
+  dev="$(_gitflow_develop)"; main="$(_gitflow_main)"
   if git merge-base --is-ancestor "$br" "refs/heads/$dev" 2>/dev/null; then
     git checkout -q "$dev"
   else
@@ -370,7 +363,7 @@ gitflow_delete() {
     esac
   fi
   if ! gitflow_merged_into_base "$br"; then
-    echo "gitflow: REFUSED — '$br' is not merged into $(_gitflow_develop) or $(_gitflow_main 2>/dev/null) — branch kept" >&2
+    echo "gitflow: REFUSED — '$br' is not merged into $(_gitflow_bases_text) — branch kept" >&2
     return 5
   fi
   _gitflow_checkout_containing_base "$br"
@@ -419,15 +412,15 @@ _gitflow_purge_transient() {
 }
 
 # Vendor-fork finish (lib/gitflow-vendor.md). A patch branch (feature, bugfix,
-# backport) must descend from <vendor>/upstream; it merges --no-ff into every
-# integration branch already on that base (<vendor>/develop, open
+# backport) must descend from upstream/latest; it merges --no-ff into every
+# integration branch already on that base (<vendor>/latest, open
 # <vendor>/release/*) and is KEPT — permanent, never purged nor deleted. During
 # an upstream bump this sends a branch built on the new base into the release,
-# never into a develop still on the old base. A chore merges into
-# <vendor>/develop and is deleted. A release is an upstream bump: the project
+# never into a latest still on the old base. A chore merges into
+# <vendor>/latest and is deleted. A release is an upstream bump: the project
 # runbook integrates it. rc 0 merged · rc 2 refused · rc 4 conflict.
 _gitflow_finish_vendor() {
-  local br="$1" type="$2" up="$GITFLOW_VENDOR/upstream" dev="$GITFLOW_VENDOR/develop" t
+  local br="$1" type="$2" up="$GITFLOW_VENDOR_UPSTREAM" dev="$GITFLOW_VENDOR_LATEST" t
   local -a targets=()
   case "$type" in
     feature|bugfix|backport)
@@ -508,40 +501,47 @@ _gitflow_dep14_mangle() {
   echo "$s"
 }
 
-# _gitflow_patch_tip <type>/<name> → stdout the most advanced copy of the patch
-# branch (local, or origin's) that the checked-out commit contains; rc 1 when
-# no copy is contained.
-_gitflow_patch_tip() {
-  local tb="$1" v="$GITFLOW_VENDOR" ref best=""
-  for ref in "refs/heads/$v/$tb" "refs/remotes/origin/$v/$tb"; do
-    git rev-parse -q --verify "$ref" >/dev/null || continue
-    git merge-base --is-ancestor "$ref" HEAD 2>/dev/null || continue
-    if [ -z "$best" ] || git merge-base --is-ancestor "$best" "$ref" 2>/dev/null; then best="$ref"; fi
-  done
-  [ -n "$best" ] && git rev-parse "$best"
-}
-
 # _gitflow_lags_upstream <branch> → rc 0 (and says so) when the checked-out
-# branch is behind its upstream after the sync: it could not fast-forward.
+# branch is behind or diverged from origin after the sync: it could not
+# fast-forward. The reference is its upstream; without upstream tracking, the
+# remote-tracking copy origin/<branch> when one exists (gitflow_deliver
+# fetches it first when the branch has no upstream). A HEAD ahead of that
+# reference is no refusal (rc 1), but the note says the branch must be pushed
+# too: a tag pushed alone points at commits origin does not hold.
 _gitflow_lags_upstream() {
-  git rev-parse -q --verify '@{u}' >/dev/null 2>&1 || return 1
-  [ "$(git rev-list --count 'HEAD..@{u}' 2>/dev/null || echo 0)" -gt 0 ] || return 1
-  echo "gitflow_deliver: $1 is behind or diverged from its upstream — reconcile it with origin first (nothing merged, no tag)" >&2
+  local ref='@{u}'
+  if ! git rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+    ref="refs/remotes/origin/$1"
+    git rev-parse -q --verify "$ref" >/dev/null 2>&1 || return 1
+  fi
+  if [ "$(git rev-list --count "HEAD..$ref" 2>/dev/null || echo 0)" -gt 0 ]; then
+    echo "gitflow_deliver: $1 is behind or diverged from origin — reconcile it with origin first (no tag)" >&2
+    return 0
+  fi
+  if [ "$(git rev-list --count "$ref..HEAD" 2>/dev/null || echo 0)" -gt 0 ]; then
+    echo "gitflow_deliver: $1 is ahead of origin — the branch must be pushed too: git push origin $1" >&2
+  fi
+  return 1
 }
 
 # gitflow_deliver <version> → vendor-fork delivery (lib/gitflow-vendor.md):
-# fast-forward <vendor>/develop and prod from origin, merge develop --no-ff into
-# prod, tag it <vendor>/<v> (annotated, DEP-14 mangled) and tag every patch
-# branch the delivered commit contains <vendor>/patches/<v>/<type>/<name>
-# (lightweight, local or origin's copy). Runs only on an explicit human signal,
-# like finish. Tags first, then pushes prod like finish does (auto-push mode
-# only): git's --follow-tags sends the annotated delivery tag along, never the
-# lightweight patch tags (BDR-113): their push command is printed.
-# stdout: the delivery tag. rc 2 refused (incl. develop or prod behind or
-# diverged from origin, checked after each sync) · rc 4 conflict · rc 1 git failure.
+# annotated tag <vendor>/<v> (DEP-14 mangled, message <v>) on the tip of
+# <vendor>/latest. No merge (there is no prod branch) and no patch tags: the
+# delivery tag already pins every patch branch's state. Runs only on an
+# explicit human signal, like finish. Pushes only its own tag: the annotated
+# tag would otherwise ride any later `push --follow-tags` of any branch, so in
+# auto-push mode it is pushed explicitly (a failure warns, the delivery stands),
+# in manual-push mode (or GITFLOW_NO_PUSH=1) the command is printed. Refused,
+# nothing tagged, when the tag exists here or on origin, when <vendor>/latest
+# lags or diverges from origin's after the sync (tracked or not; without
+# upstream, origin's copy is fetched first, see _gitflow_lags_upstream), when
+# its tip already carries a <vendor>/* tag, or when its debian/changelog names
+# another version than <v> (gbp tags what the changelog says; an unreadable
+# first line counts as another version).
+# stdout: the tag. rc 2 refused · rc 1 git failure.
 gitflow_deliver() {
-  local ver="${1:-}" v="$GITFLOW_VENDOR" prod dev tagv tb tip out rc LC_ALL=C
-  [ "$(gitflow_model)" = vendor ] || { echo "gitflow_deliver: not a vendor fork (no $v/develop) — a standard repo releases with /release-candidate" >&2; return 2; }
+  local ver="${1:-}" v="$GITFLOW_VENDOR" latest="$GITFLOW_VENDOR_LATEST" tagv out rc old first clver LC_ALL=C
+  [ "$(gitflow_model)" = vendor ] || { echo "gitflow_deliver: not a vendor fork (no $latest) — a standard repo releases with /release-candidate" >&2; return 2; }
   case "$ver" in [0-9]*) ;; *) echo "gitflow_deliver: version '$ver' must start with a digit" >&2; return 2 ;; esac
   case "$ver" in *[!A-Za-z0-9.+~:-]*) echo "gitflow_deliver: version '$ver' — Debian version characters only (A-Z a-z 0-9 . + ~ : -)" >&2; return 2 ;; esac
   tagv="$(_gitflow_dep14_mangle "$ver")"
@@ -555,37 +555,34 @@ gitflow_deliver() {
       echo "gitflow_deliver: tag $v/$tagv already exists on origin" >&2; return 2
     fi
   fi
-  prod="$(_gitflow_vendor_prod)" || return 2
-  dev="$v/develop"
-  git rev-parse --verify -q "refs/heads/$prod" >/dev/null && git rev-parse --verify -q "refs/heads/$dev" >/dev/null \
-    || { echo "gitflow_deliver: $prod and $dev must exist as local branches" >&2; return 2; }
-  git checkout -q "$dev" || return 1
+  git rev-parse --verify -q "refs/heads/$latest" >/dev/null \
+    || { echo "gitflow_deliver: $latest must exist as a local branch" >&2; return 2; }
+  git checkout -q "$latest" || return 1
   _gitflow_sync_base
-  _gitflow_lags_upstream "$dev" && return 2   # never ship a develop that lags origin's
-  [ -n "$(git rev-list -n1 "refs/heads/$prod..refs/heads/$dev")" ] \
-    || { echo "gitflow_deliver: $dev holds nothing new for $prod" >&2; return 2; }
-  git checkout -q "$prod" || return 1
-  _gitflow_sync_base
-  _gitflow_lags_upstream "$prod" && return 2
-  git merge --no-ff -q -m "Deliver $ver" "refs/heads/$dev" \
-    || { echo "gitflow: conflict merging $dev → $prod — git merge --abort, resolve on a branch, re-run deliver" >&2; return 4; }
-  if ! git tag -a -m "$ver" "$v/$tagv"; then
-    echo "gitflow: $prod merged but NOT tagged and NOT pushed — by hand: git tag -a -m '$ver' $v/$tagv $prod" >&2
-    return 1
+  if ! git rev-parse -q --verify '@{u}' >/dev/null 2>&1 && git remote get-url origin >/dev/null 2>&1; then
+    _gitflow_timeout git fetch -q origin "+refs/heads/$latest:refs/remotes/origin/$latest" >/dev/null 2>&1 \
+      || echo "gitflow_deliver: could not fetch origin's $latest (origin unreachable, or the branch never pushed) — lag checked against the last known copy" >&2
   fi
-  while IFS= read -r tb; do
-    tb="${tb#refs/heads/$v/}"; tb="${tb#refs/remotes/origin/$v/}"
-    if tip="$(_gitflow_patch_tip "$tb")"; then
-      git rev-parse -q --verify "refs/tags/$v/patches/$tagv/$tb" >/dev/null \
-        || git tag "$v/patches/$tagv/$tb" "$tip" || echo "gitflow: tag $v/patches/$tagv/$tb not created" >&2
-    else
-      echo "gitflow: $v/$tb not in $ver — no patch tag" >&2
-    fi
-  done < <(git for-each-ref --format='%(refname)' "refs/heads/$v/feature/" "refs/heads/$v/bugfix/" "refs/heads/$v/backport/" \
-             "refs/remotes/origin/$v/feature/" "refs/remotes/origin/$v/bugfix/" "refs/remotes/origin/$v/backport/")
-  _gitflow_push_branch "$prod"
-  echo "gitflow: delivered $ver — patch tags stay local; push them by hand: git push origin 'refs/tags/$v/patches/$tagv/*:refs/tags/$v/patches/$tagv/*'" >&2
-  _gitflow_push_off && echo "gitflow: push is off — the delivery tag is not pushed either: git push origin refs/tags/$v/$tagv" >&2
+  _gitflow_lags_upstream "$latest" && return 2   # never tag a branch that lags origin's
+  old="$(git tag --points-at HEAD --list "$v/*")"
+  [ -z "$old" ] || { echo "gitflow_deliver: $latest already carries $old — nothing new since the last delivery" >&2; return 2; }
+  if git cat-file -e "HEAD:debian/changelog" 2>/dev/null; then
+    first="$(git show "HEAD:debian/changelog" 2>/dev/null | sed -n 1p)"
+    clver="${first#*(}"; clver="${clver%%)*}"
+    [ "$clver" = "$ver" ] \
+      || { echo "gitflow_deliver: debian/changelog names '$clver', not '$ver' — fix one of them (nothing tagged)" >&2; return 2; }
+  fi
+  git tag -a -m "$ver" "$v/$tagv" \
+    || { echo "gitflow: $latest NOT tagged — by hand: git tag -a -m '$ver' $v/$tagv $latest" >&2; return 1; }
+  if _gitflow_push_off; then
+    echo "gitflow: delivered $ver — push is off, push the tag by hand: git push origin refs/tags/$v/$tagv" >&2
+  elif ! git remote get-url origin >/dev/null 2>&1; then
+    echo "gitflow: delivered $ver — no origin, the tag stays local" >&2
+  elif _gitflow_timeout git push -q origin "refs/tags/$v/$tagv" >/dev/null 2>&1; then
+    echo "gitflow: delivered $ver — tag $v/$tagv pushed to origin" >&2
+  else
+    echo "gitflow: delivered $ver — push of tag $v/$tagv FAILED, push it by hand: git push origin refs/tags/$v/$tagv" >&2
+  fi
   echo "$v/$tagv"
 }
 
@@ -643,29 +640,29 @@ _gitflow_adopt_socle() {
 }
 
 # gitflow_init --vendor → turn a clone of an external project into an
-# Alphalink vendor fork (lib/gitflow-vendor.md): create <vendor>/<prod>,
-# <vendor>/develop and <vendor>/upstream at HEAD in ONE ref transaction. <prod>
-# is the current branch, which must be upstream's default (master or main).
-# Writes no file and makes no commit: the fork's tree stays upstream's, the
-# global hooks protect it. Names origin's URL: the push hooks push there, so it
-# must be the Alphalink repo before the first start.
+# Alphalink vendor fork (lib/gitflow-vendor.md): create <vendor>/latest and
+# upstream/latest at HEAD in ONE ref transaction. Needs only a commit (the
+# current branch name does not matter, detached is fine). Writes no file and
+# makes no commit: the fork's tree stays upstream's, the global hooks protect
+# it. Names origin's URL: the push hooks push there, so it must be the
+# Alphalink repo before the first start; recommends `upstreamvcs` for
+# upstream's remote (DEP-14: a remote named `upstream` makes upstream/latest
+# ambiguous). A branch named `upstream` or `alphalink` blocks the transaction
+# (ref directory/file conflict): nothing is created, rc 1.
 # rc 2 refused (nothing changed) · rc 1 transaction failed.
 _gitflow_init_vendor() {
-  local cur head url v="$GITFLOW_VENDOR"
-  cur="$(git symbolic-ref --short -q HEAD)" \
-    || { echo "gitflow_init --vendor: detached HEAD — checkout upstream's master or main first" >&2; return 2; }
-  case "$cur" in master|main) ;; *) echo "gitflow_init --vendor: on '$cur' — checkout upstream's default branch (master or main) first" >&2; return 2 ;; esac
+  local head url latest="$GITFLOW_VENDOR_LATEST" ubase="$GITFLOW_VENDOR_UPSTREAM"
   head="$(git rev-parse -q --verify HEAD)" || { echo "gitflow_init --vendor: no commit yet" >&2; return 2; }
   if [ "$(gitflow_model)" = vendor ] \
-     || [ -n "$(git for-each-ref --count=1 --format=x "refs/heads/$v/master" "refs/heads/$v/main" "refs/heads/$v/upstream")" ]; then
-    echo "gitflow_init --vendor: already a vendor fork ($v/* bases exist) — nothing done" >&2; return 2
+     || [ -n "$(git for-each-ref --count=1 --format=x "refs/heads/$latest" "refs/heads/$ubase")" ]; then
+    echo "gitflow_init --vendor: already a vendor fork ($latest or $ubase exists) — nothing done" >&2; return 2
   fi
-  printf 'start\ncreate refs/heads/%s/%s %s\ncreate refs/heads/%s/develop %s\ncreate refs/heads/%s/upstream %s\nprepare\ncommit\n' \
-         "$v" "$cur" "$head" "$v" "$head" "$v" "$head" | git update-ref --stdin >/dev/null \
+  printf 'start\ncreate refs/heads/%s %s\ncreate refs/heads/%s %s\nprepare\ncommit\n' \
+         "$latest" "$head" "$ubase" "$head" | git update-ref --stdin >/dev/null \
     || { echo "gitflow_init --vendor: ref transaction failed — nothing created" >&2; return 1; }
   url="$(git remote get-url origin 2>/dev/null || echo none)"
-  echo "gitflow: vendor fork ready — $v/$cur (prod), $v/develop, $v/upstream at ${head:0:10}" >&2
-  echo "  origin = $url — the push hooks push there: it must be the Alphalink repo (keep upstream under another remote) before gitflow.sh start (lib/gitflow-vendor.md)" >&2
+  echo "gitflow: vendor fork ready — $latest and $ubase at ${head:0:10}" >&2
+  echo "  origin = $url — the push hooks push there: it must be the Alphalink repo before gitflow.sh start; name upstream's remote 'upstreamvcs' (DEP-14), never 'upstream' (lib/gitflow-vendor.md)" >&2
 }
 
 # gitflow_init [msg] → idempotent. Order matters (full BLK-010 closure):
@@ -752,13 +749,13 @@ fi
 #   git config gitflow.protect false
 [ "\$(git config --bool --default true gitflow.protect)" = false ] && exit 0
 
-# Vendor fork (lib/gitflow-vendor.md): the ref $GITFLOW_VENDOR/develop exists. In any vendor
+# Vendor fork (lib/gitflow-vendor.md): the ref $GITFLOW_VENDOR_LATEST exists. In any vendor
 # fork Claude's files (.claude/, docs/superpowers/) are refused on every branch:
 # they would be exported as patches. The vendor bases take NO allowlist. Only a
 # LOCAL marker releases upstream's main/develop; a remote-only marker or a
 # detection failure keeps both base sets protected.
-ml=\$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR/develop" 2>/dev/null) || ml=error
-mr=\$(git for-each-ref --count=1 --format=x "refs/remotes/*/$GITFLOW_VENDOR/develop" 2>/dev/null) || mr=error
+ml=\$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR_LATEST" 2>/dev/null) || ml=error
+mr=\$(git for-each-ref --count=1 --format=x "refs/remotes/*/$GITFLOW_VENDOR_LATEST" 2>/dev/null) || mr=error
 case "\$ml\$mr" in
   *x*)
     vs=\$(git diff --cached --name-only --no-renames) || { echo "gitflow pre-commit: cannot list staged paths: BLOCKED" >&2; exit 1; }
@@ -768,7 +765,7 @@ case "\$ml\$mr" in
     fi ;;
 esac
 case "\$br" in
-  $GITFLOW_VENDOR/master|$GITFLOW_VENDOR/main|$GITFLOW_VENDOR/develop|$GITFLOW_VENDOR/upstream)
+  $GITFLOW_VENDOR_LATEST|$GITFLOW_VENDOR_UPSTREAM)
     case "\$ml\$mr" in
       *x*|*error*)
         echo "gitflow pre-commit: BLOCKED — direct commit on '\$br' (vendor fork base)." >&2
@@ -841,19 +838,20 @@ HOOK
 # at the ref layer, whatever issued it — branch -d/-D, update-ref -d, a rename
 # (which deletes the old name), a script, a sub-agent. Names inlined like the
 # pre-commit's (the hook runs with no access to this lib; drift caught by T19).
-# Vendor fork (lib/gitflow-vendor.md): <vendor>/{master,main,develop,upstream}
-# are bases; upstream's main/develop only once the vendor marker is a LOCAL
-# branch; of two prod names the extra one may go. pack-refs prunes each loose
-# ref with `<oid> 0…0 <ref>` once packed-refs holds `<oid> <ref>` and has
-# released packed-refs.lock; a real deletion or rename runs with that lock held
-# (probe, git 2.56, 2026-11-30). stdin is read whole first, so one transaction
-# deleting BOTH prod names is refused. Only the `prepared` call can veto.
+# Vendor fork (lib/gitflow-vendor.md): <vendor>/latest and upstream/latest are
+# the bases; upstream's main/develop only once the vendor marker is a LOCAL
+# branch. pack-refs prunes each loose ref with `<oid> 0…0 <ref>` once
+# packed-refs holds `<oid> <ref>` and has released packed-refs.lock; a real
+# deletion or rename runs with that lock held (probe, git 2.56, 2026-11-30).
+# stdin is drained whole first (`lines=$(cat)`), then read line by line: the
+# hook never exits before git's writer has finished, so there is no EPIPE on
+# any git version. Each line is judged alone. Only the `prepared` call can veto.
 _gitflow_emit_reference_transaction() {
 cat <<HOOK
 #!/bin/sh
 # gitflow reference-transaction — generated by gitflow_init. Do not hand-edit.
 # Refuses deleting (or renaming) a protected base, whatever the command:
-# $GITFLOW_MAIN / $GITFLOW_DEVELOP, or in a vendor fork $GITFLOW_VENDOR/{master,main,develop,upstream}.
+# $GITFLOW_MAIN / $GITFLOW_DEVELOP, or in a vendor fork $GITFLOW_VENDOR_LATEST and $GITFLOW_VENDOR_UPSTREAM.
 # Mirrors gitflow_protected_base (lib/gitflow.sh). A loose ref pruned by
 # pack-refs after packing (same value in packed-refs, no lock held) passes.
 [ "\$1" = prepared ] || exit 0
@@ -864,7 +862,7 @@ while read -r old new ref; do
   case "\$new" in *[!0]*) continue ;; esac     # new value not all-zeros → an update, not a deletion
   case "\$ref" in
     refs/heads/$GITFLOW_MAIN|refs/heads/$GITFLOW_DEVELOP) ;;
-    refs/heads/$GITFLOW_VENDOR/master|refs/heads/$GITFLOW_VENDOR/main|refs/heads/$GITFLOW_VENDOR/develop|refs/heads/$GITFLOW_VENDOR/upstream) ;;
+    refs/heads/$GITFLOW_VENDOR_LATEST|refs/heads/$GITFLOW_VENDOR_UPSTREAM) ;;
     *) continue ;;
   esac
   # Per-repo opt-out (a foreign clone): git config gitflow.protect false
@@ -877,26 +875,14 @@ while read -r old new ref; do
             fi ;;
   esac
   if [ "\$ml" = - ]; then
-    ml=\$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR/develop" 2>/dev/null) || ml=error
-    mr=\$(git for-each-ref --count=1 --format=x "refs/remotes/*/$GITFLOW_VENDOR/develop" 2>/dev/null) || mr=error
+    ml=\$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR_LATEST" 2>/dev/null) || ml=error
+    mr=\$(git for-each-ref --count=1 --format=x "refs/remotes/*/$GITFLOW_VENDOR_LATEST" 2>/dev/null) || mr=error
   fi
   case "\$ref" in
     refs/heads/$GITFLOW_MAIN|refs/heads/$GITFLOW_DEVELOP)
       [ "\$ml" = x ] && continue ;;            # vendor fork: upstream or legacy names
-    refs/heads/$GITFLOW_VENDOR/master)
-      [ -z "\$ml\$mr" ] && continue             # standard repo: not a base
-      if git rev-parse -q --verify "refs/heads/$GITFLOW_VENDOR/main" >/dev/null \\
-         && ! printf '%s\\n' "\$lines" | grep -qE '^[0-9a-f]+ 0+ refs/heads/$GITFLOW_VENDOR/main\$'; then
-        continue                               # the other prod name stays: this one is the extra
-      fi ;;
-    refs/heads/$GITFLOW_VENDOR/main)
-      [ -z "\$ml\$mr" ] && continue
-      if git rev-parse -q --verify "refs/heads/$GITFLOW_VENDOR/master" >/dev/null \\
-         && ! printf '%s\\n' "\$lines" | grep -qE '^[0-9a-f]+ 0+ refs/heads/$GITFLOW_VENDOR/master\$'; then
-        continue
-      fi ;;
     *)
-      [ -z "\$ml\$mr" ] && continue ;;
+      [ -z "\$ml\$mr" ] && continue ;;          # standard repo: not a base
   esac
   echo "gitflow reference-transaction: BLOCKED — deleting '\$ref', a protected base." >&2
   echo "  Bases are never deleted or renamed. A merged working branch: gitflow.sh delete <branch> (vendor fork: lib/gitflow-vendor.md)" >&2
@@ -909,18 +895,21 @@ HOOK
 }
 
 # Emit the commit-msg hook (vendor fork, lib/gitflow-vendor.md): on
-# <vendor>/(feature|bugfix|backport)/<name>, set the trailer
-# "<Trailer>: <type>/<name>" that marks every patch commit (the fork's build
-# refuses a patch without it): every existing <Trailer>: line goes first, then
-# one is added. Runs after the editor, so a message left empty stays empty and
-# git still aborts. Never fails a commit; does nothing in a standard repo, on a
-# merge, or on a detached HEAD (rebase picks). `git am` runs no commit-msg.
+# <vendor>/(feature|bugfix|backport)/<name>, set the two trailers that mark
+# every patch commit: "<Trailer>: <type>/<name>" (the fork's build refuses a
+# patch without it) and "Gbp-Pq: Topic <type>/<name>" (gbp pq export groups
+# the patches by topic). Every `Alphalink:` and `Gbp-Pq: Topic` line is
+# replaced; `Gbp-Pq: Name` is kept (gbp pq import writes it, export reuses it).
+# Both trailers are added in one interpret-trailers call. Runs after the editor, so a
+# message left empty stays empty and git still aborts. Never fails a commit;
+# does nothing in a standard repo, on a merge, or on a detached HEAD (rebase
+# picks). `git am` runs no commit-msg.
 _gitflow_emit_commit_msg() {
 cat <<HOOK
 #!/bin/sh
 # gitflow commit-msg — generated by gitflow_init. Do not hand-edit.
-# Vendor fork: on $GITFLOW_VENDOR/(feature|bugfix|backport)/<name>, set the trailer
-# "$GITFLOW_VENDOR_TRAILER: <type>/<name>". Never fails a commit.
+# Vendor fork: on $GITFLOW_VENDOR/(feature|bugfix|backport)/<name>, set the trailers
+# "$GITFLOW_VENDOR_TRAILER: <type>/<name>" and "Gbp-Pq: Topic <type>/<name>". Never fails a commit.
 br=\$(git symbolic-ref --short -q HEAD 2>/dev/null) || exit 0
 case "\$br" in
   $GITFLOW_VENDOR/feature/*|$GITFLOW_VENDOR/bugfix/*|$GITFLOW_VENDOR/backport/*) ;;
@@ -931,14 +920,14 @@ LC_ALL=C
 case "\${v#*/}" in ''|*[!A-Za-z0-9._-]*) exit 0 ;; esac
 gd=\$(git rev-parse --git-dir 2>/dev/null) || exit 0
 [ -f "\$gd/MERGE_HEAD" ] && exit 0
-[ -n "\$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR/develop" "refs/remotes/*/$GITFLOW_VENDOR/develop" 2>/dev/null)" ] || exit 0
+[ -n "\$(git for-each-ref --count=1 --format=x "refs/heads/$GITFLOW_VENDOR_LATEST" "refs/remotes/*/$GITFLOW_VENDOR_LATEST" 2>/dev/null)" ] || exit 0
 git stripspace --strip-comments < "\$1" 2>/dev/null | grep -q . || exit 0
-if sed '/^$GITFLOW_VENDOR_TRAILER:[[:space:]]/d' "\$1" > "\$1.gitflow" 2>/dev/null; then
+if sed '/^$GITFLOW_VENDOR_TRAILER:[[:space:]]/d;/^Gbp-Pq:[[:space:]]*Topic[[:space:]]/d' "\$1" > "\$1.gitflow" 2>/dev/null; then
   mv "\$1.gitflow" "\$1" || exit 0
 else
   rm -f "\$1.gitflow"; exit 0
 fi
-git interpret-trailers --in-place --trailer "$GITFLOW_VENDOR_TRAILER: \$v" "\$1" 2>/dev/null || true
+git interpret-trailers --in-place --trailer "$GITFLOW_VENDOR_TRAILER: \$v" --trailer "Gbp-Pq: Topic \$v" "\$1" 2>/dev/null || true
 exit 0
 HOOK
 }
