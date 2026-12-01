@@ -454,7 +454,7 @@ Agent(
     - Basse    : preload directive missing, COOP/CORP absent,
       Permissions-Policy not explicit
 
-  Max 600 lines. Cite file:line or curl output for every finding.
+  Cite file:line or curl output for every finding.
   """
 )
 ```

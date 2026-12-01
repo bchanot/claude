@@ -145,9 +145,7 @@ missed:
 Each answer becomes an additional candidate. It does NOT bypass dedup: every
 ritual answer flows into STEP 2 exactly like an auto-scanned candidate. A
 reflection answer that is already captured is **dropped, and its existing
-`<ID>` is shown in the footer** — same as any other dup, never re-logged. This
-is the key difference from the legacy `/close`, which wrote ritual answers fresh
-with no dedup.
+`<ID>` is shown in the footer** — same as any other dup, never re-logged.
 
 ## STEP 2 — DEDUP AGAINST THE REGISTRIES ★ the whole point
 
@@ -285,10 +283,8 @@ Reference any IDs written this run AND the TODO ops:
 
 Once the approved entries (STEP 4) and the journal line (STEP 5) are written,
 commit them — surgically, via the shared include, exactly like the 6 dev flows.
-This closes a wiring gap: `/capitalize` and `/close` predate
-`lib/capitalize-commit.md` and never called it, so a flush left memory written
-but **uncommitted** (BDR-037). STEP 3 already approved the CONTENT; only the
-COMMIT of those approved entries is automated here (the BDR-034 contract).
+STEP 3 already approved the CONTENT; only the COMMIT of those approved entries
+is automated here (the BDR-034 contract).
 
 Follow `~/.claude/lib/capitalize-commit.md`:
 
@@ -451,11 +447,8 @@ manual commit (rc 3).
 
 ## Red flags — STOP
 
-- **The STEP 3 gate STOP has never been exercised in test** (the build harness
-  was non-interactive — it printed the gate then proceeded as "all approved").
-  On the FIRST real run, confirm STEP 3 halts and waits for approval BEFORE any
-  file write. If anything is written before you answer, the gate is broken —
-  stop and fix it. This is the skill's #1 guarantee; it is currently unverified.
+- About to write a registry entry or TODO line before the user answered the
+  STEP 3 gate → the gate is the skill's #1 guarantee: stop and wait.
 - About to append a registry entry without having grepped + read the registry
   for it → dedup skipped.
 - About to treat a reworded item as new without checking meaning → semantic
@@ -468,24 +461,3 @@ manual commit (rc 3).
 - About to check a `- [ ]` with no commit/code proving the WHOLE task done → stop.
 - About to write a TODO item the user never explicitly asked for → stop.
 - Writing the TODO in caveman → TODO is plain prose.
-
-## TDD note (skill itself)
-
-Baseline (RED, 2026-06-19): a no-skill agent on a pressured fixture deduped
-correctly (incl. a reworded semantic dup), routed an architecture directive to
-BDR, and checked a cleanly-done task — but (a) folded a "push branch + tag
-release" parasite into the TODO, (b) invented a subtask the user never voiced,
-(c) wrote everything with no approval stop, and (d) fanned one incident across
-two registries on an earlier run (non-deterministic). This skill's mandatory
-gate (STEP 3), anti-noise filter (STEP 2B), explicit-only capture, and
-one-incident-one-registry rule make those deterministic.
-
-GREEN re-run on the same fixture confirmed: drops both dups (footer shows
-existing IDs), logs jigsaw as ONE learning, checks only the cleanly-done task,
-leaves the umbrella "harden" task unchecked, adds only the explicit README
-to-do, ignores the push/tag parasite, routes the GraphQL directive to BDR.
-
-**Caveat — gate not exercised:** the STEP 3 STOP itself was NOT tested. The
-harness is non-interactive — GREEN printed the gate then proceeded as "all
-approved", so the halt-before-write behavior is unverified. See the first
-Red flag; confirm it on first real use.

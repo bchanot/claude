@@ -38,7 +38,7 @@ tf "ini enrich at gate1"      "$INI" "ENRICH the STEP 1 contract"
 tf "ini verify+secure step"   "$INI" "STEP 9 — VERIFY + SECURE"
 tf "ini uses shared include"  "$INI" "lib/verify-secure-loop.md"
 tf "ini gate0 floor"          "$INI" "GATE 0 — deterministic floor"
-tf "ini adds security gate"   "$INI" "adds the security gate init-project previously lacked"
+tf "ini adds security gate"   "$INI" "verdict against the founding contract"
 
 echo "-- onboard (explicit NO-LOOP audit) --"
 tf "onb no-loop stated"       "$ONB" "n'a PAS de boucle verify"

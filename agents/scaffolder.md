@@ -57,7 +57,7 @@ Empty structure only: imports + empty main/init. No logic.
 
 ### Stack files
 
-**Node.js/TS**: `package.json` (scripts: dev/build/test/lint), `tsconfig.json` if TS, `.eslintrc`, `src/index.ts` (empty).
+**Node.js/TS**: `package.json` (scripts: dev/build/test/lint), `tsconfig.json` if TS, `eslint.config.js` (flat config), `src/index.ts` (empty).
 **React**: `package.json`, `vite.config.ts`, `src/main.tsx`, `src/App.tsx` (empty), `src/components/`, `index.html`.
 **Python**: `pyproject.toml` or `requirements.txt`, `src/<pkg>/__init__.py`, `src/<pkg>/main.py` (empty).
 **FastAPI/Flask/Django**: `requirements.txt` (pinned), `src/<pkg>/main.py` (app init only), `routes/` + `models/` (empty), `.env.example`, `alembic.ini` if SQLAlchemy.

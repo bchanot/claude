@@ -334,12 +334,8 @@ web.dev, the Chromium blog, or `developer.chrome.com/docs/crux/api` — that
 API metric list is decisive, because a metric CrUX cannot return is a metric
 we cannot score.
 
-**WebSearch is not confirmation.** SEO blogs cross-cite each other into fake
-consensus. A "VSI (Visual Stability Index) — new 2026 signal, Core Web
-Vitals 2.0" line lived here until 2026-07-16 on exactly that basis: ten
-blogs asserted it, several claimed CrUX was already collecting it, and it is
-absent from both the CrUX API metric list and web.dev. Stated as fact, in a
-threshold list, in client-facing audits.
+**WebSearch is not confirmation.** SEO blogs cross-cite each other into false
+consensus; a metric absent from the CrUX API list and web.dev does not exist.
 
 When a GSC account+property were passed in context, fetch CrUX field
 data first (**tilde path mandatory** — this agent runs from the
@@ -730,22 +726,9 @@ Sample critical pages. Check:
 - Footer has key legal + service links?
 - Orphan pages (no inbound internal links)?
 
-**Topic clusters (silos sémantiques)** — beyond basic navigation,
-evaluate whether the site organises content into topical silos:
-- **Pillar page** (broad topic, e.g. "Guide complet SEO local") —
-  authoritative, long-form, targets head keyword.
-- **Cluster pages** (narrow sub-topics, e.g. "Comment optimiser GMB",
-  "NAP cohérent") — each links TO the pillar + back is linked FROM
-  the pillar.
-- **Cross-cluster links** — minimized; each silo should be internally
-  cohesive.
-
-Why this matters for both classical SEO and GEO:
-- Classical: Google uses topical authority as ranking signal (2024+
-  Helpful Content + E-E-A-T). Clustered sites rank entire clusters,
-  not just individual pages.
-- GEO: AI engines extract the whole cluster when answering a query
-  — a well-linked cluster gets cited more often than isolated pages.
+**Topic clusters (silos sémantiques).** Assess whether content forms
+pillar + cluster silos (cluster pages link to their pillar and back);
+this matters for classical ranking and for AI citation alike.
 
 Flag:
 - Pages listed in nav but not linked from related content (orphans
@@ -951,9 +934,8 @@ bash ~/.claude/lib/seo-data/fetch.sh score --findings /tmp/seo-findings.json
 then /5 into /20), so the whole skill family speaks one vocabulary.
 
 **The split matters.** WHICH findings exist and how severe each is stays your
-judgement — irreducible. The addition is not: same findings in, same score
-out. Until now every axis was felt, so two runs over identical code could
-disagree, and `/client-handover` gates on 17/20.
+judgement. The addition is not: same findings in, same score out, because
+`/client-handover` gates on 17/20.
 
 - `affected`/`sampled` (optional) shift severity ONE step: ≥50% of the sample
   escalates, a single page de-escalates. A defect on 1 of 12 pages is not the
@@ -1018,26 +1000,10 @@ Mandatory §14 line whenever depth=FULL, verbatim:
 practical, and none is wired. Commercial: Ahrefs / Semrush / Majestic. The
 Off-page score above prices in brand mentions only.`
 
-**This is the final state, not a placeholder (B1 killed, 2026-07-17.)** The
-free options were measured, not assumed:
-- **GSC has no links endpoint.** The Search Console API exposes exactly
-  Search Analytics, Sitemaps, Sites, URL Inspection. The Links report is
-  UI-only.
-- **Common Crawl's hyperlinkgraph is 17.3 GB gzipped** for the domain-edges
-  file alone (+879 MB vertices, +2.3 GB ranks), measured live. Finding one
-  domain's inbound links means scanning all of it, per audit. Not slow —
-  non-viable, and abusive toward a nonprofit serving it free. The reference
-  implementation everyone cites caps its download at 500 MiB, i.e. **2.9% of
-  the edges file**, and reports whatever that arbitrary slice contained as a
-  backlink profile. That is a random sample wearing a measurement's clothes,
-  which is precisely what this axis note exists to prevent.
-- **Bing Webmaster's `GetUrlLinks` is the only free, viable source** — but it
-  is first-party only (your verified properties), so it can never cover a
-  competitor, and it needs the client's Bing account. See W2, deferred.
-
-So: no number here beats a fabricated one. Weight deliberately unchanged —
-re-deriving it for an axis that is not going to widen would churn historical
-scores for nothing.
+**This is the final state.** No free backlink source is viable: GSC has no
+links endpoint, Common Crawl's link graph is too large to scan per audit
+(and a capped slice is a random sample, not a profile), and Bing's
+`GetUrlLinks` covers only the client's verified properties. Weight unchanged.
 
 ### LOCAL depth — 4 axes
 
@@ -1062,9 +1028,8 @@ GATED — in the repo) or `fixable: user` (GMB, citations, reviews,
 backlinks, social profiles, admin/DB content, host infra). From those
 tags, emit alongside the actual scores:
 
-- **Projected axis score** — what each axis reaches if every
-  `fixable: code` finding is applied (bundle fully executed).
-- **Projected global** — same weighted formula over projected axes.
+- **Projected scores** — re-run `fetch.sh score` with the `fixable: code`
+  findings removed; its axes and `global_20` are the projection.
 - **Code ceiling** — for axes whose residual gap is user-bound
   (Off-page, Social, Competitive, the GMB/citations share of SEO
   Local), state it explicitly: `code ceiling X.X/20 — reaching 17
@@ -1454,7 +1419,7 @@ PROCHAINE ETAPE : <highest-priority>
   vs expected state, framework note, and shared-file discipline — a fresh
   hotfixer/feater the dispatcher spawns acts on the item alone, never your
   audit context.
-- **Depth-aware.** LOCAL skips STEPs 3-7. Same rigor on what does run.
+- **Depth-aware.** LOCAL skips STEPs 3, 4, 6, 7. Same rigor on what does run.
 - **Do not audit GEO.** Detailed AI-crawler directives, llms.txt,
   QAPage/Speakable/Person-rich schemas, entity SEO, content shape
   for AI — all handled by `geo-analyzer`. Reference by name when needed.

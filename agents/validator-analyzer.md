@@ -37,10 +37,7 @@ If dispatched from `/web-validate`, context is in `$ARGUMENTS`. Extract:
 - `FRAMEWORK` — astro | next | vite | svelte | vue | static | other
 - `LOCAL_TOOLS` — detected npm tools (html-validate, stylelint, axe, pa11y)
 
-Standalone invocation (no dispatcher): ask ONCE as a bundled block:
-- LOCAL or FULL ?
-- audit or fix ?
-- URL (if FULL) ?
+No DEPTH/MODE in the prompt: run LOCAL + audit and state that assumption in §0.
 
 ### Cache directory
 
@@ -113,8 +110,8 @@ WAVE-specific: if the API key is exhausted (HTTP 403 + body containing
 `"credit"`), do NOT retry. Append to VALIDATE.md §6 user actions:
 `"WAVE quota exhausted — top up at https://wave.webaim.org/api or set WAVE_API_KEY to a different account."`
 
-All STEP 1/2/3 external calls below MUST go through `fetch_validate` rather
-than calling `curl` directly — replace the inline `curl -sL --max-time 60` lines.
+Use `fetch_validate` in place of the `curl` lines in STEPS 1-3. Define it in
+the same Bash call as the request: shell functions do not persist between calls.
 
 ---
 
@@ -281,7 +278,7 @@ fi
 **2) `@axe-core/cli`** :
 ```bash
 if npx --no-install @axe-core/cli --version >/dev/null 2>&1; then
-  npx @axe-core/cli "$TARGET_URL" --tags wcag2a,wcag2aa --exit \
+  npx @axe-core/cli "$TARGET_URL" --tags wcag2a,wcag2aa,wcag21a,wcag21aa --exit \
     --save .validate-cache/axe.json 2>&1 || true
 fi
 ```
@@ -305,7 +302,7 @@ Priority :
 **1) `@axe-core/cli` against built HTML** (if `BUILD_DIR` detected) :
 ```bash
 if [ -n "$BUILD_DIR" ] && npx --no-install @axe-core/cli --version >/dev/null 2>&1; then
-  npx @axe-core/cli "$BUILD_DIR" --dir --tags wcag2a,wcag2aa \
+  npx @axe-core/cli "$BUILD_DIR" --dir --tags wcag2a,wcag2aa,wcag21a,wcag21aa \
     --save .validate-cache/axe-local.json 2>&1 || true
 fi
 ```
@@ -497,7 +494,7 @@ At end of §5, emit verbatim :
 READY TO APPLY — awaiting dispatcher confirmation
 ```
 
-**Do NOT apply any Edit/Write.** Dispatcher handles STEP 3 of `/web-validate`.
+Do not edit project source files. The dispatcher applies the bundle (STEP 3 of `/web-validate`).
 
 ---
 

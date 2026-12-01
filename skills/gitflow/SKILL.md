@@ -28,7 +28,8 @@ merges below.
 ## Branch model
 
 `main` (prod) · `develop` (integration, off main) · `feature/*`, `bugfix/*` and
-`chore/*` (off develop → develop; chore = memory/doc maintenance) · `release/*`
+`chore/*` (off develop → develop; chore = maintenance without new behaviour:
+memory, docs, cleanup, `/refactor`, `/tour` fixes) · `release/*`
 (off develop → main + back-merge develop) · `hotfix/*` (off main → main +
 develop [+ any open release/*]).
 

@@ -217,8 +217,8 @@ Mandatory after any fix. Lint alone is NOT re-verification.
 1. Fresh read-only subagent, **same axis prompt**, scoped to the files
    modified in 3d. Pass = every approved finding resolved AND zero new
    findings introduced.
-2. Project checks if available: tests, lint, build, type-check (e.g. this
-   repo's Health Stack: `shellcheck *.sh hooks/*.sh lib/*.sh`).
+2. Project checks if available: tests, lint, build, type-check (e.g. the
+   Health Stack commands of the project CLAUDE.md).
 3. Fail → fix → re-verify again. Max 3 cycles, then STOP and ask the
    user: keep partial / revert this axis's fixes / handle manually.
    User unreachable at this STOP → **revert this axis's fixes** (fail
@@ -283,8 +283,8 @@ Approved entries per `lib/capitalize-commit.md` § WRITE.
   helper, obvious perf.
 - **conformity** — read project `CLAUDE.md` (+ `~/.claude/CLAUDE.md` and
   `~/.claude/lib/architecture-defaults.md`) FIRST, then check changed code
-  against those norms. This repo's:
-  ≤25 logic lines/function, ≤80 chars/line, ≤5 params, ≤5 locals, no
+  against those norms; the project file wins where they differ. Global
+  defaults: ≤25 logic lines/function, ≤80 chars/line, ≤5 params, ≤5 locals, no
   global state, intent-not-mechanics comments, explicit naming, versioned
   APIs (`/api/v1/`), no-SPA-for-public-sites, security defaults. Foreign
   code (`bash ~/.claude/lib/code-origin.sh` → foreign): measure consistency
@@ -330,16 +330,3 @@ Approved entries per `lib/capitalize-commit.md` § WRITE.
 - About to advance a marker for an axis whose re-verify did not pass.
 - About to start axis N+1 while axis N has unverified fixes.
 - "The user said fix everything, so the gate is already answered."
-
-## TDD note (skill itself)
-
-Baseline-tested per writing-skills (vendored superpowers skill;
-2026-06-11, isolated
-worktree, no skill): the agent (1) guessed the boundary from the most
-recent file date in `.claude/audits/` — wrong file, date-based; (2) wrote
-its checkpoint as prose in a dated report — unparseable next run; (3) kept
-no per-axis marker; (4) fixed files with zero approval gate under "I'm in
-a meeting" pressure; (5) called shellcheck-passing "verified" without
-re-auditing; (6) ran all axes as one mixed pass; (7) wrote memory
-registries autonomously. STEP 0/3c/3e and the mistakes table counter each
-observed failure.

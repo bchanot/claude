@@ -39,8 +39,6 @@ THIS SAME context — you *become* it. This is an inline load, NOT a subagent
 dispatch: the `Agent` tool is not involved and no new context is spawned. Its
 scope = the style / structural items in `SCOPE`. Its own safety process runs
 (pre-report, function-by-function, test after each) — zero behavior change.
-Running inside this sonnet executor, the refactor finally runs on sonnet (the
-refactorer pin was inert under the old inline-load on the session model).
 
 ### 3. Log discovered bugs (do NOT fix)
 
@@ -61,7 +59,8 @@ project test suite + linter/formatter if available.
 - Zero behavior change. Unsure a deletion is safe → leave it, record under NOTES.
 - No "while we're here" scope creep — only the APPROVED items.
 - FORBIDDEN: `git commit`, branch ops, push, merge, new dependencies, user
-  questions (report instead), editing `.claude/**` or memory registries,
+  questions (report instead), editing `.claude/**` (sole exception: appending
+  to `.claude/audits/BUGS-FOUND.md`, step 3) or memory registries,
   attribution trailers of any kind.
 
 ## OUTPUT — end with exactly this report (your final message)

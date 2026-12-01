@@ -31,9 +31,9 @@ user always sees where they are in the 12-step pipeline (STEP 0–11):
 why: <one sentence — what's at risk if this step is skipped>
 ```
 
-Long-running steps (5 SCAFFOLD, 8 IMPLEMENT) must print a 1-line
-liveness ping every ~30 s of agent work — `… still working: <last action>` —
-so the user does not assume Claude has hung.
+Long-running steps (5 SCAFFOLD, 8 IMPLEMENT): before each dispatch and as
+each one returns, print one line saying what runs or what came back, so the
+user does not assume Claude has hung.
 
 ---
 
@@ -103,14 +103,13 @@ enriched contract.
 
 ## STEP 5 — SCAFFOLD
 Dispatch `Agent(subagent_type="scaffolder")` (pin sonnet, effort medium —
-BDR-077 : le design est CLOS au gate #1, le scaffold est de l'exécution,
-plus jamais inline sur le modèle de session). Pass IN THE PROMPT (LRN-126 —
+BDR-077: the design is closed at gate #1 and scaffolding is execution, so it
+is dispatched, not run on the session model). Pass IN THE PROMPT (LRN-126 —
 every field the scaffolder consumes crosses the dispatch): BRIEF (verbatim)
 + DESIGN (verbatim) + paths `~/.claude/templates/project-CLAUDE.md` +
 `~/.claude/CLAUDE.md` + `~/.claude/lib/architecture-defaults.md`. A STOP
 (missing input) comes back as its report —
-resolve here, re-dispatch. The ~30s liveness pings are THIS loop's job
-while waiting.
+resolve here, re-dispatch.
 Creates: CLAUDE.md, `.claude/settings.json`, `.claudeignore`, `.gitignore`, `.env.example`, empty entry points. NO README, NO features.
 Then bootstrap the memory in THIS loop, before STEP 5f so the root commit embeds
 it (doctrine: registries + TODO exist from day one; STEP 10b appends to them):
@@ -270,9 +269,7 @@ diff (`develop..HEAD`), `TEST` = the project suite:
   PASS → STEP 10. BLOCK → fix, re-verify request THEN re-scan, max 3 →
   escalate.
 
-This adds the security gate init-project previously lacked (security was only
-deferred to a later /onboard) and turns the informal analyze into a verdict
-against the founding contract. Distinct axis from STEP 10 code review
+This is a verdict against the founding contract. Distinct axis from STEP 10 code review
 ([[LRN-095]]) — both run.
 
 Stuck: a gate loop fails twice with no main-loop advisor call since GATE 0
@@ -350,7 +347,7 @@ STEP 11 FINISH so the memory is integrated with the branch, not stranded. If
 nothing was capitalized, the helper no-ops — no commit.
 
 ## STEP 10c — DOC SYNC
-Run BEFORE STEP 11 FINISH (moved here from post-FINISH). doc-syncer PATCHES public docs but
+Run BEFORE STEP 11 FINISH. doc-syncer PATCHES public docs but
 does NOT commit them, and `gitflow finish` integrates only COMMITTED history
 — so a patch left uncommitted never reaches the merge/PR. Same PR-stranding class as the
 STEP 10b capitalize fix (BDR-034).

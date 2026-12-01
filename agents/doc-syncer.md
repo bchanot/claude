@@ -398,7 +398,7 @@ creation; "skip" is not an offered option on README bootstrap.
 | `DEPLOY_COMPLEXITY == TRIVIAL` AND no DEPLOY.md | Skip. Suggest a one-line "Deploy" paragraph/link in README. HUMAN. |
 | `DEPLOY_COMPLEXITY == TRIVIAL` AND DEPLOY.md exists | Suggest deletion or inlining into README. HUMAN. |
 | `DEPLOY_COMPLEXITY == NON_TRIVIAL` AND no DEPLOY.md | Propose creation using the full prod-only template below. HUMAN approval. |
-| `DEPLOY_COMPLEXITY == NON_TRIVIAL` AND DEPLOY.md exists | Apply standard drift detection (STEP 3-4). Verify it covers the 14 sections below; surface missing sections as drift items. |
+| `DEPLOY_COMPLEXITY == NON_TRIVIAL` AND DEPLOY.md exists | Apply standard drift detection (STEP 3-4). Verify it against the template sections below (threshold after the template). |
 
 **DEPLOY.md is PROD-ONLY.** Dev quick-start lives in README.md
 ("Usage" section); DEPLOY.md never duplicates it. If the existing
@@ -406,13 +406,13 @@ DEPLOY.md contains a "Local development" / "Dev setup" / similar
 section, flag it as drift and propose moving its content into README
 while removing the section from DEPLOY.md.
 
-#### DEPLOY.md template — 14 sections (NON_TRIVIAL)
+#### DEPLOY.md template — 15 sections (NON_TRIVIAL)
 
 Mirror the conventional VPS-deploy structure (reference: a Scaleway
 DEV1-S walkthrough; the same shape works on any provider). Drop
 sections that don't apply (e.g. "Managed DB" if the app has no DB).
-Each section uses real project data (env vars from `.env.example` or
-`.env`, container names from `docker-compose.yml`, scripts from
+Each section uses real project data (env var NAMES from `.env.example`,
+never `.env` and never values; container names from `docker-compose.yml`, scripts from
 `scripts/`, ports from `Dockerfile EXPOSE` / `compose ports`).
 
 ```markdown
@@ -591,7 +591,7 @@ key-rotation procedure, anything provider-specific.>
 ```
 
 If `DEPLOY_COMPLEXITY == NON_TRIVIAL` AND a DEPLOY.md already exists
-but is missing 3+ of these 14 sections, surface each missing section
+but is missing 3+ applicable template sections, surface each missing section
 as a separate `[HUMAN]` drift item in STEP 7 with a 1-line description
 of what the section should cover for this project. Do not patch them
 automatically — production deploy guidance is judgement-heavy.
@@ -884,7 +884,7 @@ ever lists `.claude/**` or `CLAUDE.md` (never targets, BDR-022).
   for editing but never offers a "skip" option for README bootstrap.
 - DEPLOY.md creation requires HUMAN approval and uses real project data
   only. Produced only when `DEPLOY_COMPLEXITY == NON_TRIVIAL`, following
-  the 14-section template in STEP 6. Trivial deploy belongs in README.
+  the 15-section template in STEP 6. Trivial deploy belongs in README.
 - DEPLOY.md is **PROD-ONLY**. Dev quick-start lives in README "Usage". If
   an existing DEPLOY.md mixes dev and prod, surface the dev section as
   drift and propose moving it to README in the same patch round.

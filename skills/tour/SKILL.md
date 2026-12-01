@@ -175,8 +175,8 @@ honestly in the summary. Never loop past 3.
 
 1. Dispatch a read-only cleanup audit (analyzer — opus row, BDR-076 —
    or general-purpose with `model="opus"`, `effort="xhigh"`, its brief
-   saying never call the `advisor` tool; NOT the sonnet code-cleaner,
-   which is now a fix executor): dead code, unused imports/exports,
+   saying never call the `advisor` tool; NOT code-cleaner, a sonnet fix
+   executor): dead code, unused imports/exports,
    commented-out blocks, stale flags, norm violations. Findings as
    `id | file:line | finding | proposed fix`.
 2. Apply **behavior-preserving** fixes only. A finding that would change
@@ -338,28 +338,3 @@ Approved entries per `lib/capitalize-commit.md` § WRITE.
 - Creating any file the audit did not require (.gitignore, templates).
 - Ending a project's run with `git status --porcelain` non-empty and no
   residual line explaining every leftover path.
-
-## TDD note (skill itself)
-
-Baseline-tested per writing-skills (vendored superpowers skill;
-2026-07-04, seeded fixture, no skill): the agent branched correctly via
-gitflow and did not merge, BUT (1) silently rewrote the target TODO (checked
-boxes,
-restructured) during "reconcile"; (2) authored BDR/journal registry
-entries autonomously; (3) ran security as ad-hoc grep + ruff — no
-semgrep, no pinned rulesets; (4) left findings only in its final chat
-message — no persistent report to review before merge; (5) bootstrapped
-unrequested .gitignore + memory registries ("bonus hygiene");
-(6) looped without a stated bound (converged at pass 2 by luck). Phase
-D.1, the registry rule, Phase A.1, STEP 3, the scope rule and the
-3-iteration bound counter each observed failure.
-
-GREEN run (same day, fresh fixture, skill followed): all six gaps
-closed — TODO zero-diff, no registry writes, semgrep every iteration,
-TOUR.md committed, no scope creep, converged in 3 bounded iterations on
-an unmerged chore branch. Two new holes surfaced and patched
-(REFACTOR): scratch semgrep files left untracked (would self-block the
-next run — STEP 3.2) and a contract-changing security fix not flagged
-(BREAKING tag in template). The REFACTOR additions are
-template-structural and were not re-run through a third full fixture
-pass — re-test on first real use.
