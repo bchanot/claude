@@ -172,8 +172,8 @@ un no-op.
 
 **Annoncer le renommage master→main** s'il a lieu. Le renommage est LOCAL ;
 repointer la branche par défaut du remote vers `main` + la protection de branche
-sur `main`/`develop` est une étape de migration séparée (sous-chantier B) — pas
-faite ici. Pré-condition : working tree raisonnablement propre (le commit
+sur `main`/`develop` reste à faire par l'utilisateur, hors de ce skill.
+Pré-condition : working tree raisonnablement propre (le commit
 d'adoption ne stage que `.gitignore` + `.githooks`).
 
 ---
@@ -361,7 +361,7 @@ Agent(
     ## Test coverage blind spots
     ## Config drift
     ## Cross-references (vers graphify-out/GRAPH_REPORT.md si présent)
-  Max 500 lignes. Priorise les éléments avec preuve concrète (fichier:ligne).
+  Priorise les éléments avec preuve concrète (fichier:ligne) ; pas de remplissage.
   """
 )
 ```
@@ -415,7 +415,7 @@ Agent(
     6. Outdated deps (if manifest present — list; do NOT run npm audit unless safe)
   Write the report to `<PROJECT_ROOT>/.onboard-audit/code-clean.md` with sections matching above.
   Each issue cite fichier:ligne. Prioritise par Sévérité (Critique/Haute/Moyenne/Basse).
-  Max 500 lignes. Do NOT spawn sub-subagents (refactorer). Pure audit.
+  Do NOT spawn sub-subagents (refactorer). Pure audit.
   """
 )
 ```
@@ -430,9 +430,9 @@ bash $HOME/.claude/lib/profile.sh -C "$PWD" current --plain 2>/dev/null | grep -
 
 - **`pack gstack-dev on`** → invoquer le skill cso via Skill tool en lui passant le contexte archétype :
   ```
-  Skill(skill="cso", args="comprehensive --report-only --output .onboard-audit/cso.md --archetype <archetype> --context-file .onboard-audit/archetype-context.md")
+  Skill(skill="cso", args="--comprehensive")
   ```
-  Note : le skill cso écrit son rapport lui-même ; on redirige via `--output` si supporté, sinon on capture la sortie et on écrit `.onboard-audit/cso.md` dans le skill parent. Les flags `--archetype` / `--context-file` informent le skill même s'il ne les consomme pas nativement (lisibilité + compat future).
+  Note : cso écrit son propre rapport ; capturer sa sortie et l'écrire dans `.onboard-audit/cso.md`, puis filtrer ses findings selon `.onboard-audit/archetype-context.md`.
 
 - **`pack gstack-dev off`** → fallback via Agent general-purpose, prompt **archetype-adaptive** :
   ```
@@ -523,7 +523,6 @@ bash $HOME/.claude/lib/profile.sh -C "$PWD" current --plain 2>/dev/null | grep -
       - En-tête : "ARCHETYPE-ADAPTIVE mode — checklist tuned for <archetype> (<category>). gstack cso skill not active."
       - Section "Universal" puis sections conditionnelles effectivement exécutées
       - Sections non applicables : ne PAS les inclure (pas de "N/A — skip")
-    Max 600 lignes (plus large que default pour accommoder les checks archetype-spécifiques).
     """
   )
   ```
@@ -582,7 +581,6 @@ Agent(
   Cross-reference with git log last 6 months.
   Write report to `<PROJECT_ROOT>/.onboard-audit/doc.md` with sections above,
   each drift cite file:line + commit-hash + date.
-  Max 500 lignes.
   """
 )
 ```
@@ -645,7 +643,6 @@ Agent(
   Sinon: audit statique sur le code (HTML templates, Astro pages, Next Metadata API, etc.).
   Write report to `<PROJECT_ROOT>/.onboard-audit/seo.md`.
   Structure sections par catégorie, chaque issue cite fichier:ligne + sévérité.
-  Max 500 lignes.
   """
 )
 
@@ -664,14 +661,14 @@ Agent(
     - Content shape for LLM extraction (Definition Lead, TL;DR, Q→A structure, citable stats, freshness)
     - AI visibility monitoring recommendations
   Write report to `<PROJECT_ROOT>/.onboard-audit/geo.md`.
-  Max 500 lignes. Cite fichier:ligne, sévérité.
+  Cite fichier:ligne, sévérité.
   """
 )
 ```
 
 **SEO+GEO skip rules:**
 - Si archetype.public == false ET `seo` dans audit_stack → ne devrait pas arriver, mais si oui : skip silencieusement, `.onboard-audit/seo.md` et `geo.md` non créés.
-- Si projet a 0 contenu HTML/template (ex: React SPA public) → lancer quand même mais signaler en haut du rapport : "⚠️ SPA détectée — SEO intrinsèquement limité, voir archetype warning dans .onboard-audit/archetype-warnings.md".
+- Si projet a 0 contenu HTML/template (ex: React SPA public) → lancer quand même mais signaler en haut du rapport : "⚠️ SPA détectée — SEO intrinsèquement limité, voir le bloc Avertissement SEO de l'archétype (affiché en STEP 1)".
 
 #### Dispatch design-review (si `design-review` dans audit_stack)
 
@@ -710,7 +707,7 @@ Agent(
     9. Micro-interactions (billboard design ? transform scale(0.97) on :active ?)
   Write report to `<PROJECT_ROOT>/.onboard-audit/design.md`.
   Note en haut : "STATIC MODE — pack gstack-design off ou pas de dev server ; audit limité au code."
-  Max 500 lignes. Cite fichier:ligne.
+  Cite fichier:ligne.
   """
 )
 ```
@@ -759,7 +756,6 @@ Agent(
     10. Core Web Vitals estimés à partir du code (TTFB impossible, mais LCP/CLS inférables).
   Write report to `<PROJECT_ROOT>/.onboard-audit/perf.md`.
   Note "STATIC MODE" si sans browser.
-  Max 500 lignes.
   """
 )
 ```
@@ -802,7 +798,7 @@ Agent(
   Contexte France : RGAA 4.1 critères applicables + déclaration d'accessibilité obligatoire (sites publics > seuils).
   Write report to `<PROJECT_ROOT>/.onboard-audit/a11y.md`.
   Note "STATIC MODE" si pas d'axe-core.
-  Max 500 lignes. Cite fichier:ligne.
+  Cite fichier:ligne.
   """
 )
 ```
@@ -1062,7 +1058,7 @@ Pour démarrer : lire .claude/tasks/TODO.md, choisir une tâche P0, lancer le /s
 ---
 
 ## RULES
-- NO skipping STEP 0, 1, 2 — ils sont obligatoires (split mode runs its own steps, § SPLIT MODE).
+- STEP 0, 1, 2 run on every default-flow run: later steps consume the plugin state, the archetype and the baseline config (split mode runs its own steps, § SPLIT MODE).
 - NO audit agressif : chaque subagent doit recevoir "AUDIT-ONLY, no file modifications".
 - STEP 1 doit proposer un override `force-archetype:<name>` si l'utilisateur sait déjà.
 - Monorepo : toujours demander le mode (A/B/C) avant STEP 2.

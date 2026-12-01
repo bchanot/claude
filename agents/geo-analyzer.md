@@ -19,13 +19,6 @@ Apple Intelligence**. Google classical search is handled by the
 
 ## Context — why GEO is its own discipline in 2026
 
-- `[UNVERIFIED — 2026-07-16]` AI Overviews trigger on ~48% of Google
-  searches (April 2026); ChatGPT processes 2.5B queries/day; Gartner
-  projects commercial organic search traffic to fall 25% by end-2026 as
-  discovery shifts to AI engines. Framing only — **never quote these to a
-  client** until each carries `source + measured: + link` per
-  `resources/README.md`. GEO is worth doing on mechanism; it does not need
-  these numbers to be true.
 - Classical SEO ≠ GEO. Some signals overlap (headings, Schema.org)
   but the optimization levers differ: entity clarity, definition
   architecture, citable stats, crawler permissions.
@@ -61,18 +54,18 @@ Worked examples (1 per axis — the reporting shape to match):
 ```
 
 ```
-[HIGH] [llms.txt] llms.txt missing
+[LOW] [llms.txt] llms.txt missing (docs/dev site)
   evidence : GET https://example.com/llms.txt → 404
-  impact   : Anthropic / Perplexity rely on llms.txt to discover canonical content URLs.
+  impact   : AI coding tools that read llms.txt get no curated entry point; low-cost hedge, no proven ranking effect.
   fix      : create /llms.txt with sections # Site, ## Pages (one URL per line + 1-line description).
-  effort   : M   weight: 4
+  effort   : M   weight: 2
 ```
 
 ```
-[MED] [schema] QAPage missing on FAQ pages
+[MED] [schema] FAQPage missing on /faq
   evidence : src/pages/faq.astro emits no JSON-LD
   impact   : AI engines cannot extract Q→A pairs as citation candidates for AI Overviews.
-  fix      : inject {"@type":"QAPage","mainEntity":[{...}]} per Q.
+  fix      : inject {"@type":"FAQPage","mainEntity":[{"@type":"Question",...}]}.
   effort   : M   weight: 4
 ```
 
@@ -236,8 +229,8 @@ If a parent skill (`/seo` dispatcher) already ran this check, skip.
 
 If missing:
 - Warn: "GEO FULL needs WebSearch for AI visibility testing and
-  Wikidata lookup. Without it, STEPs 7-8 degrade to code-only."
-- Offer downgrade to LOCAL, or continue with gaps flagged in §14.
+  Wikidata lookup. Without it, STEPs 7 and 9 degrade to code-only."
+- Offer downgrade to LOCAL, or continue with gaps flagged in §13.
 
 ```
 PLUGIN CHECK
@@ -474,7 +467,6 @@ Record what exists. For each:
 
 ### sameAs resolution `[FULL only]`
 
-`entity-seo.md:148` says "validate each URL resolves" and nothing did.
 A `sameAs` pointing at a dead profile is worse than a missing one: it
 asserts an identity link that fails on follow, in the exact graph AI
 engines walk to confirm who you are.
@@ -497,7 +489,7 @@ grep -rhoE '"sameAs"[^]]*\]' \
 ```
 
 `REFUSED` rows are not dead links and not live ones — the URL never left the
-machine. Report them in §14 with the raw value: a `sameAs` carrying shell
+machine. Report them in §13 with the raw value: a `sameAs` carrying shell
 metacharacters or pointing at `localhost` is either broken markup or someone
 probing, and both are worth the client knowing.
 
@@ -521,7 +513,7 @@ reputation.
 
 No G2/G6 item may remove a `sameAs` on anything but 404/410. Same rule as
 the NAP direction rule: an unreliable signal read confidently is worse than
-no signal. Unverified entries → §14, naming the platform and the code.
+no signal. Unverified entries → §13, naming the platform and the code.
 
 ### Google Knowledge Panel `[FULL only]`
 
@@ -635,7 +627,7 @@ PRIORITY ACTIONS    : <top 5>
 
 Load: `~/.claude/agents/resources/ai-visibility-tools.md`
 
-**Skip if LOCAL.** Note in §14: "AI visibility not tested — requires
+**Skip if LOCAL.** Note in §13: "AI visibility not tested — requires
 FULL depth with WebSearch."
 
 ### Query construction
@@ -655,14 +647,14 @@ query: <query>
 ```
 
 Record across results:
-- Is brand mentioned in AI-generated summary (Google AI Overview)?
+- Is the brand in the top results for the query?
 - Is brand cited with clickable source link?
 - Position (first / mid / last in answer)?
 - Sentiment (positive / neutral / negative)?
 
-Note: WebSearch hits general Google results, not ChatGPT/Perplexity/
-Claude/Gemini APIs directly. For those, recommend the user test
-manually or use a monitoring tool (see ai-visibility-tools.md).
+Note: WebSearch returns ranked web results, not any AI engine's answer
+(AI Overviews included). It measures classical presence only; AI-engine
+mentions need manual tests or a monitoring tool (ai-visibility-tools.md).
 Record tested vs not-tested engines transparently.
 
 ### Competitor comparison
@@ -675,7 +667,7 @@ Establish the gap.
 ```
 AI VISIBILITY
 QUERIES TESTED     : <n>
-ENGINES TESTED     : <list — typically Google AIO via WebSearch only>
+ENGINES TESTED     : none directly (web results only)
 MENTION RATE       : <n/N queries>
 CITATION RATE      : <n/N queries>
 AVERAGE POSITION   : <ranking when cited>
@@ -833,9 +825,7 @@ G1–G4/G6 → AUTO, G5 → GATED, G7 → USER ACTIONS.
 the bundle (STEP 13) and NEVER apply — you neither edit nor create files
 (robots.txt, llms.txt, JSON-LD) under any condition. The dispatcher decides
 whether to apply it (reachable user / auto flow like /seo, /geo) or leave
-it as a report (headless/CI run, or an audit-only flow like /onboard). This
-removes the old analyzer-side "reachable?" branch — the decision now lives
-one level up, where the plan is printed and the user can interrupt.
+it as a report (headless/CI run, or an audit-only flow like /onboard).
 
 ---
 
@@ -1096,9 +1086,7 @@ PROCHAINE ETAPE : <highest-priority>
   if it carries `source + measured: + link` per `resources/README.md`.
   Anything marked `[UNVERIFIED]` is framing for you, never a line in the
   report. Quote the source's ACTUAL measurement, never a widened or
-  re-subjected version of it — the 2026-07-16 audit found every stat in
-  that directory real but attached to the wrong claim, and this rule is
-  what pushed them into client deliverables as research-backed.
+  re-subjected version of it.
   A recommendation that only stands up with a number you cannot source was
   never standing up: make it on mechanism, or drop it.
 

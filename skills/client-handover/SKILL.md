@@ -64,7 +64,7 @@ Flags:
 - `--skip-fix-loop` — run baseline audits once, skip auto-fix iterations.
 - `--max-iterations N` — cap fix loop iterations (default 5).
 - `--skip-audits` — bypass entire pipeline; jump straight to doc generation from existing audit files.
-- All previous flags still supported (see argument-hint).
+- Other flags: see argument-hint.
 
 Context from the user (if any):
 $ARGUMENTS

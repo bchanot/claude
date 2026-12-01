@@ -23,7 +23,7 @@ Grouping (propose, `model="opus"` override — judgment) and committing
 (apply, sonnet pin — mechanical) both run on the dispatched `commit-changer`
 subagent (dispatch makes the pin effective). No inline reflection happens
 in this dispatcher to protect, so there is no model gate. This dispatcher
-owns the two approval gates that used to live inside the subagent:
+owns the two approval gates:
 commit-plan approval and capitalize approval — the subagent never asks;
 `MODE: propose` only proposes, `MODE: apply` only executes what this
 dispatcher confirms. Never auto-commit blind — a wrong group is harder to

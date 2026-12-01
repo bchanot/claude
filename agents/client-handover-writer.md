@@ -910,9 +910,8 @@ P2 (manual / requires user input):
 (Only reached when STEP 8 gate passes.)
 
 The document itself — memory/git synthesis, the 6-chapter content, the
-three content gates, and the branded HTML/PDF render — is no longer
-produced here. That work moved to the sonnet `handover-doc-writer`
-subagent. This step's job is narrower: resolve every interactive
+three content gates, and the branded HTML/PDF render — is produced by
+`handover-doc-writer` (synthesize, then render). This step resolves every interactive
 decision and every detected fact that agent needs, assemble them into
 one PACKAGE, and dispatch. Nothing below writes or renders the
 deliverable.
@@ -1134,7 +1133,7 @@ it, don't recompute) or resolved in 9.1–9.5:
 - `DEPLOY_HINTS` — the `DEPLOY_HINTS` array detected in STEP 2 (empty if
   none), forwarded as a comma-separated list so the doc-writer can
   tailor §8. Only consumed when `INCLUDE_DEPLOY=yes`.
-- `SKIP_SEO` — `yes` if `$ARGUMENTS` contained `--skip-seo` (STEP 0 flag
+- `SKIP_SEO` — `yes` if `$ARGUMENTS` contained `--skip-seo` (REQUEST flag
   parse), else `no`. Gates the doc-writer's §7 platforms chapter.
 - `NAP` — from 9.2.
 - `PRECHECK_DONE` — from 9.3.

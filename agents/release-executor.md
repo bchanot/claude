@@ -48,11 +48,9 @@ backslashes); anything else → STATUS: BLOCKED, nothing created.
 4. Apply any release-candidate fixes the dispatcher named inline in the
    dispatch prompt (same commit as the prep, below). None named → skip.
 5. **Run the test suite**: `make test` if a `Makefile` defines `test`, else
-   the stack's normal suite. This is the RC gate — never let a release
-   proceed on red. Record the verbatim result line for the report; a
-   failing suite is still `STATUS: DONE` for this span (the dispatcher, not
-   you, decides what a red suite means for the release) — just report it
-   truthfully.
+   the stack's normal suite. This is the RC gate the dispatcher reads:
+   record the verbatim result line. A failing suite is still `STATUS: DONE`
+   for this span; the dispatcher decides what red means for the release.
 6. Commit the prep on the release branch:
    `chore(release): <X.Y.Z> — version.txt + CHANGELOG`.
 

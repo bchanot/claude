@@ -120,14 +120,9 @@ the MAIN loop, never here):
   `not called (sub-agent)`).
 - Dispatch THREE fresh challengers IN PARALLEL, one per lens
   (correctness / robustness / simplicity), each blind to the others.
-- MODEL (BDR-076, supersedes the BDR-066 inherit): plan critique is AUDIT
-  JUDGMENT, not a procedural gate — the challenger is routed to the `judge`
-  row (opus) by the model-router, the `model: opus` frontmatter being the
-  off-state floor (big tier; the main loop, on opus through its best-tier
-  row, stays inline).
-  Never `model: "sonnet"` — a silent judgment downgrade. (Contrast the
-  executors on their `implement` row, sonnet, oracle-anchored to a contract;
-  the verifier and security-auditor sit on the `audit` row, opus.)
+- MODEL: plan critique is judgment. The model-router routes the challenger
+  to the `judge` row (opus); frontmatter `model: opus` is the floor when the
+  router is off. Never dispatch it with `model: "sonnet"`.
 - FAIL-SAFE — never fail open: a malformed/empty verdict, a missing `PROOF`, or
   a dead challenger → retry ONCE fresh; a 2nd failure → escalate to the human and
   NAME the lens. Never report "plan challenged" on a silently dropped lens (same
