@@ -834,3 +834,6 @@ rules:
 ## 2026-11-30
 - 2026-11-30: gitflow vendor-fork mode built (feature/gitflow-vendor-mode, 332/0, hooks live), then DEP-14 rework decided (alphalink/latest, upstream/latest, gbp.conf, Gbp-Pq Topic). Plan 9161794 challenged x4; waiting user go on 3 MAJOR fixes. Resume: .claude/tasks/TODO.md § Vendor-fork gitflow.
 - 2026-11-30: gitflow vendor-fork DEP-14 rework shipped on feature/gitflow-vendor-mode (deee788..e29bdfa): plan fixes, SDD T1/T2/T4/T3, security wave (delete never main/develop/master, exact marker, pathspec guard, trailer-block-only commit-msg, finish syncs origin); gates MET/CONFORME 1-6/PASS. Follow-up: literal-pathspecs + case-alias MEDIUMs. Next: finish on user go, accel-ppp migration.
+
+## 2026-12-01
+- 2026-12-01: accel-ppp migrated to DEP-14 refs (user-run block), remotes renamed; dep14 files on alphalink/chore/dep14-migration after 4 fix rounds (rehearsal oracle added on user decision); finish pending user go

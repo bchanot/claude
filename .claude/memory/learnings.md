@@ -2273,3 +2273,13 @@ Supersedes [[LRN-310]].
 - **Context**: DEP-14 SDD run 2026-11-30: gitflow suite = ~35 min via make (buffered); earlier implementer idled re-reporting on a background job; bash reads scripts incrementally while running.
 - **Pattern**: controller (main loop) runs long suites with run_in_background and reads the log on notification; implementers stop before the run; nothing writes the lib, the test file or hook dirs while a run is in flight; parallelize only read-only work (reviews, working-copy edits) meanwhile.
 - **Apply**: every SDD/ship-feature run whose suite exceeds the 10-min foreground timeout.
+
+## LRN-321 — Runbook judged by reading never converges: rehearse it in a bare-origin + clones oracle (2026-12-01)
+- **Context**: accel-ppp DEP-14 runbooks 2026-12-01: 3 verifier rounds by reading, each ECARTS(1) on a different hole (lost fence, maintenance delivery on wrong branch, Mac/builder-12 hand-offs); security scans same pattern.
+- **Pattern**: runbook judged complete by reading never converges: each fresh reader finds next gap. Rehearse runbook in an oracle (bare origin + one clone per machine in mktemp, outside repo, refs/remotes of real repo diffed before/after) + grep doc section for each command fragment (oracle red on current text first). Unrehearsed sections: visible "non exécuté" marker, judged for safety only.
+- **Apply**: any doc/runbook deliverable with multi-machine git steps; after 2 ECARTS by reading, switch to rehearsal, ask user to amend criterion.
+
+## LRN-322 — Vendor gitflow assumes origin = push target: rename remotes in fork clones (2026-12-01)
+- **Context**: accel-ppp clone had origin = lp-data (team repo, push disabled), fork = user's push target; gitflow.sh finish/deliver fetch, check lag/tag and print pushes against `origin` only.
+- **Pattern**: vendor gitflow assumes origin = repo you push to. Clone whose origin is a read-only team repo: rename (`git remote rename origin lpdata && git remote rename fork origin`), disable push on lpdata/upstreamvcs (`git remote set-url --push X DISABLED-no-push`). Else deliver/finish checks are meaningless and printed pushes target the wrong repo.
+- **Apply**: before first gitflow.sh deliver/finish in any fork clone: `git remote get-url origin` must be the push target.
