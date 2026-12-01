@@ -438,8 +438,7 @@ After a promotion it names the mechanism to build as a separate `/feat`.
 
 - No silent writes — every change goes through STEP 2 approval gate.
 - No renumbering — IDs are stable across all operations.
-- No hard delete in v1 — only mark superseded. (Hard delete opt-in may
-  arrive in v2 if explicit demand surfaces.)
+- No hard delete — only mark superseded or deprecated.
 - Working tree must be clean before any write — git is the only backup.
 - Caveman compression touches prose only; code/URLs/error quotes
   verbatim per CLAUDE.md memory format rule.

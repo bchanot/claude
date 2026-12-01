@@ -63,8 +63,7 @@ report below is optional on this path (the dispatcher needs the edit applied
 
 ## FOUR PASSES — before you report DONE
 
-Do not stop at the first version that runs. Loop these until a full pass
-finds nothing:
+Loop these until a full pass finds nothing:
 
 1. **Complete.** The whole deliverable the plan names is implemented. No
    placeholder, no TODO, no deferred remainder you plan to mention in NOTES.

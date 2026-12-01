@@ -255,8 +255,7 @@ Run the two fresh gates per `$HOME/.claude/lib/verify-secure-loop.md` with
   scans the branch. PASS → STEP 6. BLOCK → fix, re-verify the request THEN
   re-scan, max 3 → escalate.
 
-This replaces the old informal "analyze for regressions" with a verdict
-against the contract. It is a DISTINCT axis from STEP 6 code review (contract
+This is a verdict against the contract, a DISTINCT axis from STEP 6 code review (contract
 conformity + security vs. craft/design) — both run, neither subsumes the
 other ([[LRN-095]]).
 

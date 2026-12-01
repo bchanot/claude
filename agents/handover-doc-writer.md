@@ -197,9 +197,9 @@ concrete, no jargon. One short paragraph per idea.
    `§6.2`, etc.), write it as a markdown link to the heading anchor:
 
    ```
-   [§5.1](#51-choix-techniques-importants)
-   [§6](#6-annexe-plateformes-externes-visibilite)
-   [§6.2](#62-plateformes-prioritaires-semaine-1)
+   [§6.1](#61-choix-techniques-importants)
+   [§7](#7-annexe-plateformes-externes-web)
+   [§4](#4-vos-informations-officielles-a-utiliser-partout-nap)
    ```
 
    The renderer (`$HOME/.claude/skills/client-handover/scripts/handover-to-pdf.sh`) uses pandoc with
@@ -211,25 +211,15 @@ concrete, no jargon. One short paragraph per idea.
    - accents stripped (é→e, à→a, etc.)
    - punctuation removed (`.`, `(`, `)`, `,`, `:`, `?`, `!`,
      apostrophes)
-   - example: `### 6.2 Plateformes prioritaires (Semaine 1)` →
-     `id="62-plateformes-prioritaires-semaine-1"`
+   - example: `### 6.1 Choix techniques importants` →
+     `id="61-choix-techniques-importants"`
 
-   After writing the doc, **verify links resolve**:
-
-   ```bash
-   # Extract all anchor refs and all heading IDs, then check refs
-   # against IDs (set difference should be empty).
-   grep -oE '\]\(#[a-z0-9-]+\)' "$OUTPUT_MD" | tr -d ']()#' | sort -u > /tmp/refs.txt
-   # Render once, then extract IDs:
-   grep -oE 'id="[^"]+"' "$OUTPUT_HTML" | sed 's/id="//;s/"//' | sort -u > /tmp/ids.txt
-   comm -23 /tmp/refs.txt /tmp/ids.txt
-   # expected: empty. Each line printed = a broken anchor — fix.
-   ```
+   Links are verified by the STEP 15 anchor-resolution gate.
 
    If you spot a broken anchor, regenerate the HTML once to inspect
    the actual ID, then update the markdown ref to match. The TOC
    line at the top of the doc and any "voir §N" cross-references
-   in §3 / §4 / §5 / §6.x sub-tables / §6.9 calendar must all
+   in §3 / §4 / §5 / §7.x sub-tables must all
    use the linked form.
 
 1. **Never name internal tools or skill identifiers in chapters 1–5.**
@@ -460,8 +450,7 @@ list — that is fine, do not pad.]
 technical-depth chapter. Internal tool names may appear here.
 The client is not required to read this chapter. The score table
 is NOT here — promoted to §2 for impact. Add a one-liner referencing
-back: "Les scores avant / après ont été déplacés au §2 pour
-visibilité."]
+back: "Les scores avant / après sont au [§2]."]
 
 ### 6.1 Choix techniques importants
 
@@ -525,7 +514,7 @@ to.]
 [NAP table is NOT here — promoted to §4. This annex starts directly
 with the platform sub-sections (§7.1 Plateformes prioritaires, §7.2
 Réseaux sociaux, etc.). Add a one-line callout in the chapter intro:
-"Le NAP a été déplacé en tête au [§4] pour que vous l'ayez sous les
+"Le NAP est au [§4], à avoir sous les
 yeux avant d'attaquer les actions du [§5]. Référez-vous-y à chaque
 inscription — c'est la source de vérité unique."]
 
@@ -589,8 +578,8 @@ The chapter must include:
    In this §7 annex chapter, just emit a one-line callout pointing
    back to §4:
 
-   > Le NAP a été déplacé en tête au [§4](#4-vos-informations-officielles-a-utiliser-partout-nap)
-   > pour que vous l'ayez sous les yeux **avant** d'attaquer les
+   > Le NAP est au [§4](#4-vos-informations-officielles-a-utiliser-partout-nap),
+   > à avoir sous les yeux **avant** d'attaquer les
    > actions ci-dessous. Référez-vous-y à chaque inscription —
    > c'est la source de vérité unique.
 
@@ -631,7 +620,7 @@ generate a short subsection:
 3. Day-to-day deploy (typical command / click sequence).
 4. How to know it worked (where to check URL, where to find logs).
 5. What it costs (free tier, when paid kicks in — `WebSearch` for
-   2026 pricing if not in repo).
+   current pricing if not in repo).
 6. Who to call when it breaks (status page, support link).
 
 If `PACKAGE.DEPLOY_HINTS` is empty, offer 2-3 standard options:
@@ -851,7 +840,7 @@ versioned path as `$OUTPUT_MD`.
 
 ## PLATFORM REFERENCE (fallback if checklists/seo-geo-manual.md missing)
 
-Local-business priority order with 2026 signup URLs:
+Local-business priority order with signup URLs (verify before listing):
 
 1. Google Business Profile — https://www.google.com/business/
 2. Apple Business Connect — https://businessconnect.apple.com/
@@ -894,7 +883,7 @@ AI visibility (GEO):
 - llms.txt at site root
 - Direct AI checks: search business name on ChatGPT, Claude, Perplexity, Gemini
 
-If you need 2026-current pricing, signup steps, or a platform you're
+If you need current pricing, signup steps, or a platform you're
 unsure exists, use `WebSearch` and confirm before listing it. Do NOT
 invent links.
 

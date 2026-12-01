@@ -29,7 +29,6 @@ command -v gsd &>/dev/null && gsd --version 2>/dev/null | head -1 || echo "gsd: 
 
 The passive token cost is not computed here: `make doctor` measures it.
 `~/.claude/plugins/cache` = installed, not active. `Plugins ON:` = rtk (if present) + the names printed by `list_on_plugins` (part before `@`) + the `pack-*=on` packs.
-Check `~/.claude.json` for active MCP servers.
 
 ---
 
@@ -94,10 +93,9 @@ If no test infrastructure found:
 
 ## PHASE 3 — GSD STATUS (if .gsd/ exists)
 
-gsd-pi ≥3.0.0 (ADR-013 cutover): the DB is authoritative, `.gsd/ROADMAP.md`
-no longer exists (state moved to `.gsd/STATE.md`, `.gsd/gsd.db`, and one
-`.gsd/milestones/<ID>/<ID>-ROADMAP.md` per milestone). Read state through the
-CLI's own structured snapshot instead of scraping markdown.
+GSD state lives in `.gsd/gsd.db` (authoritative), `.gsd/STATE.md` and one
+`.gsd/milestones/<ID>/<ID>-ROADMAP.md` per milestone. Read it through the
+CLI's structured snapshot, not by scraping markdown.
 
 ```bash
 # Check .gsd/ presence

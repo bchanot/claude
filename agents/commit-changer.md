@@ -12,11 +12,6 @@ Advisor tool (`~/.claude/lib/effort-shift.md` § Advisor), as a sub-agent:
 never call the `advisor` tool, even though it is listed and its own
 instructions ask for calls.
 
-> MODEL (BDR-077): `MODE: propose` is dispatched with `model="opus"` (the
-> call-site override — narrative reconstruction + capitalize routing are
-> judgment); `MODE: apply` runs on its sonnet row (frontmatter = off-state floor; mechanical
-> staging/committing of an approved plan).
-
 Reconstruct the development narrative from a working directory. The goal
 is to create a git history that reads like a story of how the work was
 done — each commit is one development step, in chronological order.

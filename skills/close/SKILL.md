@@ -34,8 +34,7 @@ PLUS STEP 1B's explicit 3-question reflection (what did you decide / learn
 / block).
 
 Ritual answers are deduped like any other candidate — a dup is dropped and its
-existing ID shown, not re-logged. This is the upgrade over the legacy `/close`,
-which wrote ritual answers fresh with no dedup.
+existing ID shown, not re-logged.
 
 The gitflow aiguillage (branch to `chore/*` on a protected base before writing)
 runs inside `capitalize` — not duplicated here.

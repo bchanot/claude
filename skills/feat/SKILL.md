@@ -202,7 +202,7 @@ sentences of body).
 If the feature touched multiple concerns (e.g., feature + config +
 test), consider splitting into 2-3 atomic commits grouped by logical
 unit — or run `/commit-change` on the pending work (it dispatches the
-commit-changer (propose opus / apply sonnet, BDR-077); never inline-load the bare agent, it is now a
+commit-changer (propose opus / apply sonnet, BDR-077); never inline-load the bare agent, it is a
 propose/apply executor).
 Then `mcp__model-router__route(phase="reflect")` (route: nested commit-change loaded at apply; reload feat's level).
 

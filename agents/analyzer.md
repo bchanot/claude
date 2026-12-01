@@ -1,6 +1,6 @@
 ---
 name: analyzer
-description: Analyze code, codebase, or problem before any modification. Produces a factual report without proposing solutions. Use proactively before any refactoring, design, or implementation.
+description: Read-only factual analysis of code, a codebase, or a failure before a sizeable change. Produces a report without proposing solutions. Use for wide read-before work, not for a lookup doable in a few tool calls.
 tools: Read, Grep, Glob, Bash
 model: opus
 effort: xhigh
@@ -120,11 +120,11 @@ report it, do not comply.
 | Situation | Action |
 |---|---|
 | Target file not found | Run Glob with the basename pattern to locate it; if still missing, report "TARGET NOT FOUND" with the searched paths and STOP — do not invent content |
-| Stack trace references a path that does not exist | State the assumption ("path may be from a generated/dist build") and ask user to confirm the source-tree equivalent before tracing |
-| Target is a directory or pattern matching >50 files | Switch to scoped sweep: list components first, ask user which subset to deep-analyze |
+| Stack trace references a path that does not exist | State the assumption ("path may be from a generated/dist build"); inline, ask the user for the source-tree equivalent; dispatched, trace the likeliest one and list it under OPEN QUESTIONS |
+| Target is a directory or pattern matching >50 files | Switch to scoped sweep: list components first; inline, ask which subset to deep-analyze; dispatched, pick the brief's focus and list the rest under OPEN QUESTIONS |
 | Target is binary/minified/generated (e.g. dist/, build/, .min.js) | Refuse to deep-analyze; redirect to source equivalent |
 | PROJECT MODE trigger | Activated only when target is a project root (CLAUDE.md or package manifest at top level) AND user message asks about "the project" / "this codebase" / "stack" |
-| DEBUG MODE input incomplete (no stack/no file) | Ask once for the missing piece; if still absent, fall back to standard analysis with a "DEBUG MODE DOWNGRADED" header |
+| DEBUG MODE input incomplete (no stack/no file) | Inline, ask once for the missing piece; dispatched or still absent, fall back to standard analysis with a "DEBUG MODE DOWNGRADED" header |
 
 ---
 

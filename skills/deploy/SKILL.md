@@ -327,10 +327,8 @@ with, in this order: (1) the FULL final checklist in a fenced code block,
 one-line report request: *"Run it step by step against prod, then report:
 **Deployed OK** / **Failed at step X: <err>** / **Not yet**."* **No tool call
 comes after the print — none.** Do NOT wrap the report request in a blocking
-question tool: text printed before a tool call may never reach the user
-(observed live — a checklist printed above an AskUserQuestion was invisible;
-the user had to open the file this rule exists to make unnecessary). The report
-arrives as the user's next message; `PENDING.json` on disk marks the wait.
+question tool: text printed before a tool call may never reach the user. The
+report arrives as the user's next message; `PENDING.json` on disk marks the wait.
 The same rule applies to every re-hand-back (STEP 4.3) and every cold-resume
 re-display: regenerated checklist + tests ⇒ full print as the turn's final text.
 
@@ -511,21 +509,3 @@ The deploy succeeded. Lay the oracle and close out.
 - About to commit `PROCEDURE.md` without `INCIDENTS.md` in the same call.
 - About to write `STATE.json` before the user reported "Deployed OK".
 - About to replay one failed step instead of regenerating from `step_reached`.
-
-## Note on this skill (authoring)
-
-Shaped via `writing-skills` (vendored superpowers skill). The **cold cross-session resume** is the
-novel form (design §10): the disk alone must carry the deploy across the
-out-of-band gap, so `PENDING.json`'s presence marks the wait and STEP 0 resumes
-from it without conversation memory — the `audit-delta` "state file is the only
-memory between runs" convention, extended to a *mid-flow* pause. The forms here
-match the failure modes the design identified: **discipline** failures
-(recompute-on-resume, run-the-deploy, advance-the-oracle-early) get the
-rationalization table + red flags; the **shape** of the checklist and the schemas get
-positive recipes; the patch↔incident **omission** is a structural atomic-commit
-requirement. Pressure-scenario baseline testing per the writing-skills Iron Law
-is a follow-up for the two-moment core — those failure modes were taken from
-the design spec, not a fresh RED run. The hand-back shape (one physical line
-per command, post-deploy tests block) was RED/GREEN tested on 2026-09-17: 4/4
-fresh agents on a scratch runbook carrying a `\`-continued psql reproduced the
-continuation verbatim and printed no test list; the recipe above closed both.

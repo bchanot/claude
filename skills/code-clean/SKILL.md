@@ -36,7 +36,7 @@ If blank → entire project from repository root.
 The audit (STEPS 1-3) runs inline, on the session model — reading code and
 judging severity is reflection. Once the user approves a scope (STEP 4),
 execution is dispatched to the sonnet-pinned `code-cleaner` executor
-(STEP 5). The iron law is unchanged across both halves: zero behavior
+(STEP 5). The iron law holds across both halves: zero behavior
 change — identical observable output before and after.
 
 ---
@@ -212,7 +212,7 @@ BUGS FOUND: <N> (logged to .claude/audits/BUGS-FOUND.md)
 TESTS: passing / no test suite / <failures>
 ```
 
-No commit here — code-clean has never auto-committed. Leave the working
+No commit here — code-clean does not commit. Leave the working
 tree for the user, or a follow-up `/commit-change`.
 
 ---
