@@ -2283,3 +2283,12 @@ Supersedes [[LRN-310]].
 - **Context**: accel-ppp clone had origin = lp-data (team repo, push disabled), fork = user's push target; gitflow.sh finish/deliver fetch, check lag/tag and print pushes against `origin` only.
 - **Pattern**: vendor gitflow assumes origin = repo you push to. Clone whose origin is a read-only team repo: rename (`git remote rename origin lpdata && git remote rename fork origin`), disable push on lpdata/upstreamvcs (`git remote set-url --push X DISABLED-no-push`). Else deliver/finish checks are meaningless and printed pushes target the wrong repo.
 - **Apply**: before first gitflow.sh deliver/finish in any fork clone: `git remote get-url origin` must be the push target.
+
+## LRN-323 — gitignore child patterns blind ripgrep; anchor re-includes (2026-12-03)
+gitignore `**/.claude/*` (child pattern) makes `rg pattern .claude` return nothing, silently (targeted search blind); dir form `.claude/` keeps targeted search working, repo re-include via `!/.claude/` heading block. Unanchored `!.claude/` re-includes nested `.claude/` at every depth (sub/.claude/settings.local.json committable): anchor re-includes `!/x`. Probe ripgrep with real core.excludesFile in scratch HOME, not --ignore-file.
+
+## LRN-324 — Hook allow path must come from positive detection + exact refs (2026-12-03)
+Hook skip/allow path reusing a "detected" flag that is also set on detection ERROR turns fail-closed into fail-open. Derive allow paths from positive detection only; match both local and remote ref (a skip keyed on destination ref alone lets `git push origin x:upstream/latest` through, then `--not --remotes` hides those commits forever).
+
+## LRN-325 — make-test oracle compares test IDs, suites only via make test (2026-12-03)
+make-test oracle comparing whole FAIL lines vs baseline flags volatile pids/temp paths as new fails; compare failing test IDs (`sed 's/^FAIL ([^:]+).*/\1/'`) instead. Also run suites only via `make test` (GIT_CONFIG_GLOBAL=/dev/null): direct runs see the machine's global hooksPath and fail spuriously.

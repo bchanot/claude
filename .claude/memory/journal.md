@@ -837,3 +837,6 @@ rules:
 
 ## 2026-12-01
 - 2026-12-01: accel-ppp migrated to DEP-14 refs (user-run block), remotes renamed; dep14 files on alphalink/chore/dep14-migration after 4 fix rounds (rehearsal oracle added on user decision); finish pending user go
+
+## 2026-12-03
+- 2026-12-03: alphalink feature/claude-files-local shipped to branch (pre-push 6th hook, claude.trackClaudeFiles local opt-in, gitignore.global dir form, local-mode memory/deploy no-op); gates: make test no new fail, verifier CONFORME, security PASS; go-live pending user.
