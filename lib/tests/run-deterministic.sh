@@ -25,6 +25,7 @@ new_repo() {
   git -C "$d" init -q
   git -C "$d" config user.email t@t.t
   git -C "$d" config user.name tester
+  git -C "$d" config claude.trackClaudeFiles true
   mkdir -p "$d/.claude/memory" "$d/.claude/tasks" "$d/src"
   printf 'baseline\n' >"$d/.claude/memory/decisions.md"
   printf 'src baseline\n' >"$d/src/app.txt"
@@ -208,6 +209,26 @@ err="$(cd "$d" && LC_ALL=en_US.UTF-8 bash "$HELPER" commit "chore(memory): local
 n="$(printf '%s\n' "$err" | grep -c 'partial stage dropped on: .claude/tasks/')"
 if [ "$rc" -eq 6 ] && [ "$n" -eq 2 ] && ! printf '%s\n' "$err" | grep -q 'sorted order'; then ok "both partial stages named, no sort-order warning (locale vs byte order)"; else ko "rc=$rc n=$n err=[$err]"; fi
 rm -rf "$d"
+
+echo "== Claude's files local: no opt-in -> nothing committed, rc 0"
+d="$(new_repo)"; git -C "$d" config --unset claude.trackClaudeFiles
+printf 'NEW\n' >>"$d/.claude/memory/decisions.md"
+before="$(git -C "$d" rev-parse HEAD)"
+out="$(cd "$d" && bash "$HELPER" commit "chore(memory): local" 2>"$d/err")"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ] && grep -q 'stay local' "$d/err" \
+  && git -C "$d" diff --cached --quiet \
+  && [ "$before" = "$(git -C "$d" rev-parse HEAD)" ]; then ok "local mode commits and stages nothing"; else ko "rc=$rc out=[$out]"; fi
+rm -rf "$d"
+
+echo "== gitflow.sh unreachable -> rc 5, nothing committed"
+d="$(new_repo)"; iso="$(mktemp -d)"; cp "$HELPER" "$iso/memory-commit.sh"
+printf 'NEW\n' >>"$d/.claude/memory/decisions.md"
+before="$(git -C "$d" rev-parse HEAD)"
+out="$(cd "$d" && bash "$iso/memory-commit.sh" commit "chore(memory): x" 2>"$d/err")"; rc=$?
+if [ "$rc" -eq 5 ] && [ -z "$out" ] && grep -q 'cannot tell' "$d/err" \
+  && git -C "$d" diff --cached --quiet \
+  && [ "$before" = "$(git -C "$d" rev-parse HEAD)" ]; then ok "unreadable mode refuses, nothing staged"; else ko "rc=$rc out=[$out]"; fi
+rm -rf "$d" "$iso"
 
 echo
 printf 'RESULT: %d passed, %d failed\n' "$PASS" "$FAIL"

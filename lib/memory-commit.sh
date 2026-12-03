@@ -9,7 +9,8 @@
 # Usage (CLI):
 #   memory-commit.sh commit "<message>"
 #       # surgical commit; exit 0 ok/no-op, 3 unsafe state,
-#       # 5 commit rejected, 6 check refused
+#       # 5 commit rejected or claude-files mode unreadable, 6 check refused
+#       # (rc 0 + empty stdout also = Claude's files stay local here)
 #
 # Output contract for `commit`: diagnostics go to stderr; on a real commit the
 # short hash of the MEMORY commit is the ONLY thing on stdout (empty on no-op
@@ -21,7 +22,9 @@
 set -uo pipefail
 
 MC_PATHS=(".claude/memory" ".claude/tasks")
-MC_MEMORY_SH="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/memory.sh"
+MC_LIB_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MC_MEMORY_SH="$MC_LIB_DIR/memory.sh"
+MC_GITFLOW_SH="$MC_LIB_DIR/gitflow.sh"
 
 _in_git_repo() { git rev-parse --git-dir >/dev/null 2>&1; }
 
@@ -80,7 +83,21 @@ commit_memory() {
       "skip (no commit)" >&2
     return 3
   fi
-  local changed partial
+  local changed partial mode
+  mode="$(bash "$MC_GITFLOW_SH" claude-files 2>/dev/null)"
+  case "$mode" in
+    tracked) ;;
+    local)
+      echo "memory-commit: Claude's files stay local in this repo —" \
+        "nothing committed" >&2
+      return 0
+      ;;
+    *)
+      echo "memory-commit: cannot tell whether Claude's files are tracked" \
+        "here (gitflow.sh claude-files failed) — nothing committed" >&2
+      return 5
+      ;;
+  esac
   mapfile -t changed < <(_changed_paths)
   if [ "${#changed[@]}" -eq 0 ]; then
     echo "memory-commit: nothing pending — no-op" >&2
