@@ -1688,3 +1688,9 @@ Supersedes [[BDR-030]].
 - **Why**: user 2026-12-02: work machine, Claude files must never land on Alphalink remotes; `.claude/` per repo stays (all tooling resolves it relative).
 - **Alternatives rejected**: centralized `~/repos/.claude/<repo>` (rewrite memory.sh, banner, ~20 skills); no ignore layer (every non-opted repo permanently dirty: verifier/release-candidate/tour/onboard break, `git clean -df` erases registries); child-pattern ignore `**/.claude/*` (blinds targeted ripgrep/Grep); pre-commit only (root commit, rebase, cherry-pick, amend bypass).
 - **Residual**: merges unjudged; bare local `alphalink/latest` branch = vendor marker (enables upstream/latest skip); nested `.claude/settings.local.json` in opted-in repo protected only once excludesFile wired; pushes to URL/unfetched remote judge full history.
+
+## BDR-162 — alphalink branch: pushed as backup, never merged into develop/main; only develop → alphalink [accepted] (2026-12-03)
+- **Decision**: `alphalink` = long-lived work-machine variant of develop in this repo. Pushed to its own branch on origin (backup: on machine loss, `git clone` + `git checkout alphalink` restores the config). NEVER merged into develop or main. Only flow: develop → alphalink (user merges develop in on updates).
+- **Why**: user 2026-12-03: Alphalink-specific rules (doc sources EasyRedmine/Raie Manta/GitLab, Claude files never pushed: hooks, gitignore.global, settings denies) must not reach the general config of other machines; branch exists to recover this machine's config.
+- **Alternatives rejected**: merge into develop (would spread Alphalink rules + blocking hooks to personal machines); machine switch on develop (user: some cases will differ).
+- **Follow-up**: generic pieces (e.g. pre-push, prune-memory fix) go to develop separately (cherry-pick or own feature branch), never via an alphalink merge. gitflow.sh does not know alphalink as a base yet (start/finish/delete refuse it; TODO).
