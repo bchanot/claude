@@ -837,3 +837,6 @@ rules:
 
 ## 2026-12-01
 - 2026-12-01: accel-ppp migrated to DEP-14 refs (user-run block), remotes renamed; dep14 files on alphalink/chore/dep14-migration after 4 fix rounds (rehearsal oracle added on user decision); finish pending user go
+
+## 2026-12-03
+- 2026-12-03: config audit (2 mods, 12 hooks, 38 skills, 23 agents, registries) -> .claude/audits/CONFIG-AUDIT-2026-12-03.md. Found: rtk truncates analyze-before-plan PASS 1 grep; rtk rewrite -> 255 auto-mode refusals since 11-12; recall 59 % excl. faunosteo (worktree registry divergence, 10 %); no prune since 10-06. Plans rtk + memory read pending user go.
