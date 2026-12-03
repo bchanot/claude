@@ -231,8 +231,10 @@ Then, before the first dispatch, the contract dry run on this branch
 (`lib/contract-interview.md` STEP 4;
 `lib/verify-secure-loop.md` § BEFORE THE FIRST DISPATCH).
 Invoke `subagent-driven-development` (vendored superpowers skill) for the per-task implement loop
-where Claude's files stay local (`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints `local`) it works IN PLACE (no worktree; tell it so), the
-plan and spec passed as absolute paths of this checkout, **and** the final whole-branch review **only**. Do NOT run its terminal
+**and** the final whole-branch review **only**. Where Claude's files stay local
+(`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints `local`) it works IN
+PLACE (no worktree; tell it so), the plan and spec passed as absolute paths of
+this checkout. Do NOT run its terminal
 `finishing-a-development-branch` step — this orchestrator owns integration via
 `gitflow finish` (STEP 11). When SDD's flow reaches "Use
 finishing-a-development-branch", stop and return.
