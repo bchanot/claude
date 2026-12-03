@@ -13,6 +13,7 @@ claude-config/
 ├── version.txt            # Current release version
 ├── .env.example           # Placeholder template for ~/.claude/.env (secrets never committed)
 ├── settings.json          # Global permissions (deny / ask / allow) + autoMode classifier tiers
+├── gitignore.global       # Global git excludes for Claude's files (wired by the user via core.excludesFile)
 ├── install.sh             # Bootstrap: Claude Code CLI + auth + submodules + link + plugins
 ├── install-plugins.sh     # One-shot installer: prerequisites + all plugins
 ├── link.sh                # Symlinks this repo into ~/.claude/, sets git's global core.hooksPath

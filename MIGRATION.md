@@ -147,6 +147,8 @@ Add a new section referencing the registries (full template in
 | `.claude/agent-memory/` | 🚫 no | Per-session agent state |
 | `.claude/deploy/PENDING.json`, `NEXT.sh` | 🚫 no | Per-deploy transient state |
 
+Committed only in a repo with `claude.trackClaudeFiles true`; otherwise everything stays local.
+
 ---
 
 ### Post-migration sanity check
@@ -311,6 +313,15 @@ To migrate, run `bash ~/.claude/lib/memory.sh -C <project> upgrade` on a clean `
 ## Claude.ai-synced skills off (2026-11-09)
 
 `settings.json` now sets the claude.ai-synced skills to `"off"` in `skillOverrides`. The change was measured on Claude Code 2.1.319: run `claude --version` on a machine before pulling it there. A project that uses one of those skills brings it back with `{"skillOverrides": {"<name>": "on"}}` in its `.claude/settings.local.json`.
+
+## Claude's files stay local (2026-12, alphalink branch)
+
+Claude's files (`.claude/`, `CLAUDE.md` and the other paths listed in the changelog) stay local by default: a new `pre-push` hook refuses to push them and pre-commit refuses to commit them. A repo that keeps tracking its registries opts in.
+
+1. Pull, then run `make link`. It regenerates the githooks, `pre-push` included.
+2. In each repo that keeps tracking its registries (this config repo first), run `git config claude.trackClaudeFiles true`. It is local config: Claude cannot set it, `settings.json` denies it. Then run `bash ~/.claude/lib/gitflow.sh reconcile` to get the anchored `!/.claude/` re-include block, and commit `.gitignore`.
+3. Run `git config --global core.excludesFile ~/Documents/claude/gitignore.global`. `core.excludesFile` takes ONE path and replaces `~/.config/git/ignore` or any existing excludes file: merge the existing file's lines into `gitignore.global` first.
+4. A repo without the opt-in that already tracks `.claude/`: deletions are allowed. `git rm -r --cached .claude`, then commit, takes it out of tracking. Left tracked, every later edit is refused.
 
 ## Upgrading to 3.0.0
 

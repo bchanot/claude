@@ -279,7 +279,7 @@ a different package, ships its own conflicting `graphify` bin) — see
 |---|---|
 | `/init-project` | Initialize a complete project from scratch (full orchestrator, 12+ steps) |
 | `/ship-feature` | Ship a feature end-to-end with validation gates (full orchestrator) |
-| `/onboard` | Onboard an existing project: CLAUDE.md, settings, .claudeignore, path rules, archetype audits, report and a sequenced TODO backlog. `/onboard split` moves the path-bound sections of an existing CLAUDE.md into `.claude/rules/` (loaded on Read of a matching file) |
+| `/onboard` | Onboard an existing project: CLAUDE.md, settings, .claudeignore, path rules, archetype audits, report and a sequenced TODO backlog. `/onboard split` moves the path-bound sections of an existing CLAUDE.md into `.claude/rules/` (loaded on Read of a matching file); refused where Claude's files stay local |
 | `/feat` | Small feature implementation (1-5 files, lightweight) |
 | `/bugfix` | Structured bug fix with root cause investigation |
 | `/hotfix` | Quick fix for superficial bugs (typos, CSS, config — max 2 files) |
@@ -292,7 +292,7 @@ a different package, ships its own conflicting `graphify` bin) — see
 | `/commit-change` | Smart commit grouping from staged/unstaged changes |
 | `/gitflow` | Gitflow branch operations — bootstrap main+develop, start a typed branch, directed merge; vendor-fork mode (`init --vendor`, tag-only `deliver`) |
 | `/release-candidate` | Cut a versioned release — finalize version.txt + CHANGELOG, merge develop→main, tag, push (auto-push mode, tag on your go; manual push mode: one `! git push --atomic` command you run) |
-| `/deploy` | Compose the deploy checklist from a project's committed runbook (delta only); you run it, the skill resumes cold on your report |
+| `/deploy` | Compose the deploy checklist from a project's runbook (`.claude/deploy/PROCEDURE.md`) (delta only); you run it, the skill resumes cold on your report |
 | `/graphify` | Codebase knowledge graph — navigation for large-scope tasks |
 | `/plugin-check` | Check packs and plugins vs project needs: recommend a profile (project without one) and enable/disable deltas |
 | `/health` | Code quality dashboard (gstack) — setup diagnostic is `make doctor` |
@@ -374,7 +374,7 @@ Settings follow a hierarchy (highest priority first):
 managed-settings.json   → enterprise (cannot be overridden)
 CLI flags               → session only
 .claude/settings.local.json → personal machine overrides (gitignored)
-.claude/settings.json   → project rules (committed)
+.claude/settings.json   → project rules (committed only with claude.trackClaudeFiles)
 ~/.claude/settings.json → global user rules (this repo)
 ```
 

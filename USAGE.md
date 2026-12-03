@@ -145,7 +145,7 @@ Tu veux...
 | `/feat` | Petite feature (1-5 fichiers) | Léger, pas d'orchestration lourde |
 | `/bugfix` | Bug avec investigation root cause | Hypothèses, diagnostic, fix minimal |
 | `/hotfix` | Bug superficiel (typo, CSS, config) | Max 2 fichiers, cause évidente |
-| `/onboard` | Projet existant non géré par ce config | Génère CLAUDE.md + settings ; `/onboard split` découpe un CLAUDE.md existant en règles `.claude/rules/` |
+| `/onboard` | Projet existant non géré par ce config | Génère CLAUDE.md + settings ; `/onboard split` découpe un CLAUDE.md existant en règles `.claude/rules/` (refusé quand les fichiers de Claude restent locaux) |
 | `/plugin-check` | Avant de démarrer tout travail | Aussi embarqué en STEP 0 des orchestrateurs |
 | `/analyze` | Comprendre du code avant de le modifier | Read-only, aucune solution proposée |
 | `/analyze` + erreur | Diagnostiquer un test/build qui échoue | Mode DEBUG : hypothèses ordonnées |
@@ -345,7 +345,7 @@ cd mon-projet-existant/
 ```
 /onboard "Python FastAPI"              # hint stack
 /onboard force-archetype:wordpress     # override detection
-/onboard split                         # CLAUDE.md existant → règles .claude/rules/ (sections liées à un chemin)
+/onboard split                         # CLAUDE.md existant → règles .claude/rules/ (sections liées à un chemin ; refusé si fichiers de Claude locaux)
 ```
 
 **Après /onboard :**
