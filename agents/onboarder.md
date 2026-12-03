@@ -206,6 +206,8 @@ BRIEF; PHASES 1-6 do not run. `PR` below stands for
 `bash ~/.claude/lib/project-rules.sh -C <PROJECT_ROOT>`.
 
 S0 — PREFLIGHT (no write before every step passes):
+0. `bash ~/.claude/lib/gitflow.sh claude-files` (run in `<PROJECT_ROOT>`) prints
+   `local` → STOP with "split refused: Claude's files stay local in this repo, the extracted rules would never reach the team".
 1. `git -C <PROJECT_ROOT> status --porcelain` is empty, else STOP.
 2. `PR check` is rc 0, else STOP with its culprit lines: a pre-existing
    rule the oracle cannot parse (the one-line `paths: ["a", "b"]` form

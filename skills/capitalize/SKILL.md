@@ -57,9 +57,10 @@ run** (PROTECTED → a fresh `chore/<name>` was created off develop; remember
 `<name>`) — STEP 5C uses that to auto-persist. Do NOT `gitflow finish` here; the
 finish is STEP 5C's job, after the commit, and only for a branch THIS run created.
 
-Vendor fork (`bash "$HOME/.claude/lib/gitflow.sh" model` prints `vendor`):
-skip the aiguillage, STEP 5B's commit and STEP 5C entirely — the registries
-are written and stay local (lib/capitalize-commit.md).
+Where Claude's files stay local (`bash "$HOME/.claude/lib/gitflow.sh"
+claude-files` prints `local`; always in a vendor fork): skip the aiguillage,
+STEP 5B's commit and STEP 5C entirely — the registries are written and stay
+local (lib/capitalize-commit.md).
 
 ## STEP 0 — PRECHECK
 
@@ -336,7 +337,7 @@ pre-BDR-068 behavior):
 - `--no-push` was NOT passed (the hold escape hatch).
 
 Skip this step entirely (go to STEP 6, which prints the hold note) on
-`--no-push`, on a WORKING branch, in a vendor fork, or when STEP 5B
+`--no-push`, on a WORKING branch, where Claude's files stay local, or when STEP 5B
 returned rc 3.
 
 Otherwise, from the `chore/<name>` branch, THREE separate Bash calls, never combined. INVARIANT: no `git push` inside any Bash call of this skill (push-guard reads command text; the lib pushes develop itself in auto-push mode). The hints that tell the USER what to type (`! git push …`) are prose, kept on single lines.

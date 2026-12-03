@@ -119,12 +119,13 @@ language).
 Inject ONLY what constrains: the NON-BINDING count does NOT enter the brainstorm input
 (the injection inherits the OUTPUT filter — detail what binds, drop what doesn't).
 Consumption = INPUT INJECTION (we can't modify the external skill; we control its input).
+Where Claude's files stay local (`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints `local`): add to that input that the spec is written but NOT committed (skip its commit step).
 Refine request into validated design via Socratic questioning. Don't proceed until design approved.
 The first step of every turn after a user reply is `mcp__model-router__route(phase="plan")` (route: resumed turn).
 
 ## STEP 2 — PLAN
 `mcp__model-router__route(phase="plan")` first (route: resumed turn after the brainstorm gate).
-Invoke `writing-plans` (vendored superpowers skill) with the validated design AND the 0d digest: every task
+Invoke `writing-plans` (vendored superpowers skill) with the validated design AND the 0d digest (when Claude's files stay local, `claude-files` prints `local`: the plan is written but NOT committed, skip its commit step; say so in the input): every task
 must be consistent with the in-force constraints; where a task implements or affects one,
 note the ID inline. Break design into tasks (2-5 min each). Each task: exact file paths, full code, verification steps.
 The plan's design choices are settled here, in the main loop. A delegated
@@ -193,7 +194,8 @@ Then, before the first dispatch, the contract dry run on this branch
 (`lib/contract-interview.md` STEP 4;
 `lib/verify-secure-loop.md` § BEFORE THE FIRST DISPATCH).
 Invoke `subagent-driven-development` (vendored superpowers skill) for the per-task implement loop
-**and** the final whole-branch review **only**. Do NOT run its terminal
+where Claude's files stay local (`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints `local`) it works IN PLACE (no worktree; tell it so), the
+plan and spec passed as absolute paths of this checkout, **and** the final whole-branch review **only**. Do NOT run its terminal
 `finishing-a-development-branch` step — this orchestrator owns integration via
 `gitflow finish` (STEP 9). When SDD's flow reaches "Use
 finishing-a-development-branch", stop and return.

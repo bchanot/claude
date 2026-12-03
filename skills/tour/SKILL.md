@@ -239,7 +239,9 @@ order:
    EXCEPT in `--report-only` mode: no chore branch exists there, so the
    commit would land on the user's current branch (possibly develop — the
    red flag below forbids that). Report-only leaves TOUR.md uncommitted
-   and says so in the summary.
+   and says so in the summary. Also skipped where Claude's files stay local
+   (`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints `local`): the
+   report stays on disk, say so in the tour output.
 4. Confirm `git status --porcelain` is clean (runtime junk the sandbox
    cannot delete, e.g. `__pycache__/`, becomes a report residual line).
 5. Push state, only when a branch exists (report-only, skipped or

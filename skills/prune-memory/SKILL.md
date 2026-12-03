@@ -29,7 +29,9 @@ Operates on `.claude/memory/` in the current project (CWD). Curates the
 ## Core principles
 
 - **Git is the backup.** Skill writes in-place. PRECHECK refuses to run
-  if working tree dirty on registry files.
+  if working tree dirty on registry files. Where Claude's files stay local
+  (`gitflow.sh claude-files` prints `local`) git holds no copy: PRECHECK
+  takes a snapshot instead.
 - **Append-only friendly.** Marks entries with a `superseded by <ID>` or
   `deprecated` status written by `memory.sh status` instead of deleting.
   Body of old entry stays for history.
@@ -63,9 +65,15 @@ If working tree is dirty on any registry file → STOP with: "Commit or
 stash pending changes in `.claude/memory/` first. Skill writes in-place.
 Git is the only backup."
 
+Local mode (`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints
+`local`; the registries are untracked): skip the DIRTY stop above. Before
+STEP 1, copy `.claude/memory/` to `.claude/memory.bak-<YYYYMMDD-HHMM>/` and
+print the literal path (`$SNAP` below; kept for STEP 4 and the final
+review, never deleted by this skill).
+
 ## STEP 0b — Gitflow aiguillage (after PRECHECK, before any write)
 
-PRECHECK first (clean tree = the backup). Then follow
+PRECHECK first (clean tree or snapshot = the backup). Then follow
 `$HOME/.claude/lib/gitflow-aiguillage.md` — this skill's TYPE = `chore`. On
 `main`/`develop` it branches to `chore/<name>` off develop so the curation lands
 on a branch; on a working branch it proceeds in place. Never `gitflow finish`.
@@ -332,7 +340,9 @@ bash "$HOME/.claude/lib/memory.sh" check .claude/memory \
   || echo "CHECK FAILED: fix the lines above before certifying"
 
 # RED-5 fidelity guard (count-based, per-entry x per-category). STEP 0 ensured
-# a clean tree, so git HEAD is the pre-prune backup. Fails the run if any
+# a clean tree, so git HEAD is the pre-prune backup (local mode: the STEP 0
+# snapshot `$SNAP` replaces HEAD and `git diff`: compare with
+# `diff -q "$SNAP/$1.md" "$f"` and read the baseline from `$SNAP/$1.md`). Fails the run if any
 # negation/permanent token COUNT drops within an entry vs HEAD -- immune to the
 # line-sharing false positives a removed-line grep produces. The STEP 3.3
 # NEGATION GUARD keeps negation sentences verbatim; this proves none slipped.
@@ -378,7 +388,7 @@ FIDFAIL=0
 for fname in decisions learnings blockers journal evals; do
   fidelity_check "$fname" || FIDFAIL=1
 done
-[ "$FIDFAIL" = 1 ] && echo "Do NOT certify this run. Revert with: git checkout .claude/memory/"
+[ "$FIDFAIL" = 1 ] && echo "Do NOT certify this run. Revert with: git checkout .claude/memory/ (local mode: restore from the snapshot, cp -R back)"
 echo "(blank above = OK)"
 
 wc -l .claude/memory/*.md | grep -v "\.original\.md"
@@ -397,6 +407,9 @@ PRUNE COMPLETE
 CHECK: OK
 NEXT: review `git diff .claude/memory/`, then `/commit-change`
 ```
+
+Local mode: the review shows `diff -ru <snapshot> .claude/memory` and the
+`/commit-change` step is skipped (nothing is tracked).
 
 After a noisy rewrite (D), the report also prints the exact commit subject
 `chore(memory): noisy-rewrite <ID>[, <ID>…]` and says `/commit-change`
@@ -427,7 +440,7 @@ After a promotion it names the mechanism to build as a separate `/feat`.
 | Situation | Behavior |
 |---|---|
 | `.claude/memory/` missing | STOP: `no .claude/memory/ in current directory; run from project root` |
-| Working tree dirty on registry files | STOP per PRECHECK; tell user to commit/stash first |
+| Working tree dirty on registry files | STOP per PRECHECK; tell user to commit/stash first (local mode: no stop, snapshot instead) |
 | User says `skip` at STEP 2 | Exit cleanly, no writes |
 | Merge produces an entry > 600 words | Re-split — merge was too greedy. Re-prompt user to keep separate. |
 | `memory.sh check` FAILED at STEP 4 | Print its culprit lines. Do NOT auto-fix — user re-runs or hand-edits. |
