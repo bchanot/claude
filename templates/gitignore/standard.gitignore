@@ -19,6 +19,7 @@ Thumbs.db
 !.claude/settings.json
 !.claude/deploy/
 !.claude/rules/
+# ── end Claude re-includes ──
 # re-ignore transients inside the versioned subtrees (the PENDING.json trap)
 .claude/settings.local.json
 .claude/agent-memory/

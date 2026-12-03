@@ -1,0 +1,16 @@
+# Global git excludes — alphalink branch (Claude's files stay local). Wired by
+# the user: git config --global core.excludesFile ~/Documents/claude/gitignore.global
+# Child patterns (dir/*), never the dir itself: a repo that tracks them on
+# purpose (claude.trackClaudeFiles true) re-includes them in its own .gitignore.
+# The gitflow pre-commit/pre-push hooks are the real barrier.
+**/.claude/settings.local.json
+**/.claude/*
+**/.gstack/*
+**/graphify-out/*
+**/.ctx7-cache/*
+**/.superpowers/*
+**/.onboard-audit/*
+**/docs/superpowers/*
+CLAUDE.local.md
+.claudeignore
+.graphifyignore
