@@ -365,17 +365,26 @@ census() {  # reads a registry file on stdin -> "KEY:CAT<TAB>COUNT" per entry
     END{ for(k in a) if(a[k]>0) print k"\t"a[k] }'
 }
 # Local mode: the baseline is the STEP 0 snapshot, not HEAD. A shell does not
-# survive between Bash calls: use the literal path STEP 0 printed, else the
-# newest `ls -d .claude/memory.bak-* | tail -1`.
-LOCAL=0; [ "$(bash "$HOME/.claude/lib/gitflow.sh" claude-files)" = local ] && LOCAL=1
-SNAP=$(ls -d .claude/memory.bak-* 2>/dev/null | tail -1)
-[ "$LOCAL" = 1 ] && [ -z "$SNAP" ] && { echo "NO SNAPSHOT: STEP 0 not run"; exit 1; }
+# survive between Bash calls: set SNAP to the literal path THIS run's STEP 0
+# printed (a stale snapshot of an earlier run must never be the baseline); the
+# newest `.claude/memory.bak-*` is a fallback, named on stderr.
+mode=$(bash "$HOME/.claude/lib/gitflow.sh" claude-files) || mode=
+case "$mode" in local|tracked) ;;
+  *) echo "fidelity: cannot read claude-files mode" >&2; exit 1 ;; esac
+SNAP=".claude/memory.bak-<YYYYMMDD-HHMM from STEP 0>"
+if [ "$mode" = local ] && [ ! -d "$SNAP" ]; then
+  SNAP=$(ls -d .claude/memory.bak-* 2>/dev/null | tail -1)
+  [ -n "$SNAP" ] || { echo "NO SNAPSHOT: STEP 0 not run" >&2; exit 1; }
+  echo "fidelity: using newest snapshot $SNAP" >&2
+fi
 fidelity_check() {  # $1 = registry basename; returns 1 (and prints) on a drop
   local fname="$1" f=".claude/memory/$1.md" cats drop base
   [ -f "$f" ] || return 0
-  if [ "$LOCAL" = 1 ]; then
+  if [ "$mode" = local ]; then
+    [ -f "$SNAP/$1.md" ] || {
+      echo "fidelity: $1 absent from snapshot $SNAP" >&2; return 1; }
     diff -q "$SNAP/$1.md" "$f" >/dev/null 2>&1 && return 0
-    base=$(cat "$SNAP/$1.md" 2>/dev/null)
+    base=$(cat "$SNAP/$1.md")
   else
     git diff --quiet -- "$f" 2>/dev/null && return 0
     base=$(git show HEAD:"$f")
