@@ -35,7 +35,7 @@ if [ -n "$vend" ] || [ "$(git config --local --bool claude.trackClaudeFiles 2>/d
   if [ -n "$hit" ]; then
     echo "gitflow pre-commit: BLOCKED — Claude's files stay local in this repo, never committed:" >&2
     printf '%s\n' "$hit" | sed '/^$/d' | LC_ALL=C sort -u | sed 's/^/  /' >&2
-    echo "  Unstage: git restore --staged <path>. A repo that tracks them on purpose: git config claude.trackClaudeFiles true (set by you, never by Claude; ignored in a vendor fork)." >&2
+    echo "  Unstage: git rm --cached <path>. A repo that tracks them on purpose: git config claude.trackClaudeFiles true (set by you, never by Claude; ignored in a vendor fork)." >&2
     exit 1
   fi
 fi

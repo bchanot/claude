@@ -852,7 +852,7 @@ printf 'x\n' >> up.txt; git add up.txt
 chk "T31d gitflow.protect=false still opts out in a vendor fork" '"$HOOKSH" .githooks/pre-commit 2>/dev/null'
 git config --unset gitflow.protect; git reset -q --hard
 mkdir -p .claude/memory; echo m > ".claude/memory/décision.md"; git add ".claude/memory/décision.md"
-chk "T31g a non-ASCII path under .claude/ is blocked (pathspec, no quoting)" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
+chk "T31g a non-ASCII path under .claude/ is blocked" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
 git reset -q; rm -rf .claude
 mkdir -p .Claude; echo m > .Claude/x; git add .Claude/x
 chk "T31h .Claude/ (other case) is blocked" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
@@ -877,6 +877,13 @@ chk "T31j vendor fork: deletion of a tracked .claude/x is blocked" '! "$HOOKSH" 
 git reset -q --hard HEAD~1; git config --unset claude.trackClaudeFiles
 mkdir -p src; echo c > src/a.c; git add src/a.c
 chk "T31h2 an ordinary file on a patch branch still commits" 'GITFLOW_NO_PUSH=1 git commit -q -m c >/dev/null 2>&1'
+# T31k — vendor fork: upstream/latest carries upstream's imported code, a patch branch does not
+vk_seed() { mkdir -p .claude; echo m > .claude/settings.json; echo m > CLAUDE.md; git add .claude/settings.json CLAUDE.md; git -c core.hooksPath=/dev/null commit -q -m "imported, hooks off"; }
+git checkout -q upstream/latest; vk_seed
+chk "T31k1 vendor fork: CLAUDE.md + .claude/settings.json pushed to upstream/latest allowed" 'git -c core.hooksPath=.githooks push -q origin upstream/latest >/dev/null 2>&1 && git ls-remote --exit-code origin refs/heads/upstream/latest >/dev/null'
+git checkout -q alphalink/feature/x; vk_seed
+chk "T31k2 vendor fork: the same content pushed from a patch branch refused, path listed" '! git -c core.hooksPath=.githooks push origin alphalink/feature/x >"$WORK/pp.out" 2>&1 && grep -q "\.claude/settings.json" "$WORK/pp.out"'
+git reset -q --hard HEAD~1
 newrepo vpcr; echo a>a; hookon; gitflow_init >/dev/null 2>&1
 git update-ref refs/remotes/fork/alphalink/latest HEAD   # vendor marker on a remote only
 git checkout -q develop; echo x>>a; git add a
@@ -1016,6 +1023,8 @@ echo "T37 — pre-commit: Claude's files stay local without the opt-in (any bran
 newrepo pcl; echo a>a; git add a; git commit -q -m a; _gitflow_write_hook .githooks
 git checkout -q -b feature/t; git config gitflow.protect false   # protect false: the scan must run before that exit
 pcrun() { "$HOOKSH" .githooks/pre-commit 2>&1; }
+# pcrefuses <name> → rc 1 AND the offending name in the output (not a bare failure)
+pcrefuses() { local out rc; out="$(pcrun)"; rc=$?; [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -qF -- "$1"; }
 pcclean() { git reset -q --hard; rm -rf .claude sub .gstack graphify-out .ctx7-cache .superpowers .onboard-audit docs pkg dd .Claude CLAUDE.local.md .claudeignore .graphifyignore; }
 mkdir -p .claude/memory; echo m > .claude/memory/a.md; git add .claude/memory/a.md
 # shellcheck disable=SC2034  # read by the deferred chk evals
@@ -1023,21 +1032,21 @@ pc_out="$(pcrun)"; pc_rc=$?
 chk "T37a .claude/memory/a.md refused, message names the opt-in" "[ $pc_rc -eq 1 ] && printf '%s' \"\$pc_out\" | grep -q 'claude.trackClaudeFiles' && printf '%s' \"\$pc_out\" | grep -q '.claude/memory/a.md'"
 pcclean
 mkdir -p sub/.claude; echo m > sub/.claude/x; git add sub/.claude/x
-chk "T37b sub/.claude/x refused (any depth)" '! pcrun >/dev/null'
+chk "T37b sub/.claude/x refused (any depth)" "pcrefuses 'sub/.claude/x'"
 pcclean
 for p in .gstack/x graphify-out/x .ctx7-cache/x .superpowers/x .onboard-audit/x docs/superpowers/specs/x; do
   mkdir -p "$(dirname "$p")"; echo m > "$p"; git add "$p"
-  chk "T37c $p refused" '! pcrun >/dev/null'
+  chk "T37c $p refused" "pcrefuses '$p'"
   pcclean
 done
 mkdir -p dd; for p in CLAUDE.local.md dd/CLAUDE.local.md .claudeignore .graphifyignore; do
   echo m > "$p"; git add "$p"
-  chk "T37d $p refused" '! pcrun >/dev/null'
+  chk "T37d $p refused" "pcrefuses '$p'"
   pcclean; mkdir -p dd
 done
 mkdir -p pkg; for p in CLAUDE.md pkg/CLAUDE.md; do
   echo m > "$p"; git add "$p"
-  chk "T37e new $p refused" '! pcrun >/dev/null'
+  chk "T37e new $p refused" "pcrefuses '$p'"
   pcclean; mkdir -p pkg
 done
 echo c > CLAUDE.md; git add CLAUDE.md; git -c core.hooksPath=/dev/null commit -q -m "seed CLAUDE.md"
@@ -1045,16 +1054,16 @@ echo c2 >> CLAUDE.md; git add CLAUDE.md
 chk "T37f modified tracked CLAUDE.md allowed" 'pcrun >/dev/null'
 pcclean
 mkdir -p .Claude; echo m > .Claude/x; git add .Claude/x
-chk "T37g .Claude/x (other case) refused" '! pcrun >/dev/null'
+chk "T37g .Claude/x (other case) refused" "pcrefuses '.Claude/x'"
 pcclean
 mkdir -p .claude; echo m > ".claude/décision.md"; git add ".claude/décision.md"
-chk "T37h non-ASCII .claude/décision.md refused" '! pcrun >/dev/null'
+chk "T37h non-ASCII .claude/décision.md refused, readable name printed" "pcrefuses '.claude/décision.md'"
 pcclean
 mkdir -p .claude; echo m > .claude/x; git add .claude/x
-chk "T37i GIT_LITERAL_PATHSPECS=1: .claude/x still refused" '! GIT_LITERAL_PATHSPECS=1 pcrun >/dev/null'
+chk "T37i GIT_LITERAL_PATHSPECS=1: .claude/x still refused" "GIT_LITERAL_PATHSPECS=1 pcrefuses '.claude/x'"
 pcclean
 mkdir -p .claude; echo m > '.claude/a"b.md'; git add '.claude/a"b.md'
-chk "T37j .claude/a\"b.md (quote in the name) refused" '! pcrun >/dev/null'
+chk "T37j .claude/a\"b.md (quote in the name) refused" "pcrefuses 'b.md'"
 pcclean
 mkdir -p .claude; echo m > .claude/x; git add .claude/x; git -c core.hooksPath=/dev/null commit -q -m "seed .claude/x"
 git rm -q .claude/x
@@ -1062,14 +1071,14 @@ chk "T37k deletion of a tracked .claude/x allowed" 'pcrun >/dev/null'
 git reset -q --hard
 mkdir -p src; echo s > src/y; git add src/y; git -c core.hooksPath=/dev/null commit -q -m "seed src/y"
 git mv src/y .claude/y
-chk "T37l1 rename src/y -> .claude/y refused" '! pcrun >/dev/null'
+chk "T37l1 rename src/y -> .claude/y refused" "pcrefuses '.claude/y'"
 git reset -q --hard; rm -rf .claude/y
 git mv .claude/x src/x
 chk "T37l2 rename .claude/x -> src/x allowed" 'pcrun >/dev/null'
 git reset -q --hard
 newrepo pcroot; _gitflow_write_hook .githooks; git checkout -q -b main 2>/dev/null; git config gitflow.protect false
 mkdir -p .claude; echo m > .claude/x; git add .claude/x
-chk "T37m ROOT commit with .claude/x refused" '! pcrun >/dev/null'
+chk "T37m ROOT commit with .claude/x refused" "pcrefuses '.claude/x'"
 cd "$WORK/pcl" || exit 1
 mkdir -p .claude; echo m > .claude/x2; git add .claude/x2
 git config claude.trackClaudeFiles true
@@ -1077,11 +1086,12 @@ chk "T37n local opt-in: .claude/x2 allowed" 'pcrun >/dev/null'
 git config --unset claude.trackClaudeFiles
 chk "T37o -c claude.trackClaudeFiles=true on the command line does not opt in" '! GITFLOW_NO_PUSH=1 git -c core.hooksPath=.githooks -c claude.trackClaudeFiles=true commit -q -m o >/dev/null 2>&1'
 git config claude.trackClaudeFiles maybe
-chk "T37p unparseable opt-in value refused" '! pcrun >/dev/null'
+chk "T37p unparseable opt-in value refused" "pcrefuses '.claude/x2'"
 git config --unset claude.trackClaudeFiles
 pcclean
 mkdir -p src; echo c > src/a.c; git add src/a.c
 chk "T37q src/a.c allowed" 'pcrun >/dev/null'
+chk "T37q2 GIT_LITERAL_PATHSPECS=1: src/a.c allowed (positive control)" 'GIT_LITERAL_PATHSPECS=1 pcrun >/dev/null'
 pcclean
 git checkout -q -b side; mkdir -p pkg; echo n > pkg/CLAUDE.md; git add pkg/CLAUDE.md
 git -c core.hooksPath=/dev/null commit -q -m "side adds a CLAUDE.md"
@@ -1125,6 +1135,10 @@ chk "T38h commits held by ANOTHER remote's tracking ref allowed" 'pphooks origin
 git checkout -q --orphan orph; git rm -rfq --cached . ; ppcommit .claude/o
 chk "T38i root commit with .claude/o refused under -c log.showRoot=false" '! git -c core.hooksPath=.githooks -c log.showRoot=false push origin orph >"$WORK/pp.out" 2>&1 && grep -q "\.claude/o" "$WORK/pp.out"'
 
+git checkout -q -f -b gone "$ppmain"; ppcommit .claude/g; pphoff origin gone
+git rm -q .claude/g; git -c core.hooksPath=/dev/null commit -q -m "untrack .claude/g"
+chk "T38j commit DELETING a tracked .claude/g (go-live untrack remedy) allowed" 'pphooks origin gone'
+
 echo "T39 — claude-files verb and fresh init keep Claude's files local"
 newrepo cf1
 chk "T39a claude-files: no opt-in → local" '[ "$(bash "$HERE/gitflow.sh" claude-files)" = local ]'
@@ -1143,20 +1157,33 @@ chk "T39g opt-in init: root commit has .claude/memory/x and CLAUDE.md, not setti
 chk "T39h opt-in init: socle re-includes .claude/memory/" 'grep -qxF "!.claude/memory/" .gitignore'
 chk "T39i opt-in socle re-includes CLAUDE.md" 'grep -qxF "!CLAUDE.md" .gitignore'
 
-echo "T41 — gitignore.global ignores Claude's files, a repo .gitignore re-includes"
+echo "T41 — gitignore.global (directory form) ignores Claude's files, a repo .gitignore re-includes"
 newrepo gig; git config core.excludesFile "$HERE/../gitignore.global"
-for p in .claude/memory/a x/.claude/memory/a .gstack/a docs/superpowers/specs/a sub/CLAUDE.local.md .claudeignore CLAUDE.md sub/CLAUDE.md; do
+GIG_PATHS=".claude/memory/a x/.claude/memory/a .gstack/a graphify-out/a .ctx7-cache/a .superpowers/a .onboard-audit/a docs/superpowers/specs/a sub/CLAUDE.local.md CLAUDE.md sub/CLAUDE.md .claudeignore .graphifyignore"
+for p in $GIG_PATHS; do
   chk "T41a $p ignored" "git check-ignore -q '$p'"
 done
 for p in src/a.c; do
   chk "T41b $p not ignored" "! git check-ignore -q '$p'"
 done
-printf '!.claude/memory/\n' > .gitignore
+for p in $GIG_PATHS; do mkdir -p "$(dirname "$p")"; echo m > "$p"; done
+chk "T41h git status --porcelain empty with only Claude's files untracked" '[ -z "$(git status --porcelain)" ]'
+for p in $GIG_PATHS; do rm -f "$p"; done; rm -rf .claude x sub .gstack graphify-out .ctx7-cache .superpowers .onboard-audit docs
+printf '!.claude/\n.claude/*\n!.claude/memory/\n' > .gitignore
 chk "T41c repo .gitignore !.claude/memory/ re-includes the memory file" '! git check-ignore -q .claude/memory/a'
 printf '!CLAUDE.md\n' > .gitignore
 chk "T41d repo .gitignore !CLAUDE.md re-includes root and nested CLAUDE.md" '! git check-ignore -q CLAUDE.md && ! git check-ignore -q sub/CLAUDE.md'
 rm .gitignore; echo c > CLAUDE.md; git add -f CLAUDE.md; git -c core.hooksPath=/dev/null commit -q -m cm; echo more >> CLAUDE.md
 chk "T41e tracked CLAUDE.md modification shows in status despite the ignore" 'git status --porcelain | grep -q "^ M CLAUDE.md"'
+# T41f — an opted-in repo: the socle block written by reconcile, then the global file
+newrepo gigo; git config claude.trackClaudeFiles true; gitflow_reconcile_gitignore >/dev/null 2>&1
+gigo() { git -c core.excludesFile="$HERE/../gitignore.global" check-ignore -q "$1"; }
+for p in .claude/memory/a .claude/tasks/t docs/superpowers/specs/s .claudeignore CLAUDE.md; do
+  chk "T41f opted-in socle: $p not ignored" "! gigo '$p'"
+done
+for p in .claude/settings.local.json .claude/x/b .claude/CLAUDE.md; do
+  chk "T41f opted-in socle: $p still ignored" "gigo '$p'"
+done
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]

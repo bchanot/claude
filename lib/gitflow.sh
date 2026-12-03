@@ -803,21 +803,12 @@ gitflow_reconcile_gitignore() {
   echo "gitflow: appended ${#missing[@]} socle line(s) to $gi" >&2
 }
 
-# _gitflow_emit_claude_scan <hook> <listing> <report> → the POSIX-sh fragment
-# both file-judging hooks (pre-commit, pre-push) share, so the vendor-marker
-# detection, the opt-in gate and the two-pass scan live once. It sets $ml/$mr
-# (vendor marker: local ref, remote-tracking ref, or `error`), then, when
-# Claude's files must stay local (vendor fork or detection error, always; else
-# no LOCAL claude.trackClaudeFiles=true, mirror of gitflow_claude_files_local),
-# lists changed paths with <listing> (a git command) + `--diff-filter="$f" --` and matches them
-# with the two REs (GITFLOW_CLAUDE_RE on deletions-excluded paths, the ADD RE on
-# added ones). A vendor fork refuses deletions too (BDR-159): its first pass has
-# no filter. <report> runs with $hit set when something matched. A listing or
-# grep failure blocks (fail closed). The marker is the EXACT ref: for-each-ref
-# also lists refs below the name, so its output is filtered whole-line.
-_gitflow_emit_claude_scan() {
-  local hook="$1" listing="$2" report="$3"
-  cat <<SCAN
+# _gitflow_emit_vendor_marker → the POSIX-sh fragment that sets $ml/$mr (vendor
+# marker: local ref, remote-tracking ref, or `error`) and $vend. The marker is
+# the EXACT ref: for-each-ref also lists refs below the name, so its output is
+# filtered whole-line.
+_gitflow_emit_vendor_marker() {
+  cat <<MARK
 if ml=\$(git for-each-ref --format='%(refname)' "refs/heads/$GITFLOW_VENDOR_LATEST" 2>/dev/null); then
   if printf '%s\\n' "\$ml" | grep -qx "refs/heads/$GITFLOW_VENDOR_LATEST"; then ml=x; else ml=; fi
 else ml=error; fi
@@ -825,6 +816,25 @@ if mr=\$(git for-each-ref --format='%(refname)' "refs/remotes/*/$GITFLOW_VENDOR_
   if printf '%s\\n' "\$mr" | LC_ALL=C grep -qE "^refs/remotes/.+/$GITFLOW_VENDOR_LATEST\$"; then mr=x; else mr=; fi
 else mr=error; fi
 vend=; case "\$ml\$mr" in *x*|*error*) vend=1 ;; esac
+MARK
+}
+
+# _gitflow_emit_claude_scan <hook> <listing> <report> [marked] → the POSIX-sh
+# fragment both file-judging hooks (pre-commit, pre-push) share, so the opt-in
+# gate and the two-pass scan live once. It runs the vendor marker fragment
+# (unless [marked]: the caller emitted it already, pre-push needs $vend before
+# its ref loop), then, when Claude's files must stay local (vendor fork or
+# detection error, always; else no LOCAL claude.trackClaudeFiles=true, mirror
+# of gitflow_claude_files_local), lists changed paths with <listing> (a git
+# command) + `--diff-filter="$f" --` and matches them with the two REs
+# (GITFLOW_CLAUDE_RE on deletions-excluded paths, the ADD RE on added ones). A
+# vendor fork refuses deletions too (BDR-159): its first pass has no filter.
+# <report> runs with $hit set when something matched. A listing or grep
+# failure blocks (fail closed).
+_gitflow_emit_claude_scan() {
+  local hook="$1" listing="$2" report="$3" marked="${4:-}"
+  [ -n "$marked" ] || _gitflow_emit_vendor_marker
+  cat <<SCAN
 if [ -n "\$vend" ] || [ "\$(git config --local --bool claude.trackClaudeFiles 2>/dev/null)" != true ]; then
   hit=
   df=d; [ -n "\$vend" ] && df=
@@ -849,7 +859,7 @@ SCAN
 # Emit the self-contained pre-commit hook. The protected-base test is INLINED
 # (mirror of gitflow_protected_base) because the hook runs in arbitrary project
 # repos with no access to this lib. Coherence guaranteed by gitflow-test.sh T10.
-# Order: a merge in progress passes (it judges nothing, the pre-push does), then
+# Order: a merge in progress passes (merges are judged by neither hook, accepted), then
 # Claude's files (any branch, `gitflow.protect false`, and a ROOT commit: no
 # exit above it), then the root-commit exit, gitleaks, the protect opt-out and
 # the branch rules.
@@ -872,7 +882,7 @@ br=\$(git symbolic-ref --short -q HEAD 2>/dev/null)
 $(_gitflow_emit_claude_scan pre-commit 'git -c core.quotepath=off diff --cached --name-only --no-renames' "$(cat <<'REPORT'
     echo "gitflow pre-commit: BLOCKED — Claude's files stay local in this repo, never committed:" >&2
     printf '%s\n' "$hit" | sed '/^$/d' | LC_ALL=C sort -u | sed 's/^/  /' >&2
-    echo "  Unstage: git restore --staged <path>. A repo that tracks them on purpose: git config claude.trackClaudeFiles true (set by you, never by Claude; ignored in a vendor fork)." >&2
+    echo "  Unstage: git rm --cached <path>. A repo that tracks them on purpose: git config claude.trackClaudeFiles true (set by you, never by Claude; ignored in a vendor fork)." >&2
     exit 1
 REPORT
 )")
@@ -947,10 +957,12 @@ HOOK
 # Emit the self-contained pre-push hook: Claude's files never reach a remote.
 # Refuses a push when a NON-MERGE commit not yet reachable from ANY
 # remote-tracking ref adds or modifies a blocked path (GITFLOW_CLAUDE_RE) or
-# adds a CLAUDE.md. History a remote already has passes (vendor upstream bumps,
-# forks); so do ref deletions and merge commits (judged by neither hook; an evil
-# merge resolution slips, accepted). It catches what pre-commit cannot: commits
-# made with hooks off, rebases, cherry-picks, am, amends, merge resolutions.
+# adds a CLAUDE.md. History a remote already has passes, and so do ref
+# deletions and merge commits (judged by neither hook; an evil merge
+# resolution slips, accepted). In a vendor fork a push to the remote ref
+# $GITFLOW_VENDOR_UPSTREAM is not judged: it carries upstream's imported code;
+# patch branches and the vendor base stay judged. It catches what pre-commit
+# cannot: commits made with hooks off, rebases, cherry-picks, am, amends.
 # Same gate as pre-commit: a repo tracking them on purpose (local
 # claude.trackClaudeFiles=true) passes, a vendor fork never does, deletions
 # included. A remote sha unknown locally cannot be excluded: its commits are
@@ -961,11 +973,14 @@ cat <<HOOK
 #!/bin/sh
 # gitflow pre-push — generated by gitflow_init. Do not hand-edit.
 # Refuses pushing a commit that adds/modifies Claude's files (.claude/,
-# docs/superpowers/, ...) or adds a CLAUDE.md, unless a remote already has it.
+# docs/superpowers/, ...) or adds a CLAUDE.md, unless a remote already has it
+# (a vendor fork does not judge pushes to its upstream ref).
 # Opt-in for a repo that tracks them on purpose: git config claude.trackClaudeFiles true.
+$(_gitflow_emit_vendor_marker)
 set --                                                      # the revisions to judge
-while read -r _ lsha _ rsha; do
+while read -r _ lsha rref rsha; do
   case "\$lsha" in *[!0]*) ;; *) continue ;; esac          # deleting a ref — allow
+  [ -n "\$vend" ] && [ "\$rref" = "refs/heads/$GITFLOW_VENDOR_UPSTREAM" ] && continue   # upstream's imported code
   set -- "\$@" "\$lsha"
   case "\$rsha" in *[!0]*) git rev-parse -q --verify "\$rsha^{commit}" >/dev/null 2>&1 && set -- "\$@" "^\$rsha" ;; esac
 done
@@ -976,7 +991,7 @@ $(_gitflow_emit_claude_scan pre-push 'git -c core.quotepath=off log --root --no-
     echo "  Rewrite those commits without them (git rebase -i, then git rm --cached), or, for a repo that tracks them on purpose: git config claude.trackClaudeFiles true (set by you, never by Claude; ignored in a vendor fork)." >&2
     exit 1
 REPORT
-)")
+)" marked)
 exit 0
 HOOK
 }
