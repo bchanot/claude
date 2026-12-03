@@ -841,3 +841,4 @@ rules:
 ## 2026-12-03
 - 2026-12-03: alphalink feature/claude-files-local shipped to branch (pre-push 6th hook, claude.trackClaudeFiles local opt-in, gitignore.global dir form, local-mode memory/deploy no-op); gates: make test no new fail, verifier CONFORME, security PASS; go-live pending user.
 - 2026-12-03: /week-speech + weekly registry shipped on alphalink (fc561a2): memory.sh journal also feeds ~/.claude/weekly/<G>-W<VV>.md; skill reads it + week commits (committer window, rework rule) + fallback journals, archives on alphalink. Gates MET/CONFORME/PASS after 2 challenge rounds. W49 backfilled from journals.
+- 2026-12-03: week-speech reworked per user: speech + registry saved to ~/Documents/speech (never in repo; unpushed archive commit undone by user), day-by-day team digest format point-semaine-<friday>.md (user example 2026-11-20), Write tool absolute path. W49 digest written.
