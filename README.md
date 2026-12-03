@@ -20,7 +20,7 @@ Not a collection of prompts — an operating layer on top of Claude Code:
   `core.hooksPath` at `~/.claude/githooks`), every commit pushed by
   post-commit and post-merge hooks (nothing pushed in a repo the user puts
   in manual-push mode, where a PreToolUse hook also refuses Claude's own
-  `git push`), `main`/`develop` undeletable by a reference-transaction hook (`alphalink/latest`/`upstream/latest` in a vendor fork, whose patch commits get their trailers from a commit-msg hook),
+  `git push`), `main`/`develop` undeletable by a reference-transaction hook (`alphalink/latest`/`upstream/latest` in a vendor fork, whose patch commits get their trailers from a commit-msg hook), Claude's files (`.claude/`, `.gstack/`, `CLAUDE.local.md`...) refused by pre-commit and pre-push unless the user sets the repo-local `claude.trackClaudeFiles` opt-in,
   package and archive extraction into system directories refused by a
   PreToolUse hook (here or on a VM over ssh), unbounded poll loops and
   `pgrep -f` waits refused by another, deny-first permission rules,

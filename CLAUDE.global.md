@@ -201,7 +201,8 @@ only by `finish` or `delete`, local and `origin/` copy alike: never
 `main`/`develop`, never a tip not merged into develop or main (explicit
 ancestor check; `git branch -d` proves nothing once the branch has an
 auto-pushed upstream). The reference-transaction hook vetoes any deletion
-or rename of `main`/`develop`. The five hooks run in every repo: `make
+or rename of `main`/`develop`. The six hooks run in every repo (the pre-push refuses pushes adding Claude's
+files; the opt-in below is human-set): `make
 link` generates `githooks/` and sets the global `core.hooksPath`; a repo
 that ran `gitflow init` (new/onboarded projects) keeps its own `.githooks/`,
 refreshed at session start. Human-set opt-outs: `git config
