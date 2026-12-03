@@ -368,7 +368,7 @@ census() {  # reads a registry file on stdin -> "KEY:CAT<TAB>COUNT" per entry
 # survive between Bash calls: set SNAP to the literal path THIS run's STEP 0
 # printed (a stale snapshot of an earlier run must never be the baseline); the
 # newest `.claude/memory.bak-*` is a fallback, named on stderr.
-mode=$(bash "$HOME/.claude/lib/gitflow.sh" claude-files) || mode=
+mode=$(bash "${CLAUDE_LIB:-$HOME/.claude/lib}/gitflow.sh" claude-files) || mode=
 case "$mode" in local|tracked) ;;
   *) echo "fidelity: cannot read claude-files mode" >&2; exit 1 ;; esac
 SNAP=".claude/memory.bak-<YYYYMMDD-HHMM from STEP 0>"

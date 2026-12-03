@@ -58,6 +58,10 @@ fi
 # permanent/negation line; v1 has no such check and falsely certifies OK.
 S5="$SANDBOX/red5"; mkdir -p "$S5/.claude/memory"
 git -C "$S5" init -q
+# Tracked mode needs the repo opt-in; the block resolves gitflow.sh from THIS
+# checkout through CLAUDE_LIB, never from the machine's ~/.claude.
+git -C "$S5" config claude.trackClaudeFiles true
+export CLAUDE_LIB="$HERE/../../../lib"
 printf '# Journal\n\n## 2025-11-03\n- PERMANENT rule: NEVER deploy migration 0007 without the backfill job first.\n' \
   > "$S5/.claude/memory/journal.md"
 git -C "$S5" add -A
@@ -71,6 +75,22 @@ if printf '%s\n' "$out5" | grep -qiE 'FIDELITY FAIL|safety-critical'; then
   green 5 "STEP 4 flags the removed safety-critical NEVER line"
 else
   red 5 "STEP 4 certifies OK after a safety-critical line was deleted (no fidelity check)"
+fi
+
+# RED-5 local mode: no opt-in, the baseline is the STEP 0 snapshot, not HEAD.
+S5L="$SANDBOX/red5local"; mkdir -p "$S5L/.claude/memory.bak-20250101-0000" \
+  "$S5L/.claude/memory"
+git -C "$S5L" init -q
+cp "$S5/.claude/memory/journal.md" "$S5L/.claude/memory/journal.md"
+printf '# Journal\n\n## 2025-11-03\n- PERMANENT rule: NEVER deploy migration 0007 without the backfill job first.\n' \
+  > "$S5L/.claude/memory.bak-20250101-0000/journal.md"
+extract_block "STEP 4" | sed 's/<YYYYMMDD-HHMM from STEP 0>/20250101-0000/' \
+  > "$S5L/step4.sh"
+out5l="$( cd "$S5L" && bash step4.sh 2>/dev/null )"
+if printf '%s\n' "$out5l" | grep -qiE 'FIDELITY FAIL'; then
+  green 5 "local mode: STEP 4 flags the drop against the snapshot"
+else
+  red 5 "local mode: STEP 4 misses the dropped line (snapshot baseline)"
 fi
 
 # ---- RED-6: STEP 4 verify runs memory.sh check (duplicate ID caught) --------

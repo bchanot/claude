@@ -11,9 +11,9 @@
 #   4  a passed path is outside the .claude/deploy/ allowlist
 #   5  a passed path is git-ignored and would not persist
 #   6  `git commit` itself was REJECTED (pre-commit hook, protected branch,
-#      signing failure, …), or `gitflow.sh claude-files` failed (tracked or
-#      local unknown, nothing committed) — distinct from rc 1 (no-op): here something WAS
-#      staged and git refused it. Client repos may parse this by exit code,
+#      signing failure, …), or `gitflow.sh claude-files` failed — nothing
+#      committed. Distinct from rc 1 (no-op): here something WAS staged and
+#      git refused it. Client repos may parse this by exit code,
 #      not just stderr, so it can't share rc 1's "nothing to do" (J4-22).
 set -uo pipefail
 
