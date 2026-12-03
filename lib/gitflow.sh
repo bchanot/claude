@@ -959,9 +959,11 @@ HOOK
 # remote-tracking ref adds or modifies a blocked path (GITFLOW_CLAUDE_RE) or
 # adds a CLAUDE.md. History a remote already has passes, and so do ref
 # deletions and merge commits (judged by neither hook; an evil merge
-# resolution slips, accepted). In a vendor fork a push to the remote ref
-# $GITFLOW_VENDOR_UPSTREAM is not judged: it carries upstream's imported code;
-# patch branches and the vendor base stay judged. It catches what pre-commit
+# resolution slips, accepted). In a vendor fork a push of the local branch
+# $GITFLOW_VENDOR_UPSTREAM to the remote ref $GITFLOW_VENDOR_UPSTREAM (both
+# exact, a POSITIVE vendor marker, never a detection error) is not judged: it
+# carries upstream's imported code; any other push to that ref, patch branches
+# and the vendor base stay judged. It catches what pre-commit
 # cannot: commits made with hooks off, rebases, cherry-picks, am, amends.
 # Same gate as pre-commit: a repo tracking them on purpose (local
 # claude.trackClaudeFiles=true) passes, a vendor fork never does, deletions
@@ -977,10 +979,11 @@ cat <<HOOK
 # (a vendor fork does not judge pushes to its upstream ref).
 # Opt-in for a repo that tracks them on purpose: git config claude.trackClaudeFiles true.
 $(_gitflow_emit_vendor_marker)
+vskip=; case "\$ml\$mr" in *error*) ;; *x*) vskip=1 ;; esac    # positive marker only
 set --                                                      # the revisions to judge
-while read -r _ lsha rref rsha; do
+while read -r lref lsha rref rsha; do
   case "\$lsha" in *[!0]*) ;; *) continue ;; esac          # deleting a ref — allow
-  [ -n "\$vend" ] && [ "\$rref" = "refs/heads/$GITFLOW_VENDOR_UPSTREAM" ] && continue   # upstream's imported code
+  [ -n "\$vskip" ] && [ "\$lref" = "refs/heads/$GITFLOW_VENDOR_UPSTREAM" ] && [ "\$rref" = "refs/heads/$GITFLOW_VENDOR_UPSTREAM" ] && continue   # upstream's imported code
   set -- "\$@" "\$lsha"
   case "\$rsha" in *[!0]*) git rev-parse -q --verify "\$rsha^{commit}" >/dev/null 2>&1 && set -- "\$@" "^\$rsha" ;; esac
 done

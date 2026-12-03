@@ -37,8 +37,9 @@ skills/find-docs/
 rules/context7.md
 
 # Local project config (per-machine, not shared)
-# gitignore.global ignores the .claude/ directory; !.claude/ lifts it here
-!.claude/
+# gitignore.global ignores the .claude/ directory; !/.claude/ lifts it at the
+# root only, so a nested .claude/ (settings.local.json, agent-memory) stays ignored
+!/.claude/
 .claude/*
 !.claude/tasks/
 !.claude/memory/
@@ -55,6 +56,10 @@ rules/context7.md
 .claude/settings.local.json
 .claude/agent-memory/
 .claude/gstack/
+# nested .claude/ of the prune-memory fixtures: only their memory/ is versioned
+!skills/prune-memory/tests/fixtures/*/.claude/
+skills/prune-memory/tests/fixtures/*/.claude/*
+!skills/prune-memory/tests/fixtures/*/.claude/memory/
 .audit/
 
 # Generated outputs

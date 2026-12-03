@@ -2,7 +2,7 @@
 # the user: git config --global core.excludesFile ~/Documents/claude/gitignore.global
 # Directory form (`.claude/`), so targeted searches inside an ignored directory
 # still work (rg .claude/memory). An opted-in repo (claude.trackClaudeFiles
-# true) re-includes with `!.claude/` heading its block: a repo .gitignore beats
+# true) re-includes with `!/.claude/` heading its block: a repo .gitignore beats
 # core.excludesFile. Tracked files are never affected by an ignore. The gitflow
 # pre-commit/pre-push hooks are the real barrier.
 .claude/

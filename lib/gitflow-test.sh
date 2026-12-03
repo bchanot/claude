@@ -884,6 +884,27 @@ chk "T31k1 vendor fork: CLAUDE.md + .claude/settings.json pushed to upstream/lat
 git checkout -q alphalink/feature/x; vk_seed
 chk "T31k2 vendor fork: the same content pushed from a patch branch refused, path listed" '! git -c core.hooksPath=.githooks push origin alphalink/feature/x >"$WORK/pp.out" 2>&1 && grep -q "\.claude/settings.json" "$WORK/pp.out"'
 git reset -q --hard HEAD~1
+# T31k3-6 — the upstream skip needs a positive marker AND local ref = remote ref = upstream/latest
+# (hook probed by piping the pre-push stdin lines in: nothing is pushed)
+mkdir -p .claude; echo m > .claude/x; git add .claude/x; git -c core.hooksPath=/dev/null commit -q -m "claude file, hooks off"
+vk_sha=$(git rev-parse HEAD); vk_zero=0000000000000000000000000000000000000000
+vk_push() { printf '%s %s %s %s\n' "$1" "$vk_sha" "$2" "$vk_zero" | "$HOOKSH" .githooks/pre-push origin url 2>&1; }
+mkdir -p "$WORK/vk-shim"; printf '#!/bin/sh\n[ "$1" = for-each-ref ] && exit 1\nexec %s "$@"\n' "$(command -v git)" > "$WORK/vk-shim/git"; chmod +x "$WORK/vk-shim/git"
+# shellcheck disable=SC2034  # read by the deferred chk evals
+vk_out=$(PATH="$WORK/vk-shim:$PATH" vk_push refs/heads/upstream/latest refs/heads/upstream/latest); vk_rc=$?
+chk "T31k3 marker detection error + push to upstream/latest: refused (rc 1, BLOCKED)" '[ "$vk_rc" = 1 ] && printf "%s\n" "$vk_out" | grep -q "BLOCKED"'
+chk "T31k3b same probe, no shim: the skip applies (rc 0)" 'vk_push refs/heads/upstream/latest refs/heads/upstream/latest >/dev/null'
+chk "T31k4 alphalink/feature/x:upstream/latest (local ref differs) refused" '! vk_push refs/heads/alphalink/feature/x refs/heads/upstream/latest >/dev/null'
+chk "T31k4b HEAD:upstream/latest refused" '! vk_push HEAD refs/heads/upstream/latest >/dev/null'
+git reset -q --hard HEAD~1
+# a non-vendor repo (no marker ref) judges a push to upstream/latest; a bare local branch alphalink/latest IS the marker (local ref only, no setup needed), so the skip applies there
+newrepo nvk; echo a > a; git add a; git -c core.hooksPath=/dev/null commit -q -m a; hookon; gitflow_init >/dev/null 2>&1
+mkdir -p .claude; echo m > .claude/x; git add .claude/x; git -c core.hooksPath=/dev/null commit -q -m "claude file, hooks off"
+vk_sha=$(git rev-parse HEAD)
+chk "T31k5 non-vendor repo: push to upstream/latest judged, refused" '! vk_push refs/heads/upstream/latest refs/heads/upstream/latest >/dev/null'
+git branch alphalink/latest HEAD~1
+chk "T31k6 plain local branch alphalink/latest counts as the marker (positive): upstream/latest skip applies" 'vk_push refs/heads/upstream/latest refs/heads/upstream/latest >/dev/null'
+chk "T31k6b ... but alphalink/latest:upstream/latest-style mismatch stays refused" '! vk_push refs/heads/alphalink/latest refs/heads/upstream/latest >/dev/null'
 newrepo vpcr; echo a>a; hookon; gitflow_init >/dev/null 2>&1
 git update-ref refs/remotes/fork/alphalink/latest HEAD   # vendor marker on a remote only
 git checkout -q develop; echo x>>a; git add a
@@ -1150,12 +1171,12 @@ newrepo cf3; mkdir -p .claude/memory src; echo m > .claude/memory/x; echo c > CL
 gitflow_init "chore: scaffold" >/dev/null 2>&1
 chk "T39d local init: root commit has src/a only" 'git ls-tree -r main --name-only | grep -qx src/a && ! git ls-tree -r main --name-only | grep -qE "^(\.claude/|CLAUDE\.md)"'
 chk "T39e local init: Claude files still on disk" '[ -f .claude/memory/x ] && [ -f CLAUDE.md ] && [ -f .claude/settings.local.json ]'
-chk "T39f local init: socle has the transient re-ignore, no re-include block" 'grep -qxF ".claude/deploy/PENDING.json" .gitignore && ! grep -q "^!\.claude/" .gitignore && ! grep -qxF "!CLAUDE.md" .gitignore'
+chk "T39f local init: socle has the transient re-ignore, no re-include block" 'grep -qxF ".claude/deploy/PENDING.json" .gitignore && ! grep -q "^!/\.claude/" .gitignore && ! grep -qxF "!/CLAUDE.md" .gitignore'
 newrepo cf4; git config claude.trackClaudeFiles true; mkdir -p .claude/memory src; echo m > .claude/memory/x; echo c > CLAUDE.md; echo s > .claude/settings.local.json; echo a > src/a; hookon
 gitflow_init "chore: scaffold" >/dev/null 2>&1
 chk "T39g opt-in init: root commit has .claude/memory/x and CLAUDE.md, not settings.local.json" 'git ls-tree -r main --name-only | grep -qx ".claude/memory/x" && git ls-tree -r main --name-only | grep -qx CLAUDE.md && ! git ls-tree -r main --name-only | grep -qx ".claude/settings.local.json"'
 chk "T39h opt-in init: socle re-includes .claude/memory/" 'grep -qxF "!.claude/memory/" .gitignore'
-chk "T39i opt-in socle re-includes CLAUDE.md" 'grep -qxF "!CLAUDE.md" .gitignore'
+chk "T39i opt-in socle re-includes the root CLAUDE.md only" 'grep -qxF "!/CLAUDE.md" .gitignore'
 
 echo "T41 — gitignore.global (directory form) ignores Claude's files, a repo .gitignore re-includes"
 newrepo gig; git config core.excludesFile "$HERE/../gitignore.global"
@@ -1181,9 +1202,10 @@ gigo() { git -c core.excludesFile="$HERE/../gitignore.global" check-ignore -q "$
 for p in .claude/memory/a .claude/tasks/t docs/superpowers/specs/s .claudeignore CLAUDE.md; do
   chk "T41f opted-in socle: $p not ignored" "! gigo '$p'"
 done
-for p in .claude/settings.local.json .claude/x/b .claude/CLAUDE.md; do
+for p in .claude/settings.local.json .claude/x/b .claude/CLAUDE.md sub/.claude/settings.local.json sub/.claude/agent-memory/m sub/.claude/x; do
   chk "T41f opted-in socle: $p still ignored" "gigo '$p'"
 done
+chk "T41f opted-in socle: nested sub/CLAUDE.md stays ignored (root-anchored re-include)" "gigo sub/CLAUDE.md"
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]
