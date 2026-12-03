@@ -212,6 +212,12 @@ when asked: the user runs `! git push`. An invalid value counts as manual,
 nothing pushes and the stop is named. `GITFLOW_NO_PUSH=1` only for
 throwaway test repos. Outside manual mode a branch ahead of its upstream
 is a defect, not a state.
+Claude's files never reach a git remote: `.claude/` stays per repo and
+local, as do `CLAUDE.local.md`, `.gstack/`, `graphify-out/`, `.ctx7-cache/`
+and `docs/superpowers/`; Claude never adds a `CLAUDE.md` to a repo (one the
+team already tracks may be edited). Never staged, never committed, even
+when asked: say so and stop. Exception: a repo the user opted in with `git
+config claude.trackClaudeFiles true` (human-set, never by Claude).
 Commit messages: project convention, else 50 words max (lib/commit-message.md).
 
 ## Security — non-negotiable defaults
@@ -275,6 +281,14 @@ days of work never pushed.
   it. Don't know → say so; no invention, no vague answer to save face.
 
 # Tooling & skills
+## Where the docs are
+Before answering on a ticket, a service or the network, check the sources:
+EasyRedmine (easyredmine.alphalink.tech: tickets, history), the Raie Manta
+wiki (raie-manta.pornic.alphalink.tech/wiki/, sources in the GitLab project
+`raie-manta/docs`) and GitLab
+(gitlab.alphalink.tech: code, MRs, wikis, READMEs). A page behind a login
+goes through Claude in Chrome. Say which source an answer comes from.
+
 ## Skill routing
 Skills route by name: match the request to the skill whose description
 fits. Below, only the non-obvious cases: gstack fallbacks, disambiguation,
