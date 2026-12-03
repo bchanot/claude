@@ -14,6 +14,7 @@ trap 'chmod 700 "$FIX/ix20b/.claude/memory" 2>/dev/null; rm -rf "$FIX"' EXIT
 cd "$FIX" || exit 1
 git init -q . && git config user.email t@t && git config user.name t
 export MEMORY_DATE=2026-10-27
+export MEMORY_WEEKLY_DIR="$FIX/weekly"
 mkdir -p .claude/memory
 reg() {  # <file> <type> <PREFIX> <title> → a v2 registry with no entry
   printf -- '---\nformat: 2\ntype: %s\nentry_prefix: %s\n---\n\n# %s\n' \
@@ -951,6 +952,53 @@ else
   check T20f-unsearchable-lax-rc "$?" 0
 fi
 chmod 700 ix20b/.claude/memory
+
+# T-weekly: every journal line also lands in the ISO week file (default dir
+# ~/.claude/weekly, MEMORY_WEEKLY_DIR overrides, empty disables)
+WK="$FIX/weekly"; REPO=${PWD##*/}
+MEMORY_DATE=2026-12-03 bash "$MEM" journal a
+W="$WK/2026-W49.md"
+check T-weekly-heading "$(head -n1 "$W")" '# 2026-W49'
+check T-weekly-line "$(grep -c -F -- "- 2026-12-03 [$REPO] a" "$W")" 1
+MEMORY_DATE=2026-12-03 bash "$MEM" journal b
+check T-weekly-two-entries "$(grep -c '^- ' "$W")" 2
+check T-weekly-one-heading "$(grep -c '^# ' "$W")" 1
+MEMORY_DATE=2026-12-31 bash "$MEM" journal x
+MEMORY_DATE=2027-01-01 bash "$MEM" journal y
+MEMORY_DATE=2027-01-04 bash "$MEM" journal z
+check T-weekly-w53 "$(grep -c '^- ' "$WK/2026-W53.md")" 2
+check T-weekly-w01 "$(grep -c '^- ' "$WK/2027-W01.md")" 1
+MEMORY_DATE=2026-12-04 bash "$MEM" journal 'p %s 100% a\b'
+check T-weekly-verbatim "$(grep -c -F -- "- 2026-12-04 [$REPO] p %s 100% a\\b" "$W")" 1
+# empty MEMORY_WEEKLY_DIR: silent, nothing written anywhere
+sum_before=$(find "$WK" -type f | sort | xargs cat | cksum)
+err=$(MEMORY_WEEKLY_DIR= HOME="$FIX/home-empty" bash "$MEM" journal e 2>&1 >/dev/null)
+check T-weekly-empty-rc "$?" 0
+check T-weekly-empty-stderr "$(printf '%s' "$err" | grep -c weekly)" 0
+check T-weekly-empty-no-home "$([ -e "$FIX/home-empty/.claude/weekly" ] && echo yes || echo no)" no
+check T-weekly-empty-unchanged "$(find "$WK" -type f | sort | xargs cat | cksum)" "$sum_before"
+# unwritable dir (parent is a regular file): one stderr line, journal intact
+: > "$FIX/afile"
+err=$(MEMORY_WEEKLY_DIR="$FIX/afile/sub" bash "$MEM" journal uw 2>&1 >/dev/null)
+check T-weekly-unwritable-rc "$?" 0
+check T-weekly-unwritable-stderr "$(printf '%s\n' "$err" | grep -c 'weekly line not written')" 1
+check T-weekly-unwritable-lines "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" 1
+check T-weekly-unwritable-journal "$(grep -c -x -- '- uw' .claude/memory/journal.md)" 1
+# bad date: the journal takes any MEMORY_DATE; the weekly line complains once
+err=$(MEMORY_DATE=garbage bash "$MEM" journal bd 2>&1 >/dev/null)
+check T-weekly-baddate-rc "$?" 0
+check T-weekly-baddate-stderr "$(printf '%s\n' "$err" | grep -c 'weekly line not written')" 1
+# forged date (newline + junk): refused, one stderr line, nothing forged
+err=$(MEMORY_DATE=$'2026-12-03\n- forged' bash "$MEM" journal fg 2>&1 >/dev/null)
+check T-weekly-forged-rc "$?" 0
+check T-weekly-forged-stderr "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" 1
+check T-weekly-forged-none "$(grep -r -c forged "$WK" | grep -vc ':0$')" 0
+# default path: MEMORY_WEEKLY_DIR unset → $HOME/.claude/weekly
+mkdir -p "$FIX/home"
+(unset MEMORY_WEEKLY_DIR; HOME="$FIX/home" MEMORY_DATE=2026-12-03 \
+  bash "$MEM" journal d)
+check T-weekly-default-path "$(grep -c -F -- "[$REPO] d" \
+  "$FIX/home/.claude/weekly/2026-W49.md")" 1
 
 check no-claude-calls "$(claude_stub_calls)" 0
 echo "PASS=$pass FAIL=$fail"

@@ -126,6 +126,7 @@
     "release-candidate": "apply",
     "doc": "apply",
     "capitalize": "apply",
+    "week-speech": "apply",
     "close": "apply",
     "reconcile": "apply",
     "deepseek-delegate": "orchestrate",

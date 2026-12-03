@@ -9,6 +9,7 @@
 #   status <ID> <text>   append `- **Status (<date>)**: <text>` to the entry;
 #                 <text> starts with a status word ("open, reopened by …")
 #   journal <line>       append `- <line>` under today's `## YYYY-MM-DD`
+#                 (+ weekly line, MEMORY_WEEKLY_DIR)
 #   index [<kind>]       ID | Date | Title | Status, from headings and bodies;
 #                 with a kind, an unreadable registry is rc 2; without, a
 #                 bad registry is skipped with a stderr line, rc 0
@@ -374,6 +375,33 @@ memory_journal() {  # <line> → `- <line>` under today's heading
   case "$line" in '- '*) ;; *) line="- $line" ;; esac
   _mem_locked _mem_journal_locked "$file" "$(_mem_date)" "$line" \
     || { echo "memory: journal line not written" >&2; return 2; }
+  _mem_weekly "$(_mem_date)" "${line#- }"
+}
+
+# weekly registry (alphalink): every journal line also lands in the week's
+# file outside any repo, ~/.claude/weekly/<G>-W<VV>.md (/week-speech archives
+# it). MEMORY_WEEKLY_DIR overrides; set but empty disables. Best effort: a
+# failure prints one stderr line and never fails the journal.
+_mem_iso_week() {  # YYYY-MM-DD → G-WVV (BSD date, else GNU)
+  date -j -f %Y-%m-%d "$1" +%G-W%V 2>/dev/null || date -d "$1" +%G-W%V 2>/dev/null
+}
+_mem_weekly() {  # <date> <text>
+  local dir=${MEMORY_WEEKLY_DIR-$HOME/.claude/weekly} week f tag
+  [ -n "$dir" ] || return 0
+  case "$1" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *)
+    echo "memory: weekly line not written (bad date ${1//$'\n'/ })" >&2
+    return 0 ;;
+  esac
+  tag=${PWD##*/}; tag=${tag//[$'\n]']/_}
+  week=$(_mem_iso_week "$1") && [ -n "$week" ] \
+    || { echo "memory: weekly line not written (bad date $1)" >&2; return 0; }
+  f=$dir/$week.md
+  { mkdir -p "$dir" \
+    && { [ -e "$f" ] \
+      || (set -C; printf '# %s\n\n' "$week" > "$f") 2>/dev/null; true; } \
+    && printf -- '- %s [%s] %s\n' "$1" "$tag" "$2" >> "$f"; } 2>/dev/null \
+    || echo "memory: weekly line not written ($f)" >&2
+  return 0
 }
 
 _mem_body_heading() {  # <body-file> → rc 2 on an unfenced `## ` line: it

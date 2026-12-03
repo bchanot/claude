@@ -300,6 +300,7 @@ cryptic names.
   verifier and security gates, registries). Ship / PR → ship-feature;
   deploy → deploy (runbook, the user runs it)
 - Docs post-ship → document-release (doc if gstack off); stale-doc audit → doc
+- Weekly accomplishments speech (Thursday/Friday point) → week-speech; gstack retro = per-repo metrics
 - Design / UI (build, system, audit, polish) → Read
   `~/.claude/rules/web-building.md` § "Design work" first
 - Architecture review → plan-eng-review
