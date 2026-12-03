@@ -11,6 +11,7 @@ check() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1));
 
 R="$WORK/repo"; git init -q "$R" && cd "$R" || exit 1
 git config user.email t@t; git config user.name t
+git config claude.trackClaudeFiles true   # tracks Claude's files on purpose: PC1-PC4 test the branch rules
 git checkout -q -b develop 2>/dev/null
 git commit -q --allow-empty -m init   # a root commit is always allowed
 mkdir -p .claude/memory && echo a > .claude/memory/x.md && git add .
@@ -45,6 +46,13 @@ chmod +x "$WORK/shim2/grep"
 out=$(PATH="$WORK/shim2:$PATH" bash "$HOOK" 2>&1); rc=$?
 check PC4-grep-error-blocks "$rc/$(printf '%s' "$out" \
   | grep -c 'cannot filter staged paths')" 1/1
+
+# PC5: the Claude-files scan fails closed too (opt-in off, feature branch)
+git config --unset claude.trackClaudeFiles
+git checkout -q -b feature/pc5
+out=$(PATH="$WORK/shim2:$PATH" bash "$HOOK" 2>&1); rc=$?
+check PC5-claude-scan-grep-error-blocks "$rc/$(printf '%s' "$out" \
+  | grep -c "cannot check Claude's files: BLOCKED")" 1/1
 
 printf 'precommit-failclosed: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -175,6 +175,8 @@ repointer la branche par défaut du remote vers `main` + la protection de branch
 sur `main`/`develop` reste à faire par l'utilisateur, hors de ce skill.
 Pré-condition : working tree raisonnablement propre (le commit
 d'adoption ne stage que `.gitignore` + `.githooks`).
+Si `bash "$HOME/.claude/lib/gitflow.sh" claude-files` imprime `local`, les
+fichiers de Claude que ce skill crée (CLAUDE.md, `.claude/`) restent non suivis.
 
 ---
 
@@ -1115,7 +1117,8 @@ the onboarder, `lib/project-rules.sh` as the only glob oracle. The MODEL
 GATE above has run. `mcp__model-router__route(phase="plan")` first.
 `<ROOT>` below is the project root as a literal absolute path.
 
-S1 — PRECONDITIONS. `CLAUDE.md` at `<ROOT>`, else print `nothing to split —
+S1 — PRECONDITIONS. `bash ~/.claude/lib/gitflow.sh claude-files` (run in `<ROOT>`)
+printing `local` → stop with "split refused: Claude's files stay local in this repo, the extracted rules would never reach the team". `CLAUDE.md` at `<ROOT>`, else print `nothing to split —
 run /onboard` and stop. `git -C <ROOT> status --porcelain` empty (whole
 tree) and the current branch is `develop` (or `main` when no `develop`
 exists), else stop and say why: the split branches off develop, and an

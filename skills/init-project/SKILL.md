@@ -73,6 +73,7 @@ Load `$HOME/.claude/agents/analyzer.md`. Analyze BRIEF: existing code, stack con
 
 ## STEP 3 — DESIGN
 Invoke `brainstorming` (vendored superpowers skill) with BRIEF + ANALYSIS REPORT.
+Where Claude's files stay local (`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints `local`): tell it the spec is written but NOT committed (skip its commit step).
 Read `~/.claude/lib/architecture-defaults.md` first and pass it as binding
 context: its defaults (Rust, never a SPA for a public site, `/api/v1/`) hold
 unless the BRIEF names otherwise.
@@ -180,7 +181,9 @@ layout and the deterministic root commit:
 bash "$HOME/.claude/lib/gitflow.sh" init "chore: scaffold <project-name>"
 ```
 Creates `main`+`develop`, root-commits the FULL scaffold (CLAUDE.md, README,
-config, `.gitignore`, `.claude/memory/` + `.claude/tasks/TODO.md`, deps), reconciles the `.gitignore` socle, and installs the
+config, `.gitignore`, `.claude/memory/` + `.claude/tasks/TODO.md`, deps; when
+`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints `local`, WITHOUT
+Claude's files: they stay on disk, untracked/ignored), reconciles the `.gitignore` socle, and installs the
 versioned pre-commit hook — all embedded in the root commit, working tree clean.
 This is the deterministic scaffold commit owner (closes BLK-010). The MVP is
 implemented on a `feature/*` branch off `develop` (STEP 8).
@@ -188,6 +191,7 @@ implemented on a `feature/*` branch off `develop` (STEP 8).
 ## STEP 6 — PLAN
 `mcp__model-router__route(phase="plan")` first (route: resumed turn; gate #1 ended the turn).
 Invoke `writing-plans` (vendored superpowers skill) with BRIEF + skeleton.
+Where Claude's files stay local (`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints `local`): tell it the plan is written but NOT committed (skip its commit step).
 Granular tasks (2-5 min each), exact file paths, TDD: tests before code.
 
 ## STEP 6b — CHALLENGE THE PLAN (before the gate)
@@ -227,7 +231,10 @@ Then, before the first dispatch, the contract dry run on this branch
 (`lib/contract-interview.md` STEP 4;
 `lib/verify-secure-loop.md` § BEFORE THE FIRST DISPATCH).
 Invoke `subagent-driven-development` (vendored superpowers skill) for the per-task implement loop
-**and** the final whole-branch review **only**. Do NOT run its terminal
+**and** the final whole-branch review **only**. Where Claude's files stay local
+(`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints `local`) it works IN
+PLACE (no worktree; tell it so), the plan and spec passed as absolute paths of
+this checkout. Do NOT run its terminal
 `finishing-a-development-branch` step — this orchestrator owns integration via
 `gitflow finish` (STEP 11). When SDD's flow reaches "Use
 finishing-a-development-branch", stop and return.

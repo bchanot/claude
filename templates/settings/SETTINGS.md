@@ -171,7 +171,9 @@ unreachable origin or an unmerged remote tip keeps it, loudly). A
 fourth hook, `reference-transaction`, vetoes any deletion or rename of
 `main`/`develop` at the ref layer (in a vendor fork `alphalink/latest` and
 `upstream/latest`, lib/gitflow-vendor.md); a fifth, `commit-msg`, writes the
-vendor trailers.
+vendor trailers; a sixth, `pre-push`, refuses a push that adds Claude's files
+(same scan as pre-commit, opt-in `git config claude.trackClaudeFiles true` set
+by the user, ignored in a vendor fork).
 The hooks
 reach every repo two ways: `make link` generates `githooks/` from the lib
 and sets git's global `core.hooksPath` to `~/.claude/githooks` (a repo's own

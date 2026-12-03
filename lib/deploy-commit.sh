@@ -3,17 +3,21 @@
 # Allowlist scope = .claude/deploy/ ONLY (inverse of doc-commit's .claude exclusion).
 #
 # Exit code taxonomy:
-#   0  committed (short-hash on stdout), or `pending`: something changed
+#   0  committed (short-hash on stdout), or `pending`: something changed;
+#      also 0 with empty stdout: Claude's files stay local in this repo
 #   1  no-op — nothing staged/changed (`pending`: clean) — NOT a failure
 #   2  usage error, or not a git repo
 #   3  unsafe git state (detached HEAD / merge / rebase in progress)
 #   4  a passed path is outside the .claude/deploy/ allowlist
 #   5  a passed path is git-ignored and would not persist
 #   6  `git commit` itself was REJECTED (pre-commit hook, protected branch,
-#      signing failure, …) — distinct from rc 1 (no-op): here something WAS
-#      staged and git refused it. Client repos may parse this by exit code,
+#      signing failure, …), or `gitflow.sh claude-files` failed — nothing
+#      committed. Distinct from rc 1 (no-op): here something WAS staged and
+#      git refused it. Client repos may parse this by exit code,
 #      not just stderr, so it can't share rc 1's "nothing to do" (J4-22).
 set -uo pipefail
+
+DC_GITFLOW_SH="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)/gitflow.sh"
 
 _in_git_repo() { git rev-parse --git-dir >/dev/null 2>&1; }
 
@@ -67,6 +71,12 @@ case "$cmd" in
     msg="${1:-}"; shift || true
     [ -n "$msg" ] && [ "$#" -gt 0 ] || { echo "deploy-commit: commit needs <msg> <file>..." >&2; exit 2; }
     _refuse_outside_allowlist "$@"
+    mode=$(bash "$DC_GITFLOW_SH" claude-files 2>/dev/null)
+    case "$mode" in
+      tracked) ;;
+      local) echo "deploy-commit: Claude's files stay local in this repo — nothing committed" >&2; exit 0 ;;
+      *) echo "deploy-commit: cannot tell whether Claude's files are tracked here (gitflow.sh claude-files failed) — nothing committed" >&2; exit 6 ;;
+    esac
     mapfile -t ignored_paths < <(for p in "$@"; do _ignored "$p" && printf '%s\n' "$p"; done)
     if [ "${#ignored_paths[@]}" -gt 0 ]; then
       { echo "deploy-commit: REFUSED — path(s) are git-ignored and will NOT persist; \`.claude/deploy/\` must be committable in this project:";

@@ -71,6 +71,11 @@ jq dependency.
 | `STATE.json` | yes | deploy oracle — the SHA deployed up to here |
 | `PENDING.json` | **no (gitignored)** | in-flight bridge; written at hand-back, deleted on success |
 
+Local mode (`bash ~/.claude/lib/gitflow.sh claude-files` prints `local`:
+always in a vendor fork): the four files stay on disk, untracked, nothing here
+is committed, and `runbook_rev` = `git hash-object .claude/deploy/PROCEDURE.md`
+(the content hash) wherever it is read or written. Tracked mode is unchanged.
+
 The instantiated checklist is **NOT a file**: it is displayed in the
 conversation (run BY HAND, step by step, never executed by Claude) and
 regenerated on demand from `PENDING.json` + the live runbook. Throwaway by
@@ -87,14 +92,14 @@ design — once deployed, it has no value.
 // PENDING.json — the cold-resume bridge; gitignored; deleted on success
 { "base_sha": "<deployed STATE sha>", "target_sha": "<HEAD at instantiation>",
   "delta": ["<path>", ...], "step_reached": "awaiting-user", "started_at": "<ISO-8601>",
-  "runbook_rev": "<PROCEDURE.md commit sha>" }
+  "runbook_rev": "<PROCEDURE.md commit sha | local: git hash-object>" }
 ```
 
 `step_reached` = where the next checklist must start: `"awaiting-user"` = run
 from the top. A numeric `X` is used **transiently within a learn** to regenerate
 from step X; **persisted on disk it is always `"awaiting-user"`** — STEP 4
 resets to `awaiting-user` at re-hand-back.
-`runbook_rev` = the commit sha of `PROCEDURE.md` at instantiation; on resume, a
+`runbook_rev` = the commit sha of `PROCEDURE.md` at instantiation (local mode: `git hash-object` of it); on resume, a
 mismatch versus the live runbook means the runbook changed mid-flight — flag it
 and regenerate the checklist against the LIVE runbook.
 
@@ -146,7 +151,8 @@ Read `.claude/deploy/PENDING.json` **first** (it is the only memory between runs
     live runbook (STEP 2's expansion, from `step_reached`; the tests from the
     bridge's `base_sha`/`target_sha`/`delta`) and RE-DISPLAY both — neither is
     a file, the conversation that held them is gone. If `runbook_rev` ≠ the live
-    runbook commit (`git log -1 --format=%H -- .claude/deploy/PROCEDURE.md`),
+    runbook commit (`git log -1 --format=%H -- .claude/deploy/PROCEDURE.md`;
+    local mode: `git hash-object .claude/deploy/PROCEDURE.md`),
     say so: the runbook changed mid-flight and the regenerated checklist
     follows the LIVE version.
 - **`PENDING.json` absent + `PROCEDURE.md` absent → BOOTSTRAP.** No runbook yet:
@@ -240,6 +246,9 @@ Present the full draft `PROCEDURE.md`.
 
 1. Write `.claude/deploy/PROCEDURE.md` (Write tool — the approved draft).
 2. Seed `.claude/deploy/INCIDENTS.md` from `~/.claude/templates/deploy/INCIDENTS.md` (Write tool).
+Local mode: skip steps 3-5 (no `.gitignore` edit, no check-ignore abort, no
+commit); the runbook stays local, continue to STEP 1.
+
 3. Ensure the target project's `.gitignore` contains
    `.claude/deploy/PENDING.json` (append if missing — the transient bridge must
    not be committed).
@@ -254,7 +263,7 @@ Present the full draft `PROCEDURE.md`.
      "feat(deploy): bootstrap runbook" \
      .claude/deploy/PROCEDURE.md .claude/deploy/INCIDENTS.md
    ```
-   Return codes: **0** committed · **1** no-op (investigate — both files should be new) ·
+   Return codes: **0** committed (**0** + empty stdout = kept local) · **1** no-op (investigate — both files should be new) ·
    **3** unsafe git state (STOP, tell user) · **4** out-of-scope path ·
    **5** a passed path is git-ignored (won't persist) — STOP, fix the target's `.gitignore` ·
    **6** commit rejected — pre-commit hook/protected branch/signing (STOP, investigate) ·
@@ -319,7 +328,7 @@ Set the base, compute the changed-file list, capture the target.
 { "base_sha": "<STEP 1 base>", "target_sha": "<STEP 1 target>",
   "delta": [<STEP 1 file list>], "step_reached": "awaiting-user",
   "started_at": "<now, ISO-8601>",
-  "runbook_rev": "<git log -1 --format=%H -- .claude/deploy/PROCEDURE.md>" }
+  "runbook_rev": "<git log -1 --format=%H -- .claude/deploy/PROCEDURE.md | local: git hash-object .claude/deploy/PROCEDURE.md>" }
 ```
 **Then HAND BACK — the hand-back IS the last text of the turn.** End the turn
 with, in this order: (1) the FULL final checklist in a fenced code block,
@@ -395,7 +404,8 @@ bash ~/.claude/lib/deploy-commit.sh commit \
   "docs(deploy): patch <step> — recovered from <err>" \
   .claude/deploy/PROCEDURE.md .claude/deploy/INCIDENTS.md
 ```
-Return codes: **0** committed (short-hash on stdout) · **1** nothing staged — you
+Return codes: **0** committed (short-hash on stdout; **0** + empty stdout =
+kept local) · **1** nothing staged — you
 wrote neither file · **3** unsafe git state (detached/merge/rebase — STOP, tell
 the user) · **4** out-of-scope path (you passed a non-`.claude/deploy/` path — fix
 the call) · **5** a passed path is git-ignored (won't persist) — STOP, fix the
@@ -409,7 +419,7 @@ fix (patch + incident committed atomically). Recover later via
 `git log -S '<DEP-NNN>' -- .claude/deploy/INCIDENTS.md`. No backfill needed.
 
 Then:
-1. Bump `PENDING.json.runbook_rev` to `git rev-parse HEAD` (full sha — not the helper's short-hash stdout); keep `step_reached` = `X`.
+1. Bump `PENDING.json.runbook_rev` to `git rev-parse HEAD` (full sha — not the helper's short-hash stdout; local mode: `git hash-object .claude/deploy/PROCEDURE.md`); keep `step_reached` = `X`.
 2. **Regenerate the checklist from `step_reached` against the PATCHED runbook**
    (steps X…end — X+1…end never ran). This is NOT replaying one step: the
    runbook changed ⇒ the prior checklist is stale ⇒ regenerate.
@@ -434,8 +444,11 @@ The deploy succeeded. Lay the oracle and close out.
 4. No separate tag push: the oracle commit (step 5) fires the gitflow
    post-commit hook, which pushes with `--follow-tags`, so `deploy/<date>`
    rides along (BDR-095). A hook `push FAILED` warning never blocks the mark
-   (the tag is a bookmark; `STATE.json` is the oracle).
-5. Commit the oracle:
+   (the tag is a bookmark; `STATE.json` is the oracle). Local mode: nothing
+   is committed, so the tag stays local: report it with the push command for
+   the user (`! git push origin deploy/<date>`), never pushed by Claude.
+5. Commit the oracle (local mode: the helper commits nothing, exit 0, empty
+   stdout = kept local):
    ```bash
    bash ~/.claude/lib/deploy-commit.sh commit "chore(deploy): mark <date> @ <short>" \
      .claude/deploy/STATE.json
@@ -443,7 +456,7 @@ The deploy succeeded. Lay the oracle and close out.
 6. **Delete `.claude/deploy/PENDING.json`** — the deploy is no longer in
    flight; the bridge is consumed. (Also remove any legacy `NEXT.sh` left by
    an older skill version.)
-7. Report: deployed SHA, tag (+ push result), state committed, any `DEP-NNN`
+7. Report: deployed SHA, tag (+ push result), state committed (or kept local), any `DEP-NNN`
    learned this deploy. Then offer to capitalize per CLAUDE.md (recurring failure
    pattern → `learnings.md`; deploy verdict → `evals.md`), gated, never silent.
    Approved entries per `lib/capitalize-commit.md` § WRITE.

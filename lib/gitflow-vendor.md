@@ -76,7 +76,10 @@ the series.
 ## Hooks
 
 - pre-commit: no direct commit on `alphalink/latest` or `upstream/latest`, no
-  allowlist. On every branch, `.claude/` and `docs/superpowers/` are refused.
+  allowlist. On every branch, Claude's files (`.claude/`, `docs/superpowers/`,
+  ...) are refused, deletions included, by the scan pre-commit shares with
+  pre-push; the `claude.trackClaudeFiles` opt-in is ignored in a vendor fork.
+- pre-push: same Claude-file scan on the pushed range.
 - reference-transaction: the two bases are never deleted or renamed. Legacy
   `develop` and `main` may go once the marker is local (by hand, not through
   `gitflow.sh delete`). `pack-refs` and `gc` pass.

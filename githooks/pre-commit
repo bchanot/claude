@@ -4,8 +4,43 @@
 gd=$(git rev-parse --git-dir)
 br=$(git symbolic-ref --short -q HEAD 2>/dev/null)
 
-git rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0   # root commit — allow
 [ -f "$gd/MERGE_HEAD" ] && exit 0                          # merge in progress — allow
+
+# Claude's files (.claude/, docs/superpowers/, ...) stay local: refused on every
+# branch, even with gitflow.protect false and on a root commit, unless the repo
+# tracks them on purpose (local claude.trackClaudeFiles=true; never in a vendor
+# fork, lib/gitflow-vendor.md: they would be exported as patches). Matched on
+# path names, no pathspec magic (LRN-318). Also sets $ml/$mr (vendor marker).
+if ml=$(git for-each-ref --format='%(refname)' "refs/heads/alphalink/latest" 2>/dev/null); then
+  if printf '%s\n' "$ml" | grep -qx "refs/heads/alphalink/latest"; then ml=x; else ml=; fi
+else ml=error; fi
+if mr=$(git for-each-ref --format='%(refname)' "refs/remotes/*/alphalink/latest" 2>/dev/null); then
+  if printf '%s\n' "$mr" | LC_ALL=C grep -qE "^refs/remotes/.+/alphalink/latest$"; then mr=x; else mr=; fi
+else mr=error; fi
+vend=; case "$ml$mr" in *x*|*error*) vend=1 ;; esac
+if [ -n "$vend" ] || [ "$(git config --local --bool claude.trackClaudeFiles 2>/dev/null)" != true ]; then
+  hit=
+  df=d; [ -n "$vend" ] && df=
+  for f in "$df" A; do
+    re='(^"?|/)(\.claude|\.gstack|graphify-out|\.ctx7-cache|\.superpowers|\.onboard-audit)/|(^"?|/)docs/superpowers/|(^"?|/)(claude\.local\.md|\.claudeignore|\.graphifyignore)"?$'; [ "$f" = A ] && re='(^"?|/)claude\.md"?$'
+    l=$(git -c core.quotepath=off diff --cached --name-only --no-renames --diff-filter="$f" --) || { echo "gitflow pre-commit: cannot check Claude's files: BLOCKED" >&2; exit 1; }
+    m=$(printf '%s\n' "$l" | LC_ALL=C grep -iE "$re")
+    case $? in
+      0) hit="$hit$m
+" ;;
+      1) ;;
+      *) echo "gitflow pre-commit: cannot check Claude's files: BLOCKED" >&2; exit 1 ;;
+    esac
+  done
+  if [ -n "$hit" ]; then
+    echo "gitflow pre-commit: BLOCKED — Claude's files stay local in this repo, never committed:" >&2
+    printf '%s\n' "$hit" | sed '/^$/d' | LC_ALL=C sort -u | sed 's/^/  /' >&2
+    echo "  Unstage: git rm --cached <path>. A repo that tracks them on purpose: git config claude.trackClaudeFiles true (set by you, never by Claude; ignored in a vendor fork)." >&2
+    exit 1
+  fi
+fi
+
+git rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0   # root commit — allow
 
 # Secret backstop (job7) — any branch, not just protected ones. Non-blocking
 # if gitleaks isn't installed; auto-discovers ./.gitleaks.toml (repo root).
@@ -29,30 +64,10 @@ fi
 #   git config gitflow.protect false
 [ "$(git config --bool --default true gitflow.protect)" = false ] && exit 0
 
-# Vendor fork (lib/gitflow-vendor.md): the ref alphalink/latest exists. In any vendor
-# fork Claude's files (.claude/, docs/superpowers/) are refused on every branch:
-# they would be exported as patches. The vendor bases take NO allowlist. Only a
-# LOCAL marker releases upstream's main/develop; a remote-only marker or a
-# detection failure keeps both base sets protected.
-# The marker is the EXACT ref: for-each-ref also lists refs below the name
-# (alphalink/latest/x), so the output is filtered whole-line.
-if ml=$(git for-each-ref --format='%(refname)' "refs/heads/alphalink/latest" 2>/dev/null); then
-  if printf '%s\n' "$ml" | grep -qx "refs/heads/alphalink/latest"; then ml=x; else ml=; fi
-else ml=error; fi
-if mr=$(git for-each-ref --format='%(refname)' "refs/remotes/*/alphalink/latest" 2>/dev/null); then
-  if printf '%s\n' "$mr" | LC_ALL=C grep -qE "^refs/remotes/.+/alphalink/latest$"; then mr=x; else mr=; fi
-else mr=error; fi
-case "$ml$mr" in
-  *x*|*error*)
-    # pathspec test: no path quoting, case-insensitive (.Claude on a case-folding checkout)
-    git diff --cached --quiet --no-renames -- ':(icase).claude' ':(icase)docs/superpowers'
-    case $? in
-      0) ;;
-      1) echo "gitflow pre-commit: BLOCKED — .claude/ or docs/superpowers/ staged in a vendor fork (Claude's files stay local here)." >&2
-         exit 1 ;;
-      *) echo "gitflow pre-commit: cannot list staged paths: BLOCKED" >&2; exit 1 ;;
-    esac ;;
-esac
+# Vendor fork (lib/gitflow-vendor.md): the ref alphalink/latest exists ($ml/$mr, set
+# above). The vendor bases take NO allowlist. Only a LOCAL marker releases
+# upstream's main/develop; a remote-only marker or a detection failure keeps
+# both base sets protected.
 case "$br" in
   alphalink/latest|upstream/latest)
     case "$ml$mr" in

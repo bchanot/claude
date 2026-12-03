@@ -29,7 +29,9 @@ Operates on `.claude/memory/` in the current project (CWD). Curates the
 ## Core principles
 
 - **Git is the backup.** Skill writes in-place. PRECHECK refuses to run
-  if working tree dirty on registry files.
+  if working tree dirty on registry files. Where Claude's files stay local
+  (`gitflow.sh claude-files` prints `local`) git holds no copy: PRECHECK
+  takes a snapshot instead.
 - **Append-only friendly.** Marks entries with a `superseded by <ID>` or
   `deprecated` status written by `memory.sh status` instead of deleting.
   Body of old entry stays for history.
@@ -63,9 +65,17 @@ If working tree is dirty on any registry file → STOP with: "Commit or
 stash pending changes in `.claude/memory/` first. Skill writes in-place.
 Git is the only backup."
 
+Local mode (`bash "$HOME/.claude/lib/gitflow.sh" claude-files` prints
+`local`; the registries are untracked): skip the DIRTY stop above. Before
+STEP 1, copy `.claude/memory/` to `.claude/memory.bak-<YYYYMMDD-HHMM>/` and
+print the literal path (`$SNAP` below; kept for STEP 4 and the final
+review, never deleted by this skill).
+
 ## STEP 0b — Gitflow aiguillage (after PRECHECK, before any write)
 
-PRECHECK first (clean tree = the backup). Then follow
+PRECHECK first (clean tree or snapshot = the backup). Local mode
+(`claude-files` prints `local`): skip the aiguillage, nothing is committed.
+Otherwise follow
 `$HOME/.claude/lib/gitflow-aiguillage.md` — this skill's TYPE = `chore`. On
 `main`/`develop` it branches to `chore/<name>` off develop so the curation lands
 on a branch; on a working branch it proceeds in place. Never `gitflow finish`.
@@ -332,7 +342,8 @@ bash "$HOME/.claude/lib/memory.sh" check .claude/memory \
   || echo "CHECK FAILED: fix the lines above before certifying"
 
 # RED-5 fidelity guard (count-based, per-entry x per-category). STEP 0 ensured
-# a clean tree, so git HEAD is the pre-prune backup. Fails the run if any
+# a clean tree, so git HEAD is the pre-prune backup (local mode: the STEP 0
+# snapshot replaces HEAD and `git diff`, see `fidelity_check`). Fails the run if any
 # negation/permanent token COUNT drops within an entry vs HEAD -- immune to the
 # line-sharing false positives a removed-line grep produces. The STEP 3.3
 # NEGATION GUARD keeps negation sentences verbatim; this proves none slipped.
@@ -353,17 +364,38 @@ census() {  # reads a registry file on stdin -> "KEY:CAT<TAB>COUNT" per entry
         else if(c=="no")        a[id":no"]++ } }
     END{ for(k in a) if(a[k]>0) print k"\t"a[k] }'
 }
+# Local mode: the baseline is the STEP 0 snapshot, not HEAD. A shell does not
+# survive between Bash calls: set SNAP to the literal path THIS run's STEP 0
+# printed (a stale snapshot of an earlier run must never be the baseline); the
+# newest `.claude/memory.bak-*` is a fallback, named on stderr.
+mode=$(bash "${CLAUDE_LIB:-$HOME/.claude/lib}/gitflow.sh" claude-files) || mode=
+case "$mode" in local|tracked) ;;
+  *) echo "fidelity: cannot read claude-files mode" >&2; exit 1 ;; esac
+SNAP=".claude/memory.bak-<YYYYMMDD-HHMM from STEP 0>"
+if [ "$mode" = local ] && [ ! -d "$SNAP" ]; then
+  SNAP=$(ls -d .claude/memory.bak-* 2>/dev/null | tail -1)
+  [ -n "$SNAP" ] || { echo "NO SNAPSHOT: STEP 0 not run" >&2; exit 1; }
+  echo "fidelity: using newest snapshot $SNAP" >&2
+fi
 fidelity_check() {  # $1 = registry basename; returns 1 (and prints) on a drop
-  local fname="$1" f=".claude/memory/$1.md" cats drop
+  local fname="$1" f=".claude/memory/$1.md" cats drop base
   [ -f "$f" ] || return 0
-  git diff --quiet -- "$f" 2>/dev/null && return 0
+  if [ "$mode" = local ]; then
+    [ -f "$SNAP/$1.md" ] || {
+      echo "fidelity: $1 absent from snapshot $SNAP" >&2; return 1; }
+    diff -q "$SNAP/$1.md" "$f" >/dev/null 2>&1 && return 0
+    base=$(cat "$SNAP/$1.md")
+  else
+    git diff --quiet -- "$f" 2>/dev/null && return 0
+    base=$(git show HEAD:"$f")
+  fi
   if [ "$fname" = journal ]; then cats='never|always|perm'
   else cats='never|always|perm|cannot|not|no'; fi
   # Tag working "W" / HEAD "H" explicitly -- NOT NR==FNR, which misclassifies
   # when the working census is empty (a fully-deleted safety entry = the case
   # we most need to catch).
   drop=$( { census < "$f"             | awk '{print "W\t"$0}'
-            git show HEAD:"$f" | census | awk '{print "H\t"$0}'
+            printf '%s\n' "$base" | census | awk '{print "H\t"$0}'
           } | awk -F'\t' -v cats="^($cats)\$" '
         $1=="W" { w[$2]=$3; next }
         { n=split($2,p,":"); if (p[n] !~ cats) next
@@ -378,7 +410,7 @@ FIDFAIL=0
 for fname in decisions learnings blockers journal evals; do
   fidelity_check "$fname" || FIDFAIL=1
 done
-[ "$FIDFAIL" = 1 ] && echo "Do NOT certify this run. Revert with: git checkout .claude/memory/"
+[ "$FIDFAIL" = 1 ] && echo "Do NOT certify this run. Revert with: git checkout .claude/memory/ (local mode: restore from the snapshot, cp -R back)"
 echo "(blank above = OK)"
 
 wc -l .claude/memory/*.md | grep -v "\.original\.md"
@@ -397,6 +429,9 @@ PRUNE COMPLETE
 CHECK: OK
 NEXT: review `git diff .claude/memory/`, then `/commit-change`
 ```
+
+Local mode: the review shows `diff -ru <snapshot> .claude/memory` and the
+`/commit-change` step is skipped (nothing is tracked).
 
 After a noisy rewrite (D), the report also prints the exact commit subject
 `chore(memory): noisy-rewrite <ID>[, <ID>…]` and says `/commit-change`
@@ -418,7 +453,7 @@ After a promotion it names the mechanism to build as a separate `/feat`.
 | Renumbering IDs after a merge | IDs are stable. Sources keep their ID + a `superseded by <ID>` status. New merged entry gets next-free ID. |
 | Hard-deleting "obsolete" entries | Forbidden by append-only rule. Use a `deprecated` status (`memory.sh status`). Body stays. |
 | Compressing code blocks / URLs / error messages | Caveman compression touches PROSE only. Code, URLs, IDs, error quotes stay verbatim. |
-| Running on a dirty working tree | PRECHECK blocks this. Commit first. |
+| Running on a dirty working tree | PRECHECK blocks this. Commit first. (Local mode: untracked registries are the normal state; the snapshot is the backup.) |
 | Compressing the current session's journal entry | Excluded by "What NOT to prune" — current session capitalization is still useful. |
 | Merging complementary entries that cover different angles | Merge only when same concept, same scope. Different angles = keep separate. |
 
@@ -427,7 +462,7 @@ After a promotion it names the mechanism to build as a separate `/feat`.
 | Situation | Behavior |
 |---|---|
 | `.claude/memory/` missing | STOP: `no .claude/memory/ in current directory; run from project root` |
-| Working tree dirty on registry files | STOP per PRECHECK; tell user to commit/stash first |
+| Working tree dirty on registry files | STOP per PRECHECK; tell user to commit/stash first (local mode: no stop, snapshot instead) |
 | User says `skip` at STEP 2 | Exit cleanly, no writes |
 | Merge produces an entry > 600 words | Re-split — merge was too greedy. Re-prompt user to keep separate. |
 | `memory.sh check` FAILED at STEP 4 | Print its culprit lines. Do NOT auto-fix — user re-runs or hand-edits. |
@@ -440,6 +475,7 @@ After a promotion it names the mechanism to build as a separate `/feat`.
 - No renumbering — IDs are stable across all operations.
 - No hard delete — only mark superseded or deprecated.
 - Working tree must be clean before any write — git is the only backup.
+  Local mode: the STEP 0 snapshot is the backup, no clean-tree requirement.
 - Caveman compression touches prose only; code/URLs/error quotes
   verbatim per CLAUDE.md memory format rule.
 

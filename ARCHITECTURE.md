@@ -13,6 +13,7 @@ claude-config/
 ├── version.txt            # Current release version
 ├── .env.example           # Placeholder template for ~/.claude/.env (secrets never committed)
 ├── settings.json          # Global permissions (deny / ask / allow) + autoMode classifier tiers
+├── gitignore.global       # Global git excludes for Claude's files (wired by the user via core.excludesFile)
 ├── install.sh             # Bootstrap: Claude Code CLI + auth + submodules + link + plugins
 ├── install-plugins.sh     # One-shot installer: prerequisites + all plugins
 ├── link.sh                # Symlinks this repo into ~/.claude/, sets git's global core.hooksPath
@@ -21,7 +22,7 @@ claude-config/
 ├── Makefile               # Unified entry point: make install / doctor / update / test (make help)
 ├── plugins.lock.json      # Version pinning for non-marketplace dependencies and vendored skills
 ├── hooks/                 # Claude Code hooks: session start, statusline, RTK rewrite, ctx7 reminder, attention notify, unpushed-work guard, manual-mode push guard, system-dir extraction guard, instruction-load log, memory digest and memory feedback reminder at session start, code-limits line-width signal, sub-agent advisor rule at spawn
-├── githooks/              # Generated git hooks (pre-commit, post-commit, post-merge, reference-transaction, commit-msg), git's global core.hooksPath
+├── githooks/              # Generated git hooks (pre-commit, post-commit, post-merge, reference-transaction, commit-msg, pre-push), git's global core.hooksPath
 ├── .githooks/             # This repo's own copy of the same hooks
 ├── .claude/rules/         # This repo's project path rules (paths: frontmatter), loaded on Read of a matching file
 ├── rules/                 # Rule files deployed to ~/.claude/rules (path-scoped or always-on)

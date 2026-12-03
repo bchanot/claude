@@ -35,7 +35,16 @@ GITFLOW_TRANSIENT_PATHS=("docs/superpowers/specs" "docs/superpowers/plans")
 # Hook set. Every writer, emitter, reconciler and drift check reads this list
 # (doctor.sh and the tests through `gitflow.sh hooks`), so a hook added here
 # reaches every repo with no second edit.
-GITFLOW_HOOKS=(pre-commit post-commit post-merge reference-transaction commit-msg)
+GITFLOW_HOOKS=(pre-commit post-commit post-merge reference-transaction commit-msg pre-push)
+
+# Claude's files never reach a remote (alphalink branch, user 2026-12-02): any
+# depth, case-insensitive (grep -i), matched on `--name-only` output with
+# core.quotepath=off, never pathspec magic (fails open under
+# GIT_LITERAL_PATHSPECS, LRN-318). `"?` absorbs the quote git still puts
+# around a name holding `"`, `\` or a control character. A CLAUDE.md is refused
+# only when ADDED. Interpolated inside single quotes into the emitted hooks.
+GITFLOW_CLAUDE_RE='(^"?|/)(\.claude|\.gstack|graphify-out|\.ctx7-cache|\.superpowers|\.onboard-audit)/|(^"?|/)docs/superpowers/|(^"?|/)(claude\.local\.md|\.claudeignore|\.graphifyignore)"?$'
+GITFLOW_CLAUDE_ADD_RE='(^"?|/)claude\.md"?$'
 
 # ── predicates / pure helpers ────────────────────────────────────────────────
 
@@ -52,6 +61,17 @@ gitflow_model() {
   else
     echo standard
   fi
+}
+
+# gitflow_claude_files_local → rc 0 when Claude's files must stay local in this
+# repo: a vendor fork (BDR-159, always, the opt-in is ignored there), or no
+# LOCAL claude.trackClaudeFiles=true (human-set; -c, global, system and include
+# files are not read). Single reader for memory-commit, deploy-commit and the
+# skills (`gitflow.sh claude-files`, prints local|tracked). Mirrors the gate the
+# emitted hooks inline (_gitflow_emit_claude_scan).
+gitflow_claude_files_local() {
+  [ "$(gitflow_model)" = vendor ] && return 0
+  [ "$(git config --local --bool claude.trackClaudeFiles 2>/dev/null)" != true ]
 }
 
 # _gitflow_vendor_local → rc 0 iff <vendor>/latest exists as a LOCAL branch.
@@ -199,7 +219,7 @@ _gitflow_push_branch() {
   if _gitflow_timeout git push -q -u --follow-tags origin "$br" >/dev/null 2>&1; then
     return 0
   fi
-  echo "gitflow: push of '$br' FAILED — it exists only on this disk. Push by hand: git push -u origin $br" >&2
+  echo "gitflow: push of '$br' FAILED (refused by the remote or by the pre-push hook: run git push to see why) — it exists only on this disk. Push by hand: git push -u origin $br" >&2
   return 0
 }
 
@@ -639,8 +659,21 @@ _gitflow_init_fresh() {            # unborn HEAD → deterministic root commit o
   local msg="${1:-chore: initial commit}"
   git symbolic-ref HEAD "refs/heads/$GITFLOW_MAIN"   # name the unborn branch 'main'
   git add -A
+  # Claude's files stay local (gitflow_claude_files_local): unstage them, they
+  # stay on disk. NUL-safe names, no -c quotepath needed; the RE's `"?` is moot
+  # without quoting. Literal pathspecs: a name is never a glob.
+  if gitflow_claude_files_local; then
+    local name; local -a hits=()
+    while IFS= read -r -d '' name; do
+      if printf '%s\n' "$name" | LC_ALL=C grep -qiE "$GITFLOW_CLAUDE_RE|$GITFLOW_CLAUDE_ADD_RE"; then hits+=("$name"); fi
+    done < <(git diff --cached --name-only --no-renames -z)
+    if [ "${#hits[@]}" -gt 0 ]; then
+      git --literal-pathspecs rm -q --cached -- "${hits[@]}" \
+        || { echo "gitflow_init: cannot unstage Claude's files from the root commit" >&2; return 1; }
+    fi
+  fi
   git commit -q -m "$msg" \
-    || { echo "gitflow_init: nothing staged for the root commit (scaffold first)" >&2; return 1; }
+    || { echo "gitflow_init: nothing staged for the root commit (scaffold first; Claude's files stay local, they are not committed)" >&2; return 1; }
   git branch "$GITFLOW_DEVELOP"
 }
 
@@ -741,12 +774,23 @@ gitflow_init() {
 
 # Additive reconcile: ensure every non-comment template line is present; append
 # only what's missing under a managed marker. NEVER rewrites project-own rules.
+# Where Claude's files stay local (gitflow_claude_files_local) the template's
+# Claude re-include block (from its `# ── Claude config` heading to the
+# `# ── end Claude re-includes ──` marker) is skipped: the machine-wide ignore
+# keeps them out and nothing must re-include them. The transient re-ignores
+# after the marker are always written.
 gitflow_reconcile_gitignore() {
-  local tmpl="$GITFLOW_GITIGNORE_TEMPLATE" gi=".gitignore" line
+  local tmpl="$GITFLOW_GITIGNORE_TEMPLATE" gi=".gitignore" line skip=0 local_files=0
   local -a missing=()
   [ -f "$tmpl" ] || { echo "gitflow: gitignore template missing: $tmpl" >&2; return 1; }
   [ -e "$gi" ] || : > "$gi"
+  gitflow_claude_files_local && local_files=1
   while IFS= read -r line; do
+    case "$line" in
+      "# ── Claude config"*) skip=$local_files; continue ;;
+      "# ── end Claude re-includes ──") skip=0; continue ;;
+    esac
+    [ "$skip" = 1 ] && continue
     case "$line" in ''|\#*) continue ;; esac
     grep -qxF -- "$line" "$gi" || missing+=("$line")
   done < "$tmpl"
@@ -759,9 +803,67 @@ gitflow_reconcile_gitignore() {
   echo "gitflow: appended ${#missing[@]} socle line(s) to $gi" >&2
 }
 
+# _gitflow_emit_vendor_marker → the POSIX-sh fragment that sets $ml/$mr (vendor
+# marker: local ref, remote-tracking ref, or `error`) and $vend. The marker is
+# the EXACT ref: for-each-ref also lists refs below the name, so its output is
+# filtered whole-line.
+_gitflow_emit_vendor_marker() {
+  cat <<MARK
+if ml=\$(git for-each-ref --format='%(refname)' "refs/heads/$GITFLOW_VENDOR_LATEST" 2>/dev/null); then
+  if printf '%s\\n' "\$ml" | grep -qx "refs/heads/$GITFLOW_VENDOR_LATEST"; then ml=x; else ml=; fi
+else ml=error; fi
+if mr=\$(git for-each-ref --format='%(refname)' "refs/remotes/*/$GITFLOW_VENDOR_LATEST" 2>/dev/null); then
+  if printf '%s\\n' "\$mr" | LC_ALL=C grep -qE "^refs/remotes/.+/$GITFLOW_VENDOR_LATEST\$"; then mr=x; else mr=; fi
+else mr=error; fi
+vend=; case "\$ml\$mr" in *x*|*error*) vend=1 ;; esac
+MARK
+}
+
+# _gitflow_emit_claude_scan <hook> <listing> <report> [marked] → the POSIX-sh
+# fragment both file-judging hooks (pre-commit, pre-push) share, so the opt-in
+# gate and the two-pass scan live once. It runs the vendor marker fragment
+# (unless [marked]: the caller emitted it already, pre-push needs $vend before
+# its ref loop), then, when Claude's files must stay local (vendor fork or
+# detection error, always; else no LOCAL claude.trackClaudeFiles=true, mirror
+# of gitflow_claude_files_local), lists changed paths with <listing> (a git
+# command) + `--diff-filter="$f" --` and matches them with the two REs
+# (GITFLOW_CLAUDE_RE on deletions-excluded paths, the ADD RE on added ones). A
+# vendor fork refuses deletions too (BDR-159): its first pass has no filter.
+# <report> runs with $hit set when something matched. A listing or grep
+# failure blocks (fail closed).
+_gitflow_emit_claude_scan() {
+  local hook="$1" listing="$2" report="$3" marked="${4:-}"
+  [ -n "$marked" ] || _gitflow_emit_vendor_marker
+  cat <<SCAN
+if [ -n "\$vend" ] || [ "\$(git config --local --bool claude.trackClaudeFiles 2>/dev/null)" != true ]; then
+  hit=
+  df=d; [ -n "\$vend" ] && df=
+  for f in "\$df" A; do
+    re='$GITFLOW_CLAUDE_RE'; [ "\$f" = A ] && re='$GITFLOW_CLAUDE_ADD_RE'
+    l=\$($listing --diff-filter="\$f" --) || { echo "gitflow $hook: cannot check Claude's files: BLOCKED" >&2; exit 1; }
+    m=\$(printf '%s\\n' "\$l" | LC_ALL=C grep -iE "\$re")
+    case \$? in
+      0) hit="\$hit\$m
+" ;;
+      1) ;;
+      *) echo "gitflow $hook: cannot check Claude's files: BLOCKED" >&2; exit 1 ;;
+    esac
+  done
+  if [ -n "\$hit" ]; then
+$report
+  fi
+fi
+SCAN
+}
+
 # Emit the self-contained pre-commit hook. The protected-base test is INLINED
 # (mirror of gitflow_protected_base) because the hook runs in arbitrary project
 # repos with no access to this lib. Coherence guaranteed by gitflow-test.sh T10.
+# Order: a merge in progress passes (merges are judged by neither hook, accepted), then
+# Claude's files (any branch, `gitflow.protect false`, and a ROOT commit: no
+# exit above it), then the root-commit exit, gitleaks, the protect opt-out and
+# the branch rules.
+# shellcheck disable=SC2016  # the single-quoted args are hook text, expanded at hook run time
 _gitflow_emit_pre_commit() {
 cat <<HOOK
 #!/bin/sh
@@ -770,8 +872,22 @@ cat <<HOOK
 gd=\$(git rev-parse --git-dir)
 br=\$(git symbolic-ref --short -q HEAD 2>/dev/null)
 
-git rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0   # root commit — allow
 [ -f "\$gd/MERGE_HEAD" ] && exit 0                          # merge in progress — allow
+
+# Claude's files (.claude/, docs/superpowers/, ...) stay local: refused on every
+# branch, even with gitflow.protect false and on a root commit, unless the repo
+# tracks them on purpose (local claude.trackClaudeFiles=true; never in a vendor
+# fork, lib/gitflow-vendor.md: they would be exported as patches). Matched on
+# path names, no pathspec magic (LRN-318). Also sets \$ml/\$mr (vendor marker).
+$(_gitflow_emit_claude_scan pre-commit 'git -c core.quotepath=off diff --cached --name-only --no-renames' "$(cat <<'REPORT'
+    echo "gitflow pre-commit: BLOCKED — Claude's files stay local in this repo, never committed:" >&2
+    printf '%s\n' "$hit" | sed '/^$/d' | LC_ALL=C sort -u | sed 's/^/  /' >&2
+    echo "  Unstage: git rm --cached <path>. A repo that tracks them on purpose: git config claude.trackClaudeFiles true (set by you, never by Claude; ignored in a vendor fork)." >&2
+    exit 1
+REPORT
+)")
+
+git rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0   # root commit — allow
 
 # Secret backstop (job7) — any branch, not just protected ones. Non-blocking
 # if gitleaks isn't installed; auto-discovers ./.gitleaks.toml (repo root).
@@ -795,30 +911,10 @@ fi
 #   git config gitflow.protect false
 [ "\$(git config --bool --default true gitflow.protect)" = false ] && exit 0
 
-# Vendor fork (lib/gitflow-vendor.md): the ref $GITFLOW_VENDOR_LATEST exists. In any vendor
-# fork Claude's files (.claude/, docs/superpowers/) are refused on every branch:
-# they would be exported as patches. The vendor bases take NO allowlist. Only a
-# LOCAL marker releases upstream's main/develop; a remote-only marker or a
-# detection failure keeps both base sets protected.
-# The marker is the EXACT ref: for-each-ref also lists refs below the name
-# ($GITFLOW_VENDOR_LATEST/x), so the output is filtered whole-line.
-if ml=\$(git for-each-ref --format='%(refname)' "refs/heads/$GITFLOW_VENDOR_LATEST" 2>/dev/null); then
-  if printf '%s\\n' "\$ml" | grep -qx "refs/heads/$GITFLOW_VENDOR_LATEST"; then ml=x; else ml=; fi
-else ml=error; fi
-if mr=\$(git for-each-ref --format='%(refname)' "refs/remotes/*/$GITFLOW_VENDOR_LATEST" 2>/dev/null); then
-  if printf '%s\\n' "\$mr" | LC_ALL=C grep -qE "^refs/remotes/.+/$GITFLOW_VENDOR_LATEST\$"; then mr=x; else mr=; fi
-else mr=error; fi
-case "\$ml\$mr" in
-  *x*|*error*)
-    # pathspec test: no path quoting, case-insensitive (.Claude on a case-folding checkout)
-    git diff --cached --quiet --no-renames -- ':(icase).claude' ':(icase)docs/superpowers'
-    case \$? in
-      0) ;;
-      1) echo "gitflow pre-commit: BLOCKED — .claude/ or docs/superpowers/ staged in a vendor fork (Claude's files stay local here)." >&2
-         exit 1 ;;
-      *) echo "gitflow pre-commit: cannot list staged paths: BLOCKED" >&2; exit 1 ;;
-    esac ;;
-esac
+# Vendor fork (lib/gitflow-vendor.md): the ref $GITFLOW_VENDOR_LATEST exists (\$ml/\$mr, set
+# above). The vendor bases take NO allowlist. Only a LOCAL marker releases
+# upstream's main/develop; a remote-only marker or a detection failure keeps
+# both base sets protected.
 case "\$br" in
   $GITFLOW_VENDOR_LATEST|$GITFLOW_VENDOR_UPSTREAM)
     case "\$ml\$mr" in
@@ -858,6 +954,51 @@ exit 1
 HOOK
 }
 
+# Emit the self-contained pre-push hook: Claude's files never reach a remote.
+# Refuses a push when a NON-MERGE commit not yet reachable from ANY
+# remote-tracking ref adds or modifies a blocked path (GITFLOW_CLAUDE_RE) or
+# adds a CLAUDE.md. History a remote already has passes, and so do ref
+# deletions and merge commits (judged by neither hook; an evil merge
+# resolution slips, accepted). In a vendor fork a push of the local branch
+# $GITFLOW_VENDOR_UPSTREAM to the remote ref $GITFLOW_VENDOR_UPSTREAM (both
+# exact, a POSITIVE vendor marker, never a detection error) is not judged: it
+# carries upstream's imported code; any other push to that ref, patch branches
+# and the vendor base stay judged. It catches what pre-commit
+# cannot: commits made with hooks off, rebases, cherry-picks, am, amends.
+# Same gate as pre-commit: a repo tracking them on purpose (local
+# claude.trackClaudeFiles=true) passes, a vendor fork never does, deletions
+# included. A remote sha unknown locally cannot be excluded: its commits are
+# judged whole.
+# shellcheck disable=SC2016  # the single-quoted args are hook text, expanded at hook run time
+_gitflow_emit_pre_push() {
+cat <<HOOK
+#!/bin/sh
+# gitflow pre-push — generated by gitflow_init. Do not hand-edit.
+# Refuses pushing a commit that adds/modifies Claude's files (.claude/,
+# docs/superpowers/, ...) or adds a CLAUDE.md, unless a remote already has it
+# (a vendor fork does not judge pushes to its upstream ref).
+# Opt-in for a repo that tracks them on purpose: git config claude.trackClaudeFiles true.
+$(_gitflow_emit_vendor_marker)
+vskip=; case "\$ml\$mr" in *error*) ;; *x*) vskip=1 ;; esac    # positive marker only
+set --                                                      # the revisions to judge
+while read -r lref lsha rref rsha; do
+  case "\$lsha" in *[!0]*) ;; *) continue ;; esac          # deleting a ref — allow
+  [ -n "\$vskip" ] && [ "\$lref" = "refs/heads/$GITFLOW_VENDOR_UPSTREAM" ] && [ "\$rref" = "refs/heads/$GITFLOW_VENDOR_UPSTREAM" ] && continue   # upstream's imported code
+  set -- "\$@" "\$lsha"
+  case "\$rsha" in *[!0]*) git rev-parse -q --verify "\$rsha^{commit}" >/dev/null 2>&1 && set -- "\$@" "^\$rsha" ;; esac
+done
+[ "\$#" -gt 0 ] || exit 0
+$(_gitflow_emit_claude_scan pre-push 'git -c core.quotepath=off log --root --no-merges --format= --name-only --no-renames "$@" --not --remotes' "$(cat <<'REPORT'
+    echo "gitflow pre-push: BLOCKED — Claude's files stay local in this repo, never pushed:" >&2
+    printf '%s\n' "$hit" | sed '/^$/d' | LC_ALL=C sort -u | sed 's/^/  /' >&2
+    echo "  Rewrite those commits without them (git rebase -i, then git rm --cached), or, for a repo that tracks them on purpose: git config claude.trackClaudeFiles true (set by you, never by Claude; ignored in a vendor fork)." >&2
+    exit 1
+REPORT
+)" marked)
+exit 0
+HOOK
+}
+
 # Emit the self-contained push hook, $1 = post-commit | post-merge: push every
 # commit as it lands (BDR-095). `git commit` fires post-commit, `git merge` and
 # `git pull` fire post-merge, so both carry the same body. Same contract as
@@ -883,7 +1024,7 @@ git remote get-url origin >/dev/null 2>&1 || exit 0
 br=$(git symbolic-ref --short -q HEAD 2>/dev/null) || exit 0   # detached HEAD — nothing to track
 if command -v timeout >/dev/null 2>&1; then t="timeout ${GITFLOW_PUSH_TIMEOUT:-30}"; else t=""; fi
 if $t git push -q -u --follow-tags origin "$br" >/dev/null 2>&1; then exit 0; fi
-echo "gitflow $hook: push of '$br' FAILED — this commit exists only on this disk." >&2
+echo "gitflow $hook: push of '$br' FAILED (refused by the remote or by the pre-push hook: run git push to see why) — this commit exists only on this disk." >&2
 echo "  Push by hand: git push -u origin $br   (rejected as non-fast-forward? never force-push; ask first)" >&2
 exit 0
 HOOK
@@ -1019,6 +1160,7 @@ _gitflow_emit_hook() {             # <name> — one of GITFLOW_HOOKS
     post-commit|post-merge) _gitflow_emit_push_hook "$1" ;;
     reference-transaction) _gitflow_emit_reference_transaction ;;
     commit-msg) _gitflow_emit_commit_msg ;;
+    pre-push) _gitflow_emit_pre_push ;;
     *) return 2 ;;
   esac
 }
@@ -1087,6 +1229,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
   case "$cmd" in
     type)           gitflow_branch_type "$@" ;;
     model)          gitflow_model ;;
+    claude-files)   if gitflow_claude_files_local; then echo local; else echo tracked; fi ;;
     protected-base) gitflow_protected_base "$@" ;;
     base-for)       gitflow_base_for "$@" ;;
     release-open)   gitflow_release_open ;;
@@ -1106,6 +1249,6 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     global-hooks)   gitflow_global_hooks "$@" ;;
     emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start|finish|deliver <version>|delete <br>|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|claude-files|protected-base|base-for|release-open|start|finish|deliver <version>|delete <br>|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
   esac
 fi

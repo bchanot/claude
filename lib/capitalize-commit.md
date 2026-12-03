@@ -29,10 +29,11 @@ If a flow should stay fully silent on a trivial run, that is the FLOW's gate
 policy (e.g. hotfix skipping the journal line), not this snippet's concern —
 tune it there.
 
-Vendor fork (`bash ~/.claude/lib/gitflow.sh model` prints `vendor`,
-lib/gitflow-vendor.md): commit NOTHING. The registries stay local and
-untracked (the pre-commit refuses `.claude/` there). Report
-`memory kept local (vendor fork)` instead of a commit hash.
+Claude's files stay local (`bash ~/.claude/lib/gitflow.sh claude-files`
+prints `local`: always in a vendor fork, lib/gitflow-vendor.md, and in any
+repo without a LOCAL `claude.trackClaudeFiles true`): commit NOTHING. The
+registries stay local and untracked (the pre-commit refuses `.claude/` there).
+Report `memory kept local` instead of a commit hash.
 
 ## WRITE (before the commit)
 
@@ -96,12 +97,17 @@ never a shell argument.
 
 3. Report by (rc, mem_hash). Every report line ends with `· <todo>` (step 1):
    - rc 0, mem_hash non-empty → `✅ mémoire committée <mem_hash> · <todo>`
-   - rc 0, mem_hash empty     → `CAPITALIZE: rien à committer · <todo>` (helper no-op)
+   - rc 0, mem_hash empty     → `CAPITALIZE: rien à committer · <todo>` (helper no-op);
+                                with the "stay local" line on stderr →
+                                `memory kept local · <todo>` instead
    - rc 3                     → unsafe git state (detached / merge in progress);
                                 memory stays in the working tree for a manual
                                 commit — surface the helper's stderr.
    - rc 5                     → `git commit` rejected (hook, protected branch,
-                                signing); nothing committed, surface stderr.
+                                signing), or the `claude-files` verb failed
+                                (stderr: "cannot tell whether Claude's files
+                                are tracked here"); nothing committed,
+                                surface stderr.
    - rc 6                     → `memory.sh check --staged` refused, nothing
                                 committed, nothing left staged. Causes,
                                 named on stderr: a line removed inside an

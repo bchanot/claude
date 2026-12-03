@@ -201,23 +201,25 @@ only by `finish` or `delete`, local and `origin/` copy alike: never
 `main`/`develop`, never a tip not merged into develop or main (explicit
 ancestor check; `git branch -d` proves nothing once the branch has an
 auto-pushed upstream). The reference-transaction hook vetoes any deletion
-or rename of `main`/`develop`. The five hooks run in every repo: `make
-link` generates `githooks/` and sets the global `core.hooksPath`; a repo
-that ran `gitflow init` (new/onboarded projects) keeps its own `.githooks/`,
-refreshed at session start. Human-set opt-outs: `git config
-gitflow.protect false` (foreign clone) and `gitflow.autopush false` =
-manual-push mode (work machine): branches, commits and local merges run as
-usual, nothing is pushed, Claude never pushes (`/close` included), even
-when asked: the user runs `! git push`. An invalid value counts as manual,
-nothing pushes and the stop is named. `GITFLOW_NO_PUSH=1` only for
-throwaway test repos. Outside manual mode a branch ahead of its upstream
-is a defect, not a state.
+or rename of `main`/`develop`. The six hooks run in every repo (the
+pre-push refuses pushes adding Claude's files; the opt-in below is
+human-set): `make link` generates `githooks/` and sets the global
+`core.hooksPath`; a repo that ran `gitflow init` (new/onboarded projects)
+keeps its own `.githooks/`, refreshed at session start. Human-set opt-outs:
+`git config gitflow.protect false` (foreign clone) and `gitflow.autopush
+false` = manual-push mode (work machine): branches, commits and local
+merges run as usual, nothing is pushed, Claude never pushes (`/close`
+included), even when asked: the user runs `! git push`. An invalid value
+counts as manual, nothing pushes and the stop is named. `GITFLOW_NO_PUSH=1`
+only for throwaway test repos. Outside manual mode a branch ahead of its
+upstream is a defect, not a state.
 Claude's files never reach a git remote: `.claude/` stays per repo and
-local, as do `CLAUDE.local.md`, `.gstack/`, `graphify-out/`, `.ctx7-cache/`
-and `docs/superpowers/`; Claude never adds a `CLAUDE.md` to a repo (one the
-team already tracks may be edited). Never staged, never committed, even
-when asked: say so and stop. Exception: a repo the user opted in with `git
-config claude.trackClaudeFiles true` (human-set, never by Claude).
+local, as do `CLAUDE.local.md`, `.claudeignore`, `.graphifyignore`, `.gstack/`,
+`graphify-out/`, `.ctx7-cache/`, `.superpowers/`, `.onboard-audit/` and
+`docs/superpowers/`; Claude never adds a `CLAUDE.md` to a repo (one the team
+already tracks may be edited). Never staged, never committed, even when
+asked: say so and stop. Exception: a repo the user opted in with `git config
+claude.trackClaudeFiles true` (human-set, never by Claude).
 Commit messages: project convention, else 50 words max (lib/commit-message.md).
 
 ## Security — non-negotiable defaults
