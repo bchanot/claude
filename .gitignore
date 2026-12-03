@@ -45,6 +45,8 @@ rules/context7.md
 !.claude/rules/
 # gitignore.global ignores docs/superpowers/*; this repo tracks its specs/plans (BDR-065)
 !docs/superpowers/*
+# gitignore.global ignores CLAUDE.md; this repo holds template CLAUDE.md files
+!CLAUDE.md
 # But keep local stuff ignored within .claude/
 .claude/settings.local.json
 .claude/agent-memory/

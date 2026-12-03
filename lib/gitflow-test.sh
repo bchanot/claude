@@ -1136,22 +1136,27 @@ newrepo cf3; mkdir -p .claude/memory src; echo m > .claude/memory/x; echo c > CL
 gitflow_init "chore: scaffold" >/dev/null 2>&1
 chk "T39d local init: root commit has src/a only" 'git ls-tree -r main --name-only | grep -qx src/a && ! git ls-tree -r main --name-only | grep -qE "^(\.claude/|CLAUDE\.md)"'
 chk "T39e local init: Claude files still on disk" '[ -f .claude/memory/x ] && [ -f CLAUDE.md ] && [ -f .claude/settings.local.json ]'
-chk "T39f local init: socle has the transient re-ignore, no re-include block" 'grep -qxF ".claude/deploy/PENDING.json" .gitignore && ! grep -q "^!\.claude/" .gitignore'
+chk "T39f local init: socle has the transient re-ignore, no re-include block" 'grep -qxF ".claude/deploy/PENDING.json" .gitignore && ! grep -q "^!\.claude/" .gitignore && ! grep -qxF "!CLAUDE.md" .gitignore'
 newrepo cf4; git config claude.trackClaudeFiles true; mkdir -p .claude/memory src; echo m > .claude/memory/x; echo c > CLAUDE.md; echo s > .claude/settings.local.json; echo a > src/a; hookon
 gitflow_init "chore: scaffold" >/dev/null 2>&1
 chk "T39g opt-in init: root commit has .claude/memory/x and CLAUDE.md, not settings.local.json" 'git ls-tree -r main --name-only | grep -qx ".claude/memory/x" && git ls-tree -r main --name-only | grep -qx CLAUDE.md && ! git ls-tree -r main --name-only | grep -qx ".claude/settings.local.json"'
 chk "T39h opt-in init: socle re-includes .claude/memory/" 'grep -qxF "!.claude/memory/" .gitignore'
+chk "T39i opt-in socle re-includes CLAUDE.md" 'grep -qxF "!CLAUDE.md" .gitignore'
 
 echo "T41 — gitignore.global ignores Claude's files, a repo .gitignore re-includes"
 newrepo gig; git config core.excludesFile "$HERE/../gitignore.global"
-for p in .claude/memory/a x/.claude/memory/a .gstack/a docs/superpowers/specs/a sub/CLAUDE.local.md .claudeignore; do
+for p in .claude/memory/a x/.claude/memory/a .gstack/a docs/superpowers/specs/a sub/CLAUDE.local.md .claudeignore CLAUDE.md sub/CLAUDE.md; do
   chk "T41a $p ignored" "git check-ignore -q '$p'"
 done
-for p in CLAUDE.md src/a.c; do
+for p in src/a.c; do
   chk "T41b $p not ignored" "! git check-ignore -q '$p'"
 done
 printf '!.claude/memory/\n' > .gitignore
 chk "T41c repo .gitignore !.claude/memory/ re-includes the memory file" '! git check-ignore -q .claude/memory/a'
+printf '!CLAUDE.md\n' > .gitignore
+chk "T41d repo .gitignore !CLAUDE.md re-includes root and nested CLAUDE.md" '! git check-ignore -q CLAUDE.md && ! git check-ignore -q sub/CLAUDE.md'
+rm .gitignore; echo c > CLAUDE.md; git add -f CLAUDE.md; git -c core.hooksPath=/dev/null commit -q -m cm; echo more >> CLAUDE.md
+chk "T41e tracked CLAUDE.md modification shows in status despite the ignore" 'git status --porcelain | grep -q "^ M CLAUDE.md"'
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]
