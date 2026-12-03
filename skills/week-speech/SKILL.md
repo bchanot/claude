@@ -5,8 +5,8 @@ description: |
   Use when the user wants the spoken summary of the week's accomplishments
   across all projects, for the Thursday-evening / Friday-morning team point.
   Reads the weekly registry fed by every journal line
-  (~/.claude/weekly/<G>-Www.md) and the week's commits, then archives the
-  registry on the config repo's alphalink branch. Short oral speech in
+  (~/.claude/weekly/<G>-Www.md) and the week's commits, then saves the speech
+  and the registry under ~/Documents/speech (never in a repo). Team-friendly day-by-day digest in
   French. NOT gstack /retro (per-repo engineering metrics).
   Triggers: "week speech", "speech de la semaine", "ce qu'on a fait cette
   semaine", "point du vendredi", "récap hebdo", "weekly speech".
@@ -16,13 +16,14 @@ allowed-tools:
   - Bash
   - Grep
   - Glob
+  - Write
 ---
 
-# /week-speech — the week's accomplishments, as a short French speech
+# /week-speech — the week's accomplishments, as a French team digest
 
 Sources: the live weekly registry, the week's commits (first-class), and
 for days the registry does not cover yet, the on-disk journals. Output: a
-spoken-style speech, then an archive commit on alphalink. Never push.
+day-by-day digest, saved under ~/Documents/speech, never in a repo, no git write.
 This machine has BSD `date` only (no GNU flags).
 
 ## 1. Week
@@ -31,8 +32,12 @@ This machine has BSD `date` only (no GNU flags).
 REF=$(date +%F)                      # last week: REF=$(date -v-7d +%F)
 WEEK=$(date -j -f %F "$REF" +%G-W%V)
 MON=$(date -j -v-$(( $(date -j -f %F "$REF" +%u) - 1 ))d -f %F "$REF" +%F)
+FRI=$(date -j -v+4d -f %F "$MON" +%F)
 SUN=$(date -j -v+6d -f %F "$MON" +%F)
 ```
+
+Note the literal values of WEEK, MON, FRI, SUN and `$HOME` (`echo $HOME`):
+shell variables do not survive between tool calls.
 
 ## 2. Registry and fallback journals
 
@@ -70,33 +75,35 @@ git -C "$r" log --branches --remotes --no-merges --author="$email" \
 
 ## 4. Speech
 
-French, oral, following `~/.claude/rules/writing-style.md`. Group by
-subject (project or theme: accel-ppp, FRR, wiki/doc, outillage Claude…).
-3 to 6 points, each 1 or 2 sentences sayable aloud: what was done, why it
-matters. No hashes, no paths, no jargon dump. Then "En cours / semaine
-prochaine": 1 to 3 items from the open TODO items of the touched repos and
-the last journal lines.
+French, following `~/.claude/rules/writing-style.md`. Format:
 
-Never invent work absent from the registry, the fallback journals and the
-commits. Print the speech as plain text.
+- Title: `# Point de la semaine, du <lundi> au <vendredi> <mois> <année>`
+  (French month name).
+- One `## <Jour> : <thème court>` section per worked day, Lundi to
+  Vendredi in order (a weekend day only if work happened). Each has 1 to 3
+  short paragraphs, first person, conversational, for the team: what was
+  done, why it matters, concrete numbers and results (counts, before/after,
+  what was proven). Plain words, an acronym explained once. No commit
+  hashes, file paths, PR or ticket IDs unless a number helps. Personal
+  Claude tooling stays out unless it matters to the team.
+- Then `## Suite`: next steps in prose (open TODO items, pending reviews
+  and merges).
 
-## 5. Archive (alphalink only)
+Assign work to the day of its journal entry or commit date; when unsure,
+group by theme on the closest day. Never invent work absent from the
+registry, the fallback journals and the commits. Also print the speech in
+the chat.
 
-Off alphalink: skip, and say why. On alphalink, catch up every live week,
-not just `$WEEK`: run `mkdir -p ~/Documents/claude/weekly`, then for each
-`~/.claude/weekly/` file whose name matches
-`[0-9][0-9][0-9][0-9]-W[0-9][0-9].md` (skip any other), copy it to
-`~/Documents/claude/weekly/<same name>` only if the archived copy is
-absent, or the live file is at least as long (`wc -l`) and differs. Never
-replace an archive with a shorter live file: say so instead.
+## 5. Save (no git)
 
-Collect the copied paths. If any, build the commit message from the
-validated week names only (`2026-W49`, ...), single-quoted, never through
-`$(...)` or any expansion of file content:
-
-```bash
-git -C ~/Documents/claude add -- <paths> \
-  && git -C ~/Documents/claude commit -m 'chore(weekly): archive <weeks>' -- <paths>
-```
-
-Never push. Tell the user: `! git -C ~/Documents/claude push`.
+`mkdir -p ~/Documents/speech`. Write the speech with the Write tool (never
+a shell heredoc or echo) to the absolute path
+`<HOME literal>/Documents/speech/point-semaine-<FRI literal>.md`, never
+with `~` (Write does not expand it) (overwrite on rerun). Then, for each `~/.claude/weekly/` file matching the
+shell glob `[0-9][0-9][0-9][0-9]-W[0-9][0-9].md` (skip any other), copy it
+to `~/Documents/speech/<same name>` when absent there, or when the existing
+copy is a prefix of the live file
+(`head -c "$(wc -c < copy)" live | cmp -s - copy`); otherwise do not
+overwrite, and say so. Run one `cp` per file, full paths, each as its own
+argument (never a space-joined list of paths: zsh does not word-split
+variables). No git command in this step. Tell the user the paths written.
