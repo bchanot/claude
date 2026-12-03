@@ -99,7 +99,7 @@ design — once deployed, it has no value.
 from the top. A numeric `X` is used **transiently within a learn** to regenerate
 from step X; **persisted on disk it is always `"awaiting-user"`** — STEP 4
 resets to `awaiting-user` at re-hand-back.
-`runbook_rev` = the commit sha of `PROCEDURE.md` at instantiation; on resume, a
+`runbook_rev` = the commit sha of `PROCEDURE.md` at instantiation (local mode: `git hash-object` of it); on resume, a
 mismatch versus the live runbook means the runbook changed mid-flight — flag it
 and regenerate the checklist against the LIVE runbook.
 
