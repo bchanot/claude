@@ -70,8 +70,8 @@ stop is named on stderr (T18q). A `git push` Claude types is refused by
 `git branch -d` is denied — with an auto-pushed upstream it checks the wrong
 thing (T22a). A `reference-transaction` hook vetoes any deletion or rename of
 `main`/`develop` at the ref layer, in every repo. Six hooks in all: pre-commit,
-post-commit, post-merge, reference-transaction, commit-msg, pre-push (the last
-two and pre-commit also refuse Claude's files, `gitflow.sh claude-files`).
+post-commit, post-merge, reference-transaction, commit-msg, pre-push (pre-commit
+and pre-push also refuse Claude's files, `gitflow.sh claude-files`).
 
 ## The finish gate — merge ONLY on an explicit human signal
 
