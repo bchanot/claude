@@ -2,6 +2,10 @@
 
 ## Open (reconciled 2026-11-12 before 3.0.0, /reconcile on the BDR-125 phases; full pass 2026-10-23)
 
+### Config audit plan 1 (rtk), plans `.claude/tasks/plans/2026-12-03-config-audit-plans.md`
+- [x] Run 1 permissions (56ee476) and run 2 fidelity (e2e4cc4, BDR-162) on feature/rtk-permissions, merge on user signal; user runs `make link` to link `lib/rtk-config.toml`
+- [ ] Run 3 (user go needed, permissions): plain deny twins for `head|tail` on key files (`*.key`, `*.pem`, `id_rsa`, `id_ed25519`): today only the rewritten `rtk read` form is denied, `head -5 foo/id_rsa /dev/null` (rtk rc 1, not rewritten) passes on `Bash(head *)`; plus `rtk read` / `rtk jq` allows after a hook-loaded bench
+
 ### Vendor-fork gitflow (user 2026-11-30; recovery after /clear: this section + .superpowers/sdd/2026-11-30-gitflow-vendor-mode/progress.md + contract .claude/tasks/contracts/2026-11-30-gitflow-vendor-mode-1339.md)
 - [x] Tasks 1-8 + final fix wave on feature/gitflow-vendor-mode (c04d959..b177e53, gitflow suite 332/0; hooks regenerated and live since ae750c8, installed by the user). Names alphalink/develop|master|upstream: superseded by the next line
 - [x] DEP-14 rework (user 2026-11-30: "DEP-14 partout, gbp.conf oui, tes recommandations pour le reste"): NEW contract superseding 1339, spec + plan revision, challenge, implementation on the same branch. Target: `alphalink/latest` (vendor marker, integration, gbp debian-branch) · `upstream/latest` (upstream base, outside the vendor prefix) · no prod branch: deliver = lag check + annotated tag `alphalink/<version>` (DEP-14 mangling) on alphalink/latest · `alphalink/<NN-codename>` only when two Debian releases coexist (manual) · per-branch patch tags dropped (the delivery tag pins the series; build-deb.sh --series at the tag) · patch branches kept `alphalink/{feature,bugfix,backport}/*`, chore/release/archived/deprecated under alphalink/ · commit-msg writes `Alphalink: <type>/<name>` + `Gbp-Pq: Topic <type>/<name>` · lib/gitflow-vendor.md gains the debian/gbp.conf template (debian-branch, upstream-branch, debian-tag=alphalink/%(version)s, upstream-tag)

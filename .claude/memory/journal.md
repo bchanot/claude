@@ -843,3 +843,4 @@ rules:
 
 ## 2026-12-04
 - 2026-12-04: rtk permissions feat (56ee476): typed rtk push/merge denied, 30 rtk deny twins, dead rtk cat/head/tail allows dropped, rtk recall doctrine; bench 38 rows green; allows deferred to own run.
+- 2026-12-04: rtk fidelity feat (e2e4cc4): lib/rtk-config.toml linked by link.sh, 50 grep results per file, total 200 and 80-char cut kept; hook exclusion cut (bypassed rtk read denies); link removed on rtk reject. BDR-162, LRN-325, LRN-326. Unmerged, user runs make link.

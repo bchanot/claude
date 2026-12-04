@@ -2293,3 +2293,19 @@ Supersedes [[LRN-310]].
 - **Pattern**: counting auto-mode refusals in transcripts: (1) glob `~/.claude/projects/**/*.jsonl` recursive, sub-agent transcripts hold most (flat glob found 1 of 40); (2) parse JSON lines, read tool_result text, raw_decode the "The hook produced this input:" payload; (3) split compound commands quote-aware (shlex punctuation_chars), naive split on `|` inside grep patterns gave 31/9 instead of 20/20 allowed/unallowed.
 - **Context**: rtk refusal cross-tab 2026-12-04; wrong first count reached user, corrected after advisor.
 - **Apply**: any transcript census: recursive glob, JSON parse, quote-aware split, then print a sample of the classified rows before quoting numbers to user.
+
+## LRN-325 — rtk 0.50 limits: 5 keys required, grep_max_results ignored (2026-12-04)
+Context: rtk 0.50.0 config probes, throwaway XDG dirs, 2026-12-04.
+Pattern:
+- `[limits]` needs all 5 keys. One missing → whole file rejected: `rtk config` rc 1 `missing field`, normal commands rc 0, default limits, recall marker gone. Silent.
+- `grep_max_results` ignored by `rtk grep`: total stays 200 (`--max` flag). Only `grep_max_per_file` acts.
+- per-file above total starves multi-file greps: first files eat the 200.
+- `rtk config recall <mode>` writes config through a symlink into its target.
+- `rtk config` line 1 = `Config: <path>` even on rejected or absent config; honours `XDG_CONFIG_HOME`.
+Apply: prove a tool setting by behaviour (fixture count with/without config), never by echoed value. Probe middle values before picking a limit. After rtk upgrade, `make link` rechecks config.
+
+## LRN-326 — Test helper in command substitution reused throwaway home, wrote through symlink (2026-12-04)
+Context: lib/tests/rtk-config.test.sh first draft (feater), 2026-12-04.
+Pattern: helper creating a throwaway HOME called inside `$(...)` → counter bumped in subshell, same home reused across cases. Case planting a real file then wrote through previous case's symlink into tracked `lib/rtk-config.toml`.
+Fix: create each throwaway dir in parent shell (no command substitution around the allocator), one `mktemp -d` root, one trap.
+Apply: test of a linker pointing at a tracked file → check `git status` clean on that file after suite. Never write to a dst before asserting it is not a symlink.

@@ -1689,3 +1689,15 @@ Supersedes [[BDR-030]].
 - **Why**: ask twins alone made `rtk git push --force` one click (11 plain push denies, no twin); 20 of 40 refused rewrites already fully allowed → allows premise unproven.
 - **Alternatives rejected**: ask twins + 22 push deny twins + push-guard edit (heavier, 4th file); twins for every proxied head (~218 rows); permissionDecision allow in hook (skips classifier).
 - **Refs**: contract .claude/tasks/contracts/2026-12-04-rtk-permissions-1238.md, bench .claude/tasks/plans/2026-12-04-rtk-bench/, [[BDR-136]], [[BDR-090]], [[LRN-256]], [[LRN-194]].
+
+## BDR-162 — rtk config tracked, 50 grep results per file, link removed on reject [accepted] (2026-12-04)
+Context: config audit plan 1 run 2 (rtk fidelity), feature/rtk-permissions e2e4cc4.
+Decision: rtk limits tracked in `lib/rtk-config.toml`, linked by `link.sh` `link_rtk_config` to path `rtk config` reports. `grep_max_per_file = 50`, other 4 `[limits]` keys at rtk defaults.
+Rationale:
+- 50 not 250: `rtk grep` total fixed at 200 (config key ignored). 3 files x 120 matches: 250 → file 3 hidden, 50 → 50 of each.
+- link removed when rtk rejects file: rejected config = default limits AND no `[+N hidden: rtk recall H]` marker; absent file keeps marker.
+- user file or foreign symlink at dst kept, warning says merge. Only dangling link to another `lib/rtk-config.toml` replaced.
+- hook path exclusion (memory/settings) cut: unrewritten command skips `rtk read` key denies. Hook, pin, settings.json untouched.
+Alternatives rejected: 250 per file; keep link + warn on reject; exclude paths in hook; inject `--max`/`--max-len`.
+Known limits: total 200, 80-char line cut, live link to another clone kept (not repointed).
+Next: faithful registry reads → plan 2 (memory.sh readers). Plain `head|tail` deny twins for key files → run 3, user go.
