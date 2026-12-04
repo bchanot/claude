@@ -840,3 +840,6 @@ rules:
 
 ## 2026-12-03
 - 2026-12-03: config audit (2 mods, 12 hooks, 38 skills, 23 agents, registries) -> .claude/audits/CONFIG-AUDIT-2026-12-03.md. Found: rtk truncates analyze-before-plan PASS 1 grep; rtk rewrite -> 255 auto-mode refusals since 11-12; recall 59 % excl. faunosteo (worktree registry divergence, 10 %); no prune since 10-06. Plans rtk + memory read pending user go.
+
+## 2026-12-04
+- 2026-12-04: rtk permissions feat (56ee476): typed rtk push/merge denied, 30 rtk deny twins, dead rtk cat/head/tail allows dropped, rtk recall doctrine; bench 38 rows green; allows deferred to own run.

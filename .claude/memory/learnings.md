@@ -2283,3 +2283,13 @@ Supersedes [[LRN-310]].
 - **Context**: accel-ppp clone had origin = lp-data (team repo, push disabled), fork = user's push target; gitflow.sh finish/deliver fetch, check lag/tag and print pushes against `origin` only.
 - **Pattern**: vendor gitflow assumes origin = repo you push to. Clone whose origin is a read-only team repo: rename (`git remote rename origin lpdata && git remote rename fork origin`), disable push on lpdata/upstreamvcs (`git remote set-url --push X DISABLED-no-push`). Else deliver/finish checks are meaningless and printed pushes target the wrong repo.
 - **Apply**: before first gitflow.sh deliver/finish in any fork clone: `git remote get-url origin` must be the push target.
+
+## LRN-323 — Allow on rtk form is blind to plain-form denies: twin every deny under an rtk-allowed head (2026-12-04)
+- **Pattern**: allow on `rtk <cmd>` blind to plain-form denies: typed `rtk git branch -D x`, `rtk diff a .env`, `rtk cat .env` (rtk cat falls through to system cat) auto-ran under global `rtk git branch*` / `rtk diff *` / `rtk cat *` allows while plain forms denied. Hook path safe (rtk rewrite rc 2 → original → native deny); hole = typed form only, and project-local broad allows (`rtk git *`, `rtk docker *`, `rtk curl *`) widen it.
+- **Context**: rtk permissions run 2026-12-04, feature/rtk-permissions 56ee476; 3 plan challengers + confirmation found it; bench 38 rows CLI 2.1.336.
+- **Apply**: every plain deny under a head with an rtk allow needs bare + absolute-path rtk twins (census T65 push-guard.test.sh, generator tighten.jq); no broad local rtk allow, read-only forms only. Leading-`*` twin text unspeakable in commands/commits (LRN-194 b): keep rule strings in files, CHECKs assert via test suite. Census limit: wildcard allow (`rtk git *`) yields head `git` → zero twins required, silent.
+
+## LRN-324 — Transcript refusal census: recursive glob, JSON parse, quote-aware split (2026-12-04)
+- **Pattern**: counting auto-mode refusals in transcripts: (1) glob `~/.claude/projects/**/*.jsonl` recursive, sub-agent transcripts hold most (flat glob found 1 of 40); (2) parse JSON lines, read tool_result text, raw_decode the "The hook produced this input:" payload; (3) split compound commands quote-aware (shlex punctuation_chars), naive split on `|` inside grep patterns gave 31/9 instead of 20/20 allowed/unallowed.
+- **Context**: rtk refusal cross-tab 2026-12-04; wrong first count reached user, corrected after advisor.
+- **Apply**: any transcript census: recursive glob, JSON parse, quote-aware split, then print a sample of the classified rows before quoting numbers to user.
