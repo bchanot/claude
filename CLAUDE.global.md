@@ -102,7 +102,8 @@ code" wins. Repo-specific instructions override both.
   sub-part → do the rest, state what's missing. Something goes wrong
   (unexpected result, failing step) → stop and re-plan; don't push through.
 - Root causes only, no temp fixes. Never assume: verify paths, APIs,
-  variables before use.
+  variables before use. Output cut by `[+N hidden: rtk recall H]`:
+  run `rtk recall H` before concluding on it.
 
 ## Planning & TODO (`.claude/tasks/TODO.md`)
 - Task touches logic (new behavior, control flow, state, API, dependencies)
@@ -184,12 +185,11 @@ start <type> <name>` · `finish` · `delete <br>`. `finish` runs only on an
 explicit human signal ("merge it", "feature OK"), never because tests pass,
 a plan step says merge, or "ship" implied it. Ask rules prompt every
 `gitflow.sh finish` and `git merge` (a `git -C <dir> merge` is not covered).
-Assistance flows (`/feat`
-`/bugfix` `/hotfix`) and the standalone memory/doc skills auto-branch on a
-protected base but commit in place on a working branch, never finishing
-(one exception: `/capitalize` and `/close` auto-finish the
-memory-only `chore/*` they created this run), so they branch to `chore/*`
-via the aiguillage, not the hook allowlist.
+Assistance flows (`/feat` `/bugfix` `/hotfix`) and the standalone memory/doc
+skills auto-branch on a protected base but commit in place on a working
+branch, never finishing (one exception: `/capitalize` and `/close`
+auto-finish the memory-only `chore/*` they created this run), so they branch
+to `chore/*` via the aiguillage, not the hook allowlist.
 Deterministic backstops behind the doctrine: the pre-commit hook (blocks
 code commits on main/develop; exempts the
 `.claude/{memory,tasks,audits,deploy}/` allowlist, `.githooks/`, merges,
