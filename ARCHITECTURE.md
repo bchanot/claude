@@ -15,7 +15,7 @@ claude-config/
 ├── settings.json          # Global permissions (deny / ask / allow) + autoMode classifier tiers
 ├── install.sh             # Bootstrap: Claude Code CLI + auth + submodules + link + plugins
 ├── install-plugins.sh     # One-shot installer: prerequisites + all plugins
-├── link.sh                # Symlinks this repo into ~/.claude/, sets git's global core.hooksPath
+├── link.sh                # Symlinks this repo into ~/.claude/, sets git's global core.hooksPath, links lib/rtk-config.toml to the path `rtk config` reports
 ├── doctor.sh              # Setup diagnostic
 ├── update-all.sh          # One-command update for all components
 ├── Makefile               # Unified entry point: make install / doctor / update / test (make help)
