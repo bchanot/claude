@@ -1,0 +1,13 @@
+# rtk limits, tracked. link.sh links this file to the path `rtk config`
+# reports. [limits] must list all 5 keys: one missing key and rtk
+# ignores the whole file. rtk 0.50: only grep_max_per_file acts on
+# `rtk grep`; the total stays 200 (its --max flag), lines cut at 80.
+# 50 per file keeps 4 files visible under that total.
+# `rtk config recall` writes through the link into this file (so may
+# `rtk config --create` and the telemetry prompt): commit or revert.
+[limits]
+grep_max_results = 200
+grep_max_per_file = 50
+status_max_files = 15
+status_max_untracked = 10
+passthrough_max_chars = 2000
