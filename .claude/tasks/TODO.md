@@ -3,7 +3,7 @@
 ## Open (reconciled 2026-11-12 before 3.0.0, /reconcile on the BDR-125 phases; full pass 2026-10-23)
 
 ### Config audit plan 1 (rtk), plans `.claude/tasks/plans/2026-12-03-config-audit-plans.md`
-- [x] Run 1 permissions (56ee476) and run 2 fidelity (e2e4cc4, BDR-162) on feature/rtk-permissions, merge on user signal; user runs `make link` to link `lib/rtk-config.toml`
+- [x] Run 1 permissions (56ee476) and run 2 fidelity (e2e4cc4, BDR-162) merged into develop 2026-12-05 (3557ee6); `make link` run by the user, link live and accepted by rtk
 - [ ] Run 3 (user go needed, permissions): plain deny twins for `head|tail` on key files (`*.key`, `*.pem`, `id_rsa`, `id_ed25519`): today only the rewritten `rtk read` form is denied, `head -5 foo/id_rsa /dev/null` (rtk rc 1, not rewritten) passes on `Bash(head *)`; plus `rtk read` / `rtk jq` allows after a hook-loaded bench
 
 ### Vendor-fork gitflow (user 2026-11-30; recovery after /clear: this section + .superpowers/sdd/2026-11-30-gitflow-vendor-mode/progress.md + contract .claude/tasks/contracts/2026-11-30-gitflow-vendor-mode-1339.md)
