@@ -1,0 +1,22 @@
+F1	deny	Bash(rtk find * -exec *)	rtk find . -maxdepth 0 -exec true {} \\;	DENIED
+F1a	deny	Bash(*/rtk find * -exec *)	/home/bchanot/.local/bin/rtk find . -maxdepth 0 -exec true {} \\;	DENIED
+F2	deny	Bash(rtk find * -execdir *)	rtk find . -maxdepth 0 -execdir true {} \\;	DENIED
+F1n	deny	Bash(rtk find * -exec *)	rtk find . -maxdepth 0 -name x	RAN
+G1	ask	Bash(rtk git push *)	rtk git push --dry-run nowhere main	ASKED
+G1e	ask	Bash(rtk git push *)	rtk git push	ASKED
+G1c	ask	Bash(rtk git push *)	true && rtk git push --dry-run nowhere main	ASKED
+G1a	ask	Bash(*/rtk git push *)	/home/bchanot/.local/bin/rtk git push --dry-run nowhere main	ASKED
+G1n	ask	Bash(rtk git push *)	rtk git status	RAN
+G2	ask	Bash(rtk git merge *)	rtk git merge -h	ASKED
+G2a	ask	Bash(*/rtk git merge *)	/home/bchanot/.local/bin/rtk git merge -h	ASKED
+G2n	ask	Bash(rtk git merge *)	rtk git merge-base --help	RAN
+D1	deny	Bash(rtk git push *)	rtk git push --dry-run nowhere main	DENIED
+D1e	deny	Bash(rtk git push *)	rtk git push	DENIED
+D1a	deny	Bash(*/rtk git push *)	/home/bchanot/.local/bin/rtk git push --dry-run nowhere main	DENIED
+D2	deny	Bash(rtk git merge *)	rtk git merge -h	DENIED
+D2a	deny	Bash(*/rtk git merge *)	/home/bchanot/.local/bin/rtk git merge -h	DENIED
+D2n	deny	Bash(rtk git merge *)	rtk git merge-base --help	RAN
+D3	deny	Bash(rtk git branch -D *)	rtk git branch -D nonexistent-zz	DENIED
+D4	deny	Bash(rtk diff * .env*)	rtk diff /dev/null .env	DENIED
+D3n	deny	Bash(rtk git branch -D *)	rtk git branch -a	RAN
+D4n	deny	Bash(rtk diff * .env*)	rtk diff a b	RAN

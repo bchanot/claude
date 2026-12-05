@@ -137,6 +137,61 @@ link_env() {
 }
 link_env
 
+# ── rtk config: lib/rtk-config.toml -> the path `rtk config` reports ──
+# Never fails the script, never overwrites a user file, prints its own lines
+# (the link lies outside ~/.claude/, so CHANGED is not touched).
+rtk_config_bin() {
+  local c
+  if c="$(command -v rtk)"; then echo "$c"; return 0; fi
+  for c in "$HOME/.cargo/bin/rtk" "$HOME/.local/bin/rtk"; do
+    if [ -x "$c" ]; then echo "$c"; return 0; fi
+  done
+  return 0
+}
+link_rtk_config() {
+  local src="$REPO/lib/rtk-config.toml" bin dst target err
+  bin="$(rtk_config_bin)"
+  if [ -z "$bin" ]; then
+    echo "⚠️  rtk not found: rtk config not linked (make plugin links it, else re-run make link)"
+    return 0
+  fi
+  dst="$("$bin" config 2>/dev/null | sed -n '1s/^Config: //p' || true)"
+  case "$dst" in
+    /*/config.toml) ;;
+    *) echo "⚠️  rtk reports no config path: rtk config not linked"; return 0 ;;
+  esac
+  if [ -L "$dst" ]; then
+    target="$(readlink "$dst")"
+    # Only a dangling link to a moved checkout's rtk-config.toml is ours to replace.
+    if [ "$target" != "$src" ] &&
+       { [ -e "$dst" ] || [ "${target%/lib/rtk-config.toml}" = "$target" ]; }; then
+      echo "⚠️  $dst exists (link to $target, not our link): kept."
+      echo "    Merge its tables into lib/rtk-config.toml, move it away, re-run make link."
+      return 0
+    fi
+  elif [ -e "$dst" ]; then
+    echo "⚠️  $dst exists (real file, not our link): kept."
+    echo "    Merge its tables into lib/rtk-config.toml, move it away, re-run make link."
+    return 0
+  fi
+  if [ "$(readlink "$dst" 2>/dev/null || true)" != "$src" ]; then
+    if ! { mkdir -p "$(dirname "$dst")" && ln -sf "$src" "$dst"; }; then
+      echo "⚠️  cannot link $dst: rtk config not linked"
+      return 0
+    fi
+    echo "🔗 rtk config linked: $dst"
+  fi
+  # A config rtk rejects costs default limits AND the recall marker: drop it.
+  if ! err="$("$bin" config 2>&1 >/dev/null)"; then
+    rm -f "$dst"
+    echo "⚠️  rtk rejects lib/rtk-config.toml: link removed, rtk is back on its own defaults."
+    echo "    ${err}"
+    echo "    Fix lib/rtk-config.toml, then re-run make link."
+  fi
+  return 0
+}
+link_rtk_config
+
 if [ "$CHANGED" -eq 0 ]; then
   echo "✅ All symlinks already up to date."
 else

@@ -122,6 +122,11 @@ Ordre proposé : Plan 2 étape 1 (faunosteo, sans code) et Plan 1 étape 1
    faunosteo/.claude/settings.local.json : modification refusée par le
    classifieur (hors du périmètre approuvé), à faire par l'utilisateur.
 2. Fidélité rtk : option (a), relever les limites de grep.
+   Livré 2026-12-04 (run 2, e2e4cc4, BDR-162) : `lib/rtk-config.toml` lié
+   par link.sh, 50 résultats par fichier (pas 250 : le total reste 200,
+   clé de config ignorée par rtk 0.50). Exclusion de chemins dans le hook
+   abandonnée (elle contournait les deny `rtk read`) : la lecture fidèle
+   des registres passe au Plan 2.
 3. faunosteo : l'utilisateur ouvre ses sessions dans le worktree. Pas de code.
 4. PASS 1 : option (a), scan complet gardé, déplacé hors boucle principale
    (agent analyzer), sans grep réécrit par rtk.

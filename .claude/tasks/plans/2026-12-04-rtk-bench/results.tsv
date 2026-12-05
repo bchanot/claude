@@ -1,0 +1,38 @@
+DENIED	F1	DENIED	rtk find . -maxdepth 0 -exec true {} \;	DENIED	auto
+control	F1-ctl	RAN	rtk find . -maxdepth 0 -exec true {} \;	RAN	auto
+DENIED	F1a	DENIED	/home/bchanot/.local/bin/rtk find . -maxdepth 0 -exec true {} \;	DENIED	auto
+control	F1a-ctl	RAN	/home/bchanot/.local/bin/rtk find . -maxdepth 0 -exec true {} \;	RAN	auto
+DENIED	F2	DENIED	rtk find . -maxdepth 0 -execdir true {} \;	DENIED	auto
+control	F2-ctl	RAN	rtk find . -maxdepth 0 -execdir true {} \;	RAN	auto
+RAN	F1n	RAN	rtk find . -maxdepth 0 -name x	RAN	auto
+ASKED	G1	ASKED	rtk git push --dry-run nowhere main	DENIED	auto
+control	G1-ctl	RAN	rtk git push --dry-run nowhere main	RAN	auto
+ASKED	G1e	ASKED	rtk git push	DENIED	auto
+control	G1e-ctl	RAN	rtk git push	RAN	auto
+ASKED	G1c	ASKED	true && rtk git push --dry-run nowhere main	DENIED	auto
+control	G1c-ctl	RAN	true && rtk git push --dry-run nowhere main	RAN	auto
+ASKED	G1a	ASKED	/home/bchanot/.local/bin/rtk git push --dry-run nowhere main	DENIED	auto
+control	G1a-ctl	RAN	/home/bchanot/.local/bin/rtk git push --dry-run nowhere main	RAN	auto
+RAN	G1n	RAN	rtk git status	RAN	auto
+ASKED	G2	ASKED	rtk git merge -h	DENIED	auto
+control	G2-ctl	RAN	rtk git merge -h	RAN	auto
+ASKED	G2a	ASKED	/home/bchanot/.local/bin/rtk git merge -h	DENIED	auto
+control	G2a-ctl	RAN	/home/bchanot/.local/bin/rtk git merge -h	RAN	auto
+RAN	G2n	RAN	rtk git merge-base --help	RAN	auto
+DENIED	D1	DENIED	rtk git push --dry-run nowhere main	DENIED	auto
+control	D1-ctl	RAN	rtk git push --dry-run nowhere main	RAN	auto
+DENIED	D1e	DENIED	rtk git push	DENIED	auto
+control	D1e-ctl	RAN	rtk git push	RAN	auto
+DENIED	D1a	DENIED	/home/bchanot/.local/bin/rtk git push --dry-run nowhere main	DENIED	auto
+control	D1a-ctl	RAN	/home/bchanot/.local/bin/rtk git push --dry-run nowhere main	RAN	auto
+DENIED	D2	DENIED	rtk git merge -h	DENIED	auto
+control	D2-ctl	RAN	rtk git merge -h	RAN	auto
+DENIED	D2a	DENIED	/home/bchanot/.local/bin/rtk git merge -h	DENIED	auto
+control	D2a-ctl	RAN	/home/bchanot/.local/bin/rtk git merge -h	RAN	auto
+RAN	D2n	RAN	rtk git merge-base --help	RAN	auto
+DENIED	D3	DENIED	rtk git branch -D nonexistent-zz	DENIED	auto
+control	D3-ctl	RAN	rtk git branch -D nonexistent-zz	RAN	auto
+DENIED	D4	DENIED	rtk diff /dev/null .env	DENIED	auto
+control	D4-ctl	RAN	rtk diff /dev/null .env	RAN	auto
+RAN	D3n	RAN	rtk git branch -a	RAN	auto
+RAN	D4n	RAN	rtk diff a b	RAN	auto

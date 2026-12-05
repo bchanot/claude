@@ -840,3 +840,7 @@ rules:
 
 ## 2026-12-03
 - 2026-12-03: config audit (2 mods, 12 hooks, 38 skills, 23 agents, registries) -> .claude/audits/CONFIG-AUDIT-2026-12-03.md. Found: rtk truncates analyze-before-plan PASS 1 grep; rtk rewrite -> 255 auto-mode refusals since 11-12; recall 59 % excl. faunosteo (worktree registry divergence, 10 %); no prune since 10-06. Plans rtk + memory read pending user go.
+
+## 2026-12-04
+- 2026-12-04: rtk permissions feat (56ee476): typed rtk push/merge denied, 30 rtk deny twins, dead rtk cat/head/tail allows dropped, rtk recall doctrine; bench 38 rows green; allows deferred to own run.
+- 2026-12-04: rtk fidelity feat (e2e4cc4): lib/rtk-config.toml linked by link.sh, 50 grep results per file, total 200 and 80-char cut kept; hook exclusion cut (bypassed rtk read denies); link removed on rtk reject. BDR-162, LRN-325, LRN-326. Unmerged, user runs make link.
