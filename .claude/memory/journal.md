@@ -847,3 +847,4 @@ rules:
 
 ## 2026-12-05
 - 2026-12-05: feature/rtk-permissions merged into develop (3557ee6) on user signal; rtk config link live (make link by user, rtk config rc 0). Next: plan 2 memory read, /memory-feedback first (transcripts expire).
+- 2026-12-05: /memory-feedback run: prompt precision 31 % (n=137), fresh 43 / idle 22 / keyword 18, misses 2 of 5 asks, post-fix sample reached. EVAL-062, 2 TODO lines.
