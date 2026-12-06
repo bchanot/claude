@@ -84,7 +84,7 @@ ls .claude/tasks/TODO.md 2>/dev/null
   reconcile volet (STEP 2B) on it:
   ```bash
   mkdir -p .claude/tasks
-  [ -f .claude/tasks/TODO.md ] || printf '# TODO\n\n## Actionable\n<!-- next items; the session digest shows the first 3 unchecked (else the first 3 of the file) -->\n\n## %s\n' "$(date +%Y-%m-%d)" > .claude/tasks/TODO.md
+  [ -f .claude/tasks/TODO.md ] || printf '# TODO\n\n## Actionable\n<!-- next items; the session digest shows the first 3 unchecked, parked ones skipped (else the first 3 of the file) -->\n\n## %s\n' "$(date +%Y-%m-%d)" > .claude/tasks/TODO.md
   ```
 
 ## STEP 1 — SCAN THE CONVERSATION

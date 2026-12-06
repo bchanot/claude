@@ -124,6 +124,22 @@ check SD5f-not-sections "$(todo_lines "$p")" '- todo: first
 - todo: x
 - todo: y'
 
+# SD5g: an item whose text starts with "parked" is skipped, any case, in
+# the section and in the fallback; "parkedness" is another word
+p=$(mkproj sd5g)
+todos "$p" '## Actionable\n- [ ] parked (LOW): later\n- [ ] Parked: also\n' \
+  '- [ ] real one\n- [ ] PARKED - x\n- [ ] parkedness stays\n'
+check SD5g-section "$(todo_lines "$p")" '- todo: real one
+- todo: parkedness stays'
+todos "$p" '- [ ] parked (x)\n- [ ] first\n- [ ] parked\n- [ ] second\n'
+check SD5g-fallback "$(todo_lines "$p")" '- todo: first
+- todo: second'
+
+# SD5h: a section holding only parked items falls back to the file's first
+p=$(mkproj sd5h)
+todos "$p" '- [ ] early\n## Actionable\n- [ ] parked (y)\n'
+check SD5h-all-parked-fallback "$(todo_lines "$p")" '- todo: early'
+
 # SD6: a 400-char journal line with an em dash, cut at 160, valid UTF-8
 p=$(mkproj sd6)
 long=$(printf 'a — %.0s' $(seq 1 130))
