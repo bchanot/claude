@@ -18,6 +18,14 @@
 #                 (28000, under the 30 KB Bash output limit): a cut is the
 #                 last line and names the verb call (keep the same `-C`) or
 #                 the file, relative to the project, to read next
+#   find <word>… [--kind <kind>] [--limit <n>]   the live entries (every
+#                 status but superseded and deprecated) ranked by BM25 over
+#                 the title, counted twice, and the body; words are ORed,
+#                 lowercased, 2 characters or more; default 10 rows, 1-100.
+#                 Rows `| ID | date | title | status | score |`, then
+#                 `scored S/L live (C closed skipped), M matched, top K
+#                 shown` (S from the bodies, L and C from the index rows: a
+#                 gap is a parse hole) and `no hit for:` unmatched words
 #   check [--staged] [<memory-dir>]   heading shape, unique IDs, no Index,
 #                 no open fence in a v2 file (v1 reported, never failed);
 #                 --staged: only NEW culprits vs HEAD, no line removed
@@ -707,6 +715,128 @@ memory_show() {  # <ID>… → each entry in full, argument order, under the cap
   return "$rc"
 }
 
+# find's ranking: BM25 over the title (counted twice) and the body of each
+# live entry. Operands: the index tables with rows=1, then the registry
+# files with rows=0. Words are array keys, never patterns. SEP is every
+# ASCII character but digits and lowercase letters, so a non-ASCII
+# character stays inside its word under any awk. Each file starts clean
+# (FNR == 1): an open fence or the last entry of a registry never reaches
+# the next one. An ID listed twice counts once. rc 3: no searchable word.
+_mem_find_rank() {  # <max> <limit> <query> <awk operand>…
+  local max=$1 lim=$2 query=$3
+  shift 3
+  MEM_Q="$query" awk -v max="$max" -v lim="$lim" '
+    function trim(s) { sub(/^ +/, "", s); sub(/ +$/, "", s); return s }
+    function add(id, s, k,   n, i, w, t) {
+      n = split(tolower(s), w, SEP)
+      for (i = 1; i <= n; i++) {
+        t = w[i]
+        if (length(t) < 2) continue
+        len[id] += k
+        if (!(t in q)) continue
+        if (!((id, t) in tf)) df[t]++
+        tf[id, t] += k }
+    }
+    function score(id,   j, f, d, s) {
+      for (j = 1; j <= qn; j++) {
+        if (!((id, qt[j]) in tf)) continue
+        f = tf[id, qt[j]]; d = df[qt[j]]
+        s += log(1 + (scored - d + 0.5) / (d + 0.5)) * f * 2.2 \
+             / (f + 1.2 * (0.25 + 0.75 * len[id] / avg)) }
+      return s
+    }
+    function best(   i, id, b) {
+      for (i = 1; i <= live; i++) {
+        id = ids[i]
+        if (!(id in sc) || (id in out)) continue
+        if (b == "" || sc[id] > sc[b]) b = id }
+      return b
+    }
+    BEGIN {
+      SEP = "[\001-\057\072-\140\173-\177]+"
+      n = split(tolower(ENVIRON["MEM_Q"]), w, SEP)
+      for (i = 1; i <= n; i++) {
+        if (length(w[i]) < 2 || (w[i] in q)) continue
+        q[w[i]] = 1; qt[++qn] = w[i] }
+    }
+    FNR == 1 { cur = ""; fence = 0 }
+    rows {
+      if (split($0, c, "|") < 6 || c[2] !~ /^ [A-Z]+-[0-9]+ $/) next
+      id = trim(c[2]); st = trim(c[5])
+      if (id in seen) next
+      seen[id] = 1
+      if (st == "superseded" || st == "deprecated") { closed++; next }
+      ids[++live] = id; date[id] = trim(c[3]); title[id] = trim(c[4])
+      stat[id] = st; next
+    }
+    /^```/ { fence = !fence }
+    !fence && /^## / {
+      cur = ($2 in title) ? $2 : ""
+      if (cur != "" && !(cur in len)) { scored++; len[cur] = 0
+                                        add(cur, title[cur], 2) }
+      next
+    }
+    cur != "" { add(cur, $0, 1) }
+    END {
+      if (!qn) exit 3
+      for (i = 1; i <= live; i++) total += len[ids[i]]
+      avg = (scored && total) ? total / scored : 1
+      for (i = 1; i <= live; i++)
+        if ((s = score(ids[i])) > 0) { sc[ids[i]] = s; m++ }
+      while (shown < lim && shown < m) {
+        id = best()
+        line = sprintf("| %s | %s | %s | %s | %.2f |", id, date[id],
+                       title[id], stat[id], sc[id])
+        if ((used += length(line) + 1) > max - 300) {
+          cut = " (output cap)"; break }
+        out[id] = 1; print line; shown++ }
+      printf "scored %d/%d live (%d closed skipped), %d matched," \
+        " top %d shown%s\n", scored, live, closed, m, shown, cut
+      for (j = 1; j <= qn; j++) if (!(qt[j] in df)) miss = miss " " qt[j]
+      if (miss != "")
+        print "no hit for:" miss \
+          " (entries are English: try other words, or since <date>)"
+    }' "$@"
+}
+
+memory_find() {  # <kind|""> <limit> <word>… → ranked live entries, coverage
+  local kind=$1 limit=$2 ix file files=()
+  shift 2
+  ix=$(memory_index "$kind") || return 2
+  while IFS= read -r file; do
+    case "$file" in .claude/memory/*.md) files+=("$file") ;; esac
+  done <<< "$ix"
+  _mem_find_rank "$MEM_OUT_MAX" "$limit" "$*" \
+    rows=1 - rows=0 ${files[@]+"${files[@]}"} <<< "$ix"
+  case $? in
+    0) return 0 ;;
+    3) echo "memory: find: no searchable word" >&2 ;;
+  esac
+  return 2
+}
+
+_mem_find_cli() {  # <word>… [--kind <kind>] [--limit <n>], in any order
+  local kind="" limit=10 words=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --kind|--limit)
+        [ $# -ge 2 ] \
+          || { echo "memory: find: $1 needs a value" >&2; return 2; }
+        if [ "$1" = --kind ]; then kind=$2; else limit=$2; fi
+        shift 2 ;;
+      --*) echo "memory: find: unknown option: $1" >&2; return 2 ;;
+      *) words+=("$1"); shift ;;
+    esac
+  done
+  [ -z "$kind" ] || _mem_kind "$kind" >/dev/null || return 2
+  { [[ "$limit" =~ ^[0-9]{1,3}$ ]] && [ "$limit" -ge 1 ] \
+    && [ "$limit" -le 100 ]; } \
+    || { echo "memory: find: --limit takes 1 to 100" >&2; return 2; }
+  [ ${#words[@]} -gt 0 ] \
+    || { echo "memory: find: no word given" >&2; return 2; }
+  memory_find "$kind" "$limit" "${words[@]}"
+}
+
 _mem_index_table() {  # <file> → "ID<TAB>date<TAB>last column" per Index row
   awk '$0 == "## Index" { on = 1; next }
        on && /^## / { exit }
@@ -1047,12 +1177,13 @@ _memory_main() {
     journal:2) memory_journal "$2" ;;
     index:[12]) memory_index "${2:-}" ;;
     show:*)    shift; memory_show "$@" ;;
+    find:*)    shift; _mem_find_cli "$@" ;;
     check:*)   shift; memory_check "$@" ;;
     upgrade:[12]) memory_upgrade "${2:-}" ;;
     *) echo "usage: memory.sh [-C dir] add <kind> --title t --body-file f" \
             "[--status s] [--supersedes ID] | status <ID> <text> | journal" \
-            "<line> | index [kind] | show <ID>... | check [--staged] [dir]" \
-            "| upgrade [dir]" >&2
+            "<line> | index [kind] | show <ID>... | find <word>... [--kind" \
+            "k] [--limit n] | check [--staged] [dir] | upgrade [dir]" >&2
        return 2 ;;
   esac
 }

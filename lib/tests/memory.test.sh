@@ -1066,6 +1066,88 @@ check T21g-cut-on-a-line \
 check T21h-absent-registry \
   "$(bash "$MEM" -C rdx show EVAL-001 2>&1; echo "rc=$?")" \
   "$(printf 'memory: EVAL-001: no such entry\nrc=1')"
+# T22 find: BM25 over the live entries (title twice + body), OR between
+# words, superseded skipped, resolved blockers and evals kept, coverage line
+ids() { grep '^| ' | cut -d' ' -f2 | tr '\n' ' '; }  # rows → "ID ID "
+check T22-rank-live-only "$(rd find cache | ids)" \
+  'BDR-001 EVAL-001 BLK-001 LRN-001 BDR-003 '
+check T22b-row-shape "$(rd find cache | grep -cE \
+  '^\| BDR-001 \| 2026-10-01 \| Cache layer uses redis \| accepted \| [0-9]+\.[0-9][0-9] \|$')" 1
+check T22c-coverage "$(rd find cache | tail -1)" \
+  'scored 7/7 live (1 closed skipped), 5 matched, top 5 shown'
+check T22d-case "$(rd find CACHE | ids)" \
+  'BDR-001 EVAL-001 BLK-001 LRN-001 BDR-003 '
+check T22e-or-limit "$(rd find redis stampede --limit 2 | ids)" \
+  'BLK-001 BDR-001 '
+check T22e-option-first "$(rd find --limit 2 redis stampede | tail -1)" \
+  'scored 7/7 live (1 closed skipped), 3 matched, top 2 shown'
+check T22f-kind "$(rd find cache --kind blocker | ids)" 'BLK-001 '
+check T22f-kind-coverage "$(rd find cache --kind blocker | tail -1)" \
+  'scored 2/2 live (0 closed skipped), 1 matched, top 1 shown'
+check T22g-eval-included "$(rd find hit rate | ids)" 'EVAL-001 '
+check T22h-pipe-title "$(rd find pipe | grep -c \
+  '^| LRN-002 | 2026-10-02 | shell pipe / in a title |  | ')" 1
+check T22i-no-hit "$(rd find memcached zzz | tail -1)" \
+  'no hit for: zzz (entries are English: try other words, or since <date>)'
+check T22i-hit-kept "$(rd find memcached zzz | ids)" 'BDR-001 '
+want=$(printf '%s\n' \
+  'scored 7/7 live (1 closed skipped), 0 matched, top 0 shown' \
+  'no hit for: zzz réécriture (entries are English: try other words, or since <date>)')
+check T22j-none-non-ascii "$(rd find zzz réécriture)" "$want"
+check T22j-none-rc "$(rcof rd find zzz)" 0
+check T22k-metachar "$(rd find '.*' 'cache[' | ids)" \
+  'BDR-001 EVAL-001 BLK-001 LRN-001 BDR-003 '
+check T22l-cap "$(MEM_OUT_MAX=420 bash "$MEM" -C rd find cache | tail -1)" \
+  'scored 7/7 live (1 closed skipped), 5 matched, top 1 shown (output cap)'
+check T22m-empty-project "$(bash "$MEM" -C rdx find cache | sed -n 1p)" \
+  'scored 0/0 live (0 closed skipped), 0 matched, top 0 shown'
+check T22n-no-word "$(rcof rd find)" 2
+check T22n-punct "$(rcof rd find '!!' '-')" 2
+check T22n-limit-0 "$(rcof rd find cache --limit 0)" 2
+check T22n-limit-101 "$(rcof rd find cache --limit 101)" 2
+check T22n-limit-text "$(rcof rd find cache --limit abc)" 2
+check T22n-kind-unknown "$(rcof rd find cache --kind nope)" 2
+check T22n-option-unknown "$(rcof rd find cache --bogus)" 2
+check T22n-option-no-value "$(rcof rd find cache --kind)" 2
+# a registry that cannot be read follows `index`: rc 2 with its kind, named
+# on stderr and skipped without
+mkdir rdx/.claude/memory/blockers.md
+check T22o-unreadable-kind "$(rcof bash "$MEM" -C rdx find cache --kind blocker)" 2
+check T22o-unreadable-lax-rc "$(rcof bash "$MEM" -C rdx find cache)" 0
+check T22o-unreadable-named \
+  "$(bash "$MEM" -C rdx find cache 2>&1 >/dev/null | grep -c 'blockers.md: not a readable regular file')" 1
+rmdir rdx/.claude/memory/blockers.md
+# T22p one awk run reads every registry: nothing leaks from a file into the
+# next. rdf/decisions.md holds a duplicate ID (v1 tolerates one) and ends
+# inside an open fence; rdf/learnings.md opens with a prose preamble
+mkdir -p rdf/.claude/memory
+(cd rdf && reg decisions.md decisions_registry BDR R \
+  && reg learnings.md learnings_registry LRN R)
+cat >> rdf/.claude/memory/decisions.md <<'EOF'
+
+## BDR-001 — Stray fence entry (2026-10-01)
+
+- **Decision**: first copy.
+
+## BDR-001 — Stray fence entry again (2026-10-01)
+
+```
+an opened fence that never closes
+EOF
+cat >> rdf/.claude/memory/learnings.md <<'EOF'
+
+Zebra conventions live in this preamble, before any entry.
+
+## LRN-001 — Quokka pattern (2026-10-02)
+
+Pattern: one line.
+EOF
+rdf() { bash "$MEM" -C rdf "$@"; }
+check T22p-fence-reset-per-file "$(rdf find quokka | ids)" 'LRN-001 '
+check T22p-preamble-not-scored "$(rdf find zebra | sed -n 1p)" \
+  'scored 2/2 live (0 closed skipped), 0 matched, top 0 shown'
+check T22p-duplicate-id-one-row "$(rdf find stray | grep -c '^| ')" 1
+
 
 check no-claude-calls "$(claude_stub_calls)" 0
 echo "PASS=$pass FAIL=$fail"
