@@ -26,6 +26,14 @@
 #                 `scored S/L live (C closed skipped), M matched, top K
 #                 shown` (S from the bodies, L and C from the index rows: a
 #                 gap is a parse hole) and `no hit for:` unmatched words
+#   since <date> [--until <date>]   the window day by day, both bounds
+#                 included, --until defaulting to today: journal lines (a
+#                 `###` sub-heading is a line of its day), index rows of
+#                 any status dated in it, first-parent merges of develop
+#                 and main (HEAD when neither exists; the last line names
+#                 the refs read, or says merges are unavailable outside
+#                 git). Dates are YYYY-MM-DD. Whole days only: past the cap
+#                 the last line gives the `since <day>` that prints the rest
 #   check [--staged] [<memory-dir>]   heading shape, unique IDs, no Index,
 #                 no open fence in a v2 file (v1 reported, never failed);
 #                 --staged: only NEW culprits vs HEAD, no line removed
@@ -837,6 +845,125 @@ _mem_find_cli() {  # <word>… [--kind <kind>] [--limit <n>], in any order
   memory_find "$kind" "$limit" "${words[@]}"
 }
 
+_mem_iso() {  # <text> → rc 0 when it has the YYYY-MM-DD shape
+  [[ "$1" =~ ^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$ ]]
+}
+
+_mem_since_journal() {  # <from> <to> → "<date>\t1\t<line>" per journal line
+  # a `#` or `##` heading closes the day, a deeper one is a line of it
+  [ -f .claude/memory/journal.md ] || return 0
+  awk -v a="$1" -v b="$2" '
+    /^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ { d = substr($2, 1, 10)
+                                                       next }
+    /^##?( |$)/ { d = "" }
+    d != "" && d >= a && d <= b && NF { print d "\t1\t" $0 }' \
+    .claude/memory/journal.md
+}
+
+_mem_since_rows() {  # <from> <to> [undated]; index tables on stdin → the
+  # rows dated in the window as "<date>\t2\t<row>"; with `undated`, the
+  # count of rows that carry no ISO date instead
+  awk -v a="$1" -v b="$2" -v mode="${3:-}" '
+    split($0, c, "|") < 6 || c[2] !~ /^ [A-Z]+-[0-9]+ $/ { next }
+    { d = c[3]; gsub(/ /, "", d); d = substr(d, 1, 10) }
+    d !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ { u++; next }
+    mode == "" && d >= a && d <= b { print d "\t2\t" $0 }
+    END { if (mode == "undated") print u + 0 }'
+}
+
+_mem_since_merges() {  # <from> <to> <ref>… → the first-parent merges of the
+  # refs as "<date>\t3\tmerge <sha> <subject>"; explicit times: a bare date
+  # takes the current time of day (LRN-283)
+  local a=$1 b=$2
+  shift 2
+  git log --merges --first-parent --since="${a}T00:00:00" \
+    --until="${b}T23:59:59" --date=short-local \
+    --format='%cd%x093%x09merge %h %s' "$@" 2>/dev/null
+  return 0
+}
+
+# since's renderer. Stdin: "<date>\t<rank>\t<text>" sorted by date then rank
+# (1 journal, 2 entry row, 3 merge). A day prints whole or not at all; the
+# first day that does not fit becomes the rerun date.
+_mem_since_render() {  # <from> <to> <max> <refs, "" outside git> <undated>
+  awk -v a="$1" -v b="$2" -v max="$3" -v refs="$4" -v u="$5" '
+    function flush(   i, size) {
+      if (!n) return
+      size = length(day) + 5
+      for (i = 1; i <= n; i++) size += length(buf[i]) + 1
+      if (cutday != "") { n = 0; return }
+      if (used + size <= max - 400) {
+        if (used) print ""
+        print "## " day
+        for (i = 1; i <= n; i++) print buf[i]
+        used += size
+      } else if (used) cutday = day
+      else {
+        print "## " day; used = length(day) + 4
+        for (i = 1; i <= n && used + length(buf[i]) + 1 <= max - 400; i++) {
+          print buf[i]; used += length(buf[i]) + 1 }
+        print "day " day " cut at the output cap, " (i - 1) " of " n \
+          " lines shown; the rest: .claude/memory/journal.md," \
+          " memory.sh index, git log --merges"
+        used = max }
+      n = 0
+    }
+    BEGIN { FS = "\t" }
+    {
+      if ($1 != day) { flush(); day = $1 }
+      count[$2]++
+      line = $0; sub(/^[^\t]*\t[^\t]*\t/, "", line); buf[++n] = line
+    }
+    END {
+      flush()
+      if (used) print ""
+      printf "since %s..%s: %d journal lines, %d entries, %s; %d undated" \
+        " entries not placed", a, b, count[1], count[2], \
+        (refs == "" ? "merges unavailable (not a git repository)" \
+                    : count[3] + 0 " merges on " refs), u
+      if (cutday != "")
+        printf "; cut before %s, rerun: memory.sh since %s --until %s", \
+          cutday, cutday, b
+      printf "\n"
+    }'
+}
+
+memory_since() {  # <from> <to> → the window day by day, under the cap
+  local ix tab b refs=()
+  tab=$(printf '\t')
+  ix=$(memory_index)
+  if git rev-parse --git-dir >/dev/null 2>&1; then
+    for b in develop main; do
+      git rev-parse --verify --quiet "refs/heads/$b" >/dev/null 2>&1 \
+        && refs+=("$b")
+    done
+    [ ${#refs[@]} -gt 0 ] || refs=(HEAD)
+  fi
+  {
+    _mem_since_journal "$1" "$2"
+    _mem_since_rows "$1" "$2" <<< "$ix"
+    [ ${#refs[@]} -eq 0 ] || _mem_since_merges "$1" "$2" "${refs[@]}"
+  } | LC_ALL=C sort -s -t "$tab" -k1,1 -k2,2n \
+    | _mem_since_render "$1" "$2" "$MEM_OUT_MAX" "${refs[*]-}" \
+        "$(_mem_since_rows "$1" "$2" undated <<< "$ix")"
+}
+
+_mem_since_cli() {  # <date> [--until <date>]
+  local from="${1:-}" to
+  to=$(_mem_date)
+  case "$#:${2:-}" in
+    1:) ;;
+    3:--until) to=$3 ;;
+    *) echo "memory: since: usage: since <date> [--until <date>]" >&2
+       return 2 ;;
+  esac
+  { _mem_iso "$from" && _mem_iso "$to"; } \
+    || { echo "memory: since: dates are YYYY-MM-DD" >&2; return 2; }
+  [[ ! "$from" > "$to" ]] \
+    || { echo "memory: since: $from is after $to" >&2; return 2; }
+  memory_since "$from" "$to"
+}
+
 _mem_index_table() {  # <file> → "ID<TAB>date<TAB>last column" per Index row
   awk '$0 == "## Index" { on = 1; next }
        on && /^## / { exit }
@@ -1178,12 +1305,14 @@ _memory_main() {
     index:[12]) memory_index "${2:-}" ;;
     show:*)    shift; memory_show "$@" ;;
     find:*)    shift; _mem_find_cli "$@" ;;
+    since:*)   shift; _mem_since_cli "$@" ;;
     check:*)   shift; memory_check "$@" ;;
     upgrade:[12]) memory_upgrade "${2:-}" ;;
     *) echo "usage: memory.sh [-C dir] add <kind> --title t --body-file f" \
             "[--status s] [--supersedes ID] | status <ID> <text> | journal" \
             "<line> | index [kind] | show <ID>... | find <word>... [--kind" \
-            "k] [--limit n] | check [--staged] [dir] | upgrade [dir]" >&2
+            "k] [--limit n] | since <date> [--until <date>] | check" \
+            "[--staged] [dir] | upgrade [dir]" >&2
        return 2 ;;
   esac
 }
