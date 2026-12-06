@@ -1249,6 +1249,17 @@ want=$(printf '%s\n' '## 2026-10-02' '- lone line' '' \
 check T23-no-git \
   "$(PATH="$PWD/nogit:$PATH" TZ=UTC bash "$MEM" -C rd3 since 2026-10-01 --until 2026-10-06)" \
   "$want"
+# a real repository whose `git log` fails: the failure reaches stderr
+mkdir -p logfail
+cat > logfail/git <<EOF
+#!/bin/sh
+[ "\$1" = log ] && exit 128
+exec $(command -v git) "\$@"
+EOF
+chmod +x logfail/git
+check T23-git-log-error \
+  "$(PATH="$PWD/logfail:$PATH" TZ=UTC bash "$MEM" -C rd since 2026-10-01 --until 2026-10-06 2>&1 >/dev/null)" \
+  'memory: since: git log failed on develop, merges not listed'
 check T23f-cap-rerun \
   "$(MEM_OUT_MAX=560 TZ=UTC bash "$MEM" -C rd since 2026-10-01 --until 2026-10-06 | tail -1)" \
   'since 2026-10-01..2026-10-06: 3 journal lines, 6 entries, 2 merges on develop; 1 undated entries not placed; cut before 2026-10-02, rerun: memory.sh since 2026-10-02 --until 2026-10-06'

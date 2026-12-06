@@ -878,7 +878,8 @@ _mem_since_merges() {  # <from> <to> <ref>… → the first-parent merges of the
   shift 2
   git log --merges --first-parent --since="${a}T00:00:00" \
     --until="${b}T23:59:59" --date=short-local \
-    --format='%cd%x093%x09merge %h %s' "$@" 2>/dev/null
+    --format='%cd%x093%x09merge %h %s' "$@" 2>/dev/null \
+    || echo "memory: since: git log failed on $*, merges not listed" >&2
   return 0
 }
 
