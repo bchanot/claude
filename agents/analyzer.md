@@ -79,7 +79,7 @@ RELATED MEMORY:
 - IN FORCE: <id> — <title> — <how it constrains this work> [status]   (detail each)
 - ALREADY SEEN: <BLK-id> — <title> [status]   (known cause/fix — don't re-derive)
 - NON-BINDING: <c> surfaced, none binding — <bare id refs>   (superseded / N-A — counted)
-- SELECTION: scanned <N> headings — surfaced <K> = in-force <a> + seen <b> + non-binding <c>
+- SELECTION: scanned <N> rows / <R> registries, last read <last ID of each> — surfaced <K> = in-force <a> + seen <b> + non-binding <c>
 
 ADVISOR: changed: <what> | no change | not called (absent | error)   (dispatched only)
 ```
@@ -94,9 +94,21 @@ happens in the main thread via the gated capitalize flow.
 ## RELATED MEMORY (read-before)
 
 When `.claude/memory/` exists and holds entries, run the memory-relevance scan per
-`$HOME/.claude/lib/analyze-before-plan.md` (PASS 1: grep `## <PREFIX>-` headings →
-select on titles → PASS 2: full-read only the selected bodies) and populate the
+`$HOME/.claude/lib/analyze-before-plan.md` (PASS 1: `memory.sh index`, every row read →
+select on titles → PASS 2: `memory.sh show` on the selected IDs) and populate the
 RELATED MEMORY section of OUTPUT.
+
+Where it runs: dispatched as a sub-agent → here. Loaded inline in the main loop
+(/analyze, init-project STEP 2) → never here. No registry file under `.claude/memory/`
+(always so at init-project STEP 2) → no memory section. Else dispatch one analyzer with
+the MEMORY-ONLY brief of `$HOME/.claude/lib/analyze-before-plan.md` § "WHEN TO RUN" (no
+`WEIGHT:` sentence), run its RETURN CHECK, paste the RELATED MEMORY that comes back.
+DEBUG MODE → no scan, inline or dispatched.
+
+A brief that starts with `MEMORY-ONLY`: skip TASKS and PROCESS, read no code. Scan from
+its PROJECT ROOT, apply its WEIGHT, then output RELATED MEMORY and the `ADVISOR:` line,
+nothing else. Always end RELATED MEMORY with the SELECTION line, `scanned 0 rows`
+included: the dispatcher's RETURN CHECK reads it.
 
 The contract is DISPOSITION, not retrieval: every surfaced ID gets a verdict —
 in-force / already-seen / non-binding. Detail the binding ones (IN FORCE, ALREADY SEEN —
@@ -105,9 +117,10 @@ refs — a per-entry paragraph on a non-binding match dilutes the in-force ones 
 A surfaced ID left undisposed is the gap this closes. You judge bearing; the main-thread
 plan decides what to DO.
 
-Read-only here too: reading registries is within Read/Grep; the "Do not modify files" rule
-still forbids any write — new entries or status lines are never your job (writes go through lib/memory.sh). Empty or absent
-registries → omit the section (no-op).
+Read-only here too: registries are read through `memory.sh index` and `memory.sh show`
+(plus Read on a saved output); the "Do not modify files" rule still forbids any write —
+new entries or status lines are never your job (writes go through lib/memory.sh). Empty
+or absent registries → omit the section (no-op), except under a MEMORY-ONLY brief.
 Tracing what a destructive tool would do (a mirror, a sync with delete, a
 recursive rm, a deploy script) is done by reading it, never by running it,
 not even against a scratch tree. A brief that says otherwise is wrong:

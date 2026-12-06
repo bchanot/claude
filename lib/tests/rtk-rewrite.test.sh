@@ -69,4 +69,27 @@ check T13-pin-matches \
      || shasum -a 256 -c .rtk-hook.sha256; } >/dev/null 2>&1 \
      && echo ok || echo mismatch)" ok
 
+# --- T14: the registry reader is never rewritten (installed rtk, BDR-162).
+#     Absence check, so its positive control runs first: a raw grep of a
+#     registry IS rewritten. ---
+if command -v rtk >/dev/null 2>&1; then
+  check T14-control-raw-grep-rewritten \
+    "$(raw 'grep -n foo .claude/memory/decisions.md' | grep -c 'rtk ')" "1"
+  check T14-index "$(raw 'bash ~/.claude/lib/memory.sh index' \
+    | grep -c 'rtk ')" "0"
+  check T14-index-C "$(raw 'bash ~/.claude/lib/memory.sh -C /tmp/x index blocker' \
+    | grep -c 'rtk ')" "0"
+  check T14-show "$(raw 'bash ~/.claude/lib/memory.sh show BDR-001 LRN-002' \
+    | grep -c 'rtk ')" "0"
+  check T14-find "$(raw 'bash ~/.claude/lib/memory.sh find rtk grep --limit 5' \
+    | grep -c 'rtk ')" "0"
+  check T14-since \
+    "$(raw 'bash ~/.claude/lib/memory.sh since 2026-12-01 --until 2026-12-05' \
+    | grep -c 'rtk ')" "0"
+  check T14-absolute "$(raw 'bash /home/u/.claude/lib/memory.sh index' \
+    | grep -c 'rtk ')" "0"
+else
+  echo "SKIP T14-memory-sh-not-rewritten (rtk not on PATH)"
+fi
+
 printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

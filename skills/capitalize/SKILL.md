@@ -150,19 +150,24 @@ reflection answer that is already captured is **dropped, and its existing
 ## STEP 2 — DEDUP AGAINST THE REGISTRIES ★ the whole point
 
 For every candidate from STEP 1 (and STEP 1B), check whether it is already
-captured before proposing it. Pull the distinctive keyword(s) of the candidate
-and grep the relevant registry (headings + bodies):
+captured before proposing it. Pull the distinctive keyword(s) of the candidate,
+rank the relevant registry on them (titles and bodies of the live entries),
+then read in full the rows that look close:
 
 ```bash
 # Example: candidate is a learning about "cd -P symlink resolution"
-grep -niE 'symlink|cd -P|BASH_SOURCE' .claude/memory/learnings.md
+bash ~/.claude/lib/memory.sh find symlink cd BASH_SOURCE --kind learning
+bash ~/.claude/lib/memory.sh show LRN-012 LRN-140   # the close rows
 ```
 
-Also scan the journal tail for `<ID> capitalized` lines — the session may have
-already logged it earlier:
+Never read a registry file with a raw shell tool: rtk cuts that output
+(BDR-162).
+
+Also list what the session already logged, journal lines and entries dated
+since its first day:
 
 ```bash
-grep -nE '(BDR|LRN|BLK|EVAL)-[0-9]+ capitalized' .claude/memory/journal.md | tail -20
+bash ~/.claude/lib/memory.sh since <YYYY-MM-DD, the session's first day>
 ```
 
 Classify each candidate:
