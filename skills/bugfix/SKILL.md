@@ -83,12 +83,13 @@ Trace the bug from symptom to root cause:
 
 ## STEP 2.5 — MEMORY READ-BEFORE (blockers-first)
 
-No registry file under `.claude/memory/` → skip, proceed. Else dispatch one analyzer
-with the MEMORY-ONLY brief of `$HOME/.claude/lib/analyze-before-plan.md` § "WHEN TO RUN",
-`WEIGHT: blockers-first` (a resolved BLK may already name THIS exact root cause; an
-in-force BDR may constrain the fix), and run its RETURN CHECK on what comes back: a
-return without its SELECTION line is a failed scan, never "nothing bears". The scan
-never runs in this loop. The checked RELATED MEMORY feeds STEP 3's diagnosis.
+None of `decisions.md`, `learnings.md`, `blockers.md`, `evals.md` under `.claude/memory/`
+→ skip, proceed. Else dispatch one analyzer with the MEMORY-ONLY brief of
+`$HOME/.claude/lib/analyze-before-plan.md` § "WHEN TO RUN", `WEIGHT: blockers-first` (a
+resolved BLK may already name THIS exact root cause; an in-force BDR may constrain the
+fix), and run its RETURN CHECK on what comes back: a return without its SELECTION line
+is a failed scan, never "nothing bears". The scan never runs in this loop. The checked
+RELATED MEMORY feeds STEP 3's diagnosis.
 
 TEETH: STEP 3's DIAGNOSIS must name any binding prior (`PRIOR: BLK-xxx — known cause/fix`,
 or `honors BDR-xxx`) OR the RELATED MEMORY line states none bears. Reading blockers then

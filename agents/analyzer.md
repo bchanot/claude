@@ -98,12 +98,13 @@ When `.claude/memory/` exists and holds entries, run the memory-relevance scan p
 select on titles → PASS 2: `memory.sh show` on the selected IDs) and populate the
 RELATED MEMORY section of OUTPUT.
 
-Where it runs: dispatched as a sub-agent → here. Loaded inline in the main loop
-(/analyze, init-project STEP 2) → never here. No registry file under `.claude/memory/`
-(always so at init-project STEP 2) → no memory section. Else dispatch one analyzer with
-the MEMORY-ONLY brief of `$HOME/.claude/lib/analyze-before-plan.md` § "WHEN TO RUN" (no
-`WEIGHT:` sentence), run its RETURN CHECK, paste the RELATED MEMORY that comes back.
-DEBUG MODE → no scan, inline or dispatched.
+Where it runs: dispatched as a sub-agent → here. Loaded inline in the main loop → the
+scan never runs inline. /analyze outside DEBUG MODE dispatches one analyzer with the
+MEMORY-ONLY brief of `$HOME/.claude/lib/analyze-before-plan.md` § "WHEN TO RUN" (no
+`WEIGHT:` sentence), runs its RETURN CHECK and pastes the RELATED MEMORY that comes
+back. init-project STEP 2 → no memory section (its registries do not exist yet). None
+of `decisions.md`, `learnings.md`, `blockers.md`, `evals.md` under `.claude/memory/` →
+no dispatch, no memory section. DEBUG MODE → no scan, inline or dispatched.
 
 A brief that starts with `MEMORY-ONLY`: skip TASKS and PROCESS, read no code. Scan from
 its PROJECT ROOT, apply its WEIGHT, then output RELATED MEMORY and the `ADVISOR:` line,

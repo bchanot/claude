@@ -819,6 +819,7 @@ memory_find() {  # <kind|""> <limit> <word>… → ranked live entries, coverage
   case $? in
     0) return 0 ;;
     3) echo "memory: find: no searchable word" >&2 ;;
+    *) echo "memory: find: ranking failed" >&2 ;;
   esac
   return 2
 }

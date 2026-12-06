@@ -79,6 +79,9 @@ write "none bears" yourself, never scan in this loop.
    `bash ~/.claude/lib/memory.sh -C <project root> show <ID> <ID> …`. A last line
    `show: output cap reached, rerun: memory.sh show <IDs>` lists the IDs left: call
    `show` on them with the same `bash ~/.claude/lib/memory.sh -C <project root>` prefix.
+   A line `show: <ID> cut at the output cap, full text in <path>` means that one entry
+   alone passed the cap: Read the rest of it in that registry file (the path is relative
+   to the project root).
    Recovers status / why / solution / alternatives. Unconditional for the selected set —
    see THE INVARIANT for why there is no "skip if already in context" branch.
 

@@ -80,14 +80,14 @@ Follow `$HOME/.claude/lib/design-gate.md`:
 
 ## STEP 0.6 — MEMORY READ-BEFORE (decisions-first)
 
-No registry file under `.claude/memory/` → skip, no dispatch (zero overhead on a
-memory-less repo). Else dispatch one analyzer with the MEMORY-ONLY brief of
-`$HOME/.claude/lib/analyze-before-plan.md` § "WHEN TO RUN", `WEIGHT: decisions-first`
-(a BDR may already constrain or forbid the approach; an LRN may name a gotcha to
-apply), and run its RETURN CHECK on what comes back: a return without its SELECTION
-line is a failed scan, never "nothing bears". The scan never runs in this loop: the
-index passes the Bash output limit and rtk cuts a raw read. The checked RELATED MEMORY
-feeds STEP 1 PLAN.
+None of `decisions.md`, `learnings.md`, `blockers.md`, `evals.md` under `.claude/memory/`
+→ skip, no dispatch (zero overhead on a memory-less repo). Else dispatch one analyzer
+with the MEMORY-ONLY brief of `$HOME/.claude/lib/analyze-before-plan.md` § "WHEN TO RUN",
+`WEIGHT: decisions-first` (a BDR may already constrain or forbid the approach; an LRN may
+name a gotcha to apply), and run its RETURN CHECK on what comes back: a return without
+its SELECTION line is a failed scan, never "nothing bears". The scan never runs in this
+loop: the index passes the Bash output limit and rtk cuts a raw read. The checked
+RELATED MEMORY feeds STEP 1 PLAN.
 
 ## STEP 0.7 — CONTRACT
 
