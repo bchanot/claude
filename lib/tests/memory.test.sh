@@ -952,6 +952,121 @@ else
 fi
 chmod 700 ix20b/.claude/memory
 
+# T21-T24 read verbs (show / find / since): own subtree `rd`, entries written
+# by hand so dates and statuses are fixed; `rdx` has no registry
+mkdir -p rd/.claude/memory rdx/.claude/memory
+(cd rd && reg decisions.md decisions_registry BDR R \
+  && reg learnings.md learnings_registry LRN R \
+  && reg blockers.md blockers_registry BLK R \
+  && reg evals.md evals_registry EVAL R)
+cat >> rd/.claude/memory/decisions.md <<'EOF'
+
+## BDR-001 — Cache layer uses redis [accepted] (2026-10-01)
+
+- **Decision**: redis for the cache, never memcached.
+- **Why**: persistence needed.
+
+## BDR-002 — Old cache choice [superseded] (2026-09-01)
+
+- **Decision**: memcached cache cache cache.
+
+## BDR-003 — Queue stays in postgres (2026-10-03)
+
+- **Decision**: no broker.
+
+```
+## BDR-999 — fenced heading, not an entry
+```
+- **Why**: one cache less to run.
+EOF
+cat >> rd/.claude/memory/learnings.md <<'EOF'
+
+## LRN-001 — redis eviction policy bites the cache (2026-10-02)
+
+Pattern: set maxmemory-policy before load tests.
+
+## LRN-002 — shell pipe | in a title (2026-10-02)
+
+Pattern: quote it.
+EOF
+cat >> rd/.claude/memory/blockers.md <<'EOF'
+
+## BLK-001 — cache stampede on deploy [resolved] (2026-10-04)
+
+- **Cause**: all keys expire together.
+- **Solution**: jitter on the TTL.
+
+## BLK-002 — undated blocker [open]
+
+- **Friction**: no date here.
+EOF
+cat >> rd/.claude/memory/evals.md <<'EOF'
+
+## EVAL-001 — cache hit rate check (2026-10-05)
+
+- **Method**: counted hits.
+EOF
+cat > rd/.claude/memory/journal.md <<'EOF'
+---
+type: journal
+---
+
+# Journal
+
+## 2026-10-01
+- cache decision taken
+
+## 2026-10-04
+- stampede fixed
+- second line
+
+## 2026-10-09
+- out of window
+### a sub-heading
+- under it
+EOF
+rd() { bash "$MEM" -C rd "$@"; }
+rcof() { "$@" >/dev/null 2>&1; echo "$?"; }  # <command…> → its rc alone
+
+# T21 show: whole entry (a fenced `## ` line stays inside it), argument
+# order, duplicates once, unknown ID rc 1, bad shape rc 2, capped output
+want=$(cat <<'EOF'
+## BDR-003 — Queue stays in postgres (2026-10-03)
+
+- **Decision**: no broker.
+
+```
+## BDR-999 — fenced heading, not an entry
+```
+- **Why**: one cache less to run.
+EOF
+)
+check T21-whole-entry "$(rd show BDR-003)" "$want"
+check T21b-order-dedup \
+  "$(rd show BLK-001 BDR-001 BLK-001 | grep '^## ' | cut -c4-10 | tr '\n' ' ')" \
+  'BLK-001 BDR-001 '
+out=$(rd show BDR-001 BDR-777 2>show.err); rc=$?
+check T21c-unknown-rc "$rc" 1
+check T21c-unknown-rest "$(printf '%s\n' "$out" | grep -c '^## BDR-001 ')" 1
+check T21c-unknown-msg "$(cat show.err)" 'memory: BDR-777: no such entry'
+check T21d-bad-id-rc "$(rcof rd show cache)" 2
+check T21d-bad-id-prints-nothing "$(rd show BDR-001 cache 2>/dev/null)" ''
+check T21e-no-arg "$(rcof rd show)" 2
+check T21f-cap-rerun \
+  "$(MEM_OUT_MAX=200 bash "$MEM" -C rd show BDR-001 BDR-003 BLK-001 | tail -1)" \
+  'show: output cap reached, rerun: memory.sh show BDR-003 BLK-001'
+check T21f-cap-first-kept \
+  "$(MEM_OUT_MAX=200 bash "$MEM" -C rd show BDR-001 BDR-003 | grep -c '^## ')" 1
+check T21g-one-entry-over-cap \
+  "$(MEM_OUT_MAX=100 bash "$MEM" -C rd show BDR-001 | tail -1)" \
+  'show: BDR-001 cut at the output cap, full text in .claude/memory/decisions.md'
+check T21g-cut-on-a-line \
+  "$(MEM_OUT_MAX=100 bash "$MEM" -C rd show BDR-001 | sed -n 1p)" \
+  '## BDR-001 — Cache layer uses redis [accepted] (2026-10-01)'
+check T21h-absent-registry \
+  "$(bash "$MEM" -C rdx show EVAL-001 2>&1; echo "rc=$?")" \
+  "$(printf 'memory: EVAL-001: no such entry\nrc=1')"
+
 check no-claude-calls "$(claude_stub_calls)" 0
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]

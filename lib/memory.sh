@@ -12,6 +12,12 @@
 #   index [<kind>]       ID | Date | Title | Status, from headings and bodies;
 #                 with a kind, an unreadable registry is rc 2; without, a
 #                 bad registry is skipped with a stderr line, rc 0
+#   show <ID>…           each entry in full, in argument order, a duplicate
+#                 once; an unknown ID is a stderr line and rc 1, the others
+#                 print. Read verbs print at most MEM_OUT_MAX characters
+#                 (28000, under the 30 KB Bash output limit): a cut is the
+#                 last line and names the verb call (keep the same `-C`) or
+#                 the file, relative to the project, to read next
 #   check [--staged] [<memory-dir>]   heading shape, unique IDs, no Index,
 #                 no open fence in a v2 file (v1 reported, never failed);
 #                 --staged: only NEW culprits vs HEAD, no line removed
@@ -54,6 +60,7 @@
 _MEM_LIB_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MEM_GREP="${MEM_GREP:-/usr/bin/grep}"
 MEM_FIND="${MEM_FIND:-/usr/bin/find}"
+MEM_OUT_MAX="${MEM_OUT_MAX:-28000}"  # characters a read verb prints at most
 _MEM_TABLE='decision decisions BDR
 learning learnings LRN
 blocker blockers BLK
@@ -661,6 +668,45 @@ memory_index() {  # [<kind>] → one table per registry
   return 0
 }
 
+_mem_entry() {  # <file> <ID> → the entry, heading to the line before the
+  # next entry heading; rc 1 when the registry or the entry is absent
+  [ -f "$1" ] || return 1
+  MEM_K="$2" awk "$_MEM_AWK"'
+    BEGIN { k = ENVIRON["MEM_K"] }
+    /^```/ { fence = !fence }
+    !fence && /^## / { if (on) exit
+                       if (mem_key($0, k)) on = 1 }
+    on { print }
+    END { exit !on }' "$1"
+}
+
+_mem_cut() {  # <room> → the leading stdin lines that fit in <room> characters
+  awk -v room="$1" '!over && (used += length($0) + 1) > room { over = 1 }
+                    !over { print }'
+}
+
+memory_show() {  # <ID>… → each entry in full, argument order, under the cap
+  local id text used=0 left="" rc=0
+  [ $# -gt 0 ] || { echo "memory: show: no ID given" >&2; return 2; }
+  for id in "$@"; do _mem_id_file "$id" >/dev/null || return 2; done
+  while IFS= read -r id; do
+    [ -z "$left" ] || { left+=" $id"; continue; }
+    text=$(_mem_entry "$(_mem_id_file "$id")" "$id") \
+      || { echo "memory: $id: no such entry" >&2; rc=1; continue; }
+    if [ $((used + ${#text} + 2)) -le "$MEM_OUT_MAX" ]; then
+      printf '%s\n\n' "$text"; used=$((used + ${#text} + 2))
+    elif [ "$used" -gt 0 ]; then left=" $id"
+    else
+      _mem_cut "$MEM_OUT_MAX" <<< "$text"; used=$MEM_OUT_MAX
+      echo "show: $id cut at the output cap, full text in" \
+        "$(_mem_id_file "$id")"
+    fi
+  done < <(printf '%s\n' "$@" | awk '!seen[$0]++')
+  [ -z "$left" ] \
+    || echo "show: output cap reached, rerun: memory.sh show$left"
+  return "$rc"
+}
+
 _mem_index_table() {  # <file> → "ID<TAB>date<TAB>last column" per Index row
   awk '$0 == "## Index" { on = 1; next }
        on && /^## / { exit }
@@ -1000,11 +1046,13 @@ _memory_main() {
     status:3)  memory_status "$2" "$3" ;;
     journal:2) memory_journal "$2" ;;
     index:[12]) memory_index "${2:-}" ;;
+    show:*)    shift; memory_show "$@" ;;
     check:*)   shift; memory_check "$@" ;;
     upgrade:[12]) memory_upgrade "${2:-}" ;;
     *) echo "usage: memory.sh [-C dir] add <kind> --title t --body-file f" \
             "[--status s] [--supersedes ID] | status <ID> <text> | journal" \
-            "<line> | index [kind] | check [--staged] [dir] | upgrade [dir]" >&2
+            "<line> | index [kind] | show <ID>... | check [--staged] [dir]" \
+            "| upgrade [dir]" >&2
        return 2 ;;
   esac
 }
