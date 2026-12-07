@@ -22,6 +22,9 @@ Design: `docs/superpowers/specs/2026-12-05-memory-read-verbs-design.md` (approve
 Pass B (2026-12-06, against the plan): no question. Verbs, flags and the parked rule come from the request and the answers above; `MEM_OUT_MAX` follows the file's `MEM_*` settings; output line wording is read by the model, shown at the validation gate.
 Q: `/analyze` outside DEBUG MODE dispatches the MEMORY-ONLY analyzer too (one opus sub-agent per call, `Agent` added to its allowed tools)? / A: yes, "oui pour /analyze aussi". [gated 2026-12-07]
 Validation gate (2026-12-07): plan approved ("continue") with the two points shown: README and USAGE citers of the digest rule patched at doc-sync (same branch, later commit, deviation from the spec's "same commit"); spec wording aligned to the plan after its 2026-12-06 approval. [gated 2026-12-07]
+Q (GATE 1 ECARTS, 2026-12-07): `skills/prune-memory/SKILL.md` keeps a raw `awk` predicate (rc only, "promoted to" test, lines 174-179) and a `wc -l` count (line 384) on the registries? / A: exempt. Criterion 16's rule covers reads whose entry text reaches the model; a predicate that returns only a status code, or a line count, stays allowed; prune-memory untouched. [gated 2026-12-07]
+Q (GATE 1 ECARTS, 2026-12-07): out-of-scope and floor items? / A: (1) `docs/superpowers/specs/2026-12-05-memory-read-verbs-design.md` is in FILE SCOPE as a run artifact (transient, purged at finish); (2) `settings.json` (`"model"` value) and `skills/.trash/` are the user's own working-tree changes outside this run, never committed by it, not a gap; (3) the floor-guard SUPPRESS match on the plan's Global Constraints line ("No new `# shellcheck disable` line anywhere") is a prohibition quoted in prose, not a weakening. [gated 2026-12-07]
+Q (GATE 1 ECARTS iteration 2, 2026-12-07): criterion 12, a cut `find` names no rerun command and its `(output cap)` marker can be followed by the `no hit for:` line? / A: exempt `find`: it has no paging, marks its cut on its coverage line ` (output cap)`, names no call, and the `no hit for:` line may follow (T22l locks it). Spec § 1 amended the same day to match the code after 66dc6ae and a70773b: `show` rerun line lists IDs up to 1400 characters then ` (+N more IDs after these)`; `no hit for:` lists terms up to 300 characters then ` (+N more)`; `memory: find: ranking failed` and `memory: since: git log failed on <refs>, merges not listed` on stderr. README, USAGE and CHANGELOG say the same. [gated 2026-12-07]
 
 ## ACCEPTANCE CRITERIA
 (seed from the request; the design approved at the validation gate appends its criteria and oracles, each `[gated <date>]`)
@@ -38,31 +41,31 @@ Validation gate (2026-12-07): plan approved ("continue") with the two points sho
 11. The full `make test` has no new red suite (a red `lib/tests/memory-feedback.test.sh`, "bun not on PATH", is accepted).
    CHECK: f=$(mktemp); make test > "$f" 2>&1; r=$(command grep -E 'all suites green|suite\(s\) red:' "$f" | tail -1); rm -f "$f"; case "$r" in "all suites green"|"1 suite(s) red: lib/tests/memory-feedback.test.sh") echo C11-OK;; esac
    EXPECT: C11-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C11-OK
 12. `show`, `find` and `since` behave as the design § 1 says (argument order, unknown ID rc 1, live set, BM25 coverage line, `no hit for`, day blocks, merges, bad argument rc 2, cut lines naming the rerun), locked by T21-T24 in `lib/tests/memory.test.sh`, T24 under mawk. [gated 2026-12-07]
    CHECK: f=$(mktemp); make test suite=lib/tests/memory.test.sh > "$f" 2>&1; g=$(command grep -cx 'all suites green' "$f"); rm -f "$f"; n=$(command grep -cE '^ *check T2[1-4]' lib/tests/memory.test.sh); [ "$g" -ge 1 ] && [ "$n" -ge 50 ] && echo C12-OK
    EXPECT: C12-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C12-OK
 13. On this repo each verb prints at most 30 000 bytes and a cut names its rerun: `since` over the year, `find` on three words, `show` of 200 learnings. [gated 2026-12-07]
    CHECK: a=$(bash lib/memory.sh since 2026-01-01 | wc -c); b=$(bash lib/memory.sh find memory registry scan | wc -c); c=$(bash lib/memory.sh show $(bash lib/memory.sh index learning | awk -F'|' '/^\| LRN-/ { gsub(/ /, "", $2); print $2 }' | head -200) | wc -c); l=$(bash lib/memory.sh since 2026-01-01 | tail -1); [ "$a" -le 30000 ] && [ "$b" -le 30000 ] && [ "$c" -le 30000 ] && case "$l" in *"rerun: memory.sh since "*) echo C13-OK;; esac
    EXPECT: C13-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C13-OK
 14. The rtk case T14 runs the installed hook: `bash …/memory.sh <verb>` is not rewritten, with a raw registry `grep` as positive control. [gated 2026-12-07]
    CHECK: f=$(mktemp); make test suite=lib/tests/rtk-rewrite.test.sh > "$f" 2>&1; g=$(command grep -cx 'all suites green' "$f"); rm -f "$f"; n=$(command grep -c 'T14-' lib/tests/rtk-rewrite.test.sh); [ "$g" -ge 1 ] && [ "$n" -ge 7 ] && echo C14-OK
    EXPECT: C14-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C14-OK
 15. The session digest skips an unchecked item starting with `parked` (any case, then a non-letter) under `Actionable` and in the fallback; `parking` and an indented item are not affected (SD5g, SD5h). [gated 2026-12-07]
    CHECK: f=$(mktemp); make test suite=lib/tests/session-digest.test.sh > "$f" 2>&1; g=$(command grep -cx 'all suites green' "$f"); rm -f "$f"; n=$(command grep -cE 'check SD5[gh]-' lib/tests/session-digest.test.sh); [ "$g" -ge 1 ] && [ "$n" -ge 3 ] && echo C15-OK
    EXPECT: C15-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C15-OK
 16. The doctrine locks hold: Session start point 2 names the verbs, CLAUDE.global.md stays at 320 lines or fewer, no prose of `lib/`, `agents/` or `skills/` reads a registry with a raw shell tool, the pre-plan scan runs through `memory.sh` in an analyzer with its RETURN CHECK. [gated 2026-12-07]
    CHECK: [ -f lib/tests/memory-read-doctrine.test.sh ] && f=$(mktemp) && { make test suite=lib/tests/memory-read-doctrine.test.sh > "$f" 2>&1; g=$(command grep -cx 'all suites green' "$f"); rm -f "$f"; [ "$g" -ge 1 ] && [ "$(wc -l < CLAUDE.global.md)" -le 320 ] && echo C16-OK; }
    EXPECT: C16-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C16-OK
 17. The mod, its feedback lib and the rtk hook and config are untouched (engine switch and triggers decided for a later run; BDR-146, BDR-100, BDR-162). [gated 2026-12-07]
    CHECK: git diff --quiet 440703d -- mods/memory lib/memory-feedback hooks/rtk-rewrite.sh lib/rtk-config.toml && echo C17-OK
    EXPECT: C17-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C17-OK
 18. `/feat`, `/bugfix` and `/analyze` outside DEBUG MODE dispatch one MEMORY-ONLY analyzer, re-dispatch once when the SELECTION line is missing, then stop on `memory scan failed`; ship-feature keeps its single dispatch; DEBUG MODE runs no scan; no registry file → no dispatch. [gated 2026-12-07]
 19. README, USAGE and ARCHITECTURE document the three verbs and the parked rule, CHANGELOG has one entry (doc-sync step). [gated 2026-12-07]
 

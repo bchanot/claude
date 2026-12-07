@@ -31,7 +31,10 @@ argument is rc 2 with one stderr line that names the fault. Free text
 reaches awk through ENVIRON. Output stays under one shared cap, 28 000
 characters (an awk that counts bytes cuts earlier), margin under the 30 KB
 Bash limit; a cut is never silent: the last line says what was left
-out and gives the command that prints it. Portable code: bash 3.2,
+out and gives the command that prints it (`show`, `since`; `find` has no
+paging and marks its cut on its coverage line, see below). A failure
+inside a verb (awk, `git log`) is one stderr line, never a silent zero.
+Portable code: bash 3.2,
 BWK/mawk awk, pinned `/usr/bin/grep` (BDR-110). The entry parser is the
 existing fence-aware awk (`_MEM_AWK`), the row source is `_mem_index_rows`.
 
@@ -41,7 +44,9 @@ Prints each named entry in full, heading to the line before the next entry
 heading, in argument order, a duplicate once. Unknown ID: one stderr line,
 the other entries still print, final rc 1. Cap: the entry that would pass
 the cap is not printed; one trailing line `show: output cap reached,
-rerun: memory.sh show <remaining IDs>`. A single entry larger than
+rerun: memory.sh show <remaining IDs>`, the IDs listed up to 1400
+characters and the others counted: ` (+<N> more IDs after these)`. IDs
+after the cap are not looked up. A single entry larger than
 the cap (none today, largest 13 KB) prints cut on a line boundary with a
 line naming its registry file.
 
@@ -63,7 +68,14 @@ Ranks live entries against the words. Default limit 10, range 1 to 100.
 - Output: index rows with one more cell, best first:
   `| ID | date | title | status | score |`, then
   `scored <S>/<L> live (<C> closed skipped), <M> matched, top <K> shown`,
-  then `no hit for: <terms>` when a term matches no document.
+  then `no hit for: <terms>` when a term matches no document, the terms
+  listed up to 300 characters and the others counted: ` (+<N> more)`.
+- Cut: the row that would pass the cap is not printed and the coverage
+  line ends with ` (output cap)`. No paging exists, so no rerun command:
+  narrow with `--kind` or fewer words. The `no hit for` line may follow.
+  Unreachable in practice (100 rows print about 13 KB here).
+- An awk failure other than "no searchable word" is rc 2 with
+  `memory: find: ranking failed` on stderr.
   `L` and `C` come from the index rows, `S` from the scoring pass: a gap
   between them shows a parse hole.
 - No match is rc 0 with the two trailing lines. A registry that cannot be
@@ -92,7 +104,9 @@ is rc 2.
 - Merges: `git log --merges --first-parent` on `develop` and `main` when
   they exist, else on `HEAD`, bounded by explicit times (`T00:00:00`,
   `T23:59:59`, LRN-283), commit date in local time. Not a git repository:
-  one line says so, the rest prints.
+  one line says so, the rest prints. `git log` failing inside a repository:
+  one stderr line `memory: since: git log failed on <refs>, merges not
+  listed`, the rest prints.
 - Output: one block per day that has content, oldest first, a `## <date>`
   line then journal bullets, entry rows, `merge <sha> <subject>` lines.
   Last line: `since <d>..<u>: <J> journal lines, <E> entries, <M> merges
