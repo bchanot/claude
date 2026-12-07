@@ -1066,6 +1066,12 @@ check T21g-cut-on-a-line \
 check T21h-absent-registry \
   "$(bash "$MEM" -C rdx show EVAL-001 2>&1; echo "rc=$?")" \
   "$(printf 'memory: EVAL-001: no such entry\nrc=1')"
+out=$(MEM_OUT_MAX=200 bash "$MEM" -C rd show BDR-001 BDR-003 \
+  $(seq -f 'BDR-%g' 100 400) | tail -1)
+check T21i-rerun-bounded-head "${out:0:56}" \
+  'show: output cap reached, rerun: memory.sh show BDR-003 '
+check T21i-rerun-bounded-tail "${out: -21}" 'more IDs after these)'
+check T21i-rerun-bounded-len "$([ ${#out} -le 1500 ] && echo ok)" ok
 # T22 find: BM25 over the live entries (title twice + body), OR between
 # words, superseded skipped, resolved blockers and evals kept, coverage line
 ids() { grep '^| ' | cut -d' ' -f2 | tr '\n' ' '; }  # rows → "ID ID "
@@ -1147,6 +1153,10 @@ check T22p-fence-reset-per-file "$(rdf find quokka | ids)" 'LRN-001 '
 check T22p-preamble-not-scored "$(rdf find zebra | sed -n 1p)" \
   'scored 2/2 live (0 closed skipped), 0 matched, top 0 shown'
 check T22p-duplicate-id-one-row "$(rdf find stray | grep -c '^| ')" 1
+out=$(rd find $(seq -f 'zq%g' 1 200) | grep '^no hit for:')
+check T22q-no-hit-bounded-len "$([ ${#out} -le 400 ] && echo ok)" ok
+check T22q-no-hit-bounded-count "$(grep -c 'more) (entries are English' \
+  <<< "$out")" 1
 
 # T23 since: the window day by day (journal lines, dated rows of any
 # status, first-parent merges of develop and main), both bounds included

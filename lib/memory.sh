@@ -702,11 +702,15 @@ _mem_cut() {  # <room> → the leading stdin lines that fit in <room> characters
 }
 
 memory_show() {  # <ID>… → each entry in full, argument order, under the cap
-  local id text used=0 left="" rc=0
+  local id text used=0 left="" more=0 rc=0
   [ $# -gt 0 ] || { echo "memory: show: no ID given" >&2; return 2; }
   for id in "$@"; do _mem_id_file "$id" >/dev/null || return 2; done
   while IFS= read -r id; do
-    [ -z "$left" ] || { left+=" $id"; continue; }
+    if [ -n "$left" ]; then  # the rerun line stays short: count the rest
+      if [ $((${#left} + ${#id} + 1)) -le 1400 ]; then left+=" $id"
+      else more=$((more + 1)); fi
+      continue
+    fi
     text=$(_mem_entry "$(_mem_id_file "$id")" "$id") \
       || { echo "memory: $id: no such entry" >&2; rc=1; continue; }
     if [ $((used + ${#text} + 2)) -le "$MEM_OUT_MAX" ]; then
@@ -718,8 +722,10 @@ memory_show() {  # <ID>… → each entry in full, argument order, under the cap
         "$(_mem_id_file "$id")"
     fi
   done < <(printf '%s\n' "$@" | awk '!seen[$0]++')
-  [ -z "$left" ] \
-    || echo "show: output cap reached, rerun: memory.sh show$left"
+  [ -z "$left" ] && return "$rc"
+  printf 'show: output cap reached, rerun: memory.sh show%s' "$left"
+  [ "$more" -eq 0 ] || printf ' (+%d more IDs after these)' "$more"
+  echo
   return "$rc"
 }
 
@@ -800,9 +806,12 @@ _mem_find_rank() {  # <max> <limit> <query> <awk operand>…
         out[id] = 1; print line; shown++ }
       printf "scored %d/%d live (%d closed skipped), %d matched," \
         " top %d shown%s\n", scored, live, closed, m, shown, cut
-      for (j = 1; j <= qn; j++) if (!(qt[j] in df)) miss = miss " " qt[j]
+      for (j = 1; j <= qn; j++) {
+        if (qt[j] in df) continue
+        if (length(miss) + length(qt[j]) + 1 <= 300) miss = miss " " qt[j]
+        else gone++ }
       if (miss != "")
-        print "no hit for:" miss \
+        print "no hit for:" miss (gone ? " (+" gone " more)" : "") \
           " (entries are English: try other words, or since <date>)"
     }' "$@"
 }
