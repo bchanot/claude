@@ -1701,3 +1701,15 @@ Rationale:
 Alternatives rejected: 250 per file; keep link + warn on reject; exclude paths in hook; inject `--max`/`--max-len`.
 Known limits: total 200, 80-char line cut, live link to another clone kept (not repointed).
 Next: faithful registry reads → plan 2 (memory.sh readers). Plain `head|tail` deny twins for key files → run 3, user go.
+
+## BDR-163 — Registries read via memory.sh show/find/since, pre-plan scan in MEMORY-ONLY analyzer with return check [accepted] (2026-12-08)
+Context: config audit plan 2 (memory reads), feature/memory-read-verbs 93a9d07..93cf604, user gates 2026-12-05/07.
+Decision: registries read only through `lib/memory.sh`: `index`, `show <ID>…`, `find <word>… [--kind] [--limit]` (BM25 over live entries, coverage line `scored S/L live`, `no hit for:` hint), `since <date> [--until]` (journal + dated entries + first-parent merges day by day). One cap `MEM_OUT_MAX` 28000 chars; cut `show`/`since` names rerun call. Pre-plan scan (lib/analyze-before-plan.md) runs in one `analyzer` sub-agent, MEMORY-ONLY brief, dispatcher RETURN CHECK on `SELECTION:` line (one re-dispatch, then `memory scan failed`), for /feat, /bugfix, /analyze outside DEBUG. Digest skips TODO items starting `parked`.
+Rationale:
+- raw `grep` of registries rewritten by rtk, cut 50/file (BDR-162); `index` 73 KB > 30 KB Bash limit → scan reads saved output in Read slices, out of main loop.
+- RETURN CHECK: flow never writes "none bears" itself; silent empty scan = defect.
+- `find` exempt from rerun line: no paging, cut marked `(output cap)` on coverage line; practically unreachable (100 rows ~13 KB).
+- one ranking engine: mod switches to `find` later, mod untouched now (BDR-146 triggers decided with it).
+Alternatives rejected: scan inline in main loop; `memory_search` mod tool; `--offset` paging; raw grep with higher rtk limits.
+Known limits: cap counted in chars, `show` rerun line outside it (28374 chars measured), BWK awk never run; TODO lines 2026-12-08.
+Next: mod engine switch + triggers; registry diet.
