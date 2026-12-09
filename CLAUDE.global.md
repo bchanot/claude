@@ -51,14 +51,14 @@ code" wins. Repo-specific instructions override both.
 
 ## Session start
 1. The banner's `memory digest` lists open blockers, the first unchecked TODO
-   items (`## Actionable`, else the file's first) and the last journal line:
-   apply them before touching anything; a `- open: +N` line → read those
-   entries in `blockers.md`; `- open: unknown` → read `blockers.md`
-   yourself. No digest (foreign repo, memory mod off) → read
+   items (`## Actionable`, else the file's first, `parked` ones skipped) and
+   the last journal line: apply them before touching anything; a `- open: +N`
+   line → read those entries in `blockers.md`; `- open: unknown` → read
+   `blockers.md` yourself. No digest (foreign repo, memory mod off) → read
    `.claude/tasks/TODO.md` and list the open blockers yourself.
-2. Read a registry (`.claude/memory/`: decisions, learnings, blockers,
-   journal, evals) or `.claude/tasks/TODO.md` when the task needs it;
-   planning flows scan them per `~/.claude/lib/analyze-before-plan.md`.
+2. Registries (`.claude/memory/`) and `.claude/tasks/TODO.md`: read on need.
+   Past work or choice asked → `bash ~/.claude/lib/memory.sh since|find|show`
+   before git; planning flows scan per `~/.claude/lib/analyze-before-plan.md`.
 3. Either missing → create it first (templates: `~/.claude/templates/memory/`).
 
 ## Workflow

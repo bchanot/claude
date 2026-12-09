@@ -996,7 +996,7 @@ Format :
 # TODO — onboard backlog (<date>)
 
 ## Actionable
-<!-- next items; the session digest shows the first 3 unchecked (else the first 3 of the file) -->
+<!-- next items; the session digest shows the first 3 unchecked, parked ones skipped (else the first 3 of the file) -->
 
 <!-- Généré par /onboard — une entrée par proposition approuvée.
      Format: - [ ] [Priorité] [/skill] — description — fichiers estimés -->

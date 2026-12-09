@@ -1,6 +1,6 @@
 # ANALYZE-BEFORE-PLAN — couple the memory read to the dev flow
 
-Inline snippet. Include at the START of a dev flow, BEFORE the plan forms. This is the
+Read-before of a dev flow: an `analyzer` sub-agent runs it BEFORE the plan forms. This is the
 HEAD of analyze; `capitalize-commit.md` is the TAIL. Read-before / write-after — the two
 ends of one bookend: a flow consults the decisions / blockers / learnings it will later add to.
 
@@ -10,44 +10,80 @@ blocker already solved.
 
 ## WHEN TO RUN
 
-- Inline flow (feat / bugfix): main thread, AFTER the related code is read, BEFORE the
-  mini-plan / diagnosis. PASS 2 is bounded-tiny (selection narrows it); no subagent —
-  preserves stay-light.
-- Orchestrator with a code-analysis step (ship-feature / init-project): run it INSIDE the
-  analyzer subagent. Its fresh context reads code + memory with zero redundancy against
+Always inside an `analyzer` sub-agent, never in the main loop: the index of a mature
+repo passes 70 KB, over what a Bash result carries, and a raw read of a registry file is
+rewritten by rtk and cut (BDR-162).
+
+- Orchestrator that dispatches the analyzer for code (ship-feature STEP 0d): that same
+  dispatch runs this. Its fresh context reads code + memory with zero redundancy against
   the main thread; only its compact digest returns. The analyzer's RELATED MEMORY output
   section IS this snippet's OUTPUT.
-- hotfix: not wired by default (mirror of its capitalize skip). Available opt-in for a
-  blockers-only quick check ("urgent bug déjà vu ?").
+- Main-loop flow (feat STEP 0.6, bugfix STEP 2.5, /analyze outside DEBUG MODE): AFTER
+  the related code is read, BEFORE the mini-plan / diagnosis, dispatch ONE analyzer with
+  the MEMORY-ONLY brief below, then run the RETURN CHECK on what comes back. None of
+  `decisions.md`, `learnings.md`, `blockers.md`, `evals.md` under `.claude/memory/` → no
+  dispatch (a repo not onboarded; init-project STEP 2, which loads the analyzer inline
+  before its registries exist).
+- DEBUG MODE (ship-feature STEP 4b, /analyze on an error): no scan. Its output has no
+  RELATED MEMORY section, and the orchestrator already holds the one from its STEP 0d.
+- hotfix: not wired by default (mirror of its capitalize skip). Opt-in glance at the
+  blockers only: `bash ~/.claude/lib/memory.sh index blocker` ("urgent bug déjà vu ?").
+
+MEMORY-ONLY brief (copy it, fill the fields; `agents/analyzer.md`, section RELATED
+MEMORY, says what the analyzer does with it). WEIGHT: feat `decisions-first`, bugfix
+`blockers-first`; /analyze drops the `WEIGHT:` sentence (the four registries alike):
+
+    Agent(subagent_type="analyzer", description="memory read-before", prompt="""
+      MEMORY-ONLY. REQUEST: <the request, verbatim>.
+      WEIGHT: <decisions-first | blockers-first>. PROJECT ROOT: <absolute path>.""")
+
+RETURN CHECK (the dispatcher, on every MEMORY-ONLY return): the return carries a
+`SELECTION: scanned <N> rows / <R> registries` line with R at least 1. Line absent, or
+R = 0 → dispatch ONE fresh analyzer with the same brief. Absent again → STOP: tell the
+user `memory scan failed` with what came back, and go on only on their word. Never
+write "none bears" yourself, never scan in this loop.
 
 ## DO
 
-1. PRECONDITION — NO-OP unless `.claude/memory/` exists AND holds at least one registry
-   file. TESTED reality: a bare `grep … .claude/memory/*.md` on an ABSENT dir (or a dir
-   with no `.md`) does NOT no-op — the unmatched glob is passed literally and grep ERRORS
-   (`No such file or directory`, exit 2). So the GUARD makes "absent → no-op", never the
-   grep. This is init-project's STEP 2 reality: the registries are created at STEP 5, so at
-   analyze time they are ABSENT — the guard must fire on absent, not merely on empty.
+1. PRECONDITION — nothing to select unless `.claude/memory/` holds at least one entry.
+   No guard to write: `memory.sh index` prints no row, rc 0, for an absent directory, a
+   missing registry or a header-only one. This is init-project's STEP 2 reality: the
+   registries are created at STEP 5, so at analyze time they are ABSENT. Zero rows → no
+   PASS 2; under a MEMORY-ONLY brief the return still ends with its SELECTION line
+   (`scanned 0 rows / <R> registries`), the one the dispatcher's RETURN CHECK reads.
 
-2. PASS 1 — list every entry, drift-proof, GUARDED:
+2. PASS 1 — list every entry, drift-proof, through the one reader:
 
-       [ -d .claude/memory ] && ls .claude/memory/*.md >/dev/null 2>&1 \
-         && grep -nE '^## (BDR|LRN|BLK|EVAL)-[0-9]+' .claude/memory/*.md
+       bash ~/.claude/lib/memory.sh -C <project root> index
 
-   One `ID — title` line per entry, for 100% of entries by construction (an entry IS its
-   heading). A present-but-template-empty registry (header only) → grep exits 1 (clean
-   no-match) → no-op naturally; only the ABSENT / no-file case needed the guard. The REGEX
-   is the filter, not the file list: the glob also reads journal.md (date-keyed
-   `## YYYY-MM-DD`) and any non-entry file, which contribute zero matches — no need to
-   exclude them. Do NOT read a `## Index` table (v1 registries may still carry one; it drifted 32-40% on a mature repo; v2 has none); headings cannot drift.
+   Run it alone: no pipe, no redirect, and no raw tool on a registry file (rtk rewrites
+   those and cuts their output; it leaves this command intact). One table per registry
+   file that exists (R of them), one row `| ID | date | title | status |` per entry, for
+   100% of entries: rows come from the headings, and an entry IS its heading. A small
+   output arrives inline. Over the Bash output limit the harness saves it to a file and
+   prints the path with a 2 KB preview: Read that file from line 1 in slices of 250
+   lines, each slice starting after the last line number the previous one returned,
+   until a Read returns no line. A short slice is not the end (a Read can be cut by its
+   own size limit) and the preview is never the scan. Do NOT read a `## Index` table (v1
+   registries may still carry one; it drifted 32-40% on a mature repo; v2 has none).
 
 3. SELECT — IDs whose title bears on $REQUEST. Judge on titles (one dense line each), not
    on bodies. Over-inclusion is SAFE: an entry that proves non-binding costs one bare ref
    in OUTPUT, not a paragraph (see DISPOSITION) — so err toward including on a dense cluster.
+   A brief's `WEIGHT` names the registry to judge first and to include most widely:
+   `decisions-first` → BDR (a decision may constrain or forbid the approach), then LRN;
+   `blockers-first` → BLK, resolved ones included (one may name this root cause), then
+   BDR. No WEIGHT → the four registries alike.
 
-4. PASS 2 — full-read ONLY the selected bodies (heading to next `##`) to recover
-   status / why / solution / alternatives. Unconditional for the selected set — see THE
-   INVARIANT for why there is no "skip if already in context" branch.
+4. PASS 2 — full-read ONLY the selected entries, in one call:
+   `bash ~/.claude/lib/memory.sh -C <project root> show <ID> <ID> …`. A last line
+   `show: output cap reached, rerun: memory.sh show <IDs>` lists the IDs left: call
+   `show` on them with the same `bash ~/.claude/lib/memory.sh -C <project root>` prefix.
+   A line `show: <ID> cut at the output cap, full text in <path>` means that one entry
+   alone passed the cap: Read the rest of it in that registry file (the path is relative
+   to the project root).
+   Recovers status / why / solution / alternatives. Unconditional for the selected set —
+   see THE INVARIANT for why there is no "skip if already in context" branch.
 
 5. DISPOSE — emit RELATED MEMORY (OUTPUT). Every surfaced ID gets a verdict.
 
@@ -61,7 +97,7 @@ blocker already solved.
         - BLK-009 — <title> [upstream]
       NON-BINDING — superseded / N-A, COUNTED not detailed:
         - <c> surfaced, none binding — BDR-013, LRN-022, …   (bare refs, one line)
-      SELECTION: scanned <N> headings / 4 registries —
+      SELECTION: scanned <N> rows / <R> registries, last read <last ID of each> —
                  surfaced <K> = in-force <a> + seen <b> + non-binding <c>.
 
 - Disposition rule: DETAIL what binds (IN FORCE, ALREADY SEEN); COUNT what doesn't
@@ -73,8 +109,9 @@ blocker already solved.
   JUDGE; only the disposition persists — never paste bodies into the plan.
 - a + b + c = K: every surfaced ID is accounted for. An unaccounted surfaced ID is the gap
   this prevents.
-- Nothing bears → `RELATED MEMORY: none of <N> entries bears on this task` (still proves
-  PASS 1 ran — LRN-048).
+- Nothing bears → `RELATED MEMORY: none of <N> entries bears on this task`, then the
+  SELECTION line with K = 0: it proves PASS 1 ran (LRN-048) and the dispatcher's RETURN
+  CHECK reads it.
 
 ## THE INVARIANT — disposition, not reading
 
@@ -110,7 +147,9 @@ the memory commit must precede integration; here the memory read must precede pl
 ## NO-OP / IDEMPOTENT
 
 Empty or absent registries → silent no-op (greenfield init-project; onboard, which CREATES
-memory and has none prior). Pure read → safe to run twice; naturally idempotent.
+memory and has none prior), except under a MEMORY-ONLY brief, whose return always ends
+with the SELECTION line (`scanned 0 rows` included). Pure read → safe to run twice;
+naturally idempotent.
 
 ## WHAT THIS DOES NOT DO
 

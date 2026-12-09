@@ -2309,3 +2309,21 @@ Context: lib/tests/rtk-config.test.sh first draft (feater), 2026-12-04.
 Pattern: helper creating a throwaway HOME called inside `$(...)` → counter bumped in subshell, same home reused across cases. Case planting a real file then wrote through previous case's symlink into tracked `lib/rtk-config.toml`.
 Fix: create each throwaway dir in parent shell (no command substitution around the allocator), one `mktemp -d` root, one trap.
 Apply: test of a linker pointing at a tracked file → check `git status` clean on that file after suite. Never write to a dst before asserting it is not a symlink.
+
+## LRN-327 — SDD task-brief script misreads 4-backtick fences, brief ran to plan end (2026-12-08)
+Context: /ship-feature memory-read-verbs SDD, 2026-12-07.
+Pattern: SDD `scripts/task-brief PLAN N` misreads plan with 4-backtick fences (````bash wrapping fixture ``` blocks). Task 2 brief ran to plan end, 1203 lines, held tasks 3-5.
+Fix: cut each brief from plan line numbers (`sed -n 'A,Bp'` between `### Task` headings), check with `grep -n '^### Task' brief` = one heading.
+Apply: any plan with nested fences → verify brief boundaries before dispatch; brief carrying later tasks invites scope creep.
+
+## LRN-328 — floor-guard flags prose quoting the suppression token, authorizing line included (2026-12-08)
+Context: /ship-feature memory-read-verbs GATE 1, verifier iterations 1 and 3, 2026-12-07.
+Pattern: `lib/floor-guard.sh` SUPPRESS matches any added prose line holding the suppression token, also a plan line forbidding it and the contract CLARIFICATIONS line authorizing that quote. Authorization naming one line does not cover its own quote → one more ECART, iteration spent.
+Fix: write such clarifications without the trigger string ("the plan's prohibition quote", line ref), or name every matching line in one gated sentence.
+Apply: before a verifier dispatch, run `floor-guard.sh develop -- .` and settle every prose match in one clarification.
+
+## LRN-329 — Post-plan fixes left spec behind, each fresh verifier found a new literal mismatch (2026-12-08)
+Context: /ship-feature memory-read-verbs GATE 1, 3 verifier iterations, 2026-12-07.
+Pattern: each post-plan fix (a70773b git log stderr, 66dc6ae bounded rerun/no-hit lines) changed visible output; spec § 1 not updated. Each next fresh verifier found new literal spec-vs-code mismatch → ECARTS, cap of 3 reached on prose only.
+Fix: after any post-plan code fix, sweep spec sentence by sentence against new behavior (output lines, stderr, cut rules) and amend spec + docs + gated contract line in one commit before next verifier.
+Apply: fix waves of SDD final review and gate loops; also re-check docs written by a doc-sync that ran in parallel with a fix.
