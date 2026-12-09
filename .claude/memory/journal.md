@@ -851,3 +851,6 @@ rules:
 
 ## 2026-12-08
 - 2026-12-08: plan 2 memory read verbs built on feature/memory-read-verbs (show/find/since, analyzer scan, parked digest), gates MET/PASS after 3 verifier passes, opus review ready to merge; BDR-163, LRN-327..329; merge awaits user.
+
+## 2026-12-09
+- 2026-12-09: feature/memory-read-verbs merged into develop f9ed8f4 on user signal; plan 2 run line closed; next mod engine switch + triggers, show cap follow-ups in TODO.
