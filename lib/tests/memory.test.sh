@@ -1053,25 +1053,82 @@ check T21d-bad-id-rc "$(rcof rd show cache)" 2
 check T21d-bad-id-prints-nothing "$(rd show BDR-001 cache 2>/dev/null)" ''
 check T21e-no-arg "$(rcof rd show)" 2
 check T21f-cap-rerun \
-  "$(MEM_OUT_MAX=200 bash "$MEM" -C rd show BDR-001 BDR-003 BLK-001 | tail -1)" \
+  "$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 BLK-001 | tail -1)" \
   'show: output cap reached, rerun: memory.sh show BDR-003 BLK-001'
 check T21f-cap-first-kept \
-  "$(MEM_OUT_MAX=200 bash "$MEM" -C rd show BDR-001 BDR-003 | grep -c '^## ')" 1
+  "$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 | grep -c '^## ')" 1
 check T21g-one-entry-over-cap \
-  "$(MEM_OUT_MAX=100 bash "$MEM" -C rd show BDR-001 | tail -1)" \
+  "$(MEM_OUT_MAX=1700 bash "$MEM" -C rd show BDR-001 | tail -1)" \
   'show: BDR-001 cut at the output cap, full text in .claude/memory/decisions.md'
 check T21g-cut-on-a-line \
-  "$(MEM_OUT_MAX=100 bash "$MEM" -C rd show BDR-001 | sed -n 1p)" \
+  "$(MEM_OUT_MAX=1700 bash "$MEM" -C rd show BDR-001 | sed -n 1p)" \
   '## BDR-001 — Cache layer uses redis [accepted] (2026-10-01)'
 check T21h-absent-registry \
   "$(bash "$MEM" -C rdx show EVAL-001 2>&1; echo "rc=$?")" \
   "$(printf 'memory: EVAL-001: no such entry\nrc=1')"
-out=$(MEM_OUT_MAX=200 bash "$MEM" -C rd show BDR-001 BDR-003 \
+out=$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 \
   $(seq -f 'BDR-%g' 100 400) | tail -1)
 check T21i-rerun-bounded-head "${out:0:56}" \
   'show: output cap reached, rerun: memory.sh show BDR-003 '
 check T21i-rerun-bounded-tail "${out: -21}" 'more IDs after these)'
 check T21i-rerun-bounded-len "$([ ${#out} -le 1500 ] && echo ok)" ok
+# T21j-m the show / MEM_OUT_MAX follow-ups: a 1600-character reserve for the
+# last lines, the rerun IDs in argument order, 5 locals, a validated cap
+mkdir -p rdc/.claude/memory
+(cd rdc && reg decisions.md decisions_registry BDR R)
+{ printf '\n## BDR-001 — big one (2026-10-01)\n\n- **Decision**: %s\n' \
+    "$(printf 'x%.0s' $(seq 1 1500))"
+  printf '\n## BDR-002 — small one (2026-10-02)\n\n- **Decision**: %s\n' \
+    "$(printf 'y%.0s' $(seq 1 300))"; } >> rdc/.claude/memory/decisions.md
+fakes=$(seq -f 'BDR-%g' 100 400)
+# cap 3400: BDR-001 (about 1550 characters) fits the 1800 of room, BDR-002
+# does not, and the 302 IDs left make a full rerun line
+out=$(MEM_OUT_MAX=3400 bash "$MEM" -C rdc show BDR-001 BDR-002 $fakes \
+  2>/dev/null)
+check T21j-reserve-fits "$([ ${#out} -le 3400 ] && echo ok)" ok
+line=$(printf '%s\n' "$out" | tail -1)
+check T21j-reserve-rerun "${line:0:56}" \
+  'show: output cap reached, rerun: memory.sh show BDR-002 '
+# cap 1800, the repro: before the reserve, BDR-001 whole plus the rerun
+# line printed about 3000 characters
+out=$(MEM_OUT_MAX=1800 bash "$MEM" -C rdc show BDR-001 BDR-002 $fakes \
+  2>/dev/null)
+check T21j-cut-and-rerun-fit "$([ ${#out} -le 1800 ] && echo ok)" ok
+check T21j-no-room "$(MEM_OUT_MAX=1600 bash "$MEM" -C rd show BDR-001 BDR-003)" \
+  "$(printf '%s\n' \
+    'show: BDR-001 cut at the output cap, full text in .claude/memory/decisions.md' \
+    'show: output cap reached, rerun: memory.sh show BDR-003')"
+# BDR-003 and 92 long IDs fit the 1400 characters (8 + 92 x 15 = 1388);
+# BDR-999 is shorter and comes later: counted, never appended
+out=$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 \
+  $(seq -f 'BDR-1%09g' 1 200) BDR-999 2>/dev/null | tail -1)
+check T21k-rerun-order "${out: -42}" \
+  'BDR-1000000092 (+109 more IDs after these)'
+# spec item 3: every local of memory_show, on any number of `local` lines
+check T21l-five-locals "$(awk '/^memory_show\(\)/ { on = 1 }
+  on && $1 == "local" { n += NF - 1 }
+  on && /^}/ { print n + 0; exit }' "$MEM")" 5
+capmsg='memory: MEM_OUT_MAX must be a whole number of 1 to 7 digits, no leading zero'
+for bad in 28k -5 0 007 12345678 '1 2'; do
+  check "T21m-show-$bad" \
+    "$(MEM_OUT_MAX=$bad bash "$MEM" -C rd show BDR-001 2>&1; echo "rc=$?")" \
+    "$(printf '%s\nrc=2' "$capmsg")"
+done
+check T21m-find \
+  "$(MEM_OUT_MAX=28k bash "$MEM" -C rd find cache 2>&1; echo "rc=$?")" \
+  "$(printf '%s\nrc=2' "$capmsg")"
+check T21m-since \
+  "$(MEM_OUT_MAX=28k bash "$MEM" -C rd since 2026-10-01 2>&1; echo "rc=$?")" \
+  "$(printf '%s\nrc=2' "$capmsg")"
+check T21m-empty-is-default \
+  "$(MEM_OUT_MAX='' bash "$MEM" -C rd show BDR-003)" "$(rd show BDR-003)"
+check T21m-index-ignores \
+  "$(MEM_OUT_MAX=28k bash "$MEM" -C rd index blocker >/dev/null 2>&1; echo $?)" 0
+mkdir -p rdw/.claude/memory
+printf -- '---\ntype: journal\n---\n\n# Journal\n\n## 2026-10-26\n- old\n' \
+  > rdw/.claude/memory/journal.md
+check T21m-write-ignores \
+  "$(MEM_OUT_MAX=28k bash "$MEM" -C rdw journal 'cap ignored' >/dev/null 2>&1; echo $?)" 0
 # T22 find: BM25 over the live entries (title twice + body), OR between
 # words, superseded skipped, resolved blockers and evals kept, coverage line
 ids() { grep '^| ' | cut -d' ' -f2 | tr '\n' ' '; }  # rows → "ID ID "
@@ -1297,6 +1354,9 @@ if [ -x /usr/bin/mawk ]; then
   OLDPATH=$PATH; PATH="$FIX/rdmawk:$PATH"
   check T24-mawk-show \
     "$(rd show BDR-003 | grep -c '^- \*\*Why\*\*: one cache less to run\.$')" 1
+  check T24-mawk-show-rerun \
+    "$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 BLK-001 | tail -1)" \
+    'show: output cap reached, rerun: memory.sh show BDR-003 BLK-001'
   check T24-mawk-find-order "$(rd find cache | ids)" \
     'BDR-001 EVAL-001 BLK-001 LRN-001 BDR-003 '
   check T24-mawk-find-non-ascii "$(rd find zzz réécriture | tail -1)" \
