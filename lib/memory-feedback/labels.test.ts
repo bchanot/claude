@@ -110,7 +110,11 @@ test('L8b: closed is derived from the three marks, not the stored flag', () => {
   fs.writeFileSync(f, '{"lastRun":1,"promptAt":1,"toolAt":1,"closed":true}')
   expect(readState(f).closed).toBe(false)
   fs.writeFileSync(f,
-    '{"lastRun":1,"promptAt":1,"toolAt":1,"postFixAt":1,"closed":false}')
+    '{"lastRun":1,"promptAt":1,"toolAt":1,"postFixAt":1,"closed":true}')
+  expect(readState(f).closed).toBe(false) // the gate-1 mark closes nothing
+  expect(readState(f).postFixAt).toBe(1)
+  fs.writeFileSync(f,
+    '{"lastRun":1,"promptAt":1,"toolAt":1,"findAt":1,"closed":false}')
   expect(readState(f).closed).toBe(true)
 })
 
@@ -168,8 +172,9 @@ test('L14: state.json that is not an object is refused', () => {
     fs.writeFileSync(f, raw)
     expect(() => readState(f)).toThrow('state.json')
   }
-  writeState(f, { lastRun: 3, postFixAt: 3, closed: false })
+  writeState(f, { lastRun: 3, postFixAt: 3, findAt: 4, closed: false })
   expect(readState(f).postFixAt).toBe(3)
+  expect(readState(f).findAt).toBe(4)
 })
 
 test('L15: an entry label with a cause says it takes none', () => {

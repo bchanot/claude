@@ -257,10 +257,10 @@ const draftOf = (dir: string) => {
 }
 
 /** The state after this run, and a NEW line per gate or floor first
- * reached. */
+ * reached. `postFixAt` (the gate-1 floor) is carried as read. */
 function nextState(st: State, m: Metrics, v: Verdict, now: number) {
   const news: string[] = []
-  let { promptAt, toolAt, postFixAt } = st
+  let { promptAt, toolAt, findAt } = st
   if (promptAt === undefined && v.prompt === 'reached') {
     promptAt = now
     news.push('NEW: prompt gate reached')
@@ -270,15 +270,15 @@ function nextState(st: State, m: Metrics, v: Verdict, now: number) {
     toolAt = now
     news.push(`NEW: tool gate ${v.tool}`)
   }
-  if (postFixAt === undefined && m.postAsks >= PROMPT_GATE_N) {
-    postFixAt = now
-    news.push('NEW: post-fix prompt sample reached ' +
-      `(${m.postAsks}/${PROMPT_GATE_N} asks)`)
+  if (findAt === undefined && m.postAsks >= PROMPT_GATE_N) {
+    findAt = now
+    news.push('NEW: post-fix prompt sample reached (find engine, ' +
+      `${m.postAsks}/${PROMPT_GATE_N} asks)`)
   }
   const closed = promptAt !== undefined && toolAt !== undefined &&
-    postFixAt !== undefined
-  return { state: { lastRun: now, promptAt, toolAt, postFixAt, closed },
-    news }
+    findAt !== undefined
+  return { state: { lastRun: now, promptAt, toolAt,
+    postFixAt: st.postFixAt, findAt, closed }, news }
 }
 
 const assertFresh = (items: Item[], file: string) => {

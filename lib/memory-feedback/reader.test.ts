@@ -3,7 +3,6 @@ import { spawnSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
-import { GATE1_FIX_AT } from './thresholds.ts'
 import { tagOf } from './labels.ts'
 import { slugOf } from './transcripts.ts'
 import {
@@ -19,7 +18,7 @@ const mk = (pfx: string) => {
   dirs.push(d)
   return d
 }
-const T0 = GATE1_FIX_AT + 20 * 3600000 // post-fix: the floor counts it
+const T0 = Date.parse('2026-11-13T15:53:59Z')
 const NOW = T0 + 2 * 3600000 // every fixture record is 2 h old
 const iso = (ms: number) => new Date(T0 + ms).toISOString()
 // built at run time: no secret-shaped literal in the repo (BLK-041)
@@ -48,7 +47,7 @@ function fixture(store: unknown): { p: Paths; work: string } {
 }
 const REC = (at: number, over = {}) => ({ at, session: 's1', agent: 'main',
   channel: 'prompt', ids: ['BDR-001'], trigger: 'fresh',
-  outcome: 'injected', cands: 5, ms: 800, ...over })
+  outcome: 'injected', cands: 5, ms: 800, engine: 'find', ...over })
 const STORE = { 'l:/repo/x': [
   REC(T0 - 9e6, { cands: undefined }), // before 4d.1: out of population
   REC(T0), REC(T0 + 60000, { session: 'gone' }), // the second one lost
@@ -258,7 +257,7 @@ const result = (ms: number, id: string, err: boolean) => ({
     { type: 'tool_result', tool_use_id: id, is_error: err }] } })
 const toolRec = (at: number, session: string) => REC(at, { session,
   channel: 'tool', ids: ['BLK-003'], trigger: undefined,
-  outcome: undefined, cands: 1, ms: undefined })
+  outcome: undefined, cands: 1, ms: undefined, engine: undefined })
 
 test('R14: a tool item shows command, known line, next results', () => {
   const { p, work } = fixture({ 'l:/repo/x': [
@@ -275,50 +274,68 @@ test('R14: a tool item shows command, known line, next results', () => {
   expect(sheetOf(work)).toContain('LOST') // sB has no transcript
 })
 
-test('R15: the post-fix floor is NEW once, state keeps postFixAt', () => {
-  const recs = Array.from({ length: 20 }, (_, i) =>
-    REC(T0 + i * 1000, { session: `s${i}`, ids: ['BDR-001'] }))
-  const { p, work } = fixture({ 'l:/repo/x': recs })
-  recs.forEach((r, i) => put(p, r.session, jsonl(turn(i * 1000, 'f'))))
-  worksheet(work, p, NOW)
-  draft(work, Array.from({ length: 20 }, (_, i) =>
-    `${i + 1}\tBDR-001\trelevant`).join('\n'))
-  const first = apply(work, p, NOW)
-  expect(first).toContain('NEW: post-fix prompt sample reached (20/20 asks)')
-  expect(first).toContain('Post-fix prompt asks: 20/20 (since ' +
-    '2026-11-12T19:53:59.000Z)')
-  const st = JSON.parse(fs.readFileSync(path.join(p.out, 'state.json'),
-    'utf8'))
-  expect(st.postFixAt).toBe(NOW)
-  worksheet(work, p, NOW + 1)
-  draft(work, '')
-  expect(apply(work, p, NOW + 1)).not.toContain('post-fix prompt sample')
-})
+const recsOf = (n: number, over = {}) => Array.from({ length: n }, (_, i) =>
+  REC(T0 + i * 1000, { session: `s${i}`, ids: ['BDR-001'], ...over }))
 
-/** Applies `n` relevant asks over an old state file: both gate-1 gates
- * recorded, no postFixAt. Returns the state written. */
-function closedAfter(n: number, closed = false): { closed: boolean } {
-  const recs = Array.from({ length: n }, (_, i) =>
-    REC(T0 + i * 1000, { session: `s${i}`, ids: ['BDR-001'] }))
+/** Applies `recs`, all labelled relevant, over a stored `state` (none when
+ * undefined): the apply output and the state written. */
+function applyOver(state: object | undefined, recs: ReturnType<typeof REC>[]) {
   const { p, work } = fixture({ 'l:/repo/x': recs })
-  fs.mkdirSync(p.out)
-  fs.writeFileSync(path.join(p.out, 'state.json'), JSON.stringify(
-    { lastRun: T0 - 1, promptAt: T0 - 2, toolAt: T0 - 2, closed }))
+  if (state !== undefined) {
+    fs.mkdirSync(p.out)
+    fs.writeFileSync(path.join(p.out, 'state.json'), JSON.stringify(state))
+  }
   recs.forEach((r, i) => put(p, r.session, jsonl(turn(i * 1000, 'f'))))
   worksheet(work, p, NOW)
   draft(work, recs.map((_, i) => `${i + 1}\tBDR-001\trelevant`).join('\n'))
-  apply(work, p, NOW)
-  return JSON.parse(fs.readFileSync(path.join(p.out, 'state.json'), 'utf8'))
+  const out = apply(work, p, NOW)
+  const again = () => {
+    worksheet(work, p, NOW + 1)
+    draft(work, '')
+    return apply(work, p, NOW + 1)
+  }
+  return { out, again, st: JSON.parse(fs.readFileSync(
+    path.join(p.out, 'state.json'), 'utf8')) }
 }
+const GATE1 = { lastRun: T0 - 1, promptAt: T0 - 2, toolAt: T0 - 2 }
 
-test('R16: closed waits for the post-fix floor, old state included', () => {
-  expect(closedAfter(19).closed).toBe(false)
-  expect(closedAfter(20).closed).toBe(true)
+test('R15: the find floor is NEW once, state keeps findAt', () => {
+  const first = applyOver(undefined, recsOf(20))
+  expect(first.out).toContain(
+    'NEW: post-fix prompt sample reached (find engine, 20/20 asks)')
+  expect(first.out).toContain('Post-fix prompt asks: 20/20 (find engine)')
+  expect(first.st.findAt).toBe(NOW)
+  expect(first.st.postFixAt).toBeUndefined()
+  expect(first.again()).not.toContain('post-fix prompt sample')
 })
 
-test('R17: a legacy closed:true without postFixAt is rewritten open', () => {
-  expect(closedAfter(1, true).closed).toBe(false)
+test('R16: closed waits for the find floor, old state included', () => {
+  expect(applyOver({ ...GATE1, closed: false }, recsOf(19)).st.closed)
+    .toBe(false)
+  expect(applyOver({ ...GATE1, closed: false }, recsOf(20)).st.closed)
+    .toBe(true)
 })
+
+test('R17: a legacy closed:true without findAt is rewritten open', () => {
+  expect(applyOver({ ...GATE1, closed: true }, recsOf(1)).st.closed)
+    .toBe(false)
+})
+
+test('R19: the gate-1 mark neither closes nor silences the find sample',
+  () => {
+    const marked = { ...GATE1, postFixAt: T0 - 3, closed: true }
+    const found = applyOver(marked, recsOf(20))
+    expect(found.out).toContain(
+      'NEW: post-fix prompt sample reached (find engine, 20/20 asks)')
+    expect(found.st).toMatchObject(
+      { postFixAt: T0 - 3, findAt: NOW, closed: true })
+    const before = applyOver(marked, recsOf(20, { engine: undefined }))
+    expect(before.out).not.toContain('NEW:')
+    expect(before.out).toContain('Post-fix prompt asks: 0/20 (find ' +
+      'engine), pre-fix entries excluded: 20')
+    expect(before.st.closed).toBe(false)
+    expect(before.st.findAt).toBeUndefined()
+  })
 
 test('R18: the engine of a record lands in items.json and labels.tsv', () => {
   const { p, work } = fixture({ 'l:/repo/x': [

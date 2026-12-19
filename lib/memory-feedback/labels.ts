@@ -30,11 +30,12 @@ export type Row = {
   engine?: 'find' // the 13th column; absent or empty: not ranked by find
 }
 export type Draft = { item: number; id: string; label: Label; cause: string }
-/** promptAt/toolAt/postFixAt: when each gate verdict or floor was first
+/** promptAt/toolAt/findAt: when each gate verdict or floor was first
  * reached. */
 export type State = {
   lastRun: number; promptAt?: number; toolAt?: number; closed: boolean
-  postFixAt?: number // the post-fix prompt floor, first crossed (optional)
+  postFixAt?: number // the gate-1 floor, first crossed: kept as read
+  findAt?: number // the find-engine floor, first crossed
 }
 
 const COLS = ['at', 'root', 'session', 'channel', 'trigger', 'outcome',
@@ -136,13 +137,13 @@ export function readState(file: string): State {
       throw new Error('state.json is not an object')
     }
     const at = (v: unknown) => typeof v === 'number' ? v : undefined
-    const [promptAt, toolAt, postFixAt] =
-      [at(s.promptAt), at(s.toolAt), at(s.postFixAt)]
+    const [promptAt, toolAt, postFixAt, findAt] =
+      [at(s.promptAt), at(s.toolAt), at(s.postFixAt), at(s.findAt)]
     // closed is derived: a stored flag without all three marks reads open
     const closed = promptAt !== undefined && toolAt !== undefined &&
-      postFixAt !== undefined
+      findAt !== undefined
     return { lastRun: Number(s.lastRun) || 0, promptAt, toolAt, postFixAt,
-      closed }
+      findAt, closed }
   } catch {
     throw new Error(`state.json unreadable (${file}): fix or delete it`)
   }

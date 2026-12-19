@@ -1,18 +1,19 @@
 import { expect, test } from 'bun:test'
-import { DAY_MS, GATE1_FIX_AT, GATE_DAYS } from './thresholds.ts'
+import { DAY_MS, GATE_DAYS } from './thresholds.ts'
 import {
   actionsOf, clockStart, gateVerdict, metricsOf, p90, precision,
   renderFeedback, type Metrics,
 } from './metrics.ts'
 import type { Label, Row } from './labels.ts'
 
-let clock = GATE1_FIX_AT + 1000 // every default row is post-fix
-/** A labels.tsv row; each call gets its own `at` unless given. */
+let clock = Date.parse('2026-12-01T00:00:00Z')
+/** A labels.tsv row of the find engine; each call gets its own `at`
+ * unless given. */
 function row(over: Partial<Row> & { label: Label }): Row {
   clock += 1
   return { at: clock, root: 'r#000000', session: 's1', channel: 'prompt',
     trigger: 'fresh', outcome: 'injected', cands: 3, ms: 900,
-    id: 'BDR-001', cause: '', ...over }
+    id: 'BDR-001', cause: '', engine: 'find', ...over }
 }
 /** One injected ask with entries labelled `labels`, picks 1..n. */
 function ask(labels: Label[], over: Partial<Row> = {}): Row[] {
@@ -130,28 +131,33 @@ test('M10: FEEDBACK.md shows n per channel and trigger', () => {
   expect(text).toContain('| tool precision | n/a (n=0) |')
 })
 
-const shift = (rs: Row[], at: number) => rs.map(r => ({ ...r, at }))
-const PRE = Date.parse('2026-11-12T15:00:00Z')
+/** The same rows as the earlier in-mod ranking wrote them: no engine. */
+const old = (rs: Row[]): Row[] => rs.map(r => ({ ...r, engine: undefined }))
+const asIs = (rs: Row[]): Row[] => rs
 
-test('M11: the fix instant splits prompt precision, not noisy', () => {
-  const old = shift(ask(['irrelevant', 'irrelevant', 'irrelevant']), PRE)
-  const mm = metricsOf([...old, ...ask(['relevant'])])
+test('M11: the engine splits prompt precision, not noisy', () => {
+  const before = old(ask(['irrelevant', 'irrelevant', 'irrelevant']))
+  const mm = metricsOf([...before, ...ask(['relevant'])])
   expect(mm.precision).toBe(1)
   expect(mm.n.prompt).toBe(1)
   expect(mm.preFix).toBe(3)
   expect(mm.promptN).toBe(2) // the gate count reads every row
-  const thrice = [1, 2, 3].flatMap(() => shift(ask(['irrelevant']), PRE))
+  const thrice = [1, 2, 3].flatMap(() => old(ask(['irrelevant'])))
   expect(metricsOf(thrice).noisy).toEqual(['r#000000 LRN-001'])
-  const edge = [...shift(ask(['irrelevant']), GATE1_FIX_AT - 1),
-    ...shift(ask(['relevant']), GATE1_FIX_AT)]
-  expect(metricsOf(edge).precision).toBe(1)
-  expect(metricsOf(edge).n.prompt).toBe(1)
+  // the date decides nothing: an old-engine row written later stays out
+  const late = old(ask(['irrelevant'])).map(r => ({ ...r, at: clock + 9e9 }))
+  const mixed = metricsOf([...ask(['relevant']), ...late])
+  expect(mixed.precision).toBe(1)
+  expect(mixed.n.prompt).toBe(1)
 })
 
-test('M12: the miss share reads post-fix asks only', () => {
-  const miss = (at: number) => [row({ at, id: '', label: 'ask' }),
-    row({ at, id: 'BDR-009', label: 'missed', cause: 'overlap' })]
-  const mm = metricsOf([...miss(GATE1_FIX_AT - 1), ...miss(GATE1_FIX_AT)])
+test('M12: the miss share reads find asks only', () => {
+  const miss = (engine: (rs: Row[]) => Row[]) => {
+    const at = (clock += 10)
+    return engine([row({ at, id: '', label: 'ask' }),
+      row({ at, id: 'BDR-009', label: 'missed', cause: 'overlap' })])
+  }
+  const mm = metricsOf([...miss(old), ...miss(asIs)])
   expect(mm.sampled).toBe(1)
   expect(mm.missShare).toBe(1)
 })
@@ -222,8 +228,8 @@ test('M16: the post-fix floor gates the prompt actions, 19 vs 20', () => {
   expect(run(20).some(a => a.startsWith('prompt precision'))).toBe(true)
   const text = renderFeedback(metricsOf(idle(19)), gateVerdict(
     metricsOf(idle(19)), 1), 0)
-  expect(text).toContain('Post-fix prompt asks: 19/20 (since ' +
-    '2026-11-12T19:53:59.000Z), pre-fix entries excluded: 0')
+  expect(text).toContain('Post-fix prompt asks: 19/20 (find engine), ' +
+    'pre-fix entries excluded: 0')
 })
 
 test('M17: below the floor the miss action waits, late and p90 fire', () => {
@@ -248,8 +254,8 @@ test('M18: an ask with 2 entries counts once toward the floor', () => {
   expect(metricsOf([...two, ...ask(['relevant'])]).postAsks).toBe(20)
 })
 
-test('M19: a pre-fix row still counts toward promote', () => {
-  const old = (s: string) => shift(ask(['relevant'], { session: s }), PRE)
-  expect(metricsOf([...old('a'), ...old('a'), ...old('b')]).promote)
+test('M19: an old-engine row still counts toward promote', () => {
+  const was = (s: string) => old(ask(['relevant'], { session: s }))
+  expect(metricsOf([...was('a'), ...was('a'), ...was('b')]).promote)
     .toEqual(['r#000000 LRN-001'])
 })
