@@ -161,7 +161,8 @@ test('R8: the CLI refuses a dir inside a git work tree', () => {
 test('R10: a tampered items.json is refused, nothing written', () => {
   for (const bad of [{ root: '/repo/x' }, { root: 'a\tb#abcdef' },
     { session: '../s' }, { channel: 'x' }, { ids: ['../x'] },
-    { cited: ['BDR-999'] }, { at: -1 }, { at: 1e21 }, { lost: 'no' }, { engine: 'bm25' }]) {
+    { cited: ['BDR-999'] }, { at: -1 }, { at: 1e21 }, { lost: 'no' },
+    { engine: 'bm25' }]) {
     const { p, work } = fixture(STORE)
     worksheet(work, p, NOW)
     const f = path.join(work, 'items.json')
