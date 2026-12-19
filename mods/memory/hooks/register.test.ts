@@ -5,7 +5,7 @@ import type { Entry, Kind } from './register'
 import {
   cap, tail, redact, normalize, failureLine, sessionOf, addFailure,
   entriesOf, parseIndex, isLive, lessonOf, assembleEntries, grams,
-  buildIndex, matchOf, deErrno, tokensOf, bm25Rank, rerankPrompt,
+  buildIndex, matchOf, deErrno, tokensOf, rerankPrompt,
   parseFind, queryWords, parseIds, recallLine, recallBlock, failureKey,
   segments, suiteKeyOf, commitLabel, finishLabel,
   newState, switchOf, claim, onContextStart, resetContext, endContext,
@@ -29,6 +29,10 @@ const INDEX_OUT = [
   '| ID | Date | Title | Status |', '|---|---|---|---|',
   '| LRN-002 | 2026-01-01 | y | superseded |', '',
 ].join('\n')
+
+/** What `memory.sh find` prints for a well-formed run that matched nothing. */
+const FIND_NONE = 'scored 0/0 live (0 closed skipped), 0 matched, ' +
+  'top 0 shown\n'
 
 /** How the process bottom answers: a stdout, or a way to fail. */
 type Proc = { stdout: string } | 'throw' | 'exit2' | 'hang'
@@ -60,6 +64,7 @@ type World = {
   statFails: Set<string> // paths whose fs.stat throws though they exist
   existsFails: Set<string> // paths whose fs.exists throws
   proc: Proc // what `memory.sh index` does now
+  find: Proc // what `memory.sh find` does now
   runs: string[][] // every process.run argv
   gets: number // store.get calls
   getsFail: boolean // store.get throws
@@ -134,7 +139,8 @@ async function boot($: Engine, on: On, o: Opts = {}): Promise<World> {
     unreadable: new Set(o.unreadable ?? []),
     statFails: new Set(o.statFails ?? []),
     existsFails: new Set(o.existsFails ?? []),
-    proc: { stdout: INDEX_OUT }, runs: [], home: HOME,
+    proc: { stdout: INDEX_OUT }, find: { stdout: FIND_NONE }, runs: [],
+    home: HOME,
     gets: 0, getsFail: false, model: { text: 'none' }, asks: [],
     storeCap: o.storeCap ?? Infinity, rejected: 0,
     rejectSets: o.rejectSets ?? 0,
@@ -185,10 +191,11 @@ async function boot($: Engine, on: On, o: Opts = {}): Promise<World> {
         isStdoutTruncated: false, isStderrTruncated: false } }
     }
     w.runs.push([...e.argv])
-    if (w.proc === 'throw') throw new Error('spawn failed')
-    if (w.proc === 'hang') return await new Promise<never>(() => undefined)
-    const done = w.proc === 'exit2'
-      ? { exitCode: 2, stdout: '' } : { exitCode: 0, stdout: w.proc.stdout }
+    const proc = e.argv[4] === 'find' ? w.find : w.proc
+    if (proc === 'throw') throw new Error('spawn failed')
+    if (proc === 'hang') return await new Promise<never>(() => undefined)
+    const done = proc === 'exit2'
+      ? { exitCode: 2, stdout: '' } : { exitCode: 0, stdout: proc.stdout }
     return { value: { ...done, stderr: '', isStdoutTruncated: false,
       isStderrTruncated: false } }
   })
@@ -1934,26 +1941,6 @@ test('TIMEerrno: deErrno on 64 KiB of a phrase prefix, under 50 ms', () => {
 const mk = (id: string, title: string, lesson: string, body = ''): Entry =>
   ({ id, kind: id.slice(0, 3) as Kind, title, lesson, body })
 
-const RB_ENTRIES = [
-  mk('LRN-001', 'css grid gaps', 'Use gap.', 'layout of cards'),
-  mk('BLK-002', 'heredoc quoting breaks', 'Quote the delimiter.',
-    'shell heredoc quoting eats the dollar sign in shell scripts'),
-  mk('BDR-003', 'store keys', 'Prefix them.', 'kv store naming'),
-]
-
-test('RB1: bm25Rank puts the heredoc entry first, drops score 0', () => {
-  const ids = bm25Rank(RB_ENTRIES, 'quoting heredoc shell', 5).map(e => e.id)
-  expect(ids).toEqual(['BLK-002'])
-  expect(bm25Rank(RB_ENTRIES, 'the and for', 5)).toEqual([])
-  expect(tokensOf('The Heredoc, a b ÉTÉ 42')).toEqual(['heredoc', 'été', '42'])
-})
-
-test('RB1b: ties go by numeric ID order, k bounds the result', () => {
-  const twin = [mk('LRN-10', 'zed', ''), mk('LRN-9', 'zed', '')]
-  expect(bm25Rank(twin, 'zed', 5).map(e => e.id)).toEqual(['LRN-9', 'LRN-10'])
-  expect(bm25Rank(twin, 'zed', 1).map(e => e.id)).toEqual(['LRN-9'])
-})
-
 test('RB2: parseIds keeps candidate IDs once, in order, up to max', () => {
   const cands = [mk('BLK-041', 't', ''), mk('LRN-258', 't', '')]
   expect(parseIds('BLK-041, BDR-999, LRN-258', cands, 3))
@@ -1990,18 +1977,6 @@ test('RB4: rerankPrompt is the literal prompt', () => {
     'Prompt: fix the heredoc\nCandidates:\nLRN-1 | T one | Do a.\n' +
     'BLK-2 | T two | \nAnswer with at most 2 candidate IDs that would ' +
     'help with this prompt, comma separated, or none.')
-})
-
-test('RB5: 500 entries and a 64 KiB query rank under 300 ms', () => {
-  const es = Array.from({ length: 500 }, (_, i) =>
-    mk(`LRN-${i + 1}`, `t${i}`, 'l', `w${i} word `.repeat(160)))
-  const head = 'w7 '.padEnd(2000, 'z ')
-  const t0 = now()
-  const a = bm25Rank(es, head + 'w9 '.repeat(20000), 5).map(e => e.id)
-  expect(now() - t0).toBeLessThan(300)
-  const b = bm25Rank(es, head + 'w300 '.repeat(20000), 5).map(e => e.id)
-  expect(a).toEqual(b)
-  expect(a[0]).toBe('LRN-8')
 })
 
 test('RB6: a secret-shaped token is redacted in the rerank prompt', () => {
@@ -2379,6 +2354,8 @@ const LRN2 = entryText('LRN-002', 'design notes', 'Pattern',
 const REC_FILES = { [BLK]: BLK1, [LRN]: LRN2 }
 const REC_INDEX = rowsOut([['BLK-001', 'mod design'],
   ['LRN-002', 'design notes']])
+const REC_FIND = findOut([['BLK-001', 'mod design'],
+  ['LRN-002', 'design notes']])
 
 const GO = 'on va concevoir la suite du mod memory recall'
 const DESIGN = 'design the mod suite and tests please'
@@ -2390,6 +2367,7 @@ const NOTES8 = 'write some notes about the mod behaviour during session'
 async function bootRecall($: Engine, on: On, o: Opts = {}) {
   const r = await bootNotes($, on, { files: REC_FILES, ...o })
   r.w.proc = { stdout: REC_INDEX }
+  r.w.find = { stdout: REC_FIND }
   r.w.model = { text: 'BLK-001' }
   return r
 }
@@ -2443,8 +2421,8 @@ test('LO3: an answer of none logs an empty ask', async ($, on) => {
 
 test('LO4: no candidate left logs none without asking', async ($, on) => {
   const { w } = await bootRecall($, on)
-  w.proc = { stdout: rowsOut([['BLK-001', 'x'], ['LRN-002', 'y']])
-    .replace(/open/g, 'superseded') }
+  w.find = { stdout: findOut([['BLK-001', 'x', 'superseded'],
+    ['LRN-002', 'y', 'superseded']]) }
   await start($)
   await say($, GO)
   expect(w.asks).toEqual([])
@@ -2519,8 +2497,8 @@ test('LF1c: an unanswered ask logs cands and ms', async ($, on) => {
 
 test('LF2: no candidate logs cands 0 and no ms', async ($, on) => {
   const { w } = await bootRecall($, on)
-  w.proc = { stdout: rowsOut([['BLK-001', 'x'], ['LRN-002', 'y']])
-    .replace(/open/g, 'superseded') }
+  w.find = { stdout: findOut([['BLK-001', 'x', 'superseded'],
+    ['LRN-002', 'y', 'superseded']]) }
   await start($)
   await say($, GO)
   expect(await askMeta(w)).toEqual([['none', 0, undefined]])
@@ -2694,18 +2672,89 @@ test('IR9b: a non-boolean "recall" logs one line, recall stays on', async (
   ])
 })
 
+const FIND_FAILED =
+  'memory: memory.sh find failed or timed out; recall skipped'
+
 for (const proc of ['throw', 'exit2'] as const) {
-  test(`IR10: status reader ${proc}: no ask, prompt unchanged`, async (
+  test(`IR10: find ${proc}: no ask, prompt unchanged, one log line`, async (
     $, on,
   ) => {
     const { w, seen } = await bootRecall($, on)
-    w.proc = proc
+    w.find = proc
     await start($)
     await say($, GO)
+    await say($, DESIGN)
     expect(w.asks).toEqual([])
-    expect(seen).toEqual([undefined])
+    expect(seen).toEqual([undefined, undefined])
+    expect(await askMeta(w))
+      .toEqual([['none', 0, undefined], ['none', 0, undefined]])
+    expect(w.logs).toEqual([FIND_FAILED])
   })
 }
+
+test('IR10b: a find that never settles passes the prompt at 2500 ms', async (
+  $, on,
+) => {
+  const { w, seen } = await bootRecall($, on)
+  w.find = 'hang'
+  await start($)
+  const p = say($, GO)
+  await w.clock.advance(2500)
+  await p
+  expect(w.asks).toEqual([])
+  expect(seen).toEqual([undefined])
+  expect(await askMeta(w)).toEqual([['none', 0, undefined]])
+  expect(w.logs).toEqual([FIND_FAILED])
+})
+
+test('IR10c: HOME unset: no find run, no ask, one log line', async ($, on) => {
+  const { w, seen } = await bootRecall($, on)
+  w.home = undefined
+  await start($)
+  await say($, GO)
+  expect(w.runs).toEqual([])
+  expect(seen).toEqual([undefined])
+  expect(w.logs).toEqual([FIND_FAILED])
+})
+
+test('IR10d: a find with no row asks nothing and logs nothing', async (
+  $, on,
+) => {
+  const { w, seen } = await bootRecall($, on)
+  w.find = { stdout: findOut([]) }
+  await start($)
+  await say($, GO)
+  expect(w.asks).toEqual([])
+  expect(seen).toEqual([undefined])
+  expect(w.logs).toEqual([])
+  // find ranked (nothing): the ask is in the find sample
+  expect((await loadLog(storeApi(w), ROOT))[0]?.engine).toBe('find')
+})
+
+test('IR10e: exit 0 without a coverage line is a failed find', async (
+  $, on,
+) => {
+  const { w, seen } = await bootRecall($, on)
+  w.find = { stdout: '| BLK-001 | d | mod design | open | 1.00 | new |\n' }
+  await start($)
+  await say($, GO)
+  expect(w.asks).toEqual([])
+  expect(seen).toEqual([undefined])
+  expect(w.logs).toEqual([FIND_FAILED])
+})
+
+test('IR10f: an ask find did not rank carries no engine', async ($, on) => {
+  const { w } = await bootRecall($, on)
+  await start($)
+  w.find = 'exit2'
+  await say($, GO) // a failed find
+  w.find = { stdout: REC_FIND }
+  // `why` triggers (keyword) yet is a stop word: no query word, no spawn
+  await say($, WORDY_JWT + ' why')
+  const log = await loadLog(storeApi(w), ROOT)
+  expect(log).toHaveLength(2)
+  expect(log.every(r => !('engine' in r))).toBe(true)
+})
 
 test('IR11: an injection leaves one log record; 205 keep 200', async (
   $, on,
@@ -2715,7 +2764,7 @@ test('IR11: an injection leaves one log record; 205 keep 200', async (
   await say($, GO)
   expect(await loadLog(storeApi(w), ROOT)).toMatchObject([
     { at: 1000, session: 's1', agent: 'main', channel: 'prompt',
-      ids: ['BLK-001'], trigger: 'fresh', outcome: 'injected' },
+      ids: ['BLK-001'], trigger: 'fresh', outcome: 'injected', engine: 'find' },
   ])
   for (let i = 0; i < 204; i++) {
     await start($, 'clear')
@@ -2725,8 +2774,8 @@ test('IR11: an injection leaves one log record; 205 keep 200', async (
 })
 
 /** The key set of a log record is pinned: a text field must fail. */
-const KEYS = ['agent', 'at', 'cands', 'channel', 'ids', 'ms', 'outcome',
-  'session', 'trigger']
+const KEYS = ['agent', 'at', 'cands', 'channel', 'engine', 'ids', 'ms',
+  'outcome', 'session', 'trigger']
 
 test('IR11b: an injected record holds exactly these keys', async (
   $, on,
@@ -2751,8 +2800,8 @@ test('IR11d: a no-candidate record holds these keys, no ms', async (
   $, on,
 ) => {
   const { w } = await bootRecall($, on)
-  w.proc = { stdout: rowsOut([['BLK-001', 'x'], ['LRN-002', 'y']])
-    .replace(/open/g, 'superseded') }
+  w.find = { stdout: findOut([['BLK-001', 'x', 'superseded'],
+    ['LRN-002', 'y', 'superseded']]) }
   await start($)
   await say($, GO)
   const log = await loadLog(storeApi(w), ROOT)
@@ -2772,7 +2821,7 @@ test('IR12: a pending milestone and a trigger give [note, block]', async (
   expect(seen[0]?.[1]).toBe(BLOCK1)
 })
 
-test('registries load once per prompt for the note and the recall', async (
+test('FN2: a note and a recall run index and find once each', async (
   $, on,
 ) => {
   const { w } = await bootRecall($, on)
@@ -2780,7 +2829,107 @@ test('registries load once per prompt for the note and the recall', async (
   await run($, w, 'git commit -m "fix: y"')
   const before = w.runs.length
   await say($, GO)
-  expect(w.runs.length - before).toBe(1)
+  expect(w.runs.slice(before).map(r => r[4]).sort())
+    .toEqual(['find', 'index'])
+})
+
+test('FN2b: a note without a trigger runs index alone', async ($, on) => {
+  const { w } = await bootRecall($, on)
+  await start($)
+  await say($, GO) // spends the fresh trigger
+  await run($, w, 'git commit -m "fix: y"')
+  const before = w.runs.length
+  await say($, NOTES)
+  expect(w.runs.slice(before).map(r => r[4])).toEqual(['index'])
+})
+
+test('FN1: the find argv: --limit 100 first, the content words, no --kind',
+  async ($, on) => {
+    const { w } = await bootRecall($, on)
+    await start($)
+    await say($, GO)
+    expect(w.runs).toEqual([['bash', `${HOME}/.claude/lib/memory.sh`, '-C',
+      ROOT, 'find', '--limit', '100', 'va', 'concevoir', 'suite', 'mod',
+      'memory', 'recall']])
+  })
+
+test('FN3: the candidates keep the order of the find rows', async ($, on) => {
+  const { w } = await bootRecall($, on)
+  w.find = { stdout: findOut([['LRN-002', 'design notes'],
+    ['BLK-001', 'mod design']]) }
+  await start($)
+  await say($, GO)
+  expect(w.asks[0]?.prompt).toContain('Candidates:\n' +
+    'LRN-002 | design notes | Write design notes before coding.\n' +
+    'BLK-001 | mod design | Keep the suite small and concevoir the mod ' +
+    'first.\n')
+})
+
+test('FN4: EVAL, unread and closed IDs are not candidates', async ($, on) => {
+  const { w } = await bootRecall($, on)
+  w.find = { stdout: findOut([['EVAL-007', 'a check'], ['BDR-077', 'no file'],
+    ['BLK-001', 'mod design', 'superseded'], ['LRN-002', 'design notes']]) }
+  await start($)
+  await say($, GO)
+  const asked = w.asks[0]?.prompt ?? ''
+  expect(asked).toContain('Candidates:\nLRN-002 | design notes')
+  for (const id of ['BLK-001', 'BDR-077', 'EVAL-007']) {
+    expect(asked).not.toContain(id)
+  }
+  expect((await askMeta(w))[0]?.[1]).toBe(1)
+})
+
+test('FN5: at most 30 candidates reach the rerank', async ($, on) => {
+  const ids = Array.from({ length: 35 }, (_, i) => `LRN-${100 + i}`)
+  const { w } = await bootRecall($, on, { files: { [LRN]:
+    ids.map(id => entryText(id, 't', 'Pattern', 'Do it.')).join('\n') } })
+  w.find = { stdout: findOut(ids.map((id): [string, string] => [id, 't'])) }
+  w.model = { text: 'none' }
+  await start($)
+  await say($, GO)
+  expect((await askMeta(w))[0]?.[1]).toBe(30)
+  expect(w.asks[0]?.prompt).toContain('LRN-129 | t | Do it.')
+  expect(w.asks[0]?.prompt).not.toContain('LRN-130')
+})
+
+test('FN6: a secret in the prompt never reaches the find argv', async (
+  $, on,
+) => {
+  const { w } = await bootRecall($, on)
+  const secret = 'sk_live_' + 'a'.repeat(24)
+  await start($)
+  await say($, `design the mod suite with ${secret} please`)
+  const argv = w.runs[0] ?? []
+  expect(argv.slice(7)).toEqual(['design', 'mod', 'suite', 'please'])
+  expect(argv.join(' ')).not.toContain('aaaa')
+})
+
+test('FN7: a prompt the redaction empties runs nothing and asks nothing',
+  async ($, on) => {
+    const { w, seen } = await bootRecall($, on)
+    await start($)
+    await say($, WORDY_JWT)
+    expect(w.runs).toEqual([])
+    expect(w.asks).toEqual([])
+    expect(seen).toEqual([undefined])
+    expect(await askMeta(w)).toEqual([['none', 0, undefined]])
+    expect(w.logs).toEqual([])
+  })
+
+test('FN8: the injected title is the one of the find row', async ($, on) => {
+  const { w, seen } = await bootRecall($, on)
+  w.find = { stdout: findOut([['BLK-001', 'ranked title']]) }
+  await start($)
+  await say($, GO)
+  expect(seen).toEqual([['memory recall:\nBLK-001 ranked title — Keep ' +
+    'the suite small and concevoir the mod first.']])
+})
+
+test('LG9: isLogRecord takes no engine or find, nothing else', () => {
+  expect(isLogRecord(REC(1))).toBe(true)
+  expect(isLogRecord({ ...REC(1), engine: 'find' })).toBe(true)
+  expect(isLogRecord({ ...REC(1), engine: 'bm25' })).toBe(false)
+  expect(isLogRecord({ ...REC(1), engine: '' })).toBe(false)
 })
 
 test('RP1: 3 failed reranks in a row pause it 15 min, a success resets',
@@ -2898,8 +3047,9 @@ const fakeApi = (w: World): Api => ({
     read: async (p: string) => w.files.get(p) ?? '',
     exists: async (p: string) => w.files.has(p),
   },
-  process: { run: async () => ({ exitCode: 0,
-    stdout: (w.proc as { stdout: string }).stdout }) },
+  process: { run: async (argv: string[]) => ({ exitCode: 0,
+    stdout: ((argv[4] === 'find' ? w.find : w.proc) as { stdout: string })
+      .stdout }) },
   model: { complete: async (a: Ask) => {
     w.asks.push(a)
     return { isAnswered: true, text: (w.model as { text: string }).text }
@@ -2925,7 +3075,7 @@ test('SP1: an ordinary prompt resets the main key spent budget', async (
   const w = await boot($, on, { files: {
     [BLK]: [1, 2, 3].map(longEntry).join('\n') } })
   const api = () => fakeApi(w)
-  w.proc = { stdout: rowsOut(ids.map(id =>
+  w.find = { stdout: findOut(ids.map((id): [string, string] =>
     [id, 't'.repeat(89) + id.slice(-1)])) }
   w.model = { text: ids.join(', ') }
   const st = switchedOn()
@@ -3141,6 +3291,8 @@ test('TE9: a recall of 778 chars, two known lines of ~395: the second ' +
     [...[1, 2, 3].map(longEntry), known(4), known(5)].join('\n') } })
   w.proc = { stdout: rowsOut([1, 2, 3, 4, 5].map((n): [string, string] =>
     [`BLK-00${n}`, 't'.repeat(89) + n])) }
+  w.find = { stdout: findOut([1, 2, 3, 4, 5].map((n): [string, string] =>
+    [`BLK-00${n}`, 't'.repeat(89) + n])) }
   w.model = { text: 'BLK-001, BLK-002, BLK-003' }
   await start($)
   await say($, 'design alpha now, whole team')
@@ -3161,7 +3313,7 @@ test('RB8: a first pick the budget refuses leaves spent equal to the block',
       longEntry(1),
       entryText('BLK-002', 'beta', 'Solution', 'alpha b.'),
     ].join('\n') } })
-    w.proc = { stdout: rowsOut([
+    w.find = { stdout: findOut([
       ['BLK-001', 't'.repeat(89) + '1'], ['BLK-002', 'beta']]) }
     w.model = { text: 'BLK-001, BLK-002' }
     const st = switchedOn()
@@ -3191,8 +3343,10 @@ test('PC1: a throwing note still lets the recall attach', async ($, on) => {
 test('PC2: a throwing recall still lets the note attach', async ($, on) => {
   const w = await boot($, on, { files: REC_FILES })
   w.proc = { stdout: REC_INDEX }
+  w.find = { stdout: REC_FIND }
   const st = switchedOn()
   st.pending = ['commit fix: y']
+  onContextStart(st, 's1')
   const api = Object.assign(fakeApi(w), { model: { complete: async () => ({
     get isAnswered(): boolean { throw new Error('boom') },
   }) } }) as unknown as Api
@@ -3295,4 +3449,12 @@ test('FR4: the protect read happens once per root and session', async (
   await failing($, w, EXIT1 + KN_SPAN)
   await failing($, w, EXIT1 + 'fatal: other zebra quartz', 'make b')
   expect(w.gitRuns).toHaveLength(1)
+})
+
+test('TE10: a tool record carries no engine', async ($, on) => {
+  const w = await bootKnown($, on)
+  await failing($, w, EXIT1 + KN_SPAN)
+  const [rec] = await loadLog(storeApi(w), ROOT)
+  expect(rec?.channel).toBe('tool')
+  expect(Object.keys(rec ?? {})).not.toContain('engine')
 })

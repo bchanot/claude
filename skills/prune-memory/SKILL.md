@@ -202,7 +202,7 @@ row is dropped once a curation commit subject carries `noisy-rewrite <ID>`
 (STEP 3 item 4 names it). With a `$ARGUMENTS` filter, keep the rows whose ID
 prefix belongs to a filtered registry.
 - A `noisy` row → candidate: inline rewrite of the title and of the
-  lesson sentence, narrowed to the concrete trigger so BM25 and the
+  lesson sentence, narrowed to the concrete trigger so `memory.sh find` and the
   rerank stop picking it for unrelated prompts. The lesson sentence is the
   one the recall line shows: the first sentence (up to 280 characters) of
   the first labelled field, in the order BDR `Decision`; LRN `Apply`,
