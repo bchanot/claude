@@ -19,6 +19,8 @@ type State = {
   writes: Promise<void> // the one chain every store write runs on
   seen: Map<string, Set<string>> // context key -> injected IDs
   spent: Map<string, number> // context key -> chars injected
+  recalled: Map<string, Set<string>> // main context key -> IDs the prompt
+  // recall injected in the session: kept over a compaction
   fresh: Set<string> // sessions whose next qualifying prompt starts a context
   lastPrompt: Map<string, number> // session id -> time of its last prompt
   rerank: { fails: number; until: number } // failures in a row, pause end
@@ -1190,6 +1192,7 @@ export function newState(): State {
     writes: Promise.resolve(),
     seen: new Map(),
     spent: new Map(),
+    recalled: new Map(),
     fresh: new Set(),
     lastPrompt: new Map(),
     rerank: { fails: 0, until: 0 },
@@ -1364,13 +1367,16 @@ function registerPending(on: On, st: State): void {
 /** The ending session's recall state; other sessions keep theirs. */
 export function endContext(st: State, session: string): void {
   forgetContexts(st, session)
+  st.recalled.delete(contextKey(session, undefined))
   st.fresh.delete(session)
   st.lastPrompt.delete(session)
 }
 
 /**
  * A context starts on startup, clear and compact (not resume or fork).
- * An agent's start resets that agent's key only.
+ * An agent's start resets that agent's key only. Startup and clear also
+ * forget what the prompt recall gave the session; a compaction keeps it,
+ * so no entry is injected twice in one session.
  */
 export function resetContext(
   st: State,
@@ -1379,10 +1385,14 @@ export function resetContext(
   agent: string | undefined,
 ): void {
   if (!CONTEXT_STARTS.has(source)) return
-  if (agent === undefined) return onContextStart(st, session)
-  const key = contextKey(session, agent)
-  st.seen.delete(key)
-  st.spent.delete(key)
+  if (agent !== undefined) {
+    const key = contextKey(session, agent)
+    st.seen.delete(key)
+    st.spent.delete(key)
+    return
+  }
+  if (source !== 'compact') st.recalled.delete(contextKey(session, undefined))
+  onContextStart(st, session)
 }
 
 function registerContext(on: On, st: State): void {
@@ -1729,7 +1739,8 @@ async function askRerank(
 
 /**
  * The entries `find` ranked that the prompt may still get, best first: the
- * ones the mod read, live, and not injected in the context yet.
+ * ones the mod read, live, not injected in the context yet and not given by
+ * the prompt recall earlier in the session (a compaction keeps that list).
  */
 function candidatesFor(
   st: State,
@@ -1737,7 +1748,9 @@ function candidatesFor(
   entries: Entry[],
   ranked: StatusMap,
 ): Entry[] {
-  const skip = st.seen.get(key) ?? new Set<string>()
+  const skip = new Set([
+    ...(st.seen.get(key) ?? []), ...(st.recalled.get(key) ?? []),
+  ])
   const byId = new Map(entries.map(e => [e.id, e]))
   const open: Entry[] = []
   for (const [id, row] of ranked) {
@@ -1770,6 +1783,13 @@ function claimPicks(st: State, key: string, picked: Entry[]): string[] {
   return taken
 }
 
+/** Notes what the prompt recall injected under `key`, for the session. */
+function remember(st: State, key: string, ids: string[]): void {
+  const told = st.recalled.get(key) ?? new Set<string>()
+  for (const id of ids) told.add(id)
+  st.recalled.set(key, told)
+}
+
 /** Claims the picks of a rerank answer; the block to inject. */
 function injectPicks(
   st: State,
@@ -1780,6 +1800,7 @@ function injectPicks(
   const picked = picksOf(answer, cands)
   if (picked.length === 0) return nothing('none')
   const taken = claimPicks(st, key, picked)
+  remember(st, key, taken) // same tick as the claim: no racing prompt
   const block = recallBlock(
     picked.filter(e => taken.includes(e.id)).map(recallLine), RECALL_CAP)
   if (block === '') return nothing('refused')

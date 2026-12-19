@@ -2129,6 +2129,9 @@ function ledger() {
     st.seen.set(key, new Set(['BLK-001']))
     st.spent.set(key, 100)
   }
+  for (const key of ['s1:main', 's2:main']) {
+    st.recalled.set(key, new Set(['BLK-001']))
+  }
   return st
 }
 
@@ -2143,12 +2146,25 @@ test('CS1: startup, clear and compact reset the session, mark it fresh',
     }
   })
 
+test('CS1b: startup and clear forget the recalled IDs, compact keeps them',
+  () => {
+    for (const source of ['startup', 'clear']) {
+      const st = ledger()
+      resetContext(st, source, 's1', undefined)
+      expect([...st.recalled.keys()]).toEqual(['s2:main'])
+    }
+    const st = ledger()
+    resetContext(st, 'compact', 's1', undefined)
+    expect([...st.recalled.keys()]).toEqual(['s1:main', 's2:main'])
+  })
+
 test('CS2: resume and fork change nothing', () => {
   const st = ledger()
   resetContext(st, 'resume', 's1', undefined)
   resetContext(st, 'fork', 's1', undefined)
   expect([...st.seen.keys()]).toEqual(['s1:main', 's1:a1', 's2:main'])
   expect([...st.spent.values()]).toEqual([100, 100, 100])
+  expect([...st.recalled.keys()]).toEqual(['s1:main', 's2:main'])
   expect(st.fresh.size).toBe(0)
 })
 
@@ -2157,6 +2173,7 @@ test('CS3: an agent start resets only that agent key', () => {
   resetContext(st, 'startup', 's1', 'a1')
   expect([...st.seen.keys()]).toEqual(['s1:main', 's2:main'])
   expect([...st.spent.keys()]).toEqual(['s1:main', 's2:main'])
+  expect([...st.recalled.keys()]).toEqual(['s1:main', 's2:main'])
   expect(st.fresh.size).toBe(0)
 })
 
@@ -2180,6 +2197,7 @@ test('CS5: endContext clears only the ending session', () => {
   endContext(st, 's1')
   expect([...st.seen.keys()]).toEqual(['s2:main'])
   expect([...st.spent.keys()]).toEqual(['s2:main'])
+  expect([...st.recalled.keys()]).toEqual(['s2:main'])
   expect([...st.fresh]).toEqual(['s2'])
   expect([...st.lastPrompt.keys()]).toEqual(['s2'])
 })
@@ -2611,18 +2629,24 @@ test('IR5c: a call that never settles passes after RERANK_MS', async (
   expect(seen).toEqual([undefined])
 })
 
-test('IR6: compact starts a new context, resume does not', async ($, on) => {
-  const { w, seen } = await bootRecall($, on)
-  await start($)
-  await say($, GO)
-  await start($, 'compact')
-  await say($, GO)
-  expect(w.asks).toHaveLength(2)
-  expect(seen).toEqual([[BLOCK1], [BLOCK1]])
-  await start($, 'resume')
-  await say($, NOTES)
-  expect(w.asks).toHaveLength(2)
-})
+test('IR6: a compaction asks again and never repeats an entry, a clear does',
+  async ($, on) => {
+    const { w, seen } = await bootRecall($, on)
+    await start($)
+    await say($, GO)
+    await start($, 'compact')
+    await say($, GO)
+    expect(w.asks).toHaveLength(2)
+    expect(w.asks[1]?.prompt).not.toContain('BLK-001')
+    expect(w.asks[1]?.prompt).toContain('LRN-002 | design notes')
+    expect(seen).toEqual([[BLOCK1], undefined])
+    await start($, 'resume')
+    await say($, NOTES)
+    expect(w.asks).toHaveLength(2)
+    await start($, 'clear')
+    await say($, GO)
+    expect(seen[3]).toEqual([BLOCK1])
+  })
 
 test('IR7: BLK-001 is injected once, later asks never list it', async (
   $, on,
@@ -3457,4 +3481,15 @@ test('TE10: a tool record carries no engine', async ($, on) => {
   const [rec] = await loadLog(storeApi(w), ROOT)
   expect(rec?.channel).toBe('tool')
   expect(Object.keys(rec ?? {})).not.toContain('engine')
+})
+
+test('TE11: a compaction lets the known line name the entry again', async (
+  $, on,
+) => {
+  const w = await bootKnown($, on)
+  const first = await failing($, w, EXIT1 + KN_SPAN)
+  await start($, 'compact')
+  const again = await failing($, w, EXIT1 + KN_SPAN)
+  expect(first).toEqual({ ...(w.answer as object), context: [KN_LINE] })
+  expect(again).toEqual({ ...(w.answer as object), context: [KN_LINE] })
 })
