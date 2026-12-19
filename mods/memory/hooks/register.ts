@@ -453,6 +453,13 @@ const INDEX_ROW = new RegExp(
   '^\\|[ \\t]{0,5}((?:BDR|LRN|BLK)-\\d+)[ \\t]{0,5}\\|[^|]{0,40}\\|' +
     '(.{0,900})\\|([^|]{0,100})\\|[ \\t]{0,5}$',
 )
+
+// a `find` row ends with its score cell; a 4-cell index row never matches
+const FIND_ROW = new RegExp(
+  '^\\|[ \\t]{0,5}((?:BDR|LRN|BLK)-\\d+)[ \\t]{0,5}\\|[^|]{0,40}\\|' +
+    '(.{0,900})\\|([^|]{0,100})\\|[ \\t]{0,5}\\d{1,12}\\.\\d{2}' +
+    '[ \\t]{0,5}\\|[ \\t]{0,5}$',
+)
 const MAX_TITLE = 100
 const MAX_LESSON = 280
 const MAX_FIELD = 2000
@@ -511,21 +518,35 @@ export function entriesOf(text: string): Part[] {
   }))
 }
 
-/**
- * ID -> status word and title, from the rows `memory.sh index` prints
- * (`| ID | Date | Title | Status |`); the status is its lowercased first
- * word, `''` when empty.
- */
-export function parseIndex(stdout: string): StatusMap {
+/** ID -> status word and title, in print order, for the rows `row` reads. */
+function tableRows(stdout: string, row: RegExp): StatusMap {
   const rows: StatusMap = new Map()
   for (const line of stdout.split('\n')) {
-    const m = INDEX_ROW.exec(line.slice(0, MAX_INDEX_ROW))
+    const m = row.exec(line.slice(0, MAX_INDEX_ROW))
     if (m === null) continue
     const word = (m[3] ?? '').trim().match(/^[A-Za-z]+/)?.[0] ?? ''
     const title = (m[2] ?? '').trim()
     rows.set(m[1] ?? '', { status: word.toLowerCase(), title })
   }
   return rows
+}
+
+/**
+ * ID -> status word and title, from the rows `memory.sh index` prints
+ * (`| ID | Date | Title | Status |`); the status is its lowercased first
+ * word, `''` when empty.
+ */
+export function parseIndex(stdout: string): StatusMap {
+  return tableRows(stdout, INDEX_ROW)
+}
+
+/**
+ * ID -> status word and title, best first, from the entry rows `memory.sh
+ * find` prints (`| ID | date | title | status | score |`). An EVAL row, the
+ * coverage line and the `no hit for:` line match nothing.
+ */
+export function parseFind(stdout: string): StatusMap {
+  return tableRows(stdout, FIND_ROW)
 }
 
 /** False when the ID is superseded or deprecated, or the map lacks it. */
@@ -712,6 +733,20 @@ const MAX_PICKS = 2
 export function tokensOf(text: string): string[] {
   const words = cap(text, MAX_DOC).toLowerCase().match(TOKEN) ?? []
   return words.filter(w => !STOP_WORDS.has(w))
+}
+
+// what `redact` leaves in place of a secret: never a query word
+const REDACTED = /<redacted(?::[a-z-]{1,20})?>/g
+
+/**
+ * The words `memory.sh find` ranks on: the prompt redacted (the words leave
+ * the process in an argv, BDR-057), then its content words, each once, in
+ * order. [] when the redaction leaves none.
+ */
+export function queryWords(text: string): string[] {
+  // redact first: a secret straddling the cut would escape its pattern
+  const asked = cap(redact(cap(text, MAX_REGEX_INPUT)), MAX_QUERY)
+  return [...new Set(tokensOf(asked.replace(REDACTED, ' ')))]
 }
 
 type Doc = { entry: Entry; tf: Map<string, number>; len: number }

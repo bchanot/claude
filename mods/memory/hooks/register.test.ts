@@ -6,7 +6,7 @@ import {
   cap, tail, redact, normalize, failureLine, sessionOf, addFailure,
   entriesOf, parseIndex, isLive, lessonOf, assembleEntries, grams,
   buildIndex, matchOf, deErrno, tokensOf, bm25Rank, rerankPrompt,
-  parseIds, recallLine, recallBlock, failureKey,
+  parseFind, queryWords, parseIds, recallLine, recallBlock, failureKey,
   segments, suiteKeyOf, commitLabel, finishLabel,
   newState, switchOf, claim, onContextStart, resetContext, endContext,
   appendLog, loadLog, isLogRecord, RECALL_CAP, isTrigger,
@@ -2035,6 +2035,72 @@ test('TIMErank: tokensOf and parseIds on 64 KiB, under 50 ms', () => {
   tokensOf('x'.repeat(65536))
   parseIds('BDR-1 '.repeat(10000) + 'LRN-'.repeat(15000), [], 3)
   expect(now() - t0).toBeLessThan(50)
+})
+
+// ---- the rows of `memory.sh find` and the query words ------------------
+
+/** What `memory.sh find` prints: rows best first, coverage, a no-hit line. */
+const findOut = (rows: [string, string, string?][]) => [
+  ...rows.map(([id, title, status]) =>
+    `| ${id} | 2026-01-01 | ${title} | ${status ?? 'open'} | 1.00 |`),
+  `scored 9/9 live (1 closed skipped), ${rows.length} matched, top ` +
+    `${rows.length} shown`,
+  'no hit for: zzz (entries are English: try other words, or since <date>)',
+  '',
+].join('\n')
+
+// built at run time: no secret-shaped literal in the repo (BLK-041).
+// Six content words before redaction, one JWT after it.
+const WORDY_JWT = 'eyJ' + 'a'.repeat(8) + '_bb_cc_dd.eyJ' + 'e'.repeat(8) +
+  '.' + 'f'.repeat(8)
+
+test('FD1: parseFind keeps the rank order, the status word and the title',
+  () => {
+    const got = parseFind(findOut([
+      ['LRN-002', 'design notes'], ['BLK-001', 'mod design', 'resolved'],
+      ['EVAL-007', 'a check'], ['BDR-010', 'a | b', ''],
+    ]))
+    expect([...got.keys()]).toEqual(['LRN-002', 'BLK-001', 'BDR-010'])
+    expect(got.get('BLK-001'))
+      .toEqual({ status: 'resolved', title: 'mod design' })
+    // a pipe in the title stays in the title; an empty status reads ''
+    expect(got.get('BDR-010')).toEqual({ status: '', title: 'a | b' })
+  })
+
+test('FD1b: an index row, a header and prose are not find rows', () => {
+  expect(parseFind(INDEX_OUT).size).toBe(0)
+  expect(parseFind('| ID | date | title | status | score |').size).toBe(0)
+  expect(parseFind('BLK-001 is open | 1.00 |').size).toBe(0)
+  // the index reader misreads a 5-cell row: find needs its own
+  expect(parseIndex(findOut([['BLK-001', 'x']])).get('BLK-001')?.status)
+    .not.toBe('open')
+})
+
+test('FD2: queryWords are the redacted content words, each once', () => {
+  expect(tokensOf('The Heredoc, a b ÉTÉ 42')).toEqual(['heredoc', 'été', '42'])
+  expect(queryWords('Design the MOD design, mod suite!'))
+    .toEqual(['design', 'mod', 'suite'])
+  const secret = 'sk_live_' + 'a'.repeat(24)
+  expect(queryWords(`rotate ${secret} in the vault`))
+    .toEqual(['rotate', 'vault'])
+  expect(queryWords('ab '.repeat(700) + 'omega')).toEqual(['ab'])
+  expect(tokensOf(WORDY_JWT).length >= 5).toBe(true)
+  expect(queryWords(WORDY_JWT)).toEqual([])
+})
+
+test('TIMEfind: parseFind on 64 KiB, under 50 ms', () => {
+  const t0 = now()
+  parseFind('| BLK-1 | d | ' + 'x | '.repeat(16000))
+  parseFind(('| BLK-1 | d | t | open | 1.0' + ' |'.repeat(300) + '\n')
+    .repeat(100))
+  expect(now() - t0).toBeLessThan(50)
+})
+
+// redact alone gets 50 ms on 64 KiB of words (TIME1); the word split adds
+test('TIMEwords: queryWords on 64 KiB, under 100 ms', () => {
+  const t0 = now()
+  queryWords('ab '.repeat(21000))
+  expect(now() - t0).toBeLessThan(100)
 })
 
 // ---- recall: switch key, injection log, per-context ledger -------------
