@@ -161,7 +161,7 @@ test('R8: the CLI refuses a dir inside a git work tree', () => {
 test('R10: a tampered items.json is refused, nothing written', () => {
   for (const bad of [{ root: '/repo/x' }, { root: 'a\tb#abcdef' },
     { session: '../s' }, { channel: 'x' }, { ids: ['../x'] },
-    { cited: ['BDR-999'] }, { at: -1 }, { at: 1e21 }, { lost: 'no' }]) {
+    { cited: ['BDR-999'] }, { at: -1 }, { at: 1e21 }, { lost: 'no' }, { engine: 'bm25' }]) {
     const { p, work } = fixture(STORE)
     worksheet(work, p, NOW)
     const f = path.join(work, 'items.json')
@@ -317,4 +317,20 @@ test('R16: closed waits for the post-fix floor, old state included', () => {
 
 test('R17: a legacy closed:true without postFixAt is rewritten open', () => {
   expect(closedAfter(1, true).closed).toBe(false)
+})
+
+test('R18: the engine of a record lands in items.json and labels.tsv', () => {
+  const { p, work } = fixture({ 'l:/repo/x': [
+    REC(T0, { engine: 'find' }),
+    REC(T0 + 60000, { session: 'gone', engine: undefined })] })
+  worksheet(work, p, NOW)
+  expect(itemsOf(work).map(i => (i as { engine?: string }).engine))
+    .toEqual(['find', undefined])
+  draft(work, '1\tBDR-001\trelevant\n')
+  apply(work, p, NOW)
+  const lines = fs.readFileSync(path.join(p.out, 'labels.tsv'), 'utf8')
+    .split('\n').filter(l => l !== '')
+  expect(lines[0]?.endsWith('\tcause\tengine')).toBe(true)
+  expect(lines.slice(1).map(l => l.split('\t')[12]))
+    .toEqual(['find', 'find', ''])
 })

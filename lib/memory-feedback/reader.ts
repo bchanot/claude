@@ -201,7 +201,7 @@ function joinOne(l: Logged, n: number, load: Load): Joined {
   const r = l.rec
   const b: Base = { n, root: tagOf(l.root), session: r.session, at: r.at,
     channel: r.channel, trigger: r.trigger ?? '', outcome: r.outcome ?? '',
-    cands: r.cands, ms: r.ms, ids: r.ids }
+    cands: r.cands, ms: r.ms, ids: r.ids, engine: r.engine }
   const loaded = load(l)
   return r.channel === 'prompt'
     ? promptItem(b, l.root, loaded, r) : toolItem(b, l.root, loaded, r)
@@ -330,6 +330,7 @@ function itemError(raw: unknown): string {
     ['channel', i.channel === 'prompt' || i.channel === 'tool'],
     ['trigger', inEnum(i.trigger, TRIGGERS)],
     ['outcome', inEnum(i.outcome, OUTCOMES)],
+    ['engine', i.engine === undefined || i.engine === 'find'],
     ['ids', idsOk(i.ids)],
     ['cited', idsOk(i.cited) && i.cited.every(c =>
       (i.ids as string[]).includes(c))],

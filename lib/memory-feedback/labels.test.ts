@@ -176,3 +176,41 @@ test('L15: an entry label with a cause says it takes none', () => {
   const d = parseDraft(`${OK}\n1\tBDR-001\trelevant\toverlap`, ITEMS)
   expect(d).toContain('takes no cause')
 })
+
+test('L16: the engine column: 13 fields written, 12 read as the old engine',
+  () => {
+    const r: Row = { at: 5, root: 'r#000000', session: 's',
+      channel: 'prompt', trigger: 'fresh', outcome: 'injected', cands: 1,
+      ms: 2, pick: 1, id: 'BDR-001', label: 'relevant', cause: '',
+      engine: 'find' }
+    expect(toLine(r).split('\t')).toHaveLength(13)
+    expect(toLine(r).endsWith('\tfind')).toBe(true)
+    expect(fromLine(toLine(r))).toEqual(r)
+    const old = toLine(r).split('\t').slice(0, 12).join('\t')
+    expect(fromLine(old)).toEqual({ ...r, engine: undefined })
+    expect(fromLine(`${old}\t`)?.engine).toBeUndefined()
+    expect(fromLine(`${old}\tbm25`)).toBeUndefined()
+    expect(fromLine(`${old}\tfind\textra`)).toBeUndefined()
+  })
+
+test('L17: an old 12-column file keeps its header and takes 13-column rows',
+  () => {
+    const file = path.join(tmp(), 'mf', 'labels.tsv')
+    const head = ['at', 'root', 'session', 'channel', 'trigger', 'outcome',
+      'cands', 'ms', 'pick', 'id', 'label', 'cause'].join('\t')
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, `${head}\n` +
+      '7\tr#000000\ts0\tprompt\tfresh\tinjected\t3\t9\t\t\task\t\n')
+    appendRows(file, rowsOf(item(1, { engine: 'find' }), []))
+    expect(fs.readFileSync(file, 'utf8').split('\n')[0]).toBe(head)
+    expect(readRows(file).map(r => [r.session, r.engine]))
+      .toEqual([['s0', undefined], ['s1', 'find']])
+  })
+
+test('L18: a new file gets the 13-column header', () => {
+  const file = path.join(tmp(), 'mf', 'labels.tsv')
+  appendRows(file, rowsOf(item(1), []))
+  const head = fs.readFileSync(file, 'utf8').split('\n')[0] ?? ''
+  expect(head.endsWith('\tcause\tengine')).toBe(true)
+  expect(readRows(file)).toHaveLength(1)
+})
