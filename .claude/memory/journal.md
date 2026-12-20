@@ -854,3 +854,6 @@ rules:
 
 ## 2026-12-09
 - 2026-12-09: feature/memory-read-verbs merged into develop f9ed8f4 on user signal; plan 2 run line closed; next mod engine switch + triggers, show cap follow-ups in TODO.
+
+## 2026-12-20
+- feature/memory-engine-switch fe897c2..14c0225: mod recall ranks via memory.sh find, no repeat after compact, sample restarts on find rows; gates first pass, opus review ready; BDR-164, LRN-330; merge waits user signal + Mac find check

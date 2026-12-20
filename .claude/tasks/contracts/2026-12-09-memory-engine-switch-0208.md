@@ -1,6 +1,7 @@
 # CONTRACT — memory-engine-switch
 - date: 2026-12-09 | flow: ship-feature | branch: develop (feature branch created at STEP 4)
 - status: active
+- run-base: fe897c2c3c72e2389b0e0ed80872c45ebe5cbd09
 
 ## REQUEST (verbatim — IMMUTABLE)
 User message (2026-12-09): "passe à la suite, bascule du moteur du mod"
@@ -31,16 +32,16 @@ Q (plan gate, security finding: redacted prompt words reach `find`'s argv, reada
 6. The feedback chain (`lib/memory-feedback`) still reads every log record the mod writes, old and new; its suite is green when bun is on PATH.
    CHECK: f=$(mktemp); PATH="$HOME/.bun/bin:$PATH" make test suite=lib/tests/memory-feedback.test.sh > "$f" 2>&1; r=$(tail -1 "$f"); n=$(command grep -c '^ 0 fail' "$f"); rm -f "$f"; [ "$r" = "all suites green" ] && [ "$n" = 1 ] && echo C6-OK
    EXPECT: C6-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C6-OK
 7. The full `make test` has no new red suite (a red `lib/tests/memory-feedback.test.sh`, "bun not on PATH", is accepted).
    CHECK: f=$(mktemp); make test > "$f" 2>&1; r=$(command grep -E 'all suites green|suite\(s\) red:' "$f" | tail -1); rm -f "$f"; case "$r" in "all suites green"|"1 suite(s) red: lib/tests/memory-feedback.test.sh") echo C7-OK;; esac
    EXPECT: C7-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C7-OK
 8. Every citer of the recall engine, triggers or thresholds (README, USAGE, CHANGELOG, mod manifest, skills, lib comments) says what the code does after the change.
 9. The mod's own tests (`register.test.ts`, run by `claude plugin test` inside `lib/tests/mods.test.sh`) ran and passed, not skipped.
    CHECK: f=$(mktemp); make test suite=lib/tests/mods.test.sh > "$f" 2>&1; r=$(tail -1 "$f"); n=$(command grep -c '^PASS memory: plugin test passed$' "$f"); rm -f "$f"; [ "$r" = "all suites green" ] && [ "$n" = 1 ] && echo C9-OK
    EXPECT: C9-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C9-OK
 
 10. [gated 2026-12-19] The mod spawns `memory.sh -C <root> find --limit 100 <redacted content words>`: no `--kind`, no spawn when no word is left; candidates keep find's order, EVAL / closed / unread / seen / recalled IDs dropped, 30 at most.
 11. [gated 2026-12-19] A `find` that exits non-zero, runs late, has HOME unset or prints no `scored ` coverage line injects nothing and logs `memory: memory.sh find failed or timed out; recall skipped` once per session.
@@ -50,7 +51,7 @@ Q (plan gate, security finding: redacted prompt words reach `find`'s argv, reada
 15. [gated 2026-12-19] `show` keeps 1600 characters for its cut and rerun lines, lists the rerun IDs in argument order stopping at the first that overflows 1400 characters, and has 5 locals; `show`, `find` and `since` refuse a `MEM_OUT_MAX` that is not 1 to 7 digits with no leading zero with `memory: MEM_OUT_MAX must be a whole number of 1 to 7 digits, no leading zero` on stderr, rc 2, empty stdout.
     CHECK: f=$(mktemp); make test suite=lib/tests/memory.test.sh > "$f" 2>&1; r=$(tail -1 "$f"); rm -f "$f"; [ "$r" = "all suites green" ] && echo C15-OK
     EXPECT: C15-OK
-    EVIDENCE: pending
+    EVIDENCE: MET exit=0 marker-found :: C15-OK
 16. [gated 2026-12-19] No value of `lib/memory-feedback/thresholds.ts` changes; `GATE1_FIX_AT` is removed and nothing cites it.
 
 ## FILE SCOPE
