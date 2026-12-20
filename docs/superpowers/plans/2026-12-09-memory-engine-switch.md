@@ -1949,3 +1949,12 @@ Prompt precision, triggers and the miss share read rows with engine find; the 20
 - MINOR dropped: `isLogRecord` drops a future engine value; noted for the change that adds one.
 - MINOR dropped: drop `postFixAt` from the state; the spec keeps it as read.
 - MINOR folded at confirmation: note re-check after the read, IR10f on a no-word ask, T24 in the red list, a Mac check that scores entries, the embargo from the working-tree write, one wording for an absent engine.
+
+## Post-gate MINOR drops (opus review, 2026-12-19)
+- MINOR dropped: FN2 proves both spawns run, not that they run together (spec § 6 pin); HEAD uses Promise.all, no failing command.
+- MINOR dropped: same redact/cap line in queryWords and rerankPrompt, redaction paid twice per recall prompt.
+- MINOR dropped: statusMap and findRows repeat the memory.sh spawn prefix; STATUS_* constant names now also time find.
+- MINOR dropped: labels.ts readState at 7 locals (was 6).
+- MINOR dropped: LogRecord comment lists two of the three absent-engine cases.
+- MINOR dropped: engineOf JSDoc opens text on the `/**` line.
+- MINOR dropped: labels.ts `wide` names a known column count.
