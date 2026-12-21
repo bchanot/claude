@@ -30,7 +30,7 @@ Q: Plan approved? / A: yes, execute (STEP 3 gate). [gated 2026-12-21]
 7. CLAUDE.global.md stays at or under 320 lines (BDR-062).
    CHECK: n=$(wc -l < CLAUDE.global.md); [ "$n" -le 320 ] && echo C7-OK
    EXPECT: C7-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C7-OK
 8. [gated 2026-12-21, amended: vendored files untouched] skills/ship-feature/SKILL.md and skills/init-project/SKILL.md: the plan step makes every task name its suite; every implementer and fix-round brief says to run only that suite, never the full suite; the full suite runs at the gate step, in GATE 0 (the contract's suite criterion); skills/subagent-driven-development/ and skills/writing-plans/ are unchanged.
 11. [gated 2026-12-21] skills/init-project/SKILL.md carries the same first-pass rule as ship-feature: GATE 1, GATE 2 and its STEP 10 opus review in one message; after a fix the review re-runs only when it was red on the first pass (same rule in ship-feature STEP 6).
 12. [gated 2026-12-21] skills/feat, bugfix, guardrails and a11y, agents/verifier.md and agents/security-auditor.md restate the first-pass rule where they restate the gate order; /hotfix is unchanged; README.md and USAGE.md list the same advisor callers as CLAUDE.global.md.
@@ -41,7 +41,7 @@ Q: Plan approved? / A: yes, execute (STEP 3 gate). [gated 2026-12-21]
 10. The full suite is green.
     CHECK: f=$(mktemp); make test > "$f" 2>&1; r=$(tail -1 "$f"); rm -f "$f"; [ "$r" = "all suites green" ] && echo C10-OK
     EXPECT: C10-OK
-    EVIDENCE: pending
+    EVIDENCE: MET exit=0 marker-found :: C10-OK
 
 ## FILE SCOPE
 lib/verify-secure-loop.md, lib/challenge-plan.md, lib/effort-shift.md, agents/verifier.md, agents/security-auditor.md, agents/plan-challenger.md, skills/{ship-feature,init-project,feat,bugfix,guardrails,a11y}/SKILL.md, CLAUDE.global.md, README.md, USAGE.md, hooks/subagent-advisor.sh, lib/tests/ (locks). [gated 2026-12-21: vendored skills removed, citers and the advisor hook added]
