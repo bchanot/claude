@@ -192,9 +192,10 @@ Parse the `BUGFIX-EXEC REPORT`:
      (the regression-test criterion included). UNMET → re-dispatch a FRESH
      bugfixer with the NOT-MET rows verbatim — no verifier is spent on a red
      floor; own budget, max 3 → escalate. MET → on the first pass GATE 1 and
-     GATE 2 go out together in one message and every red result rides ONE
-     fix dispatch (`lib/verify-secure-loop.md` § FIRST PASS), their verdicts
-     read together there; the per-gate lines below route re-loops, which run
+     GATE 2 go out together in one message; the human-routed verdicts go
+     first, then ONE fix dispatch carries the dev-fixable reds only
+     (`lib/verify-secure-loop.md` § FIRST PASS), their verdicts read
+     together there; the per-gate lines below route re-loops, which run
      the gates in order, GATE 0 → GATE 1 → GATE 2.
    - GATE 1 — a FRESH verifier judges the fix against the contract (bug gone
      + regression test present). CONFORME on the first pass → no loop, GATE 2

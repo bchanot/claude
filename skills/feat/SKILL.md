@@ -180,8 +180,9 @@ produced, `TEST` = the suite named in its report:
   UNMET → re-dispatch a FRESH feater with the NOT-MET rows verbatim — no
   verifier is spent on a red floor; own budget, max 3 → escalate.
   MET (an all-manual contract too) → on the first pass GATE 1 and GATE 2
-  go out together in one message and every red result rides ONE fix
-  dispatch (`lib/verify-secure-loop.md` § FIRST PASS), their verdicts read
+  go out together in one message; the human-routed verdicts go first,
+  then ONE fix dispatch carries the dev-fixable reds only
+  (`lib/verify-secure-loop.md` § FIRST PASS), their verdicts read
   together there; the per-gate lines below route re-loops, which run the
   gates in order, GATE 0 → GATE 1 → GATE 2.
 - GATE 1 — a FRESH verifier judges the diff against the contract (blind).

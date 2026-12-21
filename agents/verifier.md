@@ -191,9 +191,11 @@ loop, never here):
     dispatched with this verifier (`lib/verify-secure-loop.md` § FIRST PASS).
     On a re-loop proceed straight to the security gate.
   - First pass (`lib/verify-secure-loop.md` § FIRST PASS): verdicts are read
-    together and the bullets below route re-loops only; `ABANDONED`,
-    `UNVERIFIABLE`-only and out-of-scope go to the human before any fix
-    dispatch, which carries the dev-fixable reds only.
+    together and the bullets below (`CONFORME`, `ECARTS`) route re-loops only;
+    `ABANDONED` and `UNVERIFIABLE`-only go to the human before any fix
+    dispatch, which carries the dev-fixable reds only; an out-of-scope
+    file's removal rides that dispatch, a dev justification goes to the
+    human micro-gate.
   - `ECARTS(n)` → the dev subagent receives the contract PATH + the exact
     gap list (nothing else). Max 3 iterations → STOP + human escalation
     with the CRITERIA table (the contract-vs-realized diff).

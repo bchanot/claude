@@ -88,10 +88,11 @@ only: no verifier output reaches it (LRN-208). All green → DONE.
 First-pass verdicts are read together here: the per-gate bullets below
 (CONFORME, ECARTS, PASS, BLOCK) route re-loops only. Verdicts
 that go to the human, and structural failures, are handled first by their
-own gate's rule, before any fix dispatch: ABANDONED, UNVERIFIABLE-only, an
-out-of-scope edit. A structural failure of any first-pass member is retried
-once, fresh, re-dispatching only that member; the review included: one fresh
-retry, then the human.
+own gate's rule, before any fix dispatch: ABANDONED, UNVERIFIABLE-only. An
+out-of-scope file follows its own rule: its removal rides the fix dispatch,
+and only a dev justification goes to the human micro-gate. A structural
+failure of any first-pass member is retried once, fresh, re-dispatching
+only that member; the review included: one fresh retry, then the human.
 
 Any red → ONE fix dispatch carries only the dev-fixable red results: the
 ECARTS gap lines, the auditor's BLOCKING list, the review's CRITICAL or

@@ -246,11 +246,12 @@ rounds at any round: dispatch them on sonnet too, whatever the SDD skill's
 Model Selection says about the most capable model or a tier above; the
 opus craft review is STEP 10.
 
-Every implementer and fix-round brief says "run only the suite your task
-names, never the full suite"; the full suite runs at STEP 9, in GATE 0 (the contract's suite criterion).
-A task that names no suite runs the full suite; a fix-round brief that
-covers the whole branch (SDD final review fixes, STEP 9 gate fixes) runs the
-suites of the tasks its red items touch.
+Every implementer and fix-round brief names the suites to run and says
+"run only these suites, never the full suite"; the full suite runs at STEP 9, in GATE 0 (the contract's suite criterion).
+A task that names no suite, and a fix round for a red suite criterion, run
+the full suite; any other fix round that covers the whole branch (SDD final
+review fixes, STEP 9 gate fixes) runs the suites of the tasks its red items
+touch.
 This overrides the SDD implementer prompt's "run the full suite once before
 committing", as the sonnet override above does (BDR-066).
 
