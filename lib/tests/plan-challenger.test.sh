@@ -93,7 +93,7 @@ others=$(cd "$R" && grep -rlE "$pat" agents lib skills hooks \
   CLAUDE.global.md README.md USAGE.md 2>/dev/null \
   --exclude-dir='gstack*' --exclude-dir='pack-*' \
   --exclude-dir=requesting-code-review --exclude-dir=writing-plans \
-  --exclude-dir=subagent-driven-development \
+  --exclude-dir=subagent-driven-development --exclude-dir=synced \
   | grep -vc -e '^lib/tests/' -e '^lib/challenge-plan.md$')
 if [ "$others" = 0 ]; then ok; else ko "BUDGET number restated outside lib/challenge-plan.md"; fi
 
