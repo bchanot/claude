@@ -15,8 +15,8 @@ Inputs the caller must have ready:
 - `TEST`: the project test command, if known.
 
 Nominal path is cheap — a free floor run, then
-one verifier dispatch + one security dispatch, done. The loop only costs
-more when it actually loops.
+one verifier dispatch + one security dispatch, sent together
+(§ FIRST PASS), done. The loop only costs more when it actually loops.
 
 ## BEFORE THE FIRST DISPATCH: contract dry run (main loop)
 
@@ -51,8 +51,9 @@ It runs every `CHECK:` fail-closed (MET requires exit 0 AND the `EXPECT:`
 marker) and writes the outcome back over each `EVIDENCE:` line. Parse its
 single `GATES — VERDICT:` line:
 
-- `MET` → floor green, go to GATE 1. An all-manual contract lands here too
-  (`RUNNABLE: 0 of n`) and passes straight through.
+- `MET` → floor green, go to GATE 1 (first pass: GATE 1 and GATE 2 together,
+  § FIRST PASS). An all-manual contract lands here too (`RUNNABLE: 0 of n`)
+  and passes straight through.
 - `UNMET(n)` → hand the dev the CONTRACT path + the `NOT-MET` rows verbatim,
   nothing else; re-run GATE 0. **No verifier is dispatched** — a red build or
   a red suite is not a judgement call, and paying an LLM to discover it is
@@ -72,6 +73,37 @@ single `GATES — VERDICT:` line:
 Floor iterations are counted separately from GATE 1's: a cheap loop here does
 not eat the conformity budget. GATE 0 also runs unchanged after every
 security fix round, before re-verifying the request.
+
+## FIRST PASS — gates in parallel
+
+The first pass is the run's first GATE 1 dispatch, after however many GATE 0
+rounds. Once GATE 0 is MET for it, the main loop dispatches GATE 1 and
+GATE 2 in ONE message, on the same diff. A caller that also runs a code
+review dispatches it in that same message.
+GATE 0 already ran the project suite (the contract's suite criterion;
+without one, the verifier's `TEST` runs it): the review and the auditor run
+none in this pass. The auditor brief stays scope
+only: no verifier output reaches it (LRN-208). All green → DONE.
+
+First-pass verdicts are read together here: the per-gate bullets below
+(CONFORME, ECARTS, PASS, BLOCK) route re-loops only. Verdicts
+that go to the human, and structural failures, are handled first by their
+own gate's rule, before any fix dispatch: ABANDONED, UNVERIFIABLE-only, an
+out-of-scope edit. A structural failure of any first-pass member is retried
+once, fresh, re-dispatching only that member; the review included: one fresh
+retry, then the human.
+
+Any red → ONE fix dispatch carries only the dev-fixable red results: the
+ECARTS gap lines, the auditor's BLOCKING list, the review's CRITICAL or
+Important items with reproducible evidence (MINOR triage unchanged). The
+re-loop then replays the gates in order, one dispatch at a time
+(§ Order invariant). Each verdict counts toward its own gate's cap as
+before; a first-pass green verdict no longer counts toward DONE once a fix
+changed the diff.
+
+The end-of-run skip of feat and bugfix (`lib/effort-shift.md` § Advisor,
+"each on its first attempt") reads this pass: all green here is the first
+attempt.
 
 ## GATE 1 — REQUEST CONFORMITY (fresh verifier)
 
@@ -94,7 +126,8 @@ waiver is self-service, the contract is human-gated (BDR-102 amendment).
 
 Parse its single `VERIFY — VERDICT:` line:
 
-- `CONFORME` → go to GATE 2. (First-pass conforme = no loop.)
+- `CONFORME` → on a re-loop go to GATE 2; on the first pass GATE 2 already
+  ran with this dispatch (§ FIRST PASS). (First-pass conforme = no loop.)
 - `ECARTS(n)` → hand the dev the CONTRACT path + the exact `CRITERIA` gap
   lines (NOT-MET / out-of-scope), nothing else: re-dispatch a FRESH executor
   with those inputs only, never redo the fix by hand. Then re-run GATE 0 and
@@ -125,7 +158,9 @@ Parse its single `VERIFY — VERDICT:` line:
 
 ## GATE 2 — SECURITY (fresh security-auditor)
 
-Only after GATE 1 is `CONFORME`. Dispatch a FRESH security-auditor
+On the first pass once GATE 0 is MET, together with GATE 1 (§ FIRST PASS);
+on a re-loop, only after GATE 1 is `CONFORME`. Dispatch a FRESH
+security-auditor
 (`subagent_type: security-auditor`, or load `agents/security-auditor.md`)
 with `MODE: gate`, `SCOPE: <DIFF>`. No report path (gate mode is
 stdout-only, no Write).
@@ -163,6 +198,9 @@ predates the last iteration.
 
 Every re-loop replays the gates in order: **GATE 0 → GATE 1 → GATE 2**,
 never a subset and never reversed.
+
+The first pass is the one exception: once GATE 0 is MET, GATE 1 and
+GATE 2 run together (§ FIRST PASS).
 
 The floor runs first because it is free, and because a red build makes the
 verifier's verdict meaningless. REQUEST conformity is

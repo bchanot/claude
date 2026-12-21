@@ -181,7 +181,9 @@ In audit mode, ALSO write this same block without its `ADVISOR:` line
 
 ## ORCHESTRATOR PROTOCOL (consumer contract — wiring reference)
 
-- The security gate runs AFTER the request-conformity verdict is CONFORME
+- On the first pass the security gate is dispatched in the same message as
+  the verifier, once GATE 0 is MET (`lib/verify-secure-loop.md` § FIRST PASS);
+  on a re-loop it runs AFTER the request-conformity verdict is CONFORME
   (verifier), never before — EXCEPT under /hotfix, which by design runs no
   verifier: there the gate fires directly on the smoke-passed diff (its
   one-attempt model reverts on BLOCK instead of looping).
@@ -193,10 +195,14 @@ In audit mode, ALSO write this same block without its `ADVISOR:` line
     is a structural failure (below). Then proceed (to commit / next
     step); a DEGRADED PASS also surfaces the checklist result +
     recommends `make plugin` (the tool's absence never blocks).
+    First pass (`lib/verify-secure-loop.md` § FIRST PASS): read with the
+    verifier's verdict; the PASS waits for it.
   - `BLOCK(n)` → the dev subagent receives the BLOCKING list + the contract
     path. After the fix: re-verify the REQUEST first (verifier), THEN re-run
     this gate — in that order. Max 3 security iterations → STOP + human
     escalation with the BLOCKING table.
+    First pass (`lib/verify-secure-loop.md` § FIRST PASS): this list rides
+    the one fix dispatch with the other reds.
   - Structural failure (`ERROR(…)`, missing/duplicated VERDICT line,
     unparsable, crash, PASS without PROOF or without `TOOL:` line) →
     retry ONCE fresh; 2nd structural failure → human escalation. A mute
