@@ -313,8 +313,8 @@ const TIMEOUT: unique symbol = Symbol('timeout')
 const DEFAULT_CONFIG: Config = {
   models: {
     haiku: 'claude-haiku-5-5',
-    sonnet: 'claude-sonnet-5-5',
-    opus: 'claude-opus-5-5',
+    sonnet: 'claude-sonnet-5-6',
+    opus: 'claude-opus-5-6',
     fable: 'claude-fable-5-2',
   },
   windows: {},
