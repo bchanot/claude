@@ -77,12 +77,15 @@ tf "first pass defined"         "$INC" "The first pass is the run's first GATE 1
 tf "first pass one message"     "$INC" "rounds. Once GATE 0 is MET for it, the main loop dispatches GATE 1 and"
 tf "first pass same diff"       "$INC" "GATE 2 in ONE message, on the same diff."
 tf "first pass review joins"    "$INC" "review dispatches it in that same message."
-tf "first pass one suite run"   "$INC" "Only the verifier runs the project suite (\`TEST\`) in this pass: the review"
+tf "first pass gate0 ran suite"  "$INC" "GATE 0 already ran the project suite (the contract's suite criterion): the"
+tf "first pass others run none" "$INC" "review and the auditor run none in this pass. The auditor brief stays scope"
 tf "first pass auditor blind"   "$INC" "no verifier output reaches it (LRN-208). All green → DONE."
 tf "first pass read together"   "$INC" "First-pass verdicts are read together here: the per-gate bullets below"
-tf "first pass bullets re-loop" "$INC" "(CONFORME, ECARTS, PASS, BLOCK and the rest) route re-loops only. Verdicts"
+tf "first pass bullets re-loop" "$INC" "(CONFORME, ECARTS, PASS, BLOCK) route re-loops only. Verdicts"
 tf "first pass human first"     "$INC" "that go to the human, and structural failures, are handled first by their"
 tf "first pass human list"      "$INC" "own gate's rule, before any fix dispatch: ABANDONED, UNVERIFIABLE-only, an"
+tf "first pass structural retry" "$INC" "out-of-scope edit. A structural retry of the first-pass verifier stays in the"
+tf "first pass retry no redispatch" "$INC" "first pass: it dispatches neither GATE 2 nor the review again."
 tf "first pass any red"         "$INC" "Any red → ONE fix dispatch carries only the dev-fixable red results: the"
 tf "first pass minor triage"    "$INC" "items with reproducible evidence (MINOR triage unchanged)."
 tf "first pass reloop ordered"  "$INC" "re-loop then replays the gates in order, one dispatch at a time"
@@ -173,12 +176,15 @@ loops-light: FAIL first pass defined
 loops-light: FAIL first pass one message
 loops-light: FAIL first pass same diff
 loops-light: FAIL first pass review joins
-loops-light: FAIL first pass one suite run
+loops-light: FAIL first pass gate0 ran suite
+loops-light: FAIL first pass others run none
 loops-light: FAIL first pass auditor blind
 loops-light: FAIL first pass read together
 loops-light: FAIL first pass bullets re-loop
 loops-light: FAIL first pass human first
 loops-light: FAIL first pass human list
+loops-light: FAIL first pass structural retry
+loops-light: FAIL first pass retry no redispatch
 loops-light: FAIL first pass any red
 loops-light: FAIL first pass minor triage
 loops-light: FAIL first pass reloop ordered
@@ -261,15 +267,16 @@ The first pass is the run's first GATE 1 dispatch, after however many GATE 0
 rounds. Once GATE 0 is MET for it, the main loop dispatches GATE 1 and
 GATE 2 in ONE message, on the same diff. A caller that also runs a code
 review dispatches it in that same message.
-Only the verifier runs the project suite (`TEST`) in this pass: the review
-and the auditor run none. The auditor brief stays scope
+GATE 0 already ran the project suite (the contract's suite criterion): the
+review and the auditor run none in this pass. The auditor brief stays scope
 only: no verifier output reaches it (LRN-208). All green → DONE.
 
 First-pass verdicts are read together here: the per-gate bullets below
-(CONFORME, ECARTS, PASS, BLOCK and the rest) route re-loops only. Verdicts
+(CONFORME, ECARTS, PASS, BLOCK) route re-loops only. Verdicts
 that go to the human, and structural failures, are handled first by their
 own gate's rule, before any fix dispatch: ABANDONED, UNVERIFIABLE-only, an
-out-of-scope edit.
+out-of-scope edit. A structural retry of the first-pass verifier stays in the
+first pass: it dispatches neither GATE 2 nor the review again.
 
 Any red → ONE fix dispatch carries only the dev-fixable red results: the
 ECARTS gap lines, the auditor's BLOCKING list, the review's CRITICAL or
@@ -439,7 +446,7 @@ make test suite=lib/tests/doctrine-citers.test.sh
 Expected: every suite exits 0 with `0 fail`:
 
 ```text
-loops-light structure locks: 118 pass, 0 fail
+loops-light structure locks: 121 pass, 0 fail
 gates: 80 pass, 0 fail
 security-auditor structure locks: 35 pass, 0 fail
 contract-verifier structure locks: 42 pass, 0 fail
@@ -462,7 +469,7 @@ git commit -m "feat(loop): verifier and security-auditor gates run together on t
 - Modify: `skills/bugfix/SKILL.md` (L194-197, at task start)
 - Modify: `skills/guardrails/SKILL.md` (L236-238, at task start)
 - Modify: `skills/a11y/SKILL.md` (L162-164, at task start)
-- Test: `lib/tests/loops-light.test.sh` (L170-171, at task start)
+- Test: `lib/tests/loops-light.test.sh` (L173-174, at task start)
 
 **Suites:** make test suite=lib/tests/loops-light.test.sh, make test suite=lib/tests/doctrine-citers.test.sh
 
@@ -646,7 +653,7 @@ make test suite=lib/tests/doctrine-citers.test.sh
 Expected: every suite exits 0 with `0 fail`:
 
 ```text
-loops-light structure locks: 138 pass, 0 fail
+loops-light structure locks: 141 pass, 0 fail
 doctrine-citers: PASS=23 FAIL=0
 ```
 
@@ -664,7 +671,7 @@ git commit -m "feat(skills): feat, bugfix, guardrails and a11y cite the parallel
 **Files:**
 - Modify: `skills/ship-feature/SKILL.md` (L129, L210, L249-257, L266-267, L383, at task start)
 - Modify: `skills/init-project/SKILL.md` (L191, L244, L264-271, L279-280, at task start)
-- Test: `lib/tests/loops-light.test.sh` (L188-190, at task start)
+- Test: `lib/tests/loops-light.test.sh` (L191-193, at task start)
 
 **Suites:** make test suite=lib/tests/loops-light.test.sh, make test suite=lib/tests/doctrine-citers.test.sh
 
@@ -696,8 +703,8 @@ tf "ship plan names suite"      "$SFK" "Each task also names its suite: the comm
 tf "init plan names suite"      "$ISK" "Each task also names its suite: the command that runs only that task's tests"
 tf "ship brief runs own suite"  "$SFK" 'Every implementer and fix-round brief says "run only the suite your task'
 tf "init brief runs own suite"  "$ISK" 'Every implementer and fix-round brief says "run only the suite your task'
-tf "ship full suite at gate"    "$SFK" "names, never the full suite\"; the full suite runs at STEP 5, as the verifier's \`TEST\`."
-tf "init full suite at gate"    "$ISK" "names, never the full suite\"; the full suite runs at STEP 9, as the verifier's \`TEST\`."
+tf "ship full suite at gate"    "$SFK" "names, never the full suite\"; the full suite runs at STEP 5, in GATE 0 (the contract's suite criterion)."
+tf "init full suite at gate"    "$ISK" "names, never the full suite\"; the full suite runs at STEP 9, in GATE 0 (the contract's suite criterion)."
 tf "ship no-suite task full"    "$SFK" "A task that names no suite runs the full suite; a fix-round brief that"
 tf "init no-suite task full"    "$ISK" "A task that names no suite runs the full suite; a fix-round brief that"
 tf "ship branch fix suites"     "$SFK" "covers the whole branch (SDD final review fixes, STEP 5 gate fixes) runs the"
@@ -708,10 +715,14 @@ tf "ship overrides SDD prompt"  "$SFK" "This overrides the SDD implementer promp
 tf "init overrides SDD prompt"  "$ISK" "This overrides the SDD implementer prompt's \"run the full suite once before"
 tf "ship gate0 first pass"      "$SFK" "MET (an all-manual contract too) → first pass: see First pass below; a"
 tf "init gate0 first pass"      "$ISK" "MET (an all-manual contract too) → first pass: see First pass below; a"
-tf "ship gate1 on re-loop"      "$SFK" "- GATE 1 — on a re-loop, a FRESH verifier judges the branch against the"
-tf "init gate1 on re-loop"      "$ISK" "- GATE 1 — on a re-loop, a FRESH verifier judges the MVP against the"
-tf "ship gate2 on re-loop"      "$SFK" "- GATE 2 — on a re-loop, a FRESH security-auditor (\`MODE: gate\`,"
-tf "init gate2 on re-loop"      "$ISK" "- GATE 2 — on a re-loop, a FRESH security-auditor (\`MODE: gate\`,"
+tf "ship gate1 reloop arrows"   "$SFK" "(all criteria, including the \`[gated]\` design ones). On a re-loop:"
+tf "init gate1 reloop arrows"   "$ISK" "features + \`[gated]\` design criteria). On a re-loop: CONFORME → GATE 2."
+tf "ship gate2 reloop arrows"   "$SFK" "scans the branch. On a re-loop: PASS → STEP 6. BLOCK → fix, re-verify the"
+tf "init gate2 reloop arrows"   "$ISK" "On a re-loop: PASS → STEP 10. BLOCK → fix, re-verify request THEN"
+tf "ship gate1 fresh verifier"  "$SFK" "- GATE 1 — a FRESH verifier judges the branch against the ENRICHED contract"
+tf "init gate1 fresh verifier"  "$ISK" "- GATE 1 — a FRESH verifier judges the MVP against the enriched contract (V1"
+tf "ship gate2 fresh auditor"   "$SFK" "- GATE 2 — a FRESH security-auditor (\`MODE: gate\`, \`SCOPE: develop..HEAD\`)"
+tf "init gate2 fresh auditor"   "$ISK" "- GATE 2 — a FRESH security-auditor (\`MODE: gate\`, \`SCOPE: develop..HEAD\`)."
 tn "ship gate2 old pass"        "$SFK" "(on the first pass the review already ran"
 tn "init gate2 old pass"        "$ISK" "(on the first pass the review already ran"
 tf "ship first pass message"    "$SFK" "First pass (\`lib/verify-secure-loop.md\` § FIRST PASS): once GATE 0 is MET,"
@@ -730,8 +741,8 @@ tf "ship review step pointer"   "$SFK" "First pass: dispatched with the gates (S
 tf "init review step pointer"   "$ISK" "First pass: dispatched with the gates (STEP 9 First pass). After a fix it"
 tf "ship review reruns if red"  "$SFK" "re-runs only when it was red on the first pass, otherwise STEP 7 follows."
 tf "init review reruns if red"  "$ISK" "re-runs only when it was red on the first pass, otherwise STEP 10b follows."
-tf "ship review runs no suite"  "$SFK" "Its brief says not to run the project suite: the verifier runs it."
-tf "init review runs no suite"  "$ISK" "Its brief says not to run the project suite: the verifier runs it."
+tf "ship review runs no suite"  "$SFK" "Its brief says not to run the project suite: GATE 0 ran it."
+tf "init review runs no suite"  "$ISK" "Its brief says not to run the project suite: GATE 0 ran it."
 tn "ship failure row old"       "$SFK" "Loop back to STEP 4 for those items only."
 tf "ship failure row new"       "$SFK" "Loop back to STEP 4 for those items only: STEP 5 First pass routes them"
 ````
@@ -761,10 +772,10 @@ loops-light: FAIL ship overrides SDD prompt
 loops-light: FAIL init overrides SDD prompt
 loops-light: FAIL ship gate0 first pass
 loops-light: FAIL init gate0 first pass
-loops-light: FAIL ship gate1 on re-loop
-loops-light: FAIL init gate1 on re-loop
-loops-light: FAIL ship gate2 on re-loop
-loops-light: FAIL init gate2 on re-loop
+loops-light: FAIL ship gate1 reloop arrows
+loops-light: FAIL init gate1 reloop arrows
+loops-light: FAIL ship gate2 reloop arrows
+loops-light: FAIL init gate2 reloop arrows
 loops-light: FAIL ship first pass message
 loops-light: FAIL init first pass message
 loops-light: FAIL ship first pass one message
@@ -843,7 +854,7 @@ New:
 opus craft review is STEP 6.
 
 Every implementer and fix-round brief says "run only the suite your task
-names, never the full suite"; the full suite runs at STEP 5, as the verifier's `TEST`.
+names, never the full suite"; the full suite runs at STEP 5, in GATE 0 (the contract's suite criterion).
 A task that names no suite runs the full suite; a fix-round brief that
 covers the whole branch (SDD final review fixes, STEP 5 gate fixes) runs the
 suites of the tasks its red items touch.
@@ -867,7 +878,7 @@ New:
 opus craft review is STEP 10.
 
 Every implementer and fix-round brief says "run only the suite your task
-names, never the full suite"; the full suite runs at STEP 9, as the verifier's `TEST`.
+names, never the full suite"; the full suite runs at STEP 9, in GATE 0 (the contract's suite criterion).
 A task that names no suite runs the full suite; a fix-round brief that
 covers the whole branch (SDD final review fixes, STEP 9 gate fixes) runs the
 suites of the tasks its red items touch.
@@ -897,13 +908,13 @@ New:
 ````text
   MET (an all-manual contract too) → first pass: see First pass below; a
   re-loop → GATE 1.
-- GATE 1 — on a re-loop, a FRESH verifier judges the branch against the
-  ENRICHED contract (all criteria, including the `[gated]` design ones).
+- GATE 1 — a FRESH verifier judges the branch against the ENRICHED contract
+  (all criteria, including the `[gated]` design ones). On a re-loop:
   CONFORME → GATE 2. ECARTS → hand the dev the gap list, fix, re-verify,
   max 3 → STOP + human escalation with the CRITERIA table.
-- GATE 2 — on a re-loop, a FRESH security-auditor (`MODE: gate`,
-  `SCOPE: develop..HEAD`) scans the branch. PASS → STEP 6. BLOCK → fix,
-  re-verify the request THEN re-scan, max 3 → escalate.
+- GATE 2 — a FRESH security-auditor (`MODE: gate`, `SCOPE: develop..HEAD`)
+  scans the branch. On a re-loop: PASS → STEP 6. BLOCK → fix, re-verify the
+  request THEN re-scan, max 3 → escalate.
 
 First pass (`lib/verify-secure-loop.md` § FIRST PASS): once GATE 0 is MET,
 GATE 1, GATE 2 and the STEP 6 opus code review go out in ONE message on the
@@ -935,13 +946,13 @@ New:
 ````text
   MET (an all-manual contract too) → first pass: see First pass below; a
   re-loop → GATE 1.
-- GATE 1 — on a re-loop, a FRESH verifier judges the MVP against the
-  enriched contract (V1 features + `[gated]` design criteria). CONFORME →
-  GATE 2. ECARTS → fix, re-verify, max 3 → STOP + human escalation with the
-  CRITERIA table.
-- GATE 2 — on a re-loop, a FRESH security-auditor (`MODE: gate`,
-  `SCOPE: develop..HEAD`). PASS → STEP 10. BLOCK → fix, re-verify request
-  THEN re-scan, max 3 → escalate.
+- GATE 1 — a FRESH verifier judges the MVP against the enriched contract (V1
+  features + `[gated]` design criteria). On a re-loop: CONFORME → GATE 2.
+  ECARTS → fix, re-verify, max 3 → STOP + human escalation with the CRITERIA
+  table.
+- GATE 2 — a FRESH security-auditor (`MODE: gate`, `SCOPE: develop..HEAD`).
+  On a re-loop: PASS → STEP 10. BLOCK → fix, re-verify request THEN
+  re-scan, max 3 → escalate.
 
 First pass (`lib/verify-secure-loop.md` § FIRST PASS): once GATE 0 is MET,
 GATE 1, GATE 2 and the STEP 10 opus code review go out in ONE message on the
@@ -969,7 +980,7 @@ New:
 ## STEP 6 — CODE REVIEW
 First pass: dispatched with the gates (STEP 5 First pass). After a fix it
 re-runs only when it was red on the first pass, otherwise STEP 7 follows.
-Its brief says not to run the project suite: the verifier runs it.
+Its brief says not to run the project suite: GATE 0 ran it.
 Invoke `requesting-code-review`
 ````
 
@@ -990,7 +1001,7 @@ New:
 ## STEP 10 — CODE REVIEW
 First pass: dispatched with the gates (STEP 9 First pass). After a fix it
 re-runs only when it was red on the first pass, otherwise STEP 10b follows.
-Its brief says not to run the project suite: the verifier runs it.
+Its brief says not to run the project suite: GATE 0 ran it.
 Invoke `requesting-code-review`
 ````
 
@@ -1020,7 +1031,7 @@ make test suite=lib/tests/doctrine-citers.test.sh
 Expected: every suite exits 0 with `0 fail`:
 
 ```text
-loops-light structure locks: 180 pass, 0 fail
+loops-light structure locks: 187 pass, 0 fail
 doctrine-citers: PASS=23 FAIL=0
 ```
 
@@ -1965,8 +1976,12 @@ git commit -m "feat(advisor): security-auditor makes no advisor call"
 
 ## Self-Review
 
-Spec coverage. Section 2 (V2): Tasks 1, 2, 3, with the verifier and auditor protocol text in Task 1 and the opus review in Task 3 (Q1: the review re-runs after a fix only when it was red on the first pass; Q2: init-project follows). Section 3 (V3): Task 4 (BUDGET single source, SCOPE, confirmation brief with CHANGED, post-deferral reopen, agent text, effect-line grammar). Section 4 (V4): Task 3 (plan task suite, implementer briefs, the full suite runs at the gate step as the verifier's `TEST`; a task naming no suite, and a branch-wide fix round, run the suites their red items touch or the full suite). Section 5: Task 5 (the BDR-158 amendment is the orchestrator's). Section 6: every task writes locks first and proves them red then green. Section 7: nothing in effort levels, routing, permissions, extract-guard, the verifier advisor or vendored text is touched. `lib/effort-shift.md` points 2 and 3 and `hooks/subagent-advisor.sh` need no edit (stated in Tasks 1 and 4).
+Spec coverage. Section 2 (V2): Tasks 1, 2, 3, with the verifier and auditor protocol text in Task 1 and the opus review in Task 3 (Q1: the review re-runs after a fix only when it was red on the first pass; Q2: init-project follows). Section 3 (V3): Task 4 (BUDGET single source, SCOPE, confirmation brief with CHANGED, post-deferral reopen, agent text, effect-line grammar). Section 4 (V4): Task 3 (plan task suite, implementer briefs, the full suite runs at the gate step, in GATE 0 (the contract's suite criterion), and the review and the auditor run none; a task naming no suite, and a branch-wide fix round, run the suites their red items touch or the full suite). Section 5: Task 5 (the BDR-158 amendment is the orchestrator's). Section 6: every task writes locks first and proves them red then green. Section 7: nothing in effort levels, routing, permissions, extract-guard, the verifier advisor or vendored text is touched. `lib/effort-shift.md` points 2 and 3 and `hooks/subagent-advisor.sh` need no edit (stated in Tasks 1 and 4).
 
 Placeholders. None: every step carries its old and new text or its command. Every old text was applied in order on a scratch copy of the repo (each anchor unique at its step); there, the new locks ran red before the doctrine edits and every suite named in each task ran green after them.
 
 Consistency. `§ FIRST PASS` is produced by Task 1 and cited by Tasks 2, 3 and the agents; `§ BUDGET` is produced and cited inside Task 4; the T22 loop is edited by Task 4 then Task 5 in that order; `CLAUDE.global.md` stays at 320 lines. One open point handed to the orchestrator: the BDR-158 amendment at STEP 7.
+
+## Challenge
+
+MINOR dropped: robustness 2, diff fingerprint around the parallel pass — a suite that writes tracked files is a defect under the sequential order too, and GATE 0 runs the suite before the pass.

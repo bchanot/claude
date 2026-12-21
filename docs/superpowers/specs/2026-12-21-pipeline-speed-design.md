@@ -28,13 +28,20 @@ governing every re-loop.
   and GATE 2 (security-auditor) in ONE message, on the same diff. In
   /ship-feature it adds the STEP 6 opus code review to that message
   (/init-project STEP 10 likewise, Q2).
+- GATE 0 already ran the project suite (the contract's suite criterion): the
+  review and the auditor run none in this pass.
 - The auditor brief stays scope only (LRN-208): no verifier output reaches it.
-- All green on the first pass → DONE as today (three oracles, same diff,
-  BDR-151). The feat and bugfix end-of-run skip ("each on its first attempt")
+- All green on the first pass (the review's findings triaged per STEP 6)
+  → DONE as today (three oracles, same diff, BDR-151). The feat and bugfix end-of-run skip ("each on its first attempt")
   reads the parallel pass: all green there = first attempt.
-- Any red → ONE fix dispatch carrying every red result: verifier gap lines,
-  auditor BLOCKING list, review CRITICAL or Important items with reproducible
-  evidence (MINOR triage unchanged). Then the re-loop runs in order,
+- First-pass verdicts are read together; the per-gate bullets (CONFORME,
+  ECARTS, PASS, BLOCK) route re-loops only. Verdicts that go to the human
+  (ABANDONED, UNVERIFIABLE-only, an out-of-scope edit) are handled first by
+  their own gate's rule. A structural retry of the first-pass verifier stays
+  in the pass: it dispatches neither GATE 2 nor the review again.
+- Any red → ONE fix dispatch carrying only the dev-fixable reds: verifier gap
+  lines, auditor BLOCKING list, review CRITICAL or Important items with
+  reproducible evidence (MINOR triage unchanged). Then the re-loop runs in order,
   GATE 0 → GATE 1 → GATE 2, one dispatch at a time, as today. The review
   re-runs after the fix only when it was red on the first pass (Q1).
 - Caps and the "fails twice" advisor trigger: each verdict counts toward its
@@ -57,15 +64,18 @@ governing every re-loop.
   dirs the plan touches). Reading beyond it is allowed inside the budget.
 - `agents/plan-challenger.md`: draft the findings, then make the one advisor
   call no later than BUDGET tool calls. Past BUDGET without a call: no call,
-  and the report says `ADVISOR: not called (budget)`. The exit condition
+  and the report says `ADVISOR: not called (budget)`. No `BUDGET` in the
+  brief: use `lib/challenge-plan.md` § BUDGET. The exit condition
   rides every carrier the agent reads (LRN-313): agent definition, brief
   field, the `lib/effort-shift.md` effect-line grammar (sub-agent grammar
-  gains `budget`, plan-challenger only), the advisor hook text if it lists
-  the grammar.
+  gains `budget`, plan-challenger only), and the advisor hook text
+  (`hooks/subagent-advisor.sh`: "past a stated budget → no call", locked by
+  T21).
 - Confirmation pass: brief = `PLAN` (the revised file), `LENS: correctness`,
-  `CHANGED:` the headings of the plan sections the revision changed, SCOPE,
-  BUDGET. The challenger reads those sections and what they reference.
-  `CHANGED` is a pointer list with no rationale, so the blind contract holds
+  `CHANGED:` the headings or step labels of the revised sections (removed
+  sections marked `(removed)`), SCOPE, BUDGET. The challenger reads those
+  sections and what they reference.
+  `CHANGED` carries no rationale, so the blind contract holds
   (the agent still ignores author notes). Evidence that this is where the
   defects sit: LRN-193 (all three BLOCKERs in text just rewritten) and
   EVAL-047 (r2 introduced its BLOCKER while fixing r1). The post-deferral
@@ -84,7 +94,9 @@ rides the orchestrator briefs, as the sonnet override does (BDR-066):
   elsewhere).
 - /ship-feature STEP 4: every implementer and fix-round brief says "run only
   the suite your task names; never the full suite". The full suite runs once,
-  at STEP 5 GATE 0 (already the case).
+  at STEP 5, in GATE 0 (the contract's suite criterion). A task that names no
+  suite runs the full suite; a fix-round brief that covers the whole branch
+  runs the suites of the tasks its reds touch.
 
 ## 5. Advisor removed from security-auditor
 

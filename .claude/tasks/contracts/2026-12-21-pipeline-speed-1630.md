@@ -18,7 +18,7 @@ Q: Spec docs/superpowers/specs/2026-12-21-pipeline-speed-design.md? / A: approve
 ## ACCEPTANCE CRITERIA
 1. lib/verify-secure-loop.md: once GATE 0 is MET on the first pass, GATE 1 (verifier) and GATE 2 (security-auditor) are dispatched together on the same diff; every re-loop after a fix still replays GATE 0 → GATE 1 → GATE 2 in that order (Order invariant kept for re-loops).
 2. skills/ship-feature/SKILL.md: on the first pass the verifier, the security-auditor and the STEP 6 opus code review are dispatched together on the same branch diff; a failure in any of them goes through the existing fix and re-loop rules.
-3. lib/challenge-plan.md: the confirmation challenger is briefed with the sections the revision changed, not the whole plan.
+3. [gated 2026-12-21, amended to the approved spec] lib/challenge-plan.md: the confirmation challenger is briefed with PLAN plus a CHANGED list of the revised sections (headings or step labels, removed ones marked), and reads those first.
 4. lib/challenge-plan.md: every challenger brief carries the list of files to read and a reading budget; the budget value is defined in exactly one lib file and every other mention cites that file.
 5. agents/plan-challenger.md: the challenger makes its one advisor call before passing its reading budget; past the budget it makes no call and its report says `ADVISOR: not called (budget)`.
 6. agents/security-auditor.md makes no advisor call and carries no ADVISOR output line; agents/verifier.md keeps its call; lib/effort-shift.md § Advisor and CLAUDE.global.md name the same set of sub-agents that call the advisor.
@@ -26,7 +26,7 @@ Q: Spec docs/superpowers/specs/2026-12-21-pipeline-speed-design.md? / A: approve
    CHECK: n=$(wc -l < CLAUDE.global.md); [ "$n" -le 320 ] && echo C7-OK
    EXPECT: C7-OK
    EVIDENCE: pending
-8. [gated 2026-12-21, amended: vendored files untouched] skills/ship-feature/SKILL.md and skills/init-project/SKILL.md: the plan step makes every task name its suite; every implementer and fix-round brief says to run only that suite, never the full suite; the full suite runs at the gate step as the verifier's TEST; skills/subagent-driven-development/ and skills/writing-plans/ are unchanged.
+8. [gated 2026-12-21, amended: vendored files untouched] skills/ship-feature/SKILL.md and skills/init-project/SKILL.md: the plan step makes every task name its suite; every implementer and fix-round brief says to run only that suite, never the full suite; the full suite runs at the gate step, in GATE 0 (the contract's suite criterion); skills/subagent-driven-development/ and skills/writing-plans/ are unchanged.
 11. [gated 2026-12-21] skills/init-project/SKILL.md carries the same first-pass rule as ship-feature: GATE 1, GATE 2 and its STEP 10 opus review in one message; after a fix the review re-runs only when it was red on the first pass (same rule in ship-feature STEP 6).
 12. [gated 2026-12-21] skills/feat, bugfix, guardrails and a11y, agents/verifier.md and agents/security-auditor.md restate the first-pass rule where they restate the gate order; /hotfix is unchanged; README.md and USAGE.md list the same advisor callers as CLAUDE.global.md.
 9. Every new or changed doctrine sentence above has its own lock in lib/tests that fails when the sentence is removed (LRN-312), and no removed sentence keeps a stale lock or citer.
@@ -36,4 +36,4 @@ Q: Spec docs/superpowers/specs/2026-12-21-pipeline-speed-design.md? / A: approve
     EVIDENCE: pending
 
 ## FILE SCOPE
-lib/verify-secure-loop.md, lib/challenge-plan.md, lib/effort-shift.md, agents/verifier.md, agents/security-auditor.md, agents/plan-challenger.md, skills/{ship-feature,init-project,feat,bugfix,guardrails,a11y}/SKILL.md, CLAUDE.global.md, README.md, USAGE.md, lib/tests/ (locks). [gated 2026-12-21: vendored skills removed, citers added]
+lib/verify-secure-loop.md, lib/challenge-plan.md, lib/effort-shift.md, agents/verifier.md, agents/security-auditor.md, agents/plan-challenger.md, skills/{ship-feature,init-project,feat,bugfix,guardrails,a11y}/SKILL.md, CLAUDE.global.md, README.md, USAGE.md, hooks/subagent-advisor.sh, lib/tests/ (locks). [gated 2026-12-21: vendored skills removed, citers and the advisor hook added]
