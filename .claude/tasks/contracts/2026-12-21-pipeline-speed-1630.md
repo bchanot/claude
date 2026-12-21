@@ -1,5 +1,6 @@
 # CONTRACT — pipeline-speed
-- date: 2026-12-21 | flow: ship-feature | branch: develop (feature branch at STEP 4)
+- date: 2026-12-21 | flow: ship-feature | branch: feature/pipeline-speed
+- run-base: 4517a382c781d052afc6a375904407412e4b3b88
 - status: active
 
 ## REQUEST (verbatim — IMMUTABLE)
@@ -33,6 +34,9 @@ Q: Plan approved? / A: yes, execute (STEP 3 gate). [gated 2026-12-21]
 8. [gated 2026-12-21, amended: vendored files untouched] skills/ship-feature/SKILL.md and skills/init-project/SKILL.md: the plan step makes every task name its suite; every implementer and fix-round brief says to run only that suite, never the full suite; the full suite runs at the gate step, in GATE 0 (the contract's suite criterion); skills/subagent-driven-development/ and skills/writing-plans/ are unchanged.
 11. [gated 2026-12-21] skills/init-project/SKILL.md carries the same first-pass rule as ship-feature: GATE 1, GATE 2 and its STEP 10 opus review in one message; after a fix the review re-runs only when it was red on the first pass (same rule in ship-feature STEP 6).
 12. [gated 2026-12-21] skills/feat, bugfix, guardrails and a11y, agents/verifier.md and agents/security-auditor.md restate the first-pass rule where they restate the gate order; /hotfix is unchanged; README.md and USAGE.md list the same advisor callers as CLAUDE.global.md.
+13. [gated 2026-12-21] lib/verify-secure-loop.md § FIRST PASS: first-pass verdicts are read together (the per-gate bullets route re-loops only); human-routed verdicts (ABANDONED, UNVERIFIABLE-only, out-of-scope edit) are handled first; the one fix dispatch carries only dev-fixable reds; a structural failure of any first-pass member re-dispatches only that member; GATE 0 ran the suite, the review and the auditor run none in the pass.
+14. [gated 2026-12-21] lib/challenge-plan.md § BUDGET holds 20 (user choice at the STEP 3 gate); agents/plan-challenger.md falls back to § BUDGET when the brief carries none; hooks/subagent-advisor.sh carries the budget exit ("past a stated budget → no call").
+15. [gated 2026-12-21] skills/ship-feature and init-project: a task naming no suite runs the full suite; a branch-wide fix round runs the suites of the tasks its reds touch; the review's findings are triaged per STEP 6/10 before "all green".
 9. Every new or changed doctrine sentence above has its own lock in lib/tests that fails when the sentence is removed (LRN-312), and no removed sentence keeps a stale lock or citer.
 10. The full suite is green.
     CHECK: f=$(mktemp); make test > "$f" 2>&1; r=$(tail -1 "$f"); rm -f "$f"; [ "$r" = "all suites green" ] && echo C10-OK

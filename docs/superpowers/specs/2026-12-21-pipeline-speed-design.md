@@ -11,6 +11,9 @@ User choices (2026-12-21): V2, V3, V4; advisor removed from security-auditor onl
 - All 19 sub-agent advisor timeouts were plan-challengers. Calibrated on what a
   challenger can count itself, tool calls before its advisor call:
   under 30 → 2 timeouts in 112 calls; 30-49 → 5 in 41; 50 and more → 12 in 23.
+  Full history at the STEP 3 gate (314 calls, 37 timeouts): 1 before the 20th
+  call, 3 before the 30th, 11 before the 50th; this run's challengers timed
+  out at 20 and 28 calls (123k and 141k context). The user chose 20.
 - Nothing client-side aborts an advisor call in flight. The only lever is not
   starting a call that will time out.
 - security-auditor: 62 of 69 advisor calls changed nothing (median 123 s).
