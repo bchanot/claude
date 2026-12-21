@@ -46,5 +46,56 @@ for s in ship-feature init-project feat bugfix hotfix onboard audit-delta code-c
   has "$(skdir "$s")/SKILL.md" "CHALLENGE SUMMARY"
 done
 
+# 4) bounded challengers (pipeline-speed): one budget source, one
+#    confirmation brief that names the sections the revision changed
+has "$L" "## BUDGET"
+has "$L" "A challenger's advisor call is at most its 20th tool call; past it without a"
+has "$L" "call, it makes none. Measured 2026-12-21 on 314 challenger calls, 37 of them"
+has "$L" "timeouts: 1 fell before the 20th tool call, 3 before the 30th, 11 before"
+has "$L" "the 50th (an \`execution_time_exceeded\` near 360 s, nothing returned). The main"
+has "$L" "loop writes \`BUDGET: 20\` into every challenger brief. This section is the"
+has "$L" "only place the number is written; every other file cites this section."
+has "$L" "Past it, the challenger makes no advisor call and reads only the \`SCOPE\` files."
+has "$L" "BUDGET: <the number in § BUDGET>"
+has "$L" "the files the challenger reads first, as a path list (the files"
+has "$L" "and dirs the plan touches; grounds the critique). It may read beyond them"
+has "$L" "challenger (brief below), max 1 extra pass, then the gate. A BLOCKER or"
+has "$L" "Confirmation brief: \`PLAN\` (the revised file), \`LENS: correctness\`,"
+has "$L" "\`CHANGED: <headings or step labels of the revised sections, removed ones"
+has "$L" "listed with (removed)>\`, \`SCOPE\`, \`CONSTRAINTS\`, \`BUDGET\`. The challenger"
+has "$L" "reads those sections and what they reference. It stays blind (no author"
+has "$L" "note, no finding, no advisor answer)."
+has "$L" "confirmation challenger, briefed as in the re-challenge above, whose"
+has "$A" "\`SCOPE: <the files you read first>\` — where to ground your critique; read"
+has "$A" "beyond it only inside your BUDGET; past it, read only these files."
+has "$A" "\`BUDGET: <n>\` — your advisor call is at most your BUDGET-th tool call."
+has "$A" "No \`BUDGET\` in the brief → use \`lib/challenge-plan.md\` § BUDGET."
+has "$A" "\`CHANGED: <headings or step labels>\` (optional, confirmation pass only) —"
+has "$A" "the revised sections; removed sections are listed with \`(removed)\`, and you"
+has "$A" "check the plan's remaining references to them. It carries no rationale."
+has "$A" "Read those sections first, plus what they reference; the rest of the plan"
+has "$A" "with \`CHANGED\` (see INPUT), read"
+has "$A" "verdict, whatever the harness prompt schedules; the advisor call is at most"
+has "$A" "your BUDGET-th tool call. Past it without a call → make none:"
+has "$A" "\`ADVISOR: not called (budget)\`. Tool not listed or call"
+has "$A" "erroring → proceed, no retry. Advice may add or sharpen a finding."
+has "$A" "when the tool is not listed, the call errored or the budget passed. An"
+has "$A" "ADVISOR: changed: <what> | no change | not called (absent | error | budget)"
+has "$A" "brief carrying \`BUDGET\` (\`lib/challenge-plan.md\` § BUDGET)."
+has "$A" "correctness challenger briefed with \`CHANGED\` (see INPUT)."
+# the number has one home: no other file carries it (positive control first)
+pat='BUDGET: 20|20 tool calls|20th tool call'
+owner=$(cd "$R" && grep -rlE "$pat" lib | grep -c '^lib/challenge-plan.md$')
+if [ "$owner" = 1 ]; then ok; else ko "BUDGET census control: owner file not found"; fi
+# our own files only: grep -r skips symlinked dirs; the vendored copies and
+# the packs are excluded by name so a `make update` cannot red this census
+others=$(cd "$R" && grep -rlE "$pat" agents lib skills hooks \
+  CLAUDE.global.md README.md USAGE.md 2>/dev/null \
+  --exclude-dir='gstack*' --exclude-dir='pack-*' \
+  --exclude-dir=requesting-code-review --exclude-dir=writing-plans \
+  --exclude-dir=subagent-driven-development \
+  | grep -vc -e '^lib/tests/' -e '^lib/challenge-plan.md$')
+if [ "$others" = 0 ]; then ok; else ko "BUDGET number restated outside lib/challenge-plan.md"; fi
+
 printf 'plan-challenge structure lock: %d pass, %d fail\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

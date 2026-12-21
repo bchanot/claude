@@ -181,7 +181,9 @@ grammar: `changed: <what>` | `no change` | `not called (<reason>)`.
 A sub-agent's report carries
 `ADVISOR: changed: <what> | no change | not called (absent | error)`;
 the line is a trace for the transcript tally, never a gate: a report
-without it stands. The main loop's `ADVISOR` fields and end-of-run
+without it stands. A plan-challenger also reads `not called (budget)`: past
+its tool-call budget it makes no call (`lib/challenge-plan.md` § BUDGET).
+The main loop's `ADVISOR` fields and end-of-run
 `Advisor:` lines use the same grammar, plus their `skipped (<reason>)`
 values; the CHALLENGE SUMMARY row keeps its own (`lib/challenge-plan.md`).
 

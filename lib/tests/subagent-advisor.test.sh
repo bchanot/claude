@@ -76,15 +76,23 @@ check T18-no-old-row "$(cd "$ROOT" && git grep -c 'already called this run)' \
 
 # exactly one call and its effect line (user decision 2026-11-26)
 check T21-hook-exactly "$(in_ctx "$(ctx '{}')" \
-  'When allowed: exactly one call, before your verdict or report; call erroring → proceed, no retry.')" yes
+  'When allowed: exactly one call, before your verdict or report; call erroring → proceed, no retry; past a stated budget → no call.')" yes
 for a in plan-challenger verifier security-auditor analyzer; do
   check "T22 $a effect line" "$(has "agents/$a.md" \
-    'ADVISOR: changed: <what> | no change | not called (absent | error)')" yes
+    'ADVISOR: changed: <what> | no change | not called (absent | error')" yes
   check "T22b $a no retry" "$(has "agents/$a.md" \
     'erroring → proceed, no retry.')" yes
 done
 check T22c-effect-grammar "$(has lib/effort-shift.md \
   "grammar: \`changed: <what>\` | \`no change\` | \`not called (<reason>)\`.")" yes
+check T22g-budget-effect "$(has lib/effort-shift.md \
+  "A plan-challenger also reads \`not called (budget)\`: past")" yes
+check T22n-readme-one-call-exception "$(has README.md \
+  "(a plan-challenger makes none past its tool-call")" yes
+check T22l-readme-budget "$(has README.md \
+  "a plan-challenger also reads \`not called (budget)\`")" yes
+check T22m-usage-budget "$(has USAGE.md \
+  "un plan-challenger lit aussi \`not called (budget)\`")" yes
 check T23-sec-report-clean "$(has agents/security-auditor.md \
   "this same block without its \`ADVISOR:\` line")" yes
 check T23c-report-written-last "$(has agents/security-auditor.md \
