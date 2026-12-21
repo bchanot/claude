@@ -485,3 +485,10 @@ Result:
 - prompt gate reached (97/20). Post-fix sample reached first time (71/20). Tool gate open (0/10).
 Anomalies: one long session of another repo carries most idle + keyword asks; same few UI entries re-injected turn after turn → low precision there. Entries about a replaced codebase counted irrelevant (user confirmed that standard on one sample). n=5 for misses: weak.
 Action: tighten or drop keyword trigger, decide idle with it (TODO). Diagnose misses by cause, feed plan 2 `memory.sh find` (TODO). No threshold tuned (BDR-100).
+
+## EVAL-063 — ship-feature pipeline-speed: what each gate caught [keep] (2026-12-21)
+- **Check**: /ship-feature pipeline-speed (doctrine + bash locks, 26 files), what each gate caught.
+- **Method**: ledger `.superpowers/sdd/2026-12-21-pipeline-speed/progress.md` + gate verdicts, counted per gate.
+- **Result**: SDD task reviews 5/5 clean; sonnet final whole-branch review clean (7 minor). GATE 0 MET every pass. GATE 1: ECARTS TODO.md out of scope → user authorized; ECARTS spec out of scope → user authorized; CONFORME 15/15. Opus review #1: 3 Important cross-file routing contradictions sonnet final review missed (feat/bugfix "every red result rides ONE fix dispatch"; V4 brief contradicting own exceptions; out-of-scope routed two ways). Review fix e7f0097 reworded gated behavior, no contract amendment → GATE 1 ECARTS(2) C8/C13 → user amended contract. Opus review #2: 0 Important, 6 minor folded (5d1fcbb). Final GATE 1 CONFORME, GATE 2 PASS (3 runs, 0 findings).
+- **Anomalies**: LRN-329 recurrence (fix touching gated criterion re-verified before contract amend, cost 1 verifier round ~10 min). LRN-305 recurrence (dry run concurrent with implementer red phases, C10 contaminated). Implementer ran `git stash` (user stash intact; LRN-127 class).
+- **Action**: keep opus craft review after sonnet final review: only gate catching cross-file routing drift. Fix brief touching gated criterion → amend contract same commit, before verifier. Every worker brief bans stash/checkout/reset.
