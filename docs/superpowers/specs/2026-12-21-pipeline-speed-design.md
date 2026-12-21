@@ -27,7 +27,7 @@ governing every re-loop.
 - First pass: once GATE 0 is MET, the main loop dispatches GATE 1 (verifier)
   and GATE 2 (security-auditor) in ONE message, on the same diff. In
   /ship-feature it adds the STEP 6 opus code review to that message
-  (/init-project STEP 10 likewise, if in scope: open question Q2).
+  (/init-project STEP 10 likewise, Q2).
 - The auditor brief stays scope only (LRN-208): no verifier output reaches it.
 - All green on the first pass → DONE as today (three oracles, same diff,
   BDR-151). The feat and bugfix end-of-run skip ("each on its first attempt")
@@ -36,8 +36,7 @@ governing every re-loop.
   auditor BLOCKING list, review CRITICAL or Important items with reproducible
   evidence (MINOR triage unchanged). Then the re-loop runs in order,
   GATE 0 → GATE 1 → GATE 2, one dispatch at a time, as today. The review
-  re-runs after the fix only when it was red on the first pass (open
-  question Q1).
+  re-runs after the fix only when it was red on the first pass (Q1).
 - Caps and the "fails twice" advisor trigger: each verdict counts toward its
   own gate's counter exactly as today. A green verdict from the first pass
   does not count toward DONE once a fix changed the diff.
@@ -110,9 +109,10 @@ new § label is quoted (LRN-306). Full suite green.
 Effort levels and model routing; the permissions template and rule (/feat);
 extract-guard (/bugfix); verifier advisor; vendored text.
 
-## Open questions (asked with this spec)
+## Answered questions (user, 2026-12-21; spec approved the same turn)
 
-- Q1: after a fix, does the opus review re-run when it was green on the
-  first pass? Proposed: no, only when it was red.
-- Q2: does /init-project (twin of ship-feature: gates, STEP 10 review, SDD
-  briefs) follow? Proposed: yes.
+- Q1: after a fix, the opus review re-runs only when it was red on the first
+  pass.
+- Q2: /init-project follows (gates, STEP 10 review, plan task suite,
+  implementer briefs), so the two skills stay twins.
+- Plugin gate deltas (disable 6 packs here): declined, profile `full` kept.
