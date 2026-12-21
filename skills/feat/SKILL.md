@@ -179,9 +179,13 @@ produced, `TEST` = the suite named in its report:
   run "$CONTRACT"` executes the criteria's declared oracles fail-closed.
   UNMET → re-dispatch a FRESH feater with the NOT-MET rows verbatim — no
   verifier is spent on a red floor; own budget, max 3 → escalate.
-  MET (an all-manual contract too) → GATE 1.
+  MET (an all-manual contract too) → on the first pass GATE 1 and GATE 2
+  go out together in one message and every red result rides ONE fix
+  dispatch (`lib/verify-secure-loop.md` § FIRST PASS), their verdicts read
+  together there; the per-gate lines below route re-loops, which run the
+  gates in order, GATE 0 → GATE 1 → GATE 2.
 - GATE 1 — a FRESH verifier judges the diff against the contract (blind).
-  CONFORME on the first pass → straight to GATE 2, no loop. ECARTS → the
+  CONFORME on the first pass → no loop, GATE 2 ran with it. ECARTS → the
   "dev" of the loop is the dispatched executor: re-dispatch a FRESH feater
   with the CONTRACT path + the exact gap lines, nothing else. Max 3 →
   escalate.

@@ -173,6 +173,27 @@ for f in "$FSK" "$BSK"; do
   tf "$n doc/memory excepted"  "$f" "commits excepted)."
 done
 
+echo "── first pass in parallel: the citers (pipeline-speed) ──"
+tf "feat first pass together"   "$FSK" "go out together in one message and every red result rides ONE"
+tf "feat cites first pass"      "$FSK" "dispatch (\`lib/verify-secure-loop.md\` § FIRST PASS), their verdicts read"
+tf "feat lines route reloops"   "$FSK" "together there; the per-gate lines below route re-loops, which run the"
+tf "feat reloop ordered"        "$FSK" "gates in order, GATE 0 → GATE 1 → GATE 2."
+tf "feat conforme first pass"   "$FSK" "CONFORME on the first pass → no loop, GATE 2 ran with it. ECARTS → the"
+tn "feat no straight to gate 2" "$FSK" "first pass → straight to GATE 2"
+tf "bug first pass together"    "$BSK" "GATE 2 go out together in one message and every red result rides ONE"
+tf "bug cites first pass"       "$BSK" "fix dispatch (\`lib/verify-secure-loop.md\` § FIRST PASS), their verdicts"
+tf "bug lines route reloops"    "$BSK" "read together there; the per-gate lines below route re-loops, which run"
+tf "bug reloop ordered"         "$BSK" "the gates in order, GATE 0 → GATE 1 → GATE 2."
+tf "bug conforme first pass"    "$BSK" "CONFORME on the first pass → no loop, GATE 2"
+tn "bug no straight to gate 2"  "$BSK" "first pass → straight to"
+for f in "$GSK" "$ASK"; do
+  n=$(basename "$(dirname "$f")")
+  tf "$n gates go out together" "$f" "GATE 2 (a fresh security-auditor) go out together in"
+  tf "$n cites first pass"      "$f" "one message on the first pass (\`lib/verify-secure-loop.md\` § FIRST PASS),"
+  tf "$n verdicts together"     "$f" "their verdicts read together there, in order on a re-loop. Loop caps and"
+  tf "$n loop caps include"     "$f" "escalation are the include's; loop decisions stay in this main loop."
+done
+
 echo ""
 echo "loops-light structure locks: $PASS pass, $FAIL fail"
 [ "$FAIL" -eq 0 ]
