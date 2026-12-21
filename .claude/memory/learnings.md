@@ -2334,3 +2334,13 @@ Lesson: new column on append-only TSV read by strict-width reader = one-way move
 Pattern: reader accepts both widths and both headers (old file keeps its header, takes new rows); new column appended last so `cut -f1-12` on file and its .bak restores old shape; CHANGELOG writes the rollback step.
 Embargo: no consumer run (/memory-feedback) between writer change and reader change. Per LRN-212 window opens when working-tree mod is written (live in new sessions), not at commit.
 Future: any store schema change in a live mod: dual-width reader first or same commit, rollback line in CHANGELOG, embargo stated to user at plan gate.
+
+## LRN-331 — Sub-agent briefs carry standing read bans; absent ban = no ban (2026-12-21)
+- Context: permissions-defaults plan challenge 2026-12-21. Correctness challenger counted matches in ~/.claude.json, violating user standing ban; brief carried no ban list.
+- Pattern: sub-agents inherit no standing constraints; a ban absent from brief does not exist for them.
+- Apply: every challenger/verifier/auditor/executor brief touching settings or home config states "never read ~/.claude.json or any .env, never print settings env values". Contract CLARIFICATIONS carries it so gates see it.
+
+## LRN-332 — Layout lock by exact count vs base minus deltas; presence lock vacuous (2026-12-21)
+- Context: settings-template T1c 2026-12-21. First lock "blank-line count equals base" forced executor to leave double blank lines (removed block). Second lock "file has ≥1 blank line" vacuous: structural blanks satisfied it, verifier stripped every allow separator → still green (GATE 1 ECARTS).
+- Pattern: presence lock on layout proves nothing; equality-with-base lock ignores intended removals.
+- Apply: lock layout by exact count vs base minus intended deltas (comment the offset) + no-double-blank check; prove bite by piping a mutated copy on stdout, never write it.
