@@ -44,4 +44,4 @@ Q: Plan approved? / A: yes, execute (STEP 3 gate). [gated 2026-12-21]
     EVIDENCE: MET exit=0 marker-found :: C10-OK
 
 ## FILE SCOPE
-lib/verify-secure-loop.md, lib/challenge-plan.md, lib/effort-shift.md, agents/verifier.md, agents/security-auditor.md, agents/plan-challenger.md, skills/{ship-feature,init-project,feat,bugfix,guardrails,a11y}/SKILL.md, CLAUDE.global.md, README.md, USAGE.md, hooks/subagent-advisor.sh, lib/tests/ (locks). [gated 2026-12-21: vendored skills removed, citers and the advisor hook added]
+lib/verify-secure-loop.md, lib/challenge-plan.md, lib/effort-shift.md, agents/verifier.md, agents/security-auditor.md, agents/plan-challenger.md, skills/{ship-feature,init-project,feat,bugfix,guardrails,a11y}/SKILL.md, CLAUDE.global.md, README.md, USAGE.md, hooks/subagent-advisor.sh, lib/tests/ (locks), .claude/tasks/TODO.md (run queue lines, [gated 2026-12-21]: user authorized after GATE 1 ECARTS). [gated 2026-12-21: vendored skills removed, citers and the advisor hook added]
