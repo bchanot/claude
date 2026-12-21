@@ -27,9 +27,11 @@ governing every re-loop.
 - First pass: once GATE 0 is MET, the main loop dispatches GATE 1 (verifier)
   and GATE 2 (security-auditor) in ONE message, on the same diff. In
   /ship-feature it adds the STEP 6 opus code review to that message
-  (/init-project STEP 10 likewise, Q2).
-- GATE 0 already ran the project suite (the contract's suite criterion): the
-  review and the auditor run none in this pass.
+  (/init-project STEP 10 likewise, Q2). The review brief is prepared before
+  the message (skill invoked, SHAs, opus model and effort, advisor sentence).
+- GATE 0 already ran the project suite (the contract's suite criterion;
+  without one, the verifier's `TEST` runs it): the review and the auditor run
+  none in this pass.
 - The auditor brief stays scope only (LRN-208): no verifier output reaches it.
 - All green on the first pass (the review's findings triaged per STEP 6)
   → DONE as today (three oracles, same diff, BDR-151). The feat and bugfix end-of-run skip ("each on its first attempt")
@@ -37,8 +39,9 @@ governing every re-loop.
 - First-pass verdicts are read together; the per-gate bullets (CONFORME,
   ECARTS, PASS, BLOCK) route re-loops only. Verdicts that go to the human
   (ABANDONED, UNVERIFIABLE-only, an out-of-scope edit) are handled first by
-  their own gate's rule. A structural retry of the first-pass verifier stays
-  in the pass: it dispatches neither GATE 2 nor the review again.
+  their own gate's rule. A structural failure of any first-pass member is
+  retried once, fresh, re-dispatching only that member (the review included:
+  one fresh retry, then the human).
 - Any red → ONE fix dispatch carrying only the dev-fixable reds: verifier gap
   lines, auditor BLOCKING list, review CRITICAL or Important items with
   reproducible evidence (MINOR triage unchanged). Then the re-loop runs in order,
@@ -61,7 +64,7 @@ governing every re-loop.
   (calibration above). The main loop writes `BUDGET: 30` into every
   challenger brief; nothing else restates the number.
 - SCOPE becomes the list of files the challenger reads first (today: files or
-  dirs the plan touches). Reading beyond it is allowed inside the budget.
+  dirs the plan touches). Reading beyond it is allowed inside the budget; past it, only the SCOPE files.
 - `agents/plan-challenger.md`: draft the findings, then make the one advisor
   call no later than BUDGET tool calls. Past BUDGET without a call: no call,
   and the report says `ADVISOR: not called (budget)`. No `BUDGET` in the

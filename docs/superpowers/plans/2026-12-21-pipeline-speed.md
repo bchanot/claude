@@ -17,6 +17,7 @@
 - Every new or changed doctrine sentence has its own lock that fails when the sentence is removed (LRN-312). The red run of each task proves it; locks marked retained are regression locks on existing phrases.
 - A changed rule patches all its citers in the same task.
 - A new `§ Label` citation quotes or closes the label with punctuation (LRN-306, `lib/tests/doctrine-citers.test.sh`): `§ FIRST PASS` and `§ BUDGET` are always followed by `)`, `,`, `;` or `.`.
+- `CLAUDE.global.md` keeps 'exactly once' with no budget exception: it is at its 320-line cap, and `lib/effort-shift.md` § Advisor carries the exceptions it cites.
 - `CLAUDE.global.md` stays at or under 320 lines (`lib/tests/memory-read-doctrine.test.sh` D4). It is 320 now.
 - Never edit `skills/subagent-driven-development/` or `skills/writing-plans/` (vendored, BDR-104, BDR-106). Never edit `.claude/memory/` registries; the BDR-158 amendment is the orchestrator's, written at STEP 7 through `memory.sh`.
 - Branch `feature/pipeline-speed`. No commit on `develop` or `main`. Commits carry no attribution lines. Each commit step stages the exact files it names.
@@ -77,15 +78,17 @@ tf "first pass defined"         "$INC" "The first pass is the run's first GATE 1
 tf "first pass one message"     "$INC" "rounds. Once GATE 0 is MET for it, the main loop dispatches GATE 1 and"
 tf "first pass same diff"       "$INC" "GATE 2 in ONE message, on the same diff."
 tf "first pass review joins"    "$INC" "review dispatches it in that same message."
-tf "first pass gate0 ran suite"  "$INC" "GATE 0 already ran the project suite (the contract's suite criterion): the"
-tf "first pass others run none" "$INC" "review and the auditor run none in this pass. The auditor brief stays scope"
+tf "first pass gate0 ran suite"  "$INC" "GATE 0 already ran the project suite (the contract's suite criterion;"
+tf "first pass suite fallback"  "$INC" "without one, the verifier's \`TEST\` runs it): the review and the auditor run"
+tf "first pass others run none" "$INC" "none in this pass. The auditor brief stays scope"
 tf "first pass auditor blind"   "$INC" "no verifier output reaches it (LRN-208). All green → DONE."
 tf "first pass read together"   "$INC" "First-pass verdicts are read together here: the per-gate bullets below"
 tf "first pass bullets re-loop" "$INC" "(CONFORME, ECARTS, PASS, BLOCK) route re-loops only. Verdicts"
 tf "first pass human first"     "$INC" "that go to the human, and structural failures, are handled first by their"
 tf "first pass human list"      "$INC" "own gate's rule, before any fix dispatch: ABANDONED, UNVERIFIABLE-only, an"
-tf "first pass structural retry" "$INC" "out-of-scope edit. A structural retry of the first-pass verifier stays in the"
-tf "first pass retry no redispatch" "$INC" "first pass: it dispatches neither GATE 2 nor the review again."
+tf "first pass structural retry" "$INC" "out-of-scope edit. A structural failure of any first-pass member is retried"
+tf "first pass retry only member" "$INC" "once, fresh, re-dispatching only that member; the review included: one fresh"
+tf "first pass review retry human" "$INC" "retry, then the human."
 tf "first pass any red"         "$INC" "Any red → ONE fix dispatch carries only the dev-fixable red results: the"
 tf "first pass minor triage"    "$INC" "items with reproducible evidence (MINOR triage unchanged)."
 tf "first pass reloop ordered"  "$INC" "re-loop then replays the gates in order, one dispatch at a time"
@@ -94,7 +97,8 @@ tf "first pass green goes stale" "$INC" "before; a first-pass green verdict no l
 tf "first pass skip reads it"   "$INC" '"each on its first attempt") reads this pass: all green here is the first'
 tf "gate0 met first pass"       "$INC" "go to GATE 1 (first pass: GATE 1 and GATE 2 together,"
 tf "gate1 conforme first pass"  "$INC" "on a re-loop go to GATE 2; on the first pass GATE 2 already"
-tf "gate2 first pass together"  "$INC" "On the first pass, together with GATE 1 (§ FIRST PASS); on a re-loop, only"
+tf "gate2 first pass together"  "$INC" "On the first pass once GATE 0 is MET, together with GATE 1 (§ FIRST PASS);"
+tf "gate2 re-loop only after"   "$INC" "on a re-loop, only after GATE 1 is \`CONFORME\`. Dispatch a FRESH"
 ````
 
 - [ ] **Step 2: Locks in `lib/tests/gates.test.sh`: order invariant keeps its heading and gains the exception**
@@ -167,44 +171,51 @@ make test suite=lib/tests/security-auditor.test.sh
 make test suite=lib/tests/contract-verifier.test.sh
 ```
 
-Expected: exit 1 for each suite above, with exactly these FAIL lines (measured on a scratch copy):
+Expected: exit 1 for each suite above, these labels fail (the suite's own output format), measured on a scratch copy:
 
 ```text
-loops-light: FAIL nominal sent together
-loops-light: FAIL first pass heading
-loops-light: FAIL first pass defined
-loops-light: FAIL first pass one message
-loops-light: FAIL first pass same diff
-loops-light: FAIL first pass review joins
-loops-light: FAIL first pass gate0 ran suite
-loops-light: FAIL first pass others run none
-loops-light: FAIL first pass auditor blind
-loops-light: FAIL first pass read together
-loops-light: FAIL first pass bullets re-loop
-loops-light: FAIL first pass human first
-loops-light: FAIL first pass human list
-loops-light: FAIL first pass structural retry
-loops-light: FAIL first pass retry no redispatch
-loops-light: FAIL first pass any red
-loops-light: FAIL first pass minor triage
-loops-light: FAIL first pass reloop ordered
-loops-light: FAIL first pass caps per gate
-loops-light: FAIL first pass green goes stale
-loops-light: FAIL first pass skip reads it
-loops-light: FAIL gate0 met first pass
-loops-light: FAIL gate1 conforme first pass
-loops-light: FAIL gate2 first pass together
-gates: FAIL first pass exception
-security-auditor: FAIL first pass with verifier
-security-auditor: FAIL re-loop after conforme
-security-auditor: FAIL pass read with verifier
-security-auditor: FAIL pass waits for verifier
-security-auditor: FAIL block rides one dispatch
-security-auditor: FAIL block with other reds
-contract-verifier: FAIL first pass gate sent with it
-contract-verifier: FAIL first pass verdicts together
-contract-verifier: FAIL first pass human first
-contract-verifier: FAIL first pass dev-fixable only
+# loops-light
+nominal sent together
+first pass heading
+first pass defined
+first pass one message
+first pass same diff
+first pass review joins
+first pass gate0 ran suite
+first pass suite fallback
+first pass others run none
+first pass auditor blind
+first pass read together
+first pass bullets re-loop
+first pass human first
+first pass human list
+first pass structural retry
+first pass retry only member
+first pass review retry human
+first pass any red
+first pass minor triage
+first pass reloop ordered
+first pass caps per gate
+first pass green goes stale
+first pass skip reads it
+gate0 met first pass
+gate1 conforme first pass
+gate2 first pass together
+gate2 re-loop only after
+# gates
+first pass exception
+# security-auditor
+first pass with verifier
+re-loop after conforme
+pass read with verifier
+pass waits for verifier
+block rides one dispatch
+block with other reds
+# contract-verifier
+first pass gate sent with it
+first pass verdicts together
+first pass human first
+first pass dev-fixable only
 ```
 
 The other suites of this task (doctrine-citers) have no new red lock: they run at the green step.
@@ -267,16 +278,18 @@ The first pass is the run's first GATE 1 dispatch, after however many GATE 0
 rounds. Once GATE 0 is MET for it, the main loop dispatches GATE 1 and
 GATE 2 in ONE message, on the same diff. A caller that also runs a code
 review dispatches it in that same message.
-GATE 0 already ran the project suite (the contract's suite criterion): the
-review and the auditor run none in this pass. The auditor brief stays scope
+GATE 0 already ran the project suite (the contract's suite criterion;
+without one, the verifier's `TEST` runs it): the review and the auditor run
+none in this pass. The auditor brief stays scope
 only: no verifier output reaches it (LRN-208). All green → DONE.
 
 First-pass verdicts are read together here: the per-gate bullets below
 (CONFORME, ECARTS, PASS, BLOCK) route re-loops only. Verdicts
 that go to the human, and structural failures, are handled first by their
 own gate's rule, before any fix dispatch: ABANDONED, UNVERIFIABLE-only, an
-out-of-scope edit. A structural retry of the first-pass verifier stays in the
-first pass: it dispatches neither GATE 2 nor the review again.
+out-of-scope edit. A structural failure of any first-pass member is retried
+once, fresh, re-dispatching only that member; the review included: one fresh
+retry, then the human.
 
 Any red → ONE fix dispatch carries only the dev-fixable red results: the
 ECARTS gap lines, the auditor's BLOCKING list, the review's CRITICAL or
@@ -323,8 +336,9 @@ Only after GATE 1 is `CONFORME`. Dispatch a FRESH security-auditor
 New:
 
 ````text
-On the first pass, together with GATE 1 (§ FIRST PASS); on a re-loop, only
-after GATE 1 is `CONFORME`. Dispatch a FRESH security-auditor
+On the first pass once GATE 0 is MET, together with GATE 1 (§ FIRST PASS);
+on a re-loop, only after GATE 1 is `CONFORME`. Dispatch a FRESH
+security-auditor
 ````
 
 - [ ] **Step 11: Edit `lib/verify-secure-loop.md`, Order invariant exception**
@@ -446,7 +460,7 @@ make test suite=lib/tests/doctrine-citers.test.sh
 Expected: every suite exits 0 with `0 fail`:
 
 ```text
-loops-light structure locks: 121 pass, 0 fail
+loops-light structure locks: 124 pass, 0 fail
 gates: 80 pass, 0 fail
 security-auditor structure locks: 35 pass, 0 fail
 contract-verifier structure locks: 42 pass, 0 fail
@@ -469,7 +483,7 @@ git commit -m "feat(loop): verifier and security-auditor gates run together on t
 - Modify: `skills/bugfix/SKILL.md` (L194-197, at task start)
 - Modify: `skills/guardrails/SKILL.md` (L236-238, at task start)
 - Modify: `skills/a11y/SKILL.md` (L162-164, at task start)
-- Test: `lib/tests/loops-light.test.sh` (L173-174, at task start)
+- Test: `lib/tests/loops-light.test.sh` (L176-177, at task start)
 
 **Suites:** make test suite=lib/tests/loops-light.test.sh, make test suite=lib/tests/doctrine-citers.test.sh
 
@@ -522,29 +536,30 @@ echo "loops-light structure locks: $PASS pass, $FAIL fail"
 make test suite=lib/tests/loops-light.test.sh
 ```
 
-Expected: exit 1 for each suite above, with exactly these FAIL lines (measured on a scratch copy):
+Expected: exit 1 for each suite above, these labels fail (the suite's own output format), measured on a scratch copy:
 
 ```text
-loops-light: FAIL feat first pass together
-loops-light: FAIL feat cites first pass
-loops-light: FAIL feat lines route reloops
-loops-light: FAIL feat reloop ordered
-loops-light: FAIL feat conforme first pass
-loops-light: FAIL feat no straight to gate 2
-loops-light: FAIL bug first pass together
-loops-light: FAIL bug cites first pass
-loops-light: FAIL bug lines route reloops
-loops-light: FAIL bug reloop ordered
-loops-light: FAIL bug conforme first pass
-loops-light: FAIL bug no straight to gate 2
-loops-light: FAIL guardrails gates go out together
-loops-light: FAIL guardrails cites first pass
-loops-light: FAIL guardrails verdicts together
-loops-light: FAIL guardrails loop caps include
-loops-light: FAIL a11y gates go out together
-loops-light: FAIL a11y cites first pass
-loops-light: FAIL a11y verdicts together
-loops-light: FAIL a11y loop caps include
+# loops-light
+feat first pass together
+feat cites first pass
+feat lines route reloops
+feat reloop ordered
+feat conforme first pass
+feat no straight to gate 2
+bug first pass together
+bug cites first pass
+bug lines route reloops
+bug reloop ordered
+bug conforme first pass
+bug no straight to gate 2
+guardrails gates go out together
+guardrails cites first pass
+guardrails verdicts together
+guardrails loop caps include
+a11y gates go out together
+a11y cites first pass
+a11y verdicts together
+a11y loop caps include
 ```
 
 The other suites of this task (doctrine-citers) have no new red lock: they run at the green step.
@@ -653,7 +668,7 @@ make test suite=lib/tests/doctrine-citers.test.sh
 Expected: every suite exits 0 with `0 fail`:
 
 ```text
-loops-light structure locks: 141 pass, 0 fail
+loops-light structure locks: 144 pass, 0 fail
 doctrine-citers: PASS=23 FAIL=0
 ```
 
@@ -671,7 +686,7 @@ git commit -m "feat(skills): feat, bugfix, guardrails and a11y cite the parallel
 **Files:**
 - Modify: `skills/ship-feature/SKILL.md` (L129, L210, L249-257, L266-267, L383, at task start)
 - Modify: `skills/init-project/SKILL.md` (L191, L244, L264-271, L279-280, at task start)
-- Test: `lib/tests/loops-light.test.sh` (L191-193, at task start)
+- Test: `lib/tests/loops-light.test.sh` (L194-196, at task start)
 
 **Suites:** make test suite=lib/tests/loops-light.test.sh, make test suite=lib/tests/doctrine-citers.test.sh
 
@@ -729,10 +744,14 @@ tf "ship first pass message"    "$SFK" "First pass (\`lib/verify-secure-loop.md\
 tf "init first pass message"    "$ISK" "First pass (\`lib/verify-secure-loop.md\` § FIRST PASS): once GATE 0 is MET,"
 tf "ship first pass one message" "$SFK" "GATE 1, GATE 2 and the STEP 6 opus code review go out in ONE message on the"
 tf "init first pass one message" "$ISK" "GATE 1, GATE 2 and the STEP 10 opus code review go out in ONE message on the"
-tf "ship all green triaged"     "$SFK" "same branch diff. All green (the review's findings triaged per STEP 6: one"
-tf "init all green triaged"     "$ISK" "same diff. All green (the review's findings triaged per STEP 10: one"
-tf "ship triage list"           "$SFK" "attempt at a failing command, MINOR drop lines, a security finding to the"
-tf "init triage list"           "$ISK" "attempt at a failing command, MINOR drop lines, a security finding to the"
+tf "ship review brief prepared" "$SFK" "same branch diff. The review brief is prepared before that message:"
+tf "init review brief prepared" "$ISK" "same diff. The review brief is prepared before that message:"
+tf "ship review brief items"    "$SFK" "\`requesting-code-review\` invoked, the SHAs, \`model: \"opus\"\`, \`effort=\"xhigh\"\`,"
+tf "init review brief items"    "$ISK" "\`requesting-code-review\` invoked, the SHAs, \`model: \"opus\"\`, \`effort=\"xhigh\"\`,"
+tf "ship all green triaged"     "$SFK" "and the advisor sentence. All green (the review's findings triaged per STEP 6:"
+tf "init all green triaged"     "$ISK" "and the advisor sentence. All green (the review's findings triaged per STEP 10:"
+tf "ship triage list"           "$SFK" "one attempt at a failing command, MINOR drop lines, a security finding to the"
+tf "init triage list"           "$ISK" "one attempt at a failing command, MINOR drop lines, a security finding to the"
 tf "ship all green to capitalize" "$SFK" "user) → STEP 7. Any red → the human-routed verdicts first, then ONE fix"
 tf "init all green to capitalize" "$ISK" "user) → STEP 10b. Any red → the human-routed verdicts first, then ONE fix"
 tf "ship fix dev-fixable only"  "$SFK" "dispatch with the dev-fixable reds only (§ FIRST PASS); the re-loop then runs"
@@ -753,49 +772,54 @@ tf "ship failure row new"       "$SFK" "Loop back to STEP 4 for those items only
 make test suite=lib/tests/loops-light.test.sh
 ```
 
-Expected: exit 1 for each suite above, with exactly these FAIL lines (measured on a scratch copy):
+Expected: exit 1 for each suite above, these labels fail (the suite's own output format), measured on a scratch copy:
 
 ```text
-loops-light: FAIL ship plan names suite
-loops-light: FAIL init plan names suite
-loops-light: FAIL ship brief runs own suite
-loops-light: FAIL init brief runs own suite
-loops-light: FAIL ship full suite at gate
-loops-light: FAIL init full suite at gate
-loops-light: FAIL ship no-suite task full
-loops-light: FAIL init no-suite task full
-loops-light: FAIL ship branch fix suites
-loops-light: FAIL init branch fix suites
-loops-light: FAIL ship branch fix red items
-loops-light: FAIL init branch fix red items
-loops-light: FAIL ship overrides SDD prompt
-loops-light: FAIL init overrides SDD prompt
-loops-light: FAIL ship gate0 first pass
-loops-light: FAIL init gate0 first pass
-loops-light: FAIL ship gate1 reloop arrows
-loops-light: FAIL init gate1 reloop arrows
-loops-light: FAIL ship gate2 reloop arrows
-loops-light: FAIL init gate2 reloop arrows
-loops-light: FAIL ship first pass message
-loops-light: FAIL init first pass message
-loops-light: FAIL ship first pass one message
-loops-light: FAIL init first pass one message
-loops-light: FAIL ship all green triaged
-loops-light: FAIL init all green triaged
-loops-light: FAIL ship triage list
-loops-light: FAIL init triage list
-loops-light: FAIL ship all green to capitalize
-loops-light: FAIL init all green to capitalize
-loops-light: FAIL ship fix dev-fixable only
-loops-light: FAIL init fix dev-fixable only
-loops-light: FAIL ship review step pointer
-loops-light: FAIL init review step pointer
-loops-light: FAIL ship review reruns if red
-loops-light: FAIL init review reruns if red
-loops-light: FAIL ship review runs no suite
-loops-light: FAIL init review runs no suite
-loops-light: FAIL ship failure row old
-loops-light: FAIL ship failure row new
+# loops-light
+ship plan names suite
+init plan names suite
+ship brief runs own suite
+init brief runs own suite
+ship full suite at gate
+init full suite at gate
+ship no-suite task full
+init no-suite task full
+ship branch fix suites
+init branch fix suites
+ship branch fix red items
+init branch fix red items
+ship overrides SDD prompt
+init overrides SDD prompt
+ship gate0 first pass
+init gate0 first pass
+ship gate1 reloop arrows
+init gate1 reloop arrows
+ship gate2 reloop arrows
+init gate2 reloop arrows
+ship first pass message
+init first pass message
+ship first pass one message
+init first pass one message
+ship review brief prepared
+init review brief prepared
+ship review brief items
+init review brief items
+ship all green triaged
+init all green triaged
+ship triage list
+init triage list
+ship all green to capitalize
+init all green to capitalize
+ship fix dev-fixable only
+init fix dev-fixable only
+ship review step pointer
+init review step pointer
+ship review reruns if red
+init review reruns if red
+ship review runs no suite
+init review runs no suite
+ship failure row old
+ship failure row new
 ```
 
 The other suites of this task (doctrine-citers) have no new red lock: they run at the green step.
@@ -918,8 +942,10 @@ New:
 
 First pass (`lib/verify-secure-loop.md` § FIRST PASS): once GATE 0 is MET,
 GATE 1, GATE 2 and the STEP 6 opus code review go out in ONE message on the
-same branch diff. All green (the review's findings triaged per STEP 6: one
-attempt at a failing command, MINOR drop lines, a security finding to the
+same branch diff. The review brief is prepared before that message:
+`requesting-code-review` invoked, the SHAs, `model: "opus"`, `effort="xhigh"`,
+and the advisor sentence. All green (the review's findings triaged per STEP 6:
+one attempt at a failing command, MINOR drop lines, a security finding to the
 user) → STEP 7. Any red → the human-routed verdicts first, then ONE fix
 dispatch with the dev-fixable reds only (§ FIRST PASS); the re-loop then runs
 GATE 0 → GATE 1 → GATE 2 in order.
@@ -956,8 +982,10 @@ New:
 
 First pass (`lib/verify-secure-loop.md` § FIRST PASS): once GATE 0 is MET,
 GATE 1, GATE 2 and the STEP 10 opus code review go out in ONE message on the
-same diff. All green (the review's findings triaged per STEP 10: one
-attempt at a failing command, MINOR drop lines, a security finding to the
+same diff. The review brief is prepared before that message:
+`requesting-code-review` invoked, the SHAs, `model: "opus"`, `effort="xhigh"`,
+and the advisor sentence. All green (the review's findings triaged per STEP 10:
+one attempt at a failing command, MINOR drop lines, a security finding to the
 user) → STEP 10b. Any red → the human-routed verdicts first, then ONE fix
 dispatch with the dev-fixable reds only (§ FIRST PASS); the re-loop then runs
 GATE 0 → GATE 1 → GATE 2 in order.
@@ -1031,7 +1059,7 @@ make test suite=lib/tests/doctrine-citers.test.sh
 Expected: every suite exits 0 with `0 fail`:
 
 ```text
-loops-light structure locks: 187 pass, 0 fail
+loops-light structure locks: 194 pass, 0 fail
 doctrine-citers: PASS=23 FAIL=0
 ```
 
@@ -1051,7 +1079,7 @@ git commit -m "feat(skills): ship-feature and init-project run the review with t
 - Modify: `agents/plan-challenger.md` (L29-34, L38-39, L78, L103-109, L121-122, L146-148, at task start)
 - Modify: `hooks/subagent-advisor.sh` (L22, at task start)
 - Modify: `lib/effort-shift.md` (L184, at task start)
-- Modify: `README.md` (L109-111, at task start)
+- Modify: `README.md` (L109-111, L106-107, at task start)
 - Modify: `USAGE.md` (L209, at task start)
 - Test: `lib/tests/plan-challenger.test.sh` (L46-48, at task start)
 - Test: `lib/tests/subagent-advisor.test.sh` (L80-82, L79, L86-87, at task start)
@@ -1098,6 +1126,7 @@ has "$L" "tool calls before the call, 2 timeouts in 112; 30-49, 5 in 41; 50 and 
 has "$L" "12 in 23 (an \`execution_time_exceeded\` near 360 s, nothing returned). The main"
 has "$L" "loop writes \`BUDGET: 30\` into every challenger brief. This section is the"
 has "$L" "only place the number is written; every other file cites this section."
+has "$L" "Past it, the challenger makes no advisor call and reads only the \`SCOPE\` files."
 has "$L" "BUDGET: <the number in § BUDGET>"
 has "$L" "the files the challenger reads first, as a path list (the files"
 has "$L" "and dirs the plan touches; grounds the critique). It may read beyond them"
@@ -1109,6 +1138,7 @@ has "$L" "reads those sections and what they reference. It stays blind (no autho
 has "$L" "note, no finding, no advisor answer)."
 has "$L" "confirmation challenger, briefed as in the re-challenge above, whose"
 has "$A" "\`SCOPE: <the files you read first>\` — where to ground your critique; read"
+has "$A" "beyond it only inside your BUDGET; past it, read only these files."
 has "$A" "\`BUDGET: <n>\` — your advisor call is at most your BUDGET-th tool call."
 has "$A" "No \`BUDGET\` in the brief → use \`lib/challenge-plan.md\` § BUDGET."
 has "$A" "\`CHANGED: <headings or step labels>\` (optional, confirmation pass only) —"
@@ -1193,6 +1223,8 @@ check T22c-effect-grammar "$(has lib/effort-shift.md \
   "grammar: \`changed: <what>\` | \`no change\` | \`not called (<reason>)\`.")" yes
 check T22g-budget-effect "$(has lib/effort-shift.md \
   "A plan-challenger also reads \`not called (budget)\`: past")" yes
+check T22n-readme-one-call-exception "$(has README.md \
+  "(a plan-challenger makes none past its tool-call")" yes
 check T22l-readme-budget "$(has README.md \
   "a plan-challenger also reads \`not called (budget)\`")" yes
 check T22m-usage-budget "$(has USAGE.md \
@@ -1206,46 +1238,51 @@ make test suite=lib/tests/plan-challenger.test.sh
 make test suite=lib/tests/subagent-advisor.test.sh
 ```
 
-Expected: exit 1 for each suite above, with exactly these FAIL lines (measured on a scratch copy):
+Expected: exit 1 for each suite above, these labels fail (the suite's own output format), measured on a scratch copy:
 
 ```text
-plan-challenger: FAIL lib/challenge-plan.md missing: ## BUDGET
-plan-challenger: FAIL lib/challenge-plan.md missing: A challenger's advisor call is at most its 30th tool call; past it without a
-plan-challenger: FAIL lib/challenge-plan.md missing: call, it makes none. Measured 2026-12-21 on 176 challenger calls: under 30
-plan-challenger: FAIL lib/challenge-plan.md missing: tool calls before the call, 2 timeouts in 112; 30-49, 5 in 41; 50 and more,
-plan-challenger: FAIL lib/challenge-plan.md missing: 12 in 23 (an `execution_time_exceeded` near 360 s, nothing returned). The main
-plan-challenger: FAIL lib/challenge-plan.md missing: loop writes `BUDGET: 30` into every challenger brief. This section is the
-plan-challenger: FAIL lib/challenge-plan.md missing: only place the number is written; every other file cites this section.
-plan-challenger: FAIL lib/challenge-plan.md missing: BUDGET: <the number in § BUDGET>
-plan-challenger: FAIL lib/challenge-plan.md missing: the files the challenger reads first, as a path list (the files
-plan-challenger: FAIL lib/challenge-plan.md missing: and dirs the plan touches; grounds the critique). It may read beyond them
-plan-challenger: FAIL lib/challenge-plan.md missing: challenger (brief below), max 1 extra pass, then the gate. A BLOCKER or
-plan-challenger: FAIL lib/challenge-plan.md missing: Confirmation brief: `PLAN` (the revised file), `LENS: correctness`,
-plan-challenger: FAIL lib/challenge-plan.md missing: `CHANGED: <headings or step labels of the revised sections, removed ones
-plan-challenger: FAIL lib/challenge-plan.md missing: listed with (removed)>`, `SCOPE`, `CONSTRAINTS`, `BUDGET`. The challenger
-plan-challenger: FAIL lib/challenge-plan.md missing: reads those sections and what they reference. It stays blind (no author
-plan-challenger: FAIL lib/challenge-plan.md missing: note, no finding, no advisor answer).
-plan-challenger: FAIL lib/challenge-plan.md missing: confirmation challenger, briefed as in the re-challenge above, whose
-plan-challenger: FAIL agents/plan-challenger.md missing: `SCOPE: <the files you read first>`
-plan-challenger: FAIL agents/plan-challenger.md missing: `BUDGET: <n>`
-plan-challenger: FAIL agents/plan-challenger.md missing: No `BUDGET` in the brief → use `lib/challenge-plan.md` § BUDGET.
-plan-challenger: FAIL agents/plan-challenger.md missing: `CHANGED: <headings or step labels>` (optional, confirmation pass only) —
-plan-challenger: FAIL agents/plan-challenger.md missing: the revised sections; removed sections are listed with `(removed)`, and you
-plan-challenger: FAIL agents/plan-challenger.md missing: check the plan's remaining references to them. It carries no rationale.
-plan-challenger: FAIL agents/plan-challenger.md missing: Read those sections first, plus what they reference; the rest of the plan
-plan-challenger: FAIL agents/plan-challenger.md missing: with `CHANGED` (see INPUT), read
-plan-challenger: FAIL agents/plan-challenger.md missing: verdict, whatever the harness prompt schedules; the advisor call is at most
-plan-challenger: FAIL agents/plan-challenger.md missing: your BUDGET-th tool call. Past it without a call → make none:
-plan-challenger: FAIL agents/plan-challenger.md missing: `ADVISOR: not called (budget)`. Tool not listed or call
-plan-challenger: FAIL agents/plan-challenger.md missing: when the tool is not listed, the call errored or the budget passed. An
-plan-challenger: FAIL agents/plan-challenger.md missing: ADVISOR: changed: <what> | no change | not called (absent | error | budget)
-plan-challenger: FAIL agents/plan-challenger.md missing: brief carrying `BUDGET` (`lib/challenge-plan.md` § BUDGET).
-plan-challenger: FAIL agents/plan-challenger.md missing: correctness challenger briefed with `CHANGED` (see INPUT).
-plan-challenger: FAIL BUDGET census control: owner file not found
-subagent-advisor: FAIL T21-hook-exactly
-subagent-advisor: FAIL T22g-budget-effect
-subagent-advisor: FAIL T22l-readme-budget
-subagent-advisor: FAIL T22m-usage-budget
+# plan-challenger
+lib/challenge-plan.md missing: ## BUDGET
+lib/challenge-plan.md missing: A challenger's advisor call is at most its 30th tool call; past it without a
+lib/challenge-plan.md missing: call, it makes none. Measured 2026-12-21 on 176 challenger calls: under 30
+lib/challenge-plan.md missing: tool calls before the call, 2 timeouts in 112; 30-49, 5 in 41; 50 and more,
+lib/challenge-plan.md missing: 12 in 23 (an `execution_time_exceeded` near 360 s, nothing returned). The main
+lib/challenge-plan.md missing: loop writes `BUDGET: 30` into every challenger brief. This section is the
+lib/challenge-plan.md missing: only place the number is written; every other file cites this section.
+lib/challenge-plan.md missing: Past it, the challenger makes no advisor call and reads only the `SCOPE` files.
+lib/challenge-plan.md missing: BUDGET: <the number in § BUDGET>
+lib/challenge-plan.md missing: the files the challenger reads first, as a path list (the files
+lib/challenge-plan.md missing: and dirs the plan touches; grounds the critique). It may read beyond them
+lib/challenge-plan.md missing: challenger (brief below), max 1 extra pass, then the gate. A BLOCKER or
+lib/challenge-plan.md missing: Confirmation brief: `PLAN` (the revised file), `LENS: correctness`,
+lib/challenge-plan.md missing: `CHANGED: <headings or step labels of the revised sections, removed ones
+lib/challenge-plan.md missing: listed with (removed)>`, `SCOPE`, `CONSTRAINTS`, `BUDGET`. The challenger
+lib/challenge-plan.md missing: reads those sections and what they reference. It stays blind (no author
+lib/challenge-plan.md missing: note, no finding, no advisor answer).
+lib/challenge-plan.md missing: confirmation challenger, briefed as in the re-challenge above, whose
+agents/plan-challenger.md missing: `SCOPE: <the files you read first>`
+agents/plan-challenger.md missing: beyond it only inside your BUDGET; past it, read only these files.
+agents/plan-challenger.md missing: `BUDGET: <n>`
+agents/plan-challenger.md missing: No `BUDGET` in the brief → use `lib/challenge-plan.md` § BUDGET.
+agents/plan-challenger.md missing: `CHANGED: <headings or step labels>` (optional, confirmation pass only) —
+agents/plan-challenger.md missing: the revised sections; removed sections are listed with `(removed)`, and you
+agents/plan-challenger.md missing: check the plan's remaining references to them. It carries no rationale.
+agents/plan-challenger.md missing: Read those sections first, plus what they reference; the rest of the plan
+agents/plan-challenger.md missing: with `CHANGED` (see INPUT), read
+agents/plan-challenger.md missing: verdict, whatever the harness prompt schedules; the advisor call is at most
+agents/plan-challenger.md missing: your BUDGET-th tool call. Past it without a call → make none:
+agents/plan-challenger.md missing: `ADVISOR: not called (budget)`. Tool not listed or call
+agents/plan-challenger.md missing: when the tool is not listed, the call errored or the budget passed. An
+agents/plan-challenger.md missing: ADVISOR: changed: <what> | no change | not called (absent | error | budget)
+agents/plan-challenger.md missing: brief carrying `BUDGET` (`lib/challenge-plan.md` § BUDGET).
+agents/plan-challenger.md missing: correctness challenger briefed with `CHANGED` (see INPUT).
+BUDGET census control: owner file not found
+# subagent-advisor
+T21-hook-exactly
+T22g-budget-effect
+T22n-readme-one-call-exception
+T22l-readme-budget
+T22m-usage-budget
 ```
 
 The other suites of this task (doctrine-citers) have no new red lock: they run at the green step.
@@ -1289,6 +1326,7 @@ tool calls before the call, 2 timeouts in 112; 30-49, 5 in 41; 50 and more,
 12 in 23 (an `execution_time_exceeded` near 360 s, nothing returned). The main
 loop writes `BUDGET: 30` into every challenger brief. This section is the
 only place the number is written; every other file cites this section.
+Past it, the challenger makes no advisor call and reads only the `SCOPE` files.
 
 ## DISPATCH — three fresh challengers, in parallel, blind
 ````
@@ -1381,7 +1419,7 @@ New:
 
 ````text
 - `SCOPE: <the files you read first>` — where to ground your critique; read
-  beyond it only inside your BUDGET.
+  beyond it only inside your BUDGET; past it, read only these files.
 - `CONSTRAINTS: <path | inline>` (optional) — decided trade-offs / rejected
   alternatives. A concern already settled here is NOT a finding.
 - `BUDGET: <n>` — your advisor call is at most your BUDGET-th tool call.
@@ -1557,7 +1595,27 @@ budget, `lib/challenge-plan.md` § BUDGET). Advice can add a finding or raise
 its severity, never drop, lower or clear one.
 ````
 
-- [ ] **Step 20: Edit `USAGE.md`, USAGE, effect-line grammar mirror**
+- [ ] **Step 20: Edit `README.md`, README, the one-call sentence gains the challenger budget exception**
+
+Replace the old text (one occurrence) by the new text.
+
+Old:
+
+````text
+subagent-driven-development final review) make exactly one call per dispatch
+when the tool is listed, before their verdict or report (a call that errors:
+````
+
+New:
+
+````text
+subagent-driven-development final review) make exactly one call per dispatch
+when the tool is listed (a plan-challenger makes none past its tool-call
+budget, `lib/challenge-plan.md` § BUDGET), before their verdict or report (a
+call that errors:
+````
+
+- [ ] **Step 21: Edit `USAGE.md`, USAGE, effect-line grammar mirror**
 
 Replace the old text (one occurrence) by the new text.
 
@@ -1573,7 +1631,7 @@ New:
 une trace pour le décompte des transcripts, jamais une porte (un plan-challenger lit aussi `not called (budget)` au-delà de son budget d'appels d'outils, `lib/challenge-plan.md` § BUDGET) : un conseil peut
 ````
 
-- [ ] **Step 21: Run the suites and see them green**
+- [ ] **Step 22: Run the suites and see them green**
 
 ```bash
 make test suite=lib/tests/plan-challenger.test.sh
@@ -1584,14 +1642,14 @@ make test suite=lib/tests/doctrine-citers.test.sh
 Expected: every suite exits 0 with `0 fail`:
 
 ```text
-plan-challenger: plan-challenge structure lock: 79 pass, 0 fail
-subagent-advisor: 102 pass, 0 fail
+plan-challenger: plan-challenge structure lock: 81 pass, 0 fail
+subagent-advisor: 103 pass, 0 fail
 doctrine-citers: PASS=23 FAIL=0
 ```
 
 (Pass counts come from a scratch copy; `0 fail` is the binding part.)
 
-- [ ] **Step 22: Commit**
+- [ ] **Step 23: Commit**
 
 ```bash
 git add README.md USAGE.md agents/plan-challenger.md hooks/subagent-advisor.sh lib/challenge-plan.md lib/effort-shift.md lib/tests/plan-challenger.test.sh lib/tests/subagent-advisor.test.sh
@@ -1606,7 +1664,7 @@ git commit -m "feat(challenge): bounded challengers, BUDGET source, confirmation
 - Modify: `CLAUDE.global.md` (L89, at task start)
 - Modify: `README.md` (L104, at task start)
 - Modify: `USAGE.md` (L209, at task start)
-- Test: `lib/tests/subagent-advisor.test.sh` (L40-41, L50-53, L80-85, L94-105, L64-65, at task start)
+- Test: `lib/tests/subagent-advisor.test.sh` (L40-41, L50-53, L80-85, L96-107, L64-65, at task start)
 
 **Suites:** make test suite=lib/tests/subagent-advisor.test.sh, make test suite=lib/tests/security-auditor.test.sh, make test suite=lib/tests/memory-read-doctrine.test.sh, make test suite=lib/tests/doctrine-citers.test.sh
 
@@ -1759,19 +1817,20 @@ check T14g-usage-set-no-auditor "$(has USAGE.md \
 make test suite=lib/tests/subagent-advisor.test.sh
 ```
 
-Expected: exit 1 for each suite above, with exactly these FAIL lines (measured on a scratch copy):
+Expected: exit 1 for each suite above, these labels fail (the suite's own output format), measured on a scratch copy:
 
 ```text
-subagent-advisor: FAIL T8 security-auditor
-subagent-advisor: FAIL T20b-auditor-no-allowance
-subagent-advisor: FAIL T14b-global-set-members
-subagent-advisor: FAIL T14c-global-set-no-auditor
-subagent-advisor: FAIL T14e-effort-set-no-auditor
-subagent-advisor: FAIL T14f-readme-set-no-auditor
-subagent-advisor: FAIL T14g-usage-set-no-auditor
-subagent-advisor: FAIL T22k-auditor-no-proof-suffix
-subagent-advisor: FAIL T23-sec-no-advisor-line
-subagent-advisor: FAIL T23c-report-written-last
+# subagent-advisor
+T8 security-auditor
+T20b-auditor-no-allowance
+T14b-global-set-members
+T14c-global-set-no-auditor
+T14e-effort-set-no-auditor
+T14f-readme-set-no-auditor
+T14g-usage-set-no-auditor
+T22k-auditor-no-proof-suffix
+T23-sec-no-advisor-line
+T23c-report-written-last
 ```
 
 The other suites of this task (security-auditor, memory-read-doctrine, doctrine-citers) have no new red lock: they run at the green step.
@@ -1951,7 +2010,7 @@ make test suite=lib/tests/doctrine-citers.test.sh
 Expected: every suite exits 0 with `0 fail`:
 
 ```text
-subagent-advisor: 106 pass, 0 fail
+subagent-advisor: 107 pass, 0 fail
 security-auditor structure locks: 35 pass, 0 fail
 memory-read-doctrine: 26 passed, 0 failed
 doctrine-citers: PASS=23 FAIL=0
@@ -1976,7 +2035,7 @@ git commit -m "feat(advisor): security-auditor makes no advisor call"
 
 ## Self-Review
 
-Spec coverage. Section 2 (V2): Tasks 1, 2, 3, with the verifier and auditor protocol text in Task 1 and the opus review in Task 3 (Q1: the review re-runs after a fix only when it was red on the first pass; Q2: init-project follows). Section 3 (V3): Task 4 (BUDGET single source, SCOPE, confirmation brief with CHANGED, post-deferral reopen, agent text, effect-line grammar). Section 4 (V4): Task 3 (plan task suite, implementer briefs, the full suite runs at the gate step, in GATE 0 (the contract's suite criterion), and the review and the auditor run none; a task naming no suite, and a branch-wide fix round, run the suites their red items touch or the full suite). Section 5: Task 5 (the BDR-158 amendment is the orchestrator's). Section 6: every task writes locks first and proves them red then green. Section 7: nothing in effort levels, routing, permissions, extract-guard, the verifier advisor or vendored text is touched. `lib/effort-shift.md` points 2 and 3 and `hooks/subagent-advisor.sh` need no edit (stated in Tasks 1 and 4).
+Spec coverage. Section 2 (V2): Tasks 1, 2, 3, with the verifier and auditor protocol text in Task 1 and the opus review in Task 3 (Q1: the review re-runs after a fix only when it was red on the first pass; Q2: init-project follows). Section 3 (V3): Task 4 (BUDGET single source, SCOPE, confirmation brief with CHANGED, post-deferral reopen, agent text, effect-line grammar). Section 4 (V4): Task 3 (plan task suite, implementer briefs, the full suite runs at the gate step, in GATE 0 (the contract's suite criterion), and the review and the auditor run none; a task naming no suite, and a branch-wide fix round, run the suites their red items touch or the full suite). Section 5: Task 5 (the BDR-158 amendment is the orchestrator's). Section 6: every task writes locks first and proves them red then green. Section 7: nothing in effort levels, routing, permissions, extract-guard, the verifier advisor or vendored text is touched. `lib/effort-shift.md` points 2 and 3 need no edit (stated in Task 1); Task 4 edits `hooks/subagent-advisor.sh`.
 
 Placeholders. None: every step carries its old and new text or its command. Every old text was applied in order on a scratch copy of the repo (each anchor unique at its step); there, the new locks ran red before the doctrine edits and every suite named in each task ran green after them.
 
