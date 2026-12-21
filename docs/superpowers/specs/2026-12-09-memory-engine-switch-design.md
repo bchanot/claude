@@ -177,7 +177,10 @@ the behavior.
   `lib/tests/mods.test.sh`, contract criterion 9): the mock answers a
   `find` argv and an `index` argv with their own stdout. Pins: the `find`
   argv (`--limit 100` first, redacted words, no `--kind`); one spawn on a
-  recall-only prompt; two concurrent spawns when a note is due; candidate
+  recall-only prompt; two concurrent spawns when a note is due (amended
+  before the merge 2026-12-21, user: not pinned; FN2 proves both spawns
+  run, not that they overlap, so a serial regression stays green and
+  doubles the worst wait from 2.5 s to 5 s; a TODO line tracks it); candidate
   order from the rows; EVAL, closed, seen and recalled IDs filtered; a
   failing or late `find` gives `none`, `cands` 0, one log line, the prompt
   unchanged; no injected ID comes back after a `compact` start, one does
