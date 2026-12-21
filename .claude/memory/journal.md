@@ -860,3 +860,4 @@ rules:
 
 ## 2026-12-21
 - feature/pipeline-speed ac39a3c..5d1fcbb: first-pass gates parallel, challenger BUDGET 20, suite-only implementers, auditor advisor dropped (BDR-165). Opus review 3 Important then 6 minor folded; contract amended C8/C13/C15 (user). EVAL-063. Awaiting doc sync + merge go.
+- feature/permissions-defaults b88b209..d311156: template drops npx ask + 6 interpreter allows, rules/settings-permissions.md (BDR-166); verifier ECARTS on vacuous T1c fixed (LRN-332); challenger read ~/.claude.json, briefs now carry bans (LRN-331).
