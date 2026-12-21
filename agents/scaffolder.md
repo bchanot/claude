@@ -41,7 +41,7 @@ Write to `CLAUDE.md` at project root.
 
 ## PHASE 2 — SETTINGS
 
-**a. `.claude/settings.json`** — read `~/.claude/templates/settings/settings.json`, keep only relevant stack blocks, add stack-specific cmds, add docker cmds if DOCKER_RELEVANT.
+**a. `.claude/settings.json`** — read `~/.claude/templates/settings/settings.json`, keep only relevant stack blocks, add stack-specific cmds, add docker cmds if DOCKER_RELEVANT; no wildcard interpreter allow (node, python, python3, php, ts-node, tsx) and no npx ask unless the user names one.
 **b. `.claudeignore`** — read `~/.claude/templates/settings/.claudeignore`, extend for stack.
 **c. Print** confirmation of both files + manual note for settings.local.json.
 

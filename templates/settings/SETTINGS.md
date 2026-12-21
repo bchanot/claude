@@ -109,6 +109,8 @@ arbitrary code execution (`Bash(*)`, wildcarded interpreters such as
 `Bash(node *)`), so those commands reach the classifier whatever
 `permissions.allow` says. `awk` and `echo` pass through a static rule; `node`
 cannot.
+So the template ships none of the six wildcard interpreter allows (node, python, python3, php, ts-node, tsx) and no npx ask: outside auto those commands prompt, and npx falls to § Package installs.
+A security finding on a permission entry goes to the user (`~/.claude/rules/settings-permissions.md`).
 
 ### Package installs
 
