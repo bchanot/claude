@@ -60,8 +60,8 @@ governing every re-loop.
 ## 3. V3: bounded challengers, a confirmation pass on what changed
 
 - Budget, one source: `lib/challenge-plan.md` gets a `## BUDGET` section
-  holding the number: 30 tool calls before the challenger's advisor call
-  (calibration above). The main loop writes `BUDGET: 30` into every
+  holding the number: 20 tool calls before the challenger's advisor call
+  (calibration above; 20 chosen by the user at the validation gate). The main loop writes `BUDGET: 20` into every
   challenger brief; nothing else restates the number.
 - SCOPE becomes the list of files the challenger reads first (today: files or
   dirs the plan touches). Reading beyond it is allowed inside the budget; past it, only the SCOPE files.

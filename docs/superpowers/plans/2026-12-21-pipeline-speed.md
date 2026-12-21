@@ -33,7 +33,7 @@ Five failure modes most likely to bite, most likely first. Each has its lock in 
 2. A citer still saying a gate waits for the previous one, or the review waits for the gates. Lock: absence locks on the old wording. Owner: Task 2 (`first pass → straight to` in feat and bugfix) and Task 3 (`(on the first pass the review already ran`, `Loop back to STEP 4 for those items only.`).
 3. security-auditor still allowed to call the advisor: the SubagentStart hook defers to the agent definition and the brief, so any leftover allowance re-opens the call. Lock: the never-call line is present (T8), the allowance and the `ADVISOR:` line are absent (T20b, T23), and the PROOF suffix is absent (T22k). Owner: Task 5.
 4. `CLAUDE.global.md` over 320 lines (it is exactly 320 today). Lock: Task 5 replaces one line by one shorter line, runs D4 of `memory-read-doctrine.test.sh` and a `wc -l` check; the T14 phrase stays green. Owner: Task 5.
-5. The BUDGET number restated in a second file, or the exit condition missing on one carrier (LRN-313). Lock: a census over our own files (with a positive control) proves only `lib/challenge-plan.md` carries `BUDGET: 30`, `30 tool calls` or `30th tool call`; the carriers are locked one by one: agent rules and DISPATCH brief (`plan-challenger.test.sh`), hook (T21), effect-line grammar (T22g), README and USAGE mirrors (T22l, T22m). Owner: Task 4.
+5. The BUDGET number restated in a second file, or the exit condition missing on one carrier (LRN-313). Lock: a census over our own files (with a positive control) proves only `lib/challenge-plan.md` carries `BUDGET: 20`, `20 tool calls` or `20th tool call`; the carriers are locked one by one: agent rules and DISPATCH brief (`plan-challenger.test.sh`), hook (T21), effect-line grammar (T22g), README and USAGE mirrors (T22l, T22m). Owner: Task 4.
 
 ---
 
@@ -1120,11 +1120,11 @@ done
 # 4) bounded challengers (pipeline-speed): one budget source, one
 #    confirmation brief that names the sections the revision changed
 has "$L" "## BUDGET"
-has "$L" "A challenger's advisor call is at most its 30th tool call; past it without a"
-has "$L" "call, it makes none. Measured 2026-12-21 on 176 challenger calls: under 30"
-has "$L" "tool calls before the call, 2 timeouts in 112; 30-49, 5 in 41; 50 and more,"
-has "$L" "12 in 23 (an \`execution_time_exceeded\` near 360 s, nothing returned). The main"
-has "$L" "loop writes \`BUDGET: 30\` into every challenger brief. This section is the"
+has "$L" "A challenger's advisor call is at most its 20th tool call; past it without a"
+has "$L" "call, it makes none. Measured 2026-12-21 on 314 challenger calls, 37 of them"
+has "$L" "timeouts: 1 fell before the 20th tool call, 3 before the 30th, 11 before"
+has "$L" "the 50th (an \`execution_time_exceeded\` near 360 s, nothing returned). The main"
+has "$L" "loop writes \`BUDGET: 20\` into every challenger brief. This section is the"
 has "$L" "only place the number is written; every other file cites this section."
 has "$L" "Past it, the challenger makes no advisor call and reads only the \`SCOPE\` files."
 has "$L" "BUDGET: <the number in § BUDGET>"
@@ -1155,7 +1155,7 @@ has "$A" "ADVISOR: changed: <what> | no change | not called (absent | error | bu
 has "$A" "brief carrying \`BUDGET\` (\`lib/challenge-plan.md\` § BUDGET)."
 has "$A" "correctness challenger briefed with \`CHANGED\` (see INPUT)."
 # the number has one home: no other file carries it (positive control first)
-pat='BUDGET: 30|30 tool calls|30th tool call'
+pat='BUDGET: 20|20 tool calls|20th tool call'
 owner=$(cd "$R" && grep -rlE "$pat" lib | grep -c '^lib/challenge-plan.md$')
 if [ "$owner" = 1 ]; then ok; else ko "BUDGET census control: owner file not found"; fi
 # our own files only: grep -r skips symlinked dirs; the vendored copies and
@@ -1243,11 +1243,11 @@ Expected: exit 1 for each suite above, these labels fail (the suite's own output
 ```text
 # plan-challenger
 lib/challenge-plan.md missing: ## BUDGET
-lib/challenge-plan.md missing: A challenger's advisor call is at most its 30th tool call; past it without a
-lib/challenge-plan.md missing: call, it makes none. Measured 2026-12-21 on 176 challenger calls: under 30
-lib/challenge-plan.md missing: tool calls before the call, 2 timeouts in 112; 30-49, 5 in 41; 50 and more,
-lib/challenge-plan.md missing: 12 in 23 (an `execution_time_exceeded` near 360 s, nothing returned). The main
-lib/challenge-plan.md missing: loop writes `BUDGET: 30` into every challenger brief. This section is the
+lib/challenge-plan.md missing: A challenger's advisor call is at most its 20th tool call; past it without a
+lib/challenge-plan.md missing: call, it makes none. Measured 2026-12-21 on 314 challenger calls, 37 of them
+lib/challenge-plan.md missing: timeouts: 1 fell before the 20th tool call, 3 before the 30th, 11 before
+lib/challenge-plan.md missing: the 50th (an `execution_time_exceeded` near 360 s, nothing returned). The main
+lib/challenge-plan.md missing: loop writes `BUDGET: 20` into every challenger brief. This section is the
 lib/challenge-plan.md missing: only place the number is written; every other file cites this section.
 lib/challenge-plan.md missing: Past it, the challenger makes no advisor call and reads only the `SCOPE` files.
 lib/challenge-plan.md missing: BUDGET: <the number in § BUDGET>
@@ -1320,11 +1320,11 @@ New:
 ````text
 ## BUDGET
 
-A challenger's advisor call is at most its 30th tool call; past it without a
-call, it makes none. Measured 2026-12-21 on 176 challenger calls: under 30
-tool calls before the call, 2 timeouts in 112; 30-49, 5 in 41; 50 and more,
-12 in 23 (an `execution_time_exceeded` near 360 s, nothing returned). The main
-loop writes `BUDGET: 30` into every challenger brief. This section is the
+A challenger's advisor call is at most its 20th tool call; past it without a
+call, it makes none. Measured 2026-12-21 on 314 challenger calls, 37 of them
+timeouts: 1 fell before the 20th tool call, 3 before the 30th, 11 before
+the 50th (an `execution_time_exceeded` near 360 s, nothing returned). The main
+loop writes `BUDGET: 20` into every challenger brief. This section is the
 only place the number is written; every other file cites this section.
 Past it, the challenger makes no advisor call and reads only the `SCOPE` files.
 

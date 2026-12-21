@@ -15,6 +15,10 @@ Q: /init-project (twin)? / A: follows: gates, STEP 10 review, plan task suite, i
 Q: Plugin gate deltas (disable 6 packs here)? / A: declined, profile full kept. [gated 2026-12-21]
 Q: Spec docs/superpowers/specs/2026-12-21-pipeline-speed-design.md? / A: approved by the user with the answers above; V4 rides the orchestrator briefs, the vendored skills (subagent-driven-development, writing-plans) are not edited (BDR-104, BDR-106). Criterion 8 and FILE SCOPE amended to match. [gated 2026-12-21]
 
+Q: Challenger BUDGET value? / A: 20 tool calls (user at the STEP 3 gate, after 2 timeouts today at 20 and 28 calls; history 314 calls, 37 timeouts, 1 before the 20th, 3 before the 30th). [gated 2026-12-21]
+Q: Gate order at this run's own STEP 5? / A: old sequential order (verifier, then security, then opus review); the new rule does not judge its own diff. [gated 2026-12-21]
+Q: Plan approved? / A: yes, execute (STEP 3 gate). [gated 2026-12-21]
+
 ## ACCEPTANCE CRITERIA
 1. lib/verify-secure-loop.md: once GATE 0 is MET on the first pass, GATE 1 (verifier) and GATE 2 (security-auditor) are dispatched together on the same diff; every re-loop after a fix still replays GATE 0 → GATE 1 → GATE 2 in that order (Order invariant kept for re-loops).
 2. skills/ship-feature/SKILL.md: on the first pass the verifier, the security-auditor and the STEP 6 opus code review are dispatched together on the same branch diff; a failure in any of them goes through the existing fix and re-loop rules.
