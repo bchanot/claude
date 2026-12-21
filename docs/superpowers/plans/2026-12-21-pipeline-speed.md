@@ -73,7 +73,9 @@ New:
 tf "nominal cheap stated"       "$INC" "one verifier dispatch + one security dispatch"
 tf "nominal sent together"      "$INC" "one verifier dispatch + one security dispatch, sent together"
 tf "first pass heading"         "$INC" "## FIRST PASS — gates in parallel"
-tf "first pass one message"     "$INC" "Once GATE 0 is MET on the first pass, the main loop dispatches GATE 1 and"
+tf "first pass defined"         "$INC" "The first pass is the run's first GATE 1 dispatch, after however many GATE 0"
+tf "first pass one message"     "$INC" "rounds. Once GATE 0 is MET for it, the main loop dispatches GATE 1 and"
+tf "first pass one suite run"   "$INC" 'Only the verifier runs the project suite (`TEST`) in this pass: the review'
 tf "first pass same diff"       "$INC" "GATE 2 in ONE message, on the same diff."
 tf "first pass review joins"    "$INC" "review dispatches it in that same message."
 tf "first pass auditor blind"   "$INC" "no verifier output reaches it (LRN-208). All green → DONE."
@@ -156,7 +158,9 @@ Expected: exit 1 for each suite above, with exactly these FAIL lines (measured o
 ```text
 loops-light: FAIL nominal sent together
 loops-light: FAIL first pass heading
+loops-light: FAIL first pass defined
 loops-light: FAIL first pass one message
+loops-light: FAIL first pass one suite run
 loops-light: FAIL first pass same diff
 loops-light: FAIL first pass review joins
 loops-light: FAIL first pass auditor blind
@@ -231,9 +235,12 @@ New:
 ````text
 ## FIRST PASS — gates in parallel
 
-Once GATE 0 is MET on the first pass, the main loop dispatches GATE 1 and
+The first pass is the run's first GATE 1 dispatch, after however many GATE 0
+rounds. Once GATE 0 is MET for it, the main loop dispatches GATE 1 and
 GATE 2 in ONE message, on the same diff. A caller that also runs a code
-review dispatches it in that same message. The auditor brief stays scope
+review dispatches it in that same message.
+Only the verifier runs the project suite (`TEST`) in this pass: the review
+and the auditor run none. The auditor brief stays scope
 only: no verifier output reaches it (LRN-208). All green → DONE.
 
 Any red → ONE fix dispatch carries every red result: the verifier's gap
@@ -609,8 +616,8 @@ tf "ship plan names suite"      "$SFK" "Each task also names its suite: the comm
 tf "init plan names suite"      "$ISK" "Each task also names its suite: the command that runs only that task's tests"
 tf "ship brief runs own suite"  "$SFK" 'Every implementer and fix-round brief says "run only the suite your task'
 tf "init brief runs own suite"  "$ISK" 'Every implementer and fix-round brief says "run only the suite your task'
-tf "ship full suite once"       "$SFK" 'names, never the full suite"; the full suite runs once, at STEP 5 GATE 0.'
-tf "init full suite once"       "$ISK" 'names, never the full suite"; the full suite runs once, at STEP 9 GATE 0.'
+tf "ship full suite once"       "$SFK" "names, never the full suite\"; the full suite runs at STEP 5, as the verifier's \`TEST\`."
+tf "init full suite once"       "$ISK" "names, never the full suite\"; the full suite runs at STEP 9, as the verifier's \`TEST\`."
 tf "ship overrides SDD prompt"  "$SFK" "This overrides the SDD implementer prompt's \"run the full suite once before"
 tf "init overrides SDD prompt"  "$ISK" "This overrides the SDD implementer prompt's \"run the full suite once before"
 tf "ship gate0 first pass"      "$SFK" "MET (an all-manual contract too) → first pass: GATE 1, GATE 2 and the"
@@ -637,6 +644,8 @@ tf "ship review reruns if red"  "$SFK" "and the review re-runs after it only whe
 tf "init review reruns if red"  "$ISK" "review re-runs after it only when it was red on the first pass."
 tf "ship review step lead"      "$SFK" "Dispatched on the first pass in the same message as GATE 1 and GATE 2"
 tf "init review step lead"      "$ISK" "Dispatched on the first pass in the same message as GATE 1 and GATE 2"
+tf "ship review runs no suite"  "$SFK" "Its brief says not to run the project suite: the verifier runs it."
+tf "init review runs no suite"  "$ISK" "Its brief says not to run the project suite: the verifier runs it."
 tf "ship review fix joins"      "$SFK" "findings with reproducible evidence join that pass's one fix dispatch. After a"
 tf "init review fix joins"      "$ISK" "findings with reproducible evidence join that pass's one fix dispatch. After a"
 tn "ship failure row old"       "$SFK" "Loop back to STEP 4 for those items only."
@@ -684,6 +693,8 @@ loops-light: FAIL ship review reruns if red
 loops-light: FAIL init review reruns if red
 loops-light: FAIL ship review step lead
 loops-light: FAIL init review step lead
+loops-light: FAIL ship review runs no suite
+loops-light: FAIL init review runs no suite
 loops-light: FAIL ship review fix joins
 loops-light: FAIL init review fix joins
 loops-light: FAIL ship failure row old
@@ -746,7 +757,7 @@ New:
 opus craft review is STEP 6.
 
 Every implementer and fix-round brief says "run only the suite your task
-names, never the full suite"; the full suite runs once, at STEP 5 GATE 0.
+names, never the full suite"; the full suite runs at STEP 5, as the verifier's `TEST`.
 This overrides the SDD implementer prompt's "run the full suite once before
 committing", as the sonnet override above does (BDR-066).
 ````
@@ -767,7 +778,7 @@ New:
 opus craft review is STEP 10.
 
 Every implementer and fix-round brief says "run only the suite your task
-names, never the full suite"; the full suite runs once, at STEP 9 GATE 0.
+names, never the full suite"; the full suite runs at STEP 9, as the verifier's `TEST`.
 This overrides the SDD implementer prompt's "run the full suite once before
 committing", as the sonnet override above does (BDR-066).
 ````
@@ -868,7 +879,7 @@ Dispatched on the first pass in the same message as GATE 1 and GATE 2
 (STEP 5, `lib/verify-secure-loop.md` § FIRST PASS); its CRITICAL or Important
 findings with reproducible evidence join that pass's one fix dispatch. After a
 fix it re-runs, once the re-loop's gates pass, only when it was red on the
-first pass.
+first pass. Its brief says not to run the project suite: the verifier runs it.
 Invoke `requesting-code-review`
 ````
 
@@ -891,7 +902,7 @@ Dispatched on the first pass in the same message as GATE 1 and GATE 2
 (STEP 9, `lib/verify-secure-loop.md` § FIRST PASS); its CRITICAL or Important
 findings with reproducible evidence join that pass's one fix dispatch. After a
 fix it re-runs, once the re-loop's gates pass, only when it was red on the
-first pass.
+first pass. Its brief says not to run the project suite: the verifier runs it.
 Invoke `requesting-code-review`
 ````
 
