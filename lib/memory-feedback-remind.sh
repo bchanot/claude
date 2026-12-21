@@ -3,9 +3,9 @@
 # session-start banner (BDR-057: transcripts live 7 days). One line when
 # /memory-feedback never ran, or ran REMIND_DAYS+ days ago and the memory
 # store changed since. Silent once all three gate marks (prompt, tool,
-# post-fix sample) are recorded ("closed":true), with "recall": false, or
-# on any error; always rc 0. bash 3.2 safe, portable (find -mtime, no
-# stat -c), no JSON parse.
+# find-engine sample) are recorded ("closed":true and a "findAt" mark),
+# with "recall": false, or on any error; always rc 0. bash 3.2 safe,
+# portable (find -mtime, no stat -c), no JSON parse.
 REMIND_DAYS=5
 state="$HOME/.claude/memory-feedback/state.json"
 
@@ -23,7 +23,8 @@ if [ ! -f "$state" ]; then
   exit 0
 fi
 [ -r "$state" ] || exit 0
-grep -q '"closed":true' "$state" 2>/dev/null && exit 0
+grep -q '"closed":true' "$state" 2>/dev/null &&
+  grep -q '"findAt":' "$state" 2>/dev/null && exit 0
 [ "$store" -nt "$state" ] || exit 0
 [ -n "$(find "$state" -mtime +$((REMIND_DAYS - 1)) 2>/dev/null)" ] || exit 0
 echo "memory feedback: last run ${REMIND_DAYS}+ d ago," \

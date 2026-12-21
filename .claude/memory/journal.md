@@ -842,3 +842,21 @@ rules:
 - 2026-12-03: alphalink feature/claude-files-local shipped to branch (pre-push 6th hook, claude.trackClaudeFiles local opt-in, gitignore.global dir form, local-mode memory/deploy no-op); gates: make test no new fail, verifier CONFORME, security PASS; go-live pending user.
 - 2026-12-03: /week-speech + weekly registry shipped on alphalink (fc561a2): memory.sh journal also feeds ~/.claude/weekly/<G>-W<VV>.md; skill reads it + week commits (committer window, rework rule) + fallback journals, archives on alphalink. Gates MET/CONFORME/PASS after 2 challenge rounds. W49 backfilled from journals.
 - 2026-12-03: week-speech reworked per user: speech + registry saved to ~/Documents/speech (never in repo; unpushed archive commit undone by user), day-by-day team digest format point-semaine-<friday>.md (user example 2026-11-20), Write tool absolute path. W49 digest written.
+- 2026-12-03: config audit (2 mods, 12 hooks, 38 skills, 23 agents, registries) -> .claude/audits/CONFIG-AUDIT-2026-12-03.md. Found: rtk truncates analyze-before-plan PASS 1 grep; rtk rewrite -> 255 auto-mode refusals since 11-12; recall 59 % excl. faunosteo (worktree registry divergence, 10 %); no prune since 10-06. Plans rtk + memory read pending user go.
+
+## 2026-12-04
+- 2026-12-04: rtk permissions feat (56ee476): typed rtk push/merge denied, 30 rtk deny twins, dead rtk cat/head/tail allows dropped, rtk recall doctrine; bench 38 rows green; allows deferred to own run.
+- 2026-12-04: rtk fidelity feat (e2e4cc4): lib/rtk-config.toml linked by link.sh, 50 grep results per file, total 200 and 80-char cut kept; hook exclusion cut (bypassed rtk read denies); link removed on rtk reject. BDR-162, LRN-325, LRN-326. Unmerged, user runs make link.
+
+## 2026-12-05
+- 2026-12-05: feature/rtk-permissions merged into develop (3557ee6) on user signal; rtk config link live (make link by user, rtk config rc 0). Next: plan 2 memory read, /memory-feedback first (transcripts expire).
+- 2026-12-05: /memory-feedback run: prompt precision 31 % (n=137), fresh 43 / idle 22 / keyword 18, misses 2 of 5 asks, post-fix sample reached. EVAL-062, 2 TODO lines.
+
+## 2026-12-08
+- 2026-12-08: plan 2 memory read verbs built on feature/memory-read-verbs (show/find/since, analyzer scan, parked digest), gates MET/PASS after 3 verifier passes, opus review ready to merge; BDR-163, LRN-327..329; merge awaits user.
+
+## 2026-12-09
+- 2026-12-09: feature/memory-read-verbs merged into develop f9ed8f4 on user signal; plan 2 run line closed; next mod engine switch + triggers, show cap follow-ups in TODO.
+
+## 2026-12-20
+- feature/memory-engine-switch fe897c2..14c0225: mod recall ranks via memory.sh find, no repeat after compact, sample restarts on find rows; gates first pass, opus review ready; BDR-164, LRN-330; merge waits user signal + Mac find check

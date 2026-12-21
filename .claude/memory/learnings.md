@@ -2284,11 +2284,61 @@ Supersedes [[LRN-310]].
 - **Pattern**: vendor gitflow assumes origin = repo you push to. Clone whose origin is a read-only team repo: rename (`git remote rename origin lpdata && git remote rename fork origin`), disable push on lpdata/upstreamvcs (`git remote set-url --push X DISABLED-no-push`). Else deliver/finish checks are meaningless and printed pushes target the wrong repo.
 - **Apply**: before first gitflow.sh deliver/finish in any fork clone: `git remote get-url origin` must be the push target.
 
-## LRN-323 — gitignore child patterns blind ripgrep; anchor re-includes (2026-12-03)
+## LRN-323 — Allow on rtk form is blind to plain-form denies: twin every deny under an rtk-allowed head (2026-12-04)
+- **Pattern**: allow on `rtk <cmd>` blind to plain-form denies: typed `rtk git branch -D x`, `rtk diff a .env`, `rtk cat .env` (rtk cat falls through to system cat) auto-ran under global `rtk git branch*` / `rtk diff *` / `rtk cat *` allows while plain forms denied. Hook path safe (rtk rewrite rc 2 → original → native deny); hole = typed form only, and project-local broad allows (`rtk git *`, `rtk docker *`, `rtk curl *`) widen it.
+- **Context**: rtk permissions run 2026-12-04, feature/rtk-permissions 56ee476; 3 plan challengers + confirmation found it; bench 38 rows CLI 2.1.336.
+- **Apply**: every plain deny under a head with an rtk allow needs bare + absolute-path rtk twins (census T65 push-guard.test.sh, generator tighten.jq); no broad local rtk allow, read-only forms only. Leading-`*` twin text unspeakable in commands/commits (LRN-194 b): keep rule strings in files, CHECKs assert via test suite. Census limit: wildcard allow (`rtk git *`) yields head `git` → zero twins required, silent.
+
+## LRN-324 — Transcript refusal census: recursive glob, JSON parse, quote-aware split (2026-12-04)
+- **Pattern**: counting auto-mode refusals in transcripts: (1) glob `~/.claude/projects/**/*.jsonl` recursive, sub-agent transcripts hold most (flat glob found 1 of 40); (2) parse JSON lines, read tool_result text, raw_decode the "The hook produced this input:" payload; (3) split compound commands quote-aware (shlex punctuation_chars), naive split on `|` inside grep patterns gave 31/9 instead of 20/20 allowed/unallowed.
+- **Context**: rtk refusal cross-tab 2026-12-04; wrong first count reached user, corrected after advisor.
+- **Apply**: any transcript census: recursive glob, JSON parse, quote-aware split, then print a sample of the classified rows before quoting numbers to user.
+
+## LRN-325 — rtk 0.50 limits: 5 keys required, grep_max_results ignored (2026-12-04)
+Context: rtk 0.50.0 config probes, throwaway XDG dirs, 2026-12-04.
+Pattern:
+- `[limits]` needs all 5 keys. One missing → whole file rejected: `rtk config` rc 1 `missing field`, normal commands rc 0, default limits, recall marker gone. Silent.
+- `grep_max_results` ignored by `rtk grep`: total stays 200 (`--max` flag). Only `grep_max_per_file` acts.
+- per-file above total starves multi-file greps: first files eat the 200.
+- `rtk config recall <mode>` writes config through a symlink into its target.
+- `rtk config` line 1 = `Config: <path>` even on rejected or absent config; honours `XDG_CONFIG_HOME`.
+Apply: prove a tool setting by behaviour (fixture count with/without config), never by echoed value. Probe middle values before picking a limit. After rtk upgrade, `make link` rechecks config.
+
+## LRN-326 — Test helper in command substitution reused throwaway home, wrote through symlink (2026-12-04)
+Context: lib/tests/rtk-config.test.sh first draft (feater), 2026-12-04.
+Pattern: helper creating a throwaway HOME called inside `$(...)` → counter bumped in subshell, same home reused across cases. Case planting a real file then wrote through previous case's symlink into tracked `lib/rtk-config.toml`.
+Fix: create each throwaway dir in parent shell (no command substitution around the allocator), one `mktemp -d` root, one trap.
+Apply: test of a linker pointing at a tracked file → check `git status` clean on that file after suite. Never write to a dst before asserting it is not a symlink.
+
+## LRN-327 — SDD task-brief script misreads 4-backtick fences, brief ran to plan end (2026-12-08)
+Context: /ship-feature memory-read-verbs SDD, 2026-12-07.
+Pattern: SDD `scripts/task-brief PLAN N` misreads plan with 4-backtick fences (````bash wrapping fixture ``` blocks). Task 2 brief ran to plan end, 1203 lines, held tasks 3-5.
+Fix: cut each brief from plan line numbers (`sed -n 'A,Bp'` between `### Task` headings), check with `grep -n '^### Task' brief` = one heading.
+Apply: any plan with nested fences → verify brief boundaries before dispatch; brief carrying later tasks invites scope creep.
+
+## LRN-328 — floor-guard flags prose quoting the suppression token, authorizing line included (2026-12-08)
+Context: /ship-feature memory-read-verbs GATE 1, verifier iterations 1 and 3, 2026-12-07.
+Pattern: `lib/floor-guard.sh` SUPPRESS matches any added prose line holding the suppression token, also a plan line forbidding it and the contract CLARIFICATIONS line authorizing that quote. Authorization naming one line does not cover its own quote → one more ECART, iteration spent.
+Fix: write such clarifications without the trigger string ("the plan's prohibition quote", line ref), or name every matching line in one gated sentence.
+Apply: before a verifier dispatch, run `floor-guard.sh develop -- .` and settle every prose match in one clarification.
+
+## LRN-329 — Post-plan fixes left spec behind, each fresh verifier found a new literal mismatch (2026-12-08)
+Context: /ship-feature memory-read-verbs GATE 1, 3 verifier iterations, 2026-12-07.
+Pattern: each post-plan fix (a70773b git log stderr, 66dc6ae bounded rerun/no-hit lines) changed visible output; spec § 1 not updated. Each next fresh verifier found new literal spec-vs-code mismatch → ECARTS, cap of 3 reached on prose only.
+Fix: after any post-plan code fix, sweep spec sentence by sentence against new behavior (output lines, stderr, cut rules) and amend spec + docs + gated contract line in one commit before next verifier.
+Apply: fix waves of SDD final review and gate loops; also re-check docs written by a doc-sync that ran in parallel with a fix.
+
+## LRN-330 — Column added to append-only TSV with strict-width reader is one-way: dual-width reader, cut rollback, embargo (2026-12-20)
+Context: memory engine switch Task 5, labels.tsv gains 13th `engine` column; plan challenge robustness lens MAJOR.
+Lesson: new column on append-only TSV read by strict-width reader = one-way move: old reader (`f.length !== COLS.length`) rejects every new line, so rollback of code alone breaks the store.
+Pattern: reader accepts both widths and both headers (old file keeps its header, takes new rows); new column appended last so `cut -f1-12` on file and its .bak restores old shape; CHANGELOG writes the rollback step.
+Embargo: no consumer run (/memory-feedback) between writer change and reader change. Per LRN-212 window opens when working-tree mod is written (live in new sessions), not at commit.
+Future: any store schema change in a live mod: dual-width reader first or same commit, rollback line in CHANGELOG, embargo stated to user at plan gate.
+## LRN-331 — gitignore child patterns blind ripgrep; anchor re-includes (2026-12-03)
 gitignore `**/.claude/*` (child pattern) makes `rg pattern .claude` return nothing, silently (targeted search blind); dir form `.claude/` keeps targeted search working, repo re-include via `!/.claude/` heading block. Unanchored `!.claude/` re-includes nested `.claude/` at every depth (sub/.claude/settings.local.json committable): anchor re-includes `!/x`. Probe ripgrep with real core.excludesFile in scratch HOME, not --ignore-file.
 
-## LRN-324 — Hook allow path must come from positive detection + exact refs (2026-12-03)
+## LRN-332 — Hook allow path must come from positive detection + exact refs (2026-12-03)
 Hook skip/allow path reusing a "detected" flag that is also set on detection ERROR turns fail-closed into fail-open. Derive allow paths from positive detection only; match both local and remote ref (a skip keyed on destination ref alone lets `git push origin x:upstream/latest` through, then `--not --remotes` hides those commits forever).
 
-## LRN-325 — make-test oracle compares test IDs, suites only via make test (2026-12-03)
+## LRN-333 — make-test oracle compares test IDs, suites only via make test (2026-12-03)
 make-test oracle comparing whole FAIL lines vs baseline flags volatile pids/temp paths as new fails; compare failing test IDs (`sed 's/^FAIL ([^:]+).*/\1/'`) instead. Also run suites only via `make test` (GIT_CONFIG_GLOBAL=/dev/null): direct runs see the machine's global hooksPath and fail spuriously.

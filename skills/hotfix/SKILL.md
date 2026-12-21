@@ -57,10 +57,10 @@ git log --oneline -3
 OPTIONAL — memory check (exempt by default; hotfix = obvious fix, mirror of its capitalize
 skip). For a RECURRING or urgent bug only, a quick blockers-only glance may save time:
 
-      [ -d .claude/memory ] && grep -nE '^## BLK-' .claude/memory/blockers.md   # "déjà vu ?"
+      bash ~/.claude/lib/memory.sh index blocker   # "déjà vu ?": every BLK, one row each
 
-If a prior BLK names this bug, jump to its solution. Not mandatory; no RELATED MEMORY
-disposition required at hotfix weight.
+If a prior BLK names this bug, `bash ~/.claude/lib/memory.sh show <BLK-ID>` and jump to
+its solution. Not mandatory; no RELATED MEMORY disposition required at hotfix weight.
 
 ## STEP 1.5 — DESIGN GATE
 

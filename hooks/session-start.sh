@@ -351,17 +351,19 @@ _digest_blockers() {  # <root> <memory.sh>
   [ -n "$more" ] && echo "- open: $more"
 }
 
-# <root> → first 3 unchecked Actionable items, else the file's first 3.
-# Comment blocks (as _digest_journal) hide headings and items; indented
-# items never count.
+# <root> → first 3 unchecked Actionable items, else the file's first 3; an
+# item whose text starts with "parked" is skipped in both. Comment blocks
+# (as _digest_journal) hide headings and items; indented items never count.
 _digest_todo() {
   awk '/^[ \t]*<!--/ { c = 1 }
     !c && /^###? Actionable([ \t\r]|$)/ { on = 1; next }
     !c && /^#/ { on = 0 }
     !c && /^- \[ \] / {
       t = substr($0, 7)
-      if (on && a < 3) A[++a] = t
-      if (f < 3) F[++f] = t
+      if (tolower(t) !~ /^parked([^a-z]|$)/) {
+        if (on && a < 3) A[++a] = t
+        if (f < 3) F[++f] = t
+      }
     }
     /-->/ { c = 0 }
     END { if (a) { n = a; for (i = 1; i <= n; i++) print "- todo: " A[i] }

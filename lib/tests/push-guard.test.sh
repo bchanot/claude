@@ -465,14 +465,14 @@ check T62b-flip-missing-twin "$(twins_missing "$T62F" | /usr/bin/grep -F ghost.k
 # each row in the list where it sits today, so a deny row demoted to ask
 # (or the reverse) fails
 missing=""
-rules_present() { # rules_present <ask|deny>: stdin rows -> $missing
+rules_present() { # rules_present <settings> <ask|deny>: stdin rows -> $missing
   local e
   while IFS= read -r e; do
-    jq -e --arg e "$e" --arg l "$1" '.permissions[$l] | index($e)' \
-      "$S" >/dev/null || missing="$missing [$1:$e]"
+    jq -e --arg e "$e" --arg l "$2" '.permissions[$l] | index($e)' \
+      "$1" >/dev/null || missing="$missing [$2:$e]"
   done
 }
-rules_present ask <<'EOF'
+rules_present "$S" ask <<'EOF'
 Bash(git merge *)
 Bash(bash *gitflow.sh finish*)
 Bash(sh *gitflow.sh finish*)
@@ -490,7 +490,7 @@ Bash(/usr/bin/sh *)
 Bash(/usr/bin/env bash*)
 Bash(/usr/bin/env sh*)
 EOF
-rules_present deny <<'EOF'
+rules_present "$S" deny <<'EOF'
 Bash(awk *system(*)
 Bash(head * .env*)
 Bash(tail * .env*)
@@ -534,6 +534,54 @@ check T63b-no-root-glob "$(jq -r '(.permissions.ask + .permissions.deny)[]' \
   "$S" | grep -cxF 'Bash(/*)')" 0
 check T63c-parens-balanced "$(jq -r '(.permissions.ask + .permissions.deny)[]
   | select(test("^[A-Za-z]+\\(") and (endswith(")") | not))' "$S")" ""
+
+# T64 typed rtk git push|merge denied: the hook never emits them (push rc 3,
+# merge rc 1), so only a typed form reaches the matcher; no ask twin exists
+rtk_pm_present() { # rtk_pm_present <settings> -> missing rows
+  missing=""
+  rules_present "$1" deny <<'RULES'
+Bash(rtk git push *)
+Bash(*/rtk git push *)
+Bash(rtk git merge *)
+Bash(*/rtk git merge *)
+RULES
+  printf '%s' "$missing"
+}
+check T64-rtk-push-merge-denied "$(rtk_pm_present "$S")" ""
+T64F="$WORK/s-pm.json"
+jq '.permissions.deny -= ["Bash(rtk git push *)"]' "$S" > "$T64F"
+# positive control: a fixture without the rule must be reported
+check T64b-flip-missing-push "$(rtk_pm_present "$T64F")" " [deny:Bash(rtk git push *)]"
+
+# T65 deny twins: every plain deny whose command head (first word, or
+# `git <sub>`) has an rtk allow needs Bash(rtk X) and Bash(*/rtk X); the
+# push/merge heads are covered by T64
+head_of() { # head_of <command text> -> first word, or "git <sub>"
+  local a b
+  read -r a b _ <<<"$1"
+  if [ "$a" = git ]; then echo "git ${b%\*}"; else echo "${a%\*}"; fi
+}
+rtk_twins_missing() { # rtk_twins_missing <settings> -> missing twin rules
+  local heads x h w
+  heads=$(jq -r '.permissions.allow[] | select(startswith("Bash(rtk "))
+    | .[9:-1]' "$1" | while IFS= read -r x; do head_of "$x"; done)
+  jq -r '.permissions.deny[] | select(startswith("Bash(") and endswith(")"))
+    | .[5:-1] | select(test("^(rtk|[*/])") | not)' "$1" \
+    | while IFS= read -r x; do
+        h=$(head_of "$x")
+        case "$h" in "git push"|"git merge") continue;; esac
+        grep -qxF "$h" <<<"$heads" || continue
+        for w in "Bash(rtk $x)" "Bash(*/rtk $x)"; do
+          jq -e --arg w "$w" '.permissions.deny | index($w)' "$1" \
+            >/dev/null || echo "$w"
+        done
+      done
+}
+check T65-rtk-twins-present "$(rtk_twins_missing "$S")" ""
+T65F="$WORK/s-ghost.json"
+jq '.permissions.deny += ["Bash(git branch --ghost *)"]' "$S" > "$T65F"
+# positive control: a deny without twins must list both
+check T65b-flip-missing-twins "$(rtk_twins_missing "$T65F" | sort | paste -sd' ' -)" "Bash(*/rtk git branch --ghost *) Bash(rtk git branch --ghost *)"
 
 check no-claude-calls "$(claude_stub_calls)" 0
 printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

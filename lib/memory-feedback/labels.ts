@@ -20,23 +20,29 @@ export type Item = {
   n: number; root: string; session: string; at: number; channel: Channel
   trigger: string; outcome: string; cands?: number; ms?: number
   ids: string[]; cited: string[]; lost: boolean
+  engine?: 'find' // absent: not ranked by find (no word, no registry
+  // read, find failed, or the earlier engine)
 }
 export type Row = {
   at: number; root: string; session: string; channel: Channel
   trigger: string; outcome: string; cands?: number; ms?: number
   pick?: number; id: string; label: Label; cause: string
+  engine?: 'find' // the 13th column; absent or empty: not ranked by find
 }
 export type Draft = { item: number; id: string; label: Label; cause: string }
-/** promptAt/toolAt/postFixAt: when each gate verdict or floor was first
+/** promptAt/toolAt/findAt: when each gate verdict or floor was first
  * reached. */
 export type State = {
   lastRun: number; promptAt?: number; toolAt?: number; closed: boolean
-  postFixAt?: number // the post-fix prompt floor, first crossed (optional)
+  postFixAt?: number // the gate-1 floor, first crossed: kept as read
+  findAt?: number // the find-engine floor, first crossed
 }
 
 const COLS = ['at', 'root', 'session', 'channel', 'trigger', 'outcome',
-  'cands', 'ms', 'pick', 'id', 'label', 'cause']
+  'cands', 'ms', 'pick', 'id', 'label', 'cause', 'engine']
+const OLD_COLS = 12 // a line written before the `engine` column
 const HEADER = COLS.join('\t') + '\n'
+const OLD_HEADER = COLS.slice(0, OLD_COLS).join('\t')
 
 /** A repo tag: basename + 6 hex of the path (same names stay apart). */
 export const tagOf = (root: string) => `${path.basename(root)}#` +
@@ -52,8 +58,8 @@ const opt = (s: string | undefined) =>
 
 export function toLine(r: Row): string {
   return [r.at, r.root, r.session, r.channel, r.trigger, r.outcome,
-    num(r.cands), num(r.ms), num(r.pick), r.id, r.label, r.cause]
-    .join('\t')
+    num(r.cands), num(r.ms), num(r.pick), r.id, r.label, r.cause,
+    r.engine ?? ''].join('\t')
 }
 
 /** Whether the fields hold a known label, its id shape, a channel and
@@ -66,15 +72,21 @@ function sound(f: string[]): boolean {
     (f[3] === 'prompt' || f[3] === 'tool') && /^\d+$/.test(f[0] ?? '')
 }
 
-/** A labels.tsv line as a row; the header or a damaged line: undefined. */
+/** A labels.tsv line as a row; the header or a damaged line: undefined. A
+ * 12-column line is a row not ranked by find. */
 export function fromLine(line: string): Row | undefined {
   const f = line.split('\t')
-  if (f.length !== COLS.length || !sound(f)) return undefined
+  const engine = f[12] ?? ''
+  const wide = f.length === COLS.length || f.length === OLD_COLS
+  if (!wide || !sound(f) || (engine !== '' && engine !== 'find')) {
+    return undefined
+  }
   return {
     at: Number(f[0]), root: f[1] ?? '', session: f[2] ?? '',
     channel: f[3] as Channel, trigger: f[4] ?? '', outcome: f[5] ?? '',
     cands: opt(f[6]), ms: opt(f[7]), pick: opt(f[8]), id: f[9] ?? '',
     label: f[10] as Label, cause: f[11] ?? '',
+    engine: engine === 'find' ? 'find' : undefined,
   }
 }
 
@@ -97,7 +109,9 @@ export function readRows(file: string): Row[] {
   if (!fs.existsSync(file)) return []
   const lines = fs.readFileSync(file, 'utf8').split('\n')
   return lines.flatMap((line, i) => {
-    if (line === '' || line === HEADER.trimEnd()) return []
+    if (line === '' || line === HEADER.trimEnd() || line === OLD_HEADER) {
+      return []
+    }
     const r = fromLine(line)
     if (r !== undefined) return [r]
     throw new Error(`labels.tsv line ${i + 1} unreadable: fix it by hand ` +
@@ -123,13 +137,13 @@ export function readState(file: string): State {
       throw new Error('state.json is not an object')
     }
     const at = (v: unknown) => typeof v === 'number' ? v : undefined
-    const [promptAt, toolAt, postFixAt] =
-      [at(s.promptAt), at(s.toolAt), at(s.postFixAt)]
+    const [promptAt, toolAt, postFixAt, findAt] =
+      [at(s.promptAt), at(s.toolAt), at(s.postFixAt), at(s.findAt)]
     // closed is derived: a stored flag without all three marks reads open
     const closed = promptAt !== undefined && toolAt !== undefined &&
-      postFixAt !== undefined
+      findAt !== undefined
     return { lastRun: Number(s.lastRun) || 0, promptAt, toolAt, postFixAt,
-      closed }
+      findAt, closed }
   } catch {
     throw new Error(`state.json unreadable (${file}): fix or delete it`)
   }
@@ -201,6 +215,7 @@ export function parseDraft(text: string, items: Item[]): Draft[] | string {
 const base = (it: Item) => ({
   at: it.at, root: it.root, session: it.session, channel: it.channel,
   trigger: it.trigger, outcome: it.outcome, cands: it.cands, ms: it.ms,
+  engine: it.engine,
 })
 
 /** The labels.tsv rows of one item: its ask row, then its draft rows. */

@@ -475,3 +475,13 @@ Dogfood: 3 blind lenses attacked the v1 plan for the plan-challenge feature itse
 - **Results**: challenge r1 correctness CONCERNS(3), robustness CONCERNS(2), simplicity SOLID; confirmation CONCERNS(1) MAJOR deferred → user reopened (1 sentence). SDD: 3 task reviews Approved first pass, sonnet final review "ready to merge" 5 minors, but missed 2 unapplied sub-edits (controller caught, fix wave). Verifier r1 ECARTS(3) (effort-shift bound missing, 2 floor SUPPRESS), r2 CONFORME 20/20. Security PASS. Opus review 1 Important (error exit absent from brief/hook carriers) + 6 minors → fix 6a0384c, verifier r3 CONFORME, security PASS. All 4 gate agents emitted `ADVISOR:` line under new rule.
 - **Anomalies**: sonnet reviewers (task + final) blind to omissions; sonnet final review and opus review found disjoint issues; baseline `make test` red only from bun not on PATH.
 - **Action**: LRN-312 (lock every planned sentence), LRN-313 (exit in every carrier); keep opus craft review after sonnet SDD final review.
+
+## EVAL-062 — Memory recall feedback: prompt precision 31 pct, post-fix sample reached [keep] (2026-12-05)
+Method: /memory-feedback 2026-12-05. 171 recall records, 90 lost (no transcript turn), 137 injected entries labelled by Claude, 5 spot-checked by user (0 flips), 5 asks searched for misses.
+Result:
+- prompt precision 31 % (n=137), target 64 %. fresh 43 % (n=65), idle 22 % (n=55), keyword 18 % (n=17).
+- timeout + paused 1 %. rerank ms p90 3369.
+- misses: 2 of 5 searched asks (40 %). One ask `overlap` (2 entries sharing a prompt word), one `no-overlap` (2 same-day entries on the ask's subject, no shared word).
+- prompt gate reached (97/20). Post-fix sample reached first time (71/20). Tool gate open (0/10).
+Anomalies: one long session of another repo carries most idle + keyword asks; same few UI entries re-injected turn after turn → low precision there. Entries about a replaced codebase counted irrelevant (user confirmed that standard on one sample). n=5 for misses: weak.
+Action: tighten or drop keyword trigger, decide idle with it (TODO). Diagnose misses by cause, feed plan 2 `memory.sh find` (TODO). No threshold tuned (BDR-100).

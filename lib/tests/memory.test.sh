@@ -999,6 +999,427 @@ mkdir -p "$FIX/home"
   bash "$MEM" journal d)
 check T-weekly-default-path "$(grep -c -F -- "[$REPO] d" \
   "$FIX/home/.claude/weekly/2026-W49.md")" 1
+# T21-T24 read verbs (show / find / since): own subtree `rd`, entries written
+# by hand so dates and statuses are fixed; `rdx` has no registry
+mkdir -p rd/.claude/memory rdx/.claude/memory
+(cd rd && reg decisions.md decisions_registry BDR R \
+  && reg learnings.md learnings_registry LRN R \
+  && reg blockers.md blockers_registry BLK R \
+  && reg evals.md evals_registry EVAL R)
+cat >> rd/.claude/memory/decisions.md <<'EOF'
+
+## BDR-001 — Cache layer uses redis [accepted] (2026-10-01)
+
+- **Decision**: redis for the cache, never memcached.
+- **Why**: persistence needed.
+
+## BDR-002 — Old cache choice [superseded] (2026-09-01)
+
+- **Decision**: memcached cache cache cache.
+
+## BDR-003 — Queue stays in postgres (2026-10-03)
+
+- **Decision**: no broker.
+
+```
+## BDR-999 — fenced heading, not an entry
+```
+- **Why**: one cache less to run.
+EOF
+cat >> rd/.claude/memory/learnings.md <<'EOF'
+
+## LRN-001 — redis eviction policy bites the cache (2026-10-02)
+
+Pattern: set maxmemory-policy before load tests.
+
+## LRN-002 — shell pipe | in a title (2026-10-02)
+
+Pattern: quote it.
+EOF
+cat >> rd/.claude/memory/blockers.md <<'EOF'
+
+## BLK-001 — cache stampede on deploy [resolved] (2026-10-04)
+
+- **Cause**: all keys expire together.
+- **Solution**: jitter on the TTL.
+
+## BLK-002 — undated blocker [open]
+
+- **Friction**: no date here.
+EOF
+cat >> rd/.claude/memory/evals.md <<'EOF'
+
+## EVAL-001 — cache hit rate check (2026-10-05)
+
+- **Method**: counted hits.
+EOF
+cat > rd/.claude/memory/journal.md <<'EOF'
+---
+type: journal
+---
+
+# Journal
+
+## 2026-10-01
+- cache decision taken
+
+## 2026-10-04
+- stampede fixed
+- second line
+
+## 2026-10-09
+- out of window
+### a sub-heading
+- under it
+EOF
+rd() { bash "$MEM" -C rd "$@"; }
+rcof() { "$@" >/dev/null 2>&1; echo "$?"; }  # <command…> → its rc alone
+
+# T21 show: whole entry (a fenced `## ` line stays inside it), argument
+# order, duplicates once, unknown ID rc 1, bad shape rc 2, capped output
+want=$(cat <<'EOF'
+## BDR-003 — Queue stays in postgres (2026-10-03)
+
+- **Decision**: no broker.
+
+```
+## BDR-999 — fenced heading, not an entry
+```
+- **Why**: one cache less to run.
+EOF
+)
+check T21-whole-entry "$(rd show BDR-003)" "$want"
+check T21b-order-dedup \
+  "$(rd show BLK-001 BDR-001 BLK-001 | grep '^## ' | cut -c4-10 | tr '\n' ' ')" \
+  'BLK-001 BDR-001 '
+out=$(rd show BDR-001 BDR-777 2>show.err); rc=$?
+check T21c-unknown-rc "$rc" 1
+check T21c-unknown-rest "$(printf '%s\n' "$out" | grep -c '^## BDR-001 ')" 1
+check T21c-unknown-msg "$(cat show.err)" 'memory: BDR-777: no such entry'
+check T21d-bad-id-rc "$(rcof rd show cache)" 2
+check T21d-bad-id-prints-nothing "$(rd show BDR-001 cache 2>/dev/null)" ''
+check T21e-no-arg "$(rcof rd show)" 2
+check T21f-cap-rerun \
+  "$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 BLK-001 | tail -1)" \
+  'show: output cap reached, rerun: memory.sh show BDR-003 BLK-001'
+check T21f-cap-first-kept \
+  "$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 | grep -c '^## ')" 1
+check T21g-one-entry-over-cap \
+  "$(MEM_OUT_MAX=1700 bash "$MEM" -C rd show BDR-001 | tail -1)" \
+  'show: BDR-001 cut at the output cap, full text in .claude/memory/decisions.md'
+check T21g-cut-on-a-line \
+  "$(MEM_OUT_MAX=1700 bash "$MEM" -C rd show BDR-001 | sed -n 1p)" \
+  '## BDR-001 — Cache layer uses redis [accepted] (2026-10-01)'
+check T21h-absent-registry \
+  "$(bash "$MEM" -C rdx show EVAL-001 2>&1; echo "rc=$?")" \
+  "$(printf 'memory: EVAL-001: no such entry\nrc=1')"
+out=$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 \
+  $(seq -f 'BDR-%g' 100 400) | tail -1)
+check T21i-rerun-bounded-head "${out:0:56}" \
+  'show: output cap reached, rerun: memory.sh show BDR-003 '
+check T21i-rerun-bounded-tail "${out: -21}" 'more IDs after these)'
+check T21i-rerun-bounded-len "$([ ${#out} -le 1500 ] && echo ok)" ok
+# T21j-m the show / MEM_OUT_MAX follow-ups: a 1600-character reserve for the
+# last lines, the rerun IDs in argument order, 5 locals, a validated cap
+mkdir -p rdc/.claude/memory
+(cd rdc && reg decisions.md decisions_registry BDR R)
+{ printf '\n## BDR-001 — big one (2026-10-01)\n\n- **Decision**: %s\n' \
+    "$(printf 'x%.0s' $(seq 1 1500))"
+  printf '\n## BDR-002 — small one (2026-10-02)\n\n- **Decision**: %s\n' \
+    "$(printf 'y%.0s' $(seq 1 300))"; } >> rdc/.claude/memory/decisions.md
+fakes=$(seq -f 'BDR-%g' 100 400)
+# cap 3400: BDR-001 (about 1550 characters) fits the 1800 of room, BDR-002
+# does not, and the 302 IDs left make a full rerun line
+out=$(MEM_OUT_MAX=3400 bash "$MEM" -C rdc show BDR-001 BDR-002 $fakes \
+  2>/dev/null)
+check T21j-reserve-fits "$([ ${#out} -le 3400 ] && echo ok)" ok
+line=$(printf '%s\n' "$out" | tail -1)
+check T21j-reserve-rerun "${line:0:56}" \
+  'show: output cap reached, rerun: memory.sh show BDR-002 '
+# cap 1800, the repro: before the reserve, BDR-001 whole plus the rerun
+# line printed about 3000 characters
+out=$(MEM_OUT_MAX=1800 bash "$MEM" -C rdc show BDR-001 BDR-002 $fakes \
+  2>/dev/null)
+check T21j-cut-and-rerun-fit "$([ ${#out} -le 1800 ] && echo ok)" ok
+check T21j-no-room "$(MEM_OUT_MAX=1600 bash "$MEM" -C rd show BDR-001 BDR-003)" \
+  "$(printf '%s\n' \
+    'show: BDR-001 cut at the output cap, full text in .claude/memory/decisions.md' \
+    'show: output cap reached, rerun: memory.sh show BDR-003')"
+# BDR-003 and 92 long IDs fit the 1400 characters (8 + 92 x 15 = 1388);
+# BDR-999 is shorter and comes later: counted, never appended
+out=$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 \
+  $(seq -f 'BDR-1%09g' 1 200) BDR-999 2>/dev/null | tail -1)
+check T21k-rerun-order "${out: -42}" \
+  'BDR-1000000092 (+109 more IDs after these)'
+# spec item 3: every local of memory_show, on any number of `local` lines
+check T21l-five-locals "$(awk '/^memory_show\(\)/ { on = 1 }
+  on && $1 == "local" { n += NF - 1 }
+  on && /^}/ { print n + 0; exit }' "$MEM")" 5
+capmsg='memory: MEM_OUT_MAX must be a whole number of 1 to 7 digits, no leading zero'
+for bad in 28k -5 0 007 12345678 '1 2'; do
+  check "T21m-show-$bad" \
+    "$(MEM_OUT_MAX=$bad bash "$MEM" -C rd show BDR-001 2>&1; echo "rc=$?")" \
+    "$(printf '%s\nrc=2' "$capmsg")"
+done
+check T21m-find \
+  "$(MEM_OUT_MAX=28k bash "$MEM" -C rd find cache 2>&1; echo "rc=$?")" \
+  "$(printf '%s\nrc=2' "$capmsg")"
+check T21m-since \
+  "$(MEM_OUT_MAX=28k bash "$MEM" -C rd since 2026-10-01 2>&1; echo "rc=$?")" \
+  "$(printf '%s\nrc=2' "$capmsg")"
+check T21m-empty-is-default \
+  "$(MEM_OUT_MAX='' bash "$MEM" -C rd show BDR-003)" "$(rd show BDR-003)"
+check T21m-index-ignores \
+  "$(MEM_OUT_MAX=28k bash "$MEM" -C rd index blocker >/dev/null 2>&1; echo $?)" 0
+mkdir -p rdw/.claude/memory
+printf -- '---\ntype: journal\n---\n\n# Journal\n\n## 2026-10-26\n- old\n' \
+  > rdw/.claude/memory/journal.md
+check T21m-write-ignores \
+  "$(MEM_OUT_MAX=28k bash "$MEM" -C rdw journal 'cap ignored' >/dev/null 2>&1; echo $?)" 0
+# T22 find: BM25 over the live entries (title twice + body), OR between
+# words, superseded skipped, resolved blockers and evals kept, coverage line
+ids() { grep '^| ' | cut -d' ' -f2 | tr '\n' ' '; }  # rows → "ID ID "
+check T22-rank-live-only "$(rd find cache | ids)" \
+  'BDR-001 EVAL-001 BLK-001 LRN-001 BDR-003 '
+check T22b-row-shape "$(rd find cache | grep -cE \
+  '^\| BDR-001 \| 2026-10-01 \| Cache layer uses redis \| accepted \| [0-9]+\.[0-9][0-9] \|$')" 1
+check T22c-coverage "$(rd find cache | tail -1)" \
+  'scored 7/7 live (1 closed skipped), 5 matched, top 5 shown'
+check T22d-case "$(rd find CACHE | ids)" \
+  'BDR-001 EVAL-001 BLK-001 LRN-001 BDR-003 '
+check T22e-or-limit "$(rd find redis stampede --limit 2 | ids)" \
+  'BLK-001 BDR-001 '
+check T22e-option-first "$(rd find --limit 2 redis stampede | tail -1)" \
+  'scored 7/7 live (1 closed skipped), 3 matched, top 2 shown'
+check T22f-kind "$(rd find cache --kind blocker | ids)" 'BLK-001 '
+check T22f-kind-coverage "$(rd find cache --kind blocker | tail -1)" \
+  'scored 2/2 live (0 closed skipped), 1 matched, top 1 shown'
+check T22g-eval-included "$(rd find hit rate | ids)" 'EVAL-001 '
+check T22h-pipe-title "$(rd find pipe | grep -c \
+  '^| LRN-002 | 2026-10-02 | shell pipe / in a title |  | ')" 1
+check T22i-no-hit "$(rd find memcached zzz | tail -1)" \
+  'no hit for: zzz (entries are English: try other words, or since <date>)'
+check T22i-hit-kept "$(rd find memcached zzz | ids)" 'BDR-001 '
+want=$(printf '%s\n' \
+  'scored 7/7 live (1 closed skipped), 0 matched, top 0 shown' \
+  'no hit for: zzz réécriture (entries are English: try other words, or since <date>)')
+check T22j-none-non-ascii "$(rd find zzz réécriture)" "$want"
+check T22j-none-rc "$(rcof rd find zzz)" 0
+check T22k-metachar "$(rd find '.*' 'cache[' | ids)" \
+  'BDR-001 EVAL-001 BLK-001 LRN-001 BDR-003 '
+check T22l-cap "$(MEM_OUT_MAX=420 bash "$MEM" -C rd find cache | tail -1)" \
+  'scored 7/7 live (1 closed skipped), 5 matched, top 1 shown (output cap)'
+check T22m-empty-project "$(bash "$MEM" -C rdx find cache | sed -n 1p)" \
+  'scored 0/0 live (0 closed skipped), 0 matched, top 0 shown'
+check T22n-no-word "$(rcof rd find)" 2
+check T22n-punct "$(rcof rd find '!!' '-')" 2
+check T22n-limit-0 "$(rcof rd find cache --limit 0)" 2
+check T22n-limit-101 "$(rcof rd find cache --limit 101)" 2
+check T22n-limit-text "$(rcof rd find cache --limit abc)" 2
+check T22n-kind-unknown "$(rcof rd find cache --kind nope)" 2
+check T22n-option-unknown "$(rcof rd find cache --bogus)" 2
+check T22n-option-no-value "$(rcof rd find cache --kind)" 2
+# a registry that cannot be read follows `index`: rc 2 with its kind, named
+# on stderr and skipped without
+mkdir rdx/.claude/memory/blockers.md
+check T22o-unreadable-kind "$(rcof bash "$MEM" -C rdx find cache --kind blocker)" 2
+check T22o-unreadable-lax-rc "$(rcof bash "$MEM" -C rdx find cache)" 0
+check T22o-unreadable-named \
+  "$(bash "$MEM" -C rdx find cache 2>&1 >/dev/null | grep -c 'blockers.md: not a readable regular file')" 1
+rmdir rdx/.claude/memory/blockers.md
+# T22p one awk run reads every registry: nothing leaks from a file into the
+# next. rdf/decisions.md holds a duplicate ID (v1 tolerates one) and ends
+# inside an open fence; rdf/learnings.md opens with a prose preamble
+mkdir -p rdf/.claude/memory
+(cd rdf && reg decisions.md decisions_registry BDR R \
+  && reg learnings.md learnings_registry LRN R)
+cat >> rdf/.claude/memory/decisions.md <<'EOF'
+
+## BDR-001 — Stray fence entry (2026-10-01)
+
+- **Decision**: first copy.
+
+## BDR-001 — Stray fence entry again (2026-10-01)
+
+```
+an opened fence that never closes
+EOF
+cat >> rdf/.claude/memory/learnings.md <<'EOF'
+
+Zebra conventions live in this preamble, before any entry.
+
+## LRN-001 — Quokka pattern (2026-10-02)
+
+Pattern: one line.
+EOF
+rdf() { bash "$MEM" -C rdf "$@"; }
+check T22p-fence-reset-per-file "$(rdf find quokka | ids)" 'LRN-001 '
+check T22p-preamble-not-scored "$(rdf find zebra | sed -n 1p)" \
+  'scored 2/2 live (0 closed skipped), 0 matched, top 0 shown'
+check T22p-duplicate-id-one-row "$(rdf find stray | grep -c '^| ')" 1
+out=$(rd find $(seq -f 'zq%g' 1 200) | grep '^no hit for:')
+check T22q-no-hit-bounded-len "$([ ${#out} -le 400 ] && echo ok)" ok
+check T22q-no-hit-bounded-count "$(grep -c 'more) (entries are English' \
+  <<< "$out")" 1
+
+# T23 since: the window day by day (journal lines, dated rows of any
+# status, first-parent merges of develop and main), both bounds included
+gitd() {  # <dir> <date> <git args…>: both dates at noon UTC that day
+  local dir=$1 d=$2; shift 2
+  (cd "$dir" && GIT_AUTHOR_DATE="${d}T12:00:00Z" \
+     GIT_COMMITTER_DATE="${d}T12:00:00Z" git "$@")
+}
+gitnew() {  # <dir> <branch> → a repo whose first branch is <branch>
+  mkdir -p "$1" && (cd "$1" && git init -q . \
+    && git symbolic-ref HEAD "refs/heads/$2" \
+    && git config user.email t@t && git config user.name t)
+}
+gitnew rd develop
+gitd rd 2026-09-30 commit -q --allow-empty -m base
+gitd rd 2026-10-02 checkout -q -b feature/a
+gitd rd 2026-10-02 commit -q --allow-empty -m work-a
+gitd rd 2026-10-04 checkout -q develop
+gitd rd 2026-10-04 merge -q --no-ff -m 'Merge feature/a into develop' feature/a
+gitd rd 2026-10-05 checkout -q -b feature/b
+gitd rd 2026-10-05 commit -q --allow-empty -m work-b
+gitd rd 2026-10-05 checkout -q develop
+gitd rd 2026-10-05 commit -q --allow-empty -m dev-direct
+gitd rd 2026-10-05 checkout -q feature/b
+gitd rd 2026-10-05 merge -q --no-ff -m 'Merge develop into feature/b' develop
+gitd rd 2026-10-06 checkout -q develop
+gitd rd 2026-10-06 merge -q --no-ff -m 'Merge feature/b into develop' feature/b
+gitd rd 2026-10-20 checkout -q -b feature/c
+gitd rd 2026-10-20 commit -q --allow-empty -m work-c
+gitd rd 2026-10-20 checkout -q develop
+gitd rd 2026-10-20 merge -q --no-ff -m 'Merge feature/c into develop' feature/c
+gitnew rd2 trunk
+gitd rd2 2026-10-02 commit -q --allow-empty -m base
+gitd rd2 2026-10-03 checkout -q -b side
+gitd rd2 2026-10-03 commit -q --allow-empty -m work
+gitd rd2 2026-10-03 checkout -q trunk
+gitd rd2 2026-10-03 merge -q --no-ff -m 'Merge side into trunk' side
+mkdir -p rd3/.claude/memory
+printf '## 2026-10-02\n- lone line\n' > rd3/.claude/memory/journal.md
+since() { local d=$1; shift; TZ=UTC bash "$MEM" -C "$d" since "$@"; }
+sha() { sed -E 's/^merge [0-9a-f]+ /merge SHA /'; }
+want=$(cat <<'EOF'
+## 2026-10-01
+- cache decision taken
+| BDR-001 | 2026-10-01 | Cache layer uses redis | accepted |
+
+## 2026-10-02
+| LRN-001 | 2026-10-02 | redis eviction policy bites the cache |  |
+| LRN-002 | 2026-10-02 | shell pipe / in a title |  |
+
+## 2026-10-03
+| BDR-003 | 2026-10-03 | Queue stays in postgres |  |
+
+## 2026-10-04
+- stampede fixed
+- second line
+| BLK-001 | 2026-10-04 | cache stampede on deploy | resolved |
+merge SHA Merge feature/a into develop
+
+## 2026-10-05
+| EVAL-001 | 2026-10-05 | cache hit rate check |  |
+
+## 2026-10-06
+merge SHA Merge feature/b into develop
+
+since 2026-10-01..2026-10-06: 3 journal lines, 6 entries, 2 merges on develop; 1 undated entries not placed
+EOF
+)
+check T23-window "$(since rd 2026-10-01 --until 2026-10-06 | sha)" "$want"
+check T23b-sync-merge-left-out \
+  "$(since rd 2026-10-01 --until 2026-10-06 | grep -c 'into feature/b')" 0
+want=$(printf '%s\n' '## 2026-10-20' \
+  'merge SHA Merge feature/c into develop' '' \
+  'since 2026-10-20..2026-10-27: 0 journal lines, 0 entries, 1 merges on develop; 1 undated entries not placed')
+check T23c-until-defaults-to-today \
+  "$(MEMORY_DATE=2026-10-27 TZ=UTC bash "$MEM" -C rd since 2026-10-20 | sha)" \
+  "$want"
+check T23d-any-status "$(since rd 2026-09-01 --until 2026-09-01 | sed -n 2p)" \
+  '| BDR-002 | 2026-09-01 | Old cache choice | superseded |'
+check T23e-empty-window "$(since rd 2026-11-01 --until 2026-11-02)" \
+  'since 2026-11-01..2026-11-02: 0 journal lines, 0 entries, 0 merges on develop; 1 undated entries not placed'
+# a `###` sub-heading is a line of its day, it does not close the day
+want=$(printf '%s\n' '## 2026-10-09' '- out of window' '### a sub-heading' \
+  '- under it' '' \
+  'since 2026-10-09..2026-10-09: 3 journal lines, 0 entries, 0 merges on develop; 1 undated entries not placed')
+check T23h-sub-heading-kept "$(since rd 2026-10-09 --until 2026-10-09)" "$want"
+check T23-head-fallback \
+  "$(since rd2 2026-10-01 --until 2026-10-06 | sha | sed -n 2p)" \
+  'merge SHA Merge side into trunk'
+check T23-head-fallback-named \
+  "$(since rd2 2026-10-01 --until 2026-10-06 | tail -1)" \
+  'since 2026-10-01..2026-10-06: 0 journal lines, 0 entries, 1 merges on HEAD; 0 undated entries not placed'
+# rd3 sits inside this suite's own repo: a git that answers "not a
+# repository" (rc 128) stands for a directory outside git, and for no git
+mkdir -p nogit
+printf '#!/bin/sh\nexit 128\n' > nogit/git
+chmod +x nogit/git
+want=$(printf '%s\n' '## 2026-10-02' '- lone line' '' \
+  'since 2026-10-01..2026-10-06: 1 journal lines, 0 entries, merges unavailable (not a git repository); 0 undated entries not placed')
+check T23-no-git \
+  "$(PATH="$PWD/nogit:$PATH" TZ=UTC bash "$MEM" -C rd3 since 2026-10-01 --until 2026-10-06)" \
+  "$want"
+# a real repository whose `git log` fails: the failure reaches stderr
+mkdir -p logfail
+cat > logfail/git <<EOF
+#!/bin/sh
+[ "\$1" = log ] && exit 128
+exec $(command -v git) "\$@"
+EOF
+chmod +x logfail/git
+check T23-git-log-error \
+  "$(PATH="$PWD/logfail:$PATH" TZ=UTC bash "$MEM" -C rd since 2026-10-01 --until 2026-10-06 2>&1 >/dev/null)" \
+  'memory: since: git log failed on develop, merges not listed'
+check T23f-cap-rerun \
+  "$(MEM_OUT_MAX=560 TZ=UTC bash "$MEM" -C rd since 2026-10-01 --until 2026-10-06 | tail -1)" \
+  'since 2026-10-01..2026-10-06: 3 journal lines, 6 entries, 2 merges on develop; 1 undated entries not placed; cut before 2026-10-02, rerun: memory.sh since 2026-10-02 --until 2026-10-06'
+check T23f-cap-whole-days \
+  "$(MEM_OUT_MAX=560 TZ=UTC bash "$MEM" -C rd since 2026-10-01 --until 2026-10-06 | grep -c '^## ')" 1
+daycut='day 2026-10-04 cut at the output cap, 2 of 4 lines shown; the rest: .claude/memory/journal.md, memory.sh index, git log --merges'
+want=$(printf '%s\n' '## 2026-10-04' '- stampede fixed' '- second line' \
+  "$daycut")
+check T23-one-day-over-cap \
+  "$(MEM_OUT_MAX=470 TZ=UTC bash "$MEM" -C rd since 2026-10-04 --until 2026-10-04 | sed -n 1,4p)" \
+  "$want"
+check T23g-no-date "$(rcof rd since)" 2
+check T23g-month-13 "$(rcof rd since 2026-13-01)" 2
+check T23g-day-32 "$(rcof rd since 2026-10-32)" 2
+check T23g-no-dashes "$(rcof rd since 20261001)" 2
+check T23g-reversed "$(rcof rd since 2026-10-06 --until 2026-10-01)" 2
+check T23g-wrong-flag "$(rcof rd since 2026-10-01 --til 2026-10-02)" 2
+check T23g-flag-as-date "$(rcof rd since --since=2020)" 2
+check T23g-until-no-value "$(rcof rd since 2026-10-01 --until)" 2
+check T23g-until-bad "$(rcof rd since 2026-10-01 --until tomorrow)" 2
+
+# T24 the read verbs under mawk (BDR-110): same entries, ranking, timeline
+if [ -x /usr/bin/mawk ]; then
+  mkdir -p rdmawk && ln -sf /usr/bin/mawk rdmawk/awk
+  OLDPATH=$PATH; PATH="$FIX/rdmawk:$PATH"
+  check T24-mawk-show \
+    "$(rd show BDR-003 | grep -c '^- \*\*Why\*\*: one cache less to run\.$')" 1
+  check T24-mawk-show-rerun \
+    "$(MEM_OUT_MAX=1800 bash "$MEM" -C rd show BDR-001 BDR-003 BLK-001 | tail -1)" \
+    'show: output cap reached, rerun: memory.sh show BDR-003 BLK-001'
+  check T24-mawk-find-order "$(rd find cache | ids)" \
+    'BDR-001 EVAL-001 BLK-001 LRN-001 BDR-003 '
+  check T24-mawk-find-non-ascii "$(rd find zzz réécriture | tail -1)" \
+    'no hit for: zzz réécriture (entries are English: try other words, or since <date>)'
+  check T24-mawk-find-file-reset "$(rdf find quokka | ids)" 'LRN-001 '
+  check T24-mawk-since-days \
+    "$(since rd 2026-10-01 --until 2026-10-06 | grep -c '^## 2026-10-0[1-6]$')" 6
+  check T24-mawk-since-last-line \
+    "$(since rd 2026-10-01 --until 2026-10-06 | tail -1)" \
+    'since 2026-10-01..2026-10-06: 3 journal lines, 6 entries, 2 merges on develop; 1 undated entries not placed'
+  check T24-mawk-since-day-cut \
+    "$(MEM_OUT_MAX=470 TZ=UTC bash "$MEM" -C rd since 2026-10-04 --until 2026-10-04 | sed -n 4p)" \
+    "$daycut"
+  PATH=$OLDPATH
+else echo "SKIP mawk absent (T24)"; fi
+
 
 check no-claude-calls "$(claude_stub_calls)" 0
 echo "PASS=$pass FAIL=$fail"

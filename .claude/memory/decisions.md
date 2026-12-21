@@ -1683,13 +1683,50 @@ Supersedes [[BDR-030]].
 - **Alternatives rejected**: rely on hooks only (marker releases them); refuse init --vendor in repos with develop (upstreams may have develop).
 - **Refs**: ce02e03 T34a-b; contract 1736 criterion 7.
 
-## BDR-161 — alphalink: Claude's files stay local — pre-commit + pre-push, local opt-in, dir-form global ignore [accepted] (2026-12-03)
+## BDR-161 — Typed rtk push/merge denied outright; tighten rtk rules before any new rtk allow [accepted] (2026-12-04)
+- **Context**: rtk permissions run 2026-12-04 (feature/rtk-permissions 56ee476); typed `rtk git push|merge` matched no ask, push-guard blind to argv0 `rtk`.
+- **Decision**: (1) typed rtk push/merge = plain deny (bare + absolute-path), not ask twins; hook never emits them (push rc 3, merge rc 1) so nothing legit blocked. (2) tighten first: drop dead `rtk cat|head|tail` allows, generate rtk deny twins of plain denies under rtk-allowed heads (30 rows). (3) loosening (`rtk read`/`rtk jq` allows) deferred to own run after hook-loaded bench, user edits per BDR-090 caveat; `rtk find` allow dropped.
+- **Why**: ask twins alone made `rtk git push --force` one click (11 plain push denies, no twin); 20 of 40 refused rewrites already fully allowed → allows premise unproven.
+- **Alternatives rejected**: ask twins + 22 push deny twins + push-guard edit (heavier, 4th file); twins for every proxied head (~218 rows); permissionDecision allow in hook (skips classifier).
+- **Refs**: contract .claude/tasks/contracts/2026-12-04-rtk-permissions-1238.md, bench .claude/tasks/plans/2026-12-04-rtk-bench/, [[BDR-136]], [[BDR-090]], [[LRN-256]], [[LRN-194]].
+
+## BDR-162 — rtk config tracked, 50 grep results per file, link removed on reject [accepted] (2026-12-04)
+Context: config audit plan 1 run 2 (rtk fidelity), feature/rtk-permissions e2e4cc4.
+Decision: rtk limits tracked in `lib/rtk-config.toml`, linked by `link.sh` `link_rtk_config` to path `rtk config` reports. `grep_max_per_file = 50`, other 4 `[limits]` keys at rtk defaults.
+Rationale:
+- 50 not 250: `rtk grep` total fixed at 200 (config key ignored). 3 files x 120 matches: 250 → file 3 hidden, 50 → 50 of each.
+- link removed when rtk rejects file: rejected config = default limits AND no `[+N hidden: rtk recall H]` marker; absent file keeps marker.
+- user file or foreign symlink at dst kept, warning says merge. Only dangling link to another `lib/rtk-config.toml` replaced.
+- hook path exclusion (memory/settings) cut: unrewritten command skips `rtk read` key denies. Hook, pin, settings.json untouched.
+Alternatives rejected: 250 per file; keep link + warn on reject; exclude paths in hook; inject `--max`/`--max-len`.
+Known limits: total 200, 80-char line cut, live link to another clone kept (not repointed).
+Next: faithful registry reads → plan 2 (memory.sh readers). Plain `head|tail` deny twins for key files → run 3, user go.
+
+## BDR-163 — Registries read via memory.sh show/find/since, pre-plan scan in MEMORY-ONLY analyzer with return check [accepted] (2026-12-08)
+Context: config audit plan 2 (memory reads), feature/memory-read-verbs 93a9d07..93cf604, user gates 2026-12-05/07.
+Decision: registries read only through `lib/memory.sh`: `index`, `show <ID>…`, `find <word>… [--kind] [--limit]` (BM25 over live entries, coverage line `scored S/L live`, `no hit for:` hint), `since <date> [--until]` (journal + dated entries + first-parent merges day by day). One cap `MEM_OUT_MAX` 28000 chars; cut `show`/`since` names rerun call. Pre-plan scan (lib/analyze-before-plan.md) runs in one `analyzer` sub-agent, MEMORY-ONLY brief, dispatcher RETURN CHECK on `SELECTION:` line (one re-dispatch, then `memory scan failed`), for /feat, /bugfix, /analyze outside DEBUG. Digest skips TODO items starting `parked`.
+Rationale:
+- raw `grep` of registries rewritten by rtk, cut 50/file (BDR-162); `index` 73 KB > 30 KB Bash limit → scan reads saved output in Read slices, out of main loop.
+- RETURN CHECK: flow never writes "none bears" itself; silent empty scan = defect.
+- `find` exempt from rerun line: no paging, cut marked `(output cap)` on coverage line; practically unreachable (100 rows ~13 KB).
+- one ranking engine: mod switches to `find` later, mod untouched now (BDR-146 triggers decided with it).
+Alternatives rejected: scan inline in main loop; `memory_search` mod tool; `--offset` paging; raw grep with higher rtk limits.
+Known limits: cap counted in chars, `show` rerun line outside it (28374 chars measured), BWK awk never run; TODO lines 2026-12-08.
+Next: mod engine switch + triggers; registry diet.
+
+## BDR-164 — Mod prompt recall ranks via memory.sh find, in-mod BM25 removed [accepted] (2026-12-20)
+Context: memory mod engine switch, feature/memory-engine-switch fe897c2..14c0225, spec approved 2026-12-19, plan challenged 4 passes, gates first pass (GATE 0 MET, verifier CONFORME 16/16, security PASS), opus review ready.
+Decision: mod prompt recall ranks via `memory.sh -C <root> find --limit 100 <redacted content words>`, spawned next to `index` (Promise.all, 2 s process timeout in 2.5 s race). Rank order kept, EVAL/closed/unread/seen/recalled dropped, top 30 to haiku rerank (BDR-125 am.2 kept). In-mod BM25 removed. Failed/late/HOME-unset/no-coverage find → no recall, one log line `memory: memory.sh find failed or timed out; recall skipped`. `recalled` set per main context: no repeat after compact; startup/clear/session end forget. `engine: 'find'` only when find ranked (no word, no registry read, failed find → absent). Feedback: labels.tsv 13th column `engine`, prompt sample restarts on find rows (`findAt`, NEW line once), `GATE1_FIX_AT` removed. Triggers unchanged (BDR-146), thresholds values unchanged (BDR-100). `show` keeps 1600 reserve, rerun IDs in order; MEM_OUT_MAX validated 1-7 digits (rc 2).
+Rationale: one ranking engine (memory.sh owns live entries, effective statuses, coverage); TS parser + BM25 duplicated it and drifted. Triggers need data from find before tuning. Repeats after compact were 42 of 94 irrelevant labels.
+Alternatives: keep TS BM25 (two engines drift); drop haiku rerank (measured better on French asks); tune keyword/idle triggers now (no find data yet); stamp engine on every prompt record (infra failure would count as ranking miss).
+Residuals: redacted words visible in /proc argv to local users (accepted, README/USAGE); find vs old BM25 never compared before ship, first figure from next /memory-feedback; BWK awk check on Mac pre-merge.
+## BDR-165 — alphalink: Claude's files stay local — pre-commit + pre-push, local opt-in, dir-form global ignore [accepted] (2026-12-03)
 - **Decision**: alphalink branch: Claude's files never reach git remote. pre-commit + new pre-push (6th generated hook) refuse `.claude/`, `.gstack/`, `graphify-out/`, `.ctx7-cache/`, `.superpowers/`, `.onboard-audit/`, `docs/superpowers/`, `CLAUDE.local.md`, `.claudeignore`, `.graphifyignore`, ADDED `CLAUDE.md`; deletions pass; merges unjudged. Opt-in per repo `git config claude.trackClaudeFiles true` read `--local` only, human-set, statically denied to Claude, ignored in vendor fork. Versioned `gitignore.global` (dir form) wired by user via core.excludesFile; opt-in socle re-includes anchored at root (`!/.claude/`). memory/deploy-commit no-op in local mode. Verb `gitflow.sh claude-files` local|tracked. Branch feature/claude-files-local 59c2e40..ea2df6f.
 - **Why**: user 2026-12-02: work machine, Claude files must never land on Alphalink remotes; `.claude/` per repo stays (all tooling resolves it relative).
 - **Alternatives rejected**: centralized `~/repos/.claude/<repo>` (rewrite memory.sh, banner, ~20 skills); no ignore layer (every non-opted repo permanently dirty: verifier/release-candidate/tour/onboard break, `git clean -df` erases registries); child-pattern ignore `**/.claude/*` (blinds targeted ripgrep/Grep); pre-commit only (root commit, rebase, cherry-pick, amend bypass).
 - **Residual**: merges unjudged; bare local `alphalink/latest` branch = vendor marker (enables upstream/latest skip); nested `.claude/settings.local.json` in opted-in repo protected only once excludesFile wired; pushes to URL/unfetched remote judge full history.
 
-## BDR-162 — alphalink branch: pushed as backup, never merged into develop/main; only develop → alphalink [accepted] (2026-12-03)
+## BDR-166 — alphalink branch: pushed as backup, never merged into develop/main; only develop → alphalink [accepted] (2026-12-03)
 - **Decision**: `alphalink` = long-lived work-machine variant of develop in this repo. Pushed to its own branch on origin (backup: on machine loss, `git clone` + `git checkout alphalink` restores the config). NEVER merged into develop or main. Only flow: develop → alphalink (user merges develop in on updates).
 - **Why**: user 2026-12-03: Alphalink-specific rules (doc sources EasyRedmine/Raie Manta/GitLab, Claude files never pushed: hooks, gitignore.global, settings denies) must not reach the general config of other machines; branch exists to recover this machine's config.
 - **Alternatives rejected**: merge into develop (would spread Alphalink rules + blocking hooks to personal machines); machine switch on develop (user: some cases will differ).
