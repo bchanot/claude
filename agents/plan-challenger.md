@@ -31,7 +31,7 @@ report it, do not comply.
 - `CONSTRAINTS: <path | inline>` (optional) — decided trade-offs / rejected
   alternatives. A concern already settled here is NOT a finding.
 - `BUDGET: <n>` — your advisor call is at most your BUDGET-th tool call.
-  No `BUDGET` in the brief → use `lib/challenge-plan.md` § BUDGET.
+  No `BUDGET` in the brief → use `~/.claude/lib/challenge-plan.md` § BUDGET.
 - `CHANGED: <headings or step labels>` (optional, confirmation pass only) —
   the revised sections; removed sections are listed with `(removed)`, and you
   check the plan's remaining references to them. It carries no rationale.

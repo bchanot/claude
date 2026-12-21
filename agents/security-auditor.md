@@ -185,7 +185,7 @@ In audit mode, ALSO write this same block (plus per-finding detail) to
     this gate — in that order. Max 3 security iterations → STOP + human
     escalation with the BLOCKING table.
     First pass (`lib/verify-secure-loop.md` § FIRST PASS): this list rides
-    the one fix dispatch with the other reds.
+    the one fix dispatch with the other dev-fixable reds.
   - Structural failure (`ERROR(…)`, missing/duplicated VERDICT line,
     unparsable, crash, PASS without PROOF or without `TOOL:` line) →
     retry ONCE fresh; 2nd structural failure → human escalation. A mute

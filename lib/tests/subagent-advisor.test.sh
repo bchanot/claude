@@ -97,6 +97,10 @@ for a in plan-challenger verifier analyzer; do
   check "T22b $a no retry" "$(has "agents/$a.md" \
     'erroring → proceed, no retry.')" yes
 done
+for a in verifier analyzer; do
+  check "T22h $a exact effect line" "$(has "agents/$a.md" \
+    'ADVISOR: changed: <what> | no change | not called (absent | error)')" yes
+done
 check T22k-auditor-no-proof-suffix "$(has agents/security-auditor.md \
   'advisor <n> added/raised')" no
 check T22c-effect-grammar "$(has lib/effort-shift.md \

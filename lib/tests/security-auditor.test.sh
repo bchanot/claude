@@ -68,7 +68,8 @@ tf  "hotfix keeps auditor alone"  "$AGT" "never before — EXCEPT under /hotfix,
 tf  "pass read with verifier"     "$AGT" "First pass (\`lib/verify-secure-loop.md\` § FIRST PASS): read with the"
 tf  "pass waits for verifier"     "$AGT" "verifier's verdict; the PASS waits for it."
 tf  "block rides one dispatch"    "$AGT" "First pass (\`lib/verify-secure-loop.md\` § FIRST PASS): this list rides"
-tf  "block with other reds"       "$AGT" "the one fix dispatch with the other reds."
+tf  "block with other reds"       "$AGT" "other dev-fixable reds"
+tn  "block no bare other reds"    "$AGT" "dispatch with the other reds\\."
 tf  "max 3 security iters"        "$AGT" "Max 3 security iterations"
 
 echo "── onboard graft locks ──"
