@@ -101,7 +101,7 @@ end-of-run skips waive it; a skill loaded inside such a run makes none).
 skipped, and prints an `ADVISOR` field. End-of-run `Advisor:` lines and
 `ADVISOR` fields state the effect: `changed: <what>`, `no change`, `not called
 (<reason>)` or `skipped (<reason>)`.
-plan-challenger, verifier, security-auditor, `analyzer` and an opus code review
+plan-challenger, verifier, `analyzer` and an opus code review
 (`/ship-feature` STEP 6, `/init-project` STEP 10, a standalone
 subagent-driven-development final review) make exactly one call per dispatch
 when the tool is listed (a plan-challenger makes none past its tool-call
