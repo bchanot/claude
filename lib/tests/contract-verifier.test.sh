@@ -86,7 +86,21 @@ tf  "bash observation only"           "$AGT" "OBSERVATION ONLY"
 tf  "loop bound"                      "$AGT" "Max 3 iterations"
 tf  "structural retry then escalate"  "$AGT" "2nd structural failure"
 tf  "mute never a pass"               "$AGT" "A mute verifier is NEVER a PASS"
-tf  "conforme first pass no loop"     "$AGT" "proceed straight to the security gate"
+tf  "conforme re-loop straight to security gate" "$AGT" "proceed straight to the security gate"
+tf  "first pass gate sent with it"    "$AGT" "no forced loop: the security gate was"
+tf  "first pass verdicts together"    "$AGT" "First pass (\`lib/verify-secure-loop.md\` § FIRST PASS): verdicts are read"
+tf  "first pass routes re-loops only" "$AGT" "(\`CONFORME\`, \`ECARTS\`) route re-loops only;"
+tf  "first pass human first"          "$AGT" "\`ABANDONED\` and \`UNVERIFIABLE\`-only go to the human before any fix"
+tf  "first pass out-of-scope rides"   "$AGT" "file's removal rides that dispatch,"
+tf  "first pass justif micro-gate"    "$AGT" "a dev justification goes to the human micro-gate."
+fp_line=$(grep -nF -- "First pass (\`lib/verify-secure-loop.md\` § FIRST PASS): verdicts are read" "$AGT" | head -1 | cut -d: -f1)
+cf_line=$(grep -nF -- "\`CONFORME\` on first pass → no forced loop" "$AGT" | head -1 | cut -d: -f1)
+if [ -n "$fp_line" ] && [ -n "$cf_line" ] && [ "$fp_line" -lt "$cf_line" ]; then
+  echo "  PASS first pass bullet before CONFORME"; PASS=$((PASS+1))
+else
+  echo "  FAIL first pass bullet before CONFORME — order reverted"; FAIL=$((FAIL+1))
+fi
+tf  "first pass dev-fixable only"     "$AGT" "dispatch, which carries the dev-fixable reds only; an out-of-scope"
 tf  "reverify order request first"    "$AGT" "re-verify the request FIRST"
 
 echo ""

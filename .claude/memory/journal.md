@@ -857,3 +857,6 @@ rules:
 
 ## 2026-12-20
 - feature/memory-engine-switch fe897c2..14c0225: mod recall ranks via memory.sh find, no repeat after compact, sample restarts on find rows; gates first pass, opus review ready; BDR-164, LRN-330; merge waits user signal + Mac find check
+
+## 2026-12-21
+- feature/pipeline-speed ac39a3c..5d1fcbb: first-pass gates parallel, challenger BUDGET 20, suite-only implementers, auditor advisor dropped (BDR-165). Opus review 3 Important then 6 minor folded; contract amended C8/C13/C15 (user). EVAL-063. Awaiting doc sync + merge go.

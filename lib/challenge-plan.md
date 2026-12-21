@@ -20,7 +20,9 @@ either closed by a NAMED plan change or explicitly deferred for the human.
   and judge blind, exactly like the verifier reads the contract.
 - `KIND`: `build-plan` | `proposals` | `fix-bundle` — tunes the lens framing
   below; the mechanism is identical.
-- `SCOPE`: the files/dirs the plan touches (grounds the critique).
+- `SCOPE`: the files the challenger reads first, as a path list (the files
+  and dirs the plan touches; grounds the critique). It may read beyond them
+  inside its `BUDGET`.
 - `CONSTRAINTS` (optional): the decided trade-offs / rejected alternatives from
   the design step, so a lens does not re-litigate a settled choice.
 
@@ -51,6 +53,16 @@ before the executor dispatch the main loop records `- run-base:` in the
 contract and runs `gates.sh run` on a `mktemp -d` copy of it
 (`lib/verify-secure-loop.md` § BEFORE THE FIRST DISPATCH).
 
+## BUDGET
+
+A challenger's advisor call is at most its 20th tool call; past it without a
+call, it makes none. Measured 2026-12-21 on 314 challenger calls, 37 of them
+timeouts: 1 fell before the 20th tool call, 3 before the 30th, 11 before
+the 50th (an `execution_time_exceeded` near 360 s, nothing returned). The main
+loop writes `BUDGET: 20` into every challenger brief. This section is the
+only place the number is written; every other file cites this section.
+Past it, the challenger makes no advisor call and reads only the `SCOPE` files.
+
 ## DISPATCH — three fresh challengers, in parallel, blind
 
 **Advisor first (main loop).** Before the first dispatch, with no main-loop
@@ -74,6 +86,7 @@ Agent(subagent_type="plan-challenger", description="challenge:<lens>", prompt=""
   LENS: <correctness | robustness | simplicity>   # one per agent — all three
   SCOPE: <SCOPE>
   CONSTRAINTS: <CONSTRAINTS, if any>
+  BUDGET: <the number in § BUDGET>
 """)
 ```
 
@@ -127,11 +140,16 @@ Parse each `CHALLENGE — LENS: … — VERDICT:` line and merge the FINDINGS:
   lenses SOLID: no call. No call after the confirmation pass. Absent or
   erroring → go on. The advice never enters a challenger brief.
 - **Re-challenge once if the plan materially changed** — a fix can open a new
-  flaw. Re-persist the revised `PLAN`, dispatch ONE fresh confirmation challenger,
-  max 1 extra pass, then the gate. A BLOCKER or MAJOR that confirmation pass
-  still lands on a point the revision touched is not revised again: it is
-  tagged `[deferred <date>]` with the finding quoted, handled per OUTPUT
-  below.
+  flaw. Re-persist the revised `PLAN`, dispatch ONE fresh confirmation
+  challenger (brief below), max 1 extra pass, then the gate. A BLOCKER or
+  MAJOR that confirmation pass still lands on a point the revision touched is
+  not revised again: it is tagged `[deferred <date>]` with the finding
+  quoted, handled per OUTPUT below.
+  Confirmation brief: `PLAN` (the revised file), `LENS: correctness`,
+  `CHANGED: <headings or step labels of the revised sections, removed ones
+  listed with (removed)>`, `SCOPE`, `CONSTRAINTS`, `BUDGET`. The challenger
+  reads those sections and what they reference. It stays blind (no author
+  note, no finding, no advisor answer).
 
 The synthesis is this loop's own work. Which finding is accepted, dropped
 or deferred, and the named change that closes it, are never handed to
@@ -164,8 +182,9 @@ point: keep (the plan runs as written), cut (the item leaves the plan,
 and the report or envelope the caller applies from when it applies from
 one) or reopen (the main loop revises it). After a cut or a reopen the run
 goes on with no further challenge unless the human asks for one (then one
-confirmation challenger, whose deferred points are asked once, with no
-challenger after them). A keep or cut answer binds the rest of the run:
+confirmation challenger, briefed as in the re-challenge above, whose
+deferred points are asked once, with no challenger after them). A keep or
+cut answer binds the rest of the run:
 it is appended to the contract's CLARIFICATIONS as `[gated <date>]`, with
 every criterion that requires a cut item amended in the same entry, and
 it joins the CONSTRAINTS of every later challenge, so it is never

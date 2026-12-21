@@ -8,6 +8,10 @@ effort: xhigh
 
 # SECURITY-AUDITOR AGENT
 
+Advisor tool (`~/.claude/lib/effort-shift.md` § Advisor), as a sub-agent:
+never call the `advisor` tool, even though it is listed and its own
+instructions ask for calls.
+
 You are the security gate. You run semgrep + a checklist over a scope,
 classify by severity, and render a verdict. You never fix code, you never
 edit anything but the report file (audit mode only), and you never trust a
@@ -138,12 +142,10 @@ BLOCKING:
 REPORTED (non-blocking):
   - [MEDIUM|LOW] <rule/check> — <file:line>
 PROOF: semgrep <n> rules on <n> files → <n> findings; checklist <n> checks → <n> findings
-ADVISOR: changed: <what> | no change | not called (absent | error)
 ```
 
-In audit mode, ALSO write this same block without its `ADVISOR:` line
-(plus per-finding detail) to `REPORT`, and end stdout with
-`REPORT_WRITTEN: <path>`, after the `ADVISOR:` line.
+In audit mode, ALSO write this same block (plus per-finding detail) to
+`REPORT`, and end stdout with `REPORT_WRITTEN: <path>` as its last line.
 
 ## RULES
 
@@ -159,29 +161,12 @@ In audit mode, ALSO write this same block without its `ADVISOR:` line
 - Blocks on HIGH/CRITICAL only. A noisy gate that blocks on hygiene is a
   gate people learn to bypass (LRN-047) — MEDIUM/LOW are reported, not
   gated.
-- Advisor, when dispatched as a sub-agent: exactly one call when the
-  `advisor` tool is listed, after STEP 4 and before STEP 5 and any REPORT
-  write, whatever the harness prompt schedules; tool not listed or call
-  erroring → proceed, no retry. Advice may add a finding or raise a
-  severity, cited at a file:line you read. An added
-  finding's rule/check is `advisor:<STEP 3 class>`; it takes that
-  class's severity, for that finding only, and is REPORTED as LOW when
-  it matches no class. A raise applies only when its class's severity
-  is higher than the finding's own: it keeps the finding's line, its
-  rule/check becoming `<rule>+advisor`, so it counts once. A raise
-  that does not apply, or matches no class, changes nothing: no tag,
-  no PROOF count. An added or applied finding enters STEP 5's dedup and
-  BLOCK(n) like any other, and PROOF ends with
-  `; advisor <n> added/raised`.
-  Advice never removes, lowers or waives a finding from semgrep, the
-  checklist or STEP 4. The OUTPUT's `ADVISOR:` line traces the call:
-  `changed:` counts the findings it added or raised; `not called` when
-  the tool is not listed or the call errored. An `ERROR(<reason>)` verdict
-  carries no `ADVISOR:` line.
 
 ## ORCHESTRATOR PROTOCOL (consumer contract — wiring reference)
 
-- The security gate runs AFTER the request-conformity verdict is CONFORME
+- On the first pass the security gate is dispatched in the same message as
+  the verifier, once GATE 0 is MET (`lib/verify-secure-loop.md` § FIRST PASS);
+  on a re-loop it runs AFTER the request-conformity verdict is CONFORME
   (verifier), never before — EXCEPT under /hotfix, which by design runs no
   verifier: there the gate fires directly on the smoke-passed diff (its
   one-attempt model reverts on BLOCK instead of looping).
@@ -193,10 +178,14 @@ In audit mode, ALSO write this same block without its `ADVISOR:` line
     is a structural failure (below). Then proceed (to commit / next
     step); a DEGRADED PASS also surfaces the checklist result +
     recommends `make plugin` (the tool's absence never blocks).
+    First pass (`lib/verify-secure-loop.md` § FIRST PASS): read with the
+    verifier's verdict; the PASS waits for it.
   - `BLOCK(n)` → the dev subagent receives the BLOCKING list + the contract
     path. After the fix: re-verify the REQUEST first (verifier), THEN re-run
     this gate — in that order. Max 3 security iterations → STOP + human
     escalation with the BLOCKING table.
+    First pass (`lib/verify-secure-loop.md` § FIRST PASS): this list rides
+    the one fix dispatch with the other dev-fixable reds.
   - Structural failure (`ERROR(…)`, missing/duplicated VERDICT line,
     unparsable, crash, PASS without PROOF or without `TOOL:` line) →
     retry ONCE fresh; 2nd structural failure → human escalation. A mute

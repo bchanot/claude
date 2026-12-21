@@ -189,6 +189,9 @@ implemented on a `feature/*` branch off `develop` (STEP 8).
 `mcp__model-router__route(phase="plan")` first (route: resumed turn; gate #1 ended the turn).
 Invoke `writing-plans` (vendored superpowers skill) with BRIEF + skeleton.
 Granular tasks (2-5 min each), exact file paths, TDD: tests before code.
+Each task also names its suite: the command that runs only that task's tests
+(`make test suite=<file>` in claude-config, the project's own equivalent
+elsewhere).
 
 ## STEP 6b — CHALLENGE THE PLAN (before the gate)
 `mcp__model-router__route(phase="plan")` first (route: own level before the challenge; send it with the first tool call of lib/challenge-plan.md, the advisor call when one is due).
@@ -243,6 +246,15 @@ rounds at any round: dispatch them on sonnet too, whatever the SDD skill's
 Model Selection says about the most capable model or a tier above; the
 opus craft review is STEP 10.
 
+Every implementer and fix-round brief names the suites to run and says
+"run only these suites, never the full suite" (the two exceptions below name the full suite instead); the full suite runs at STEP 9, in GATE 0 (the contract's suite criterion).
+A task that names no suite, and a fix round for a red suite criterion, run
+the full suite; any other fix round that covers the whole branch (SDD final
+review fixes, STEP 9 gate fixes) runs the suites of the tasks its red items
+touch.
+This overrides the SDD implementer prompt's "run the full suite once before
+committing", as the sonnet override above does (BDR-066).
+
 ## STEP 8b — GRAPHIFY SIGNAL (after implementation — BDR-097)
 graphify is proposed only from 200 tracked code files, and the USER decides —
 never build, install or update a graph here:
@@ -261,13 +273,25 @@ diff (`develop..HEAD`), `TEST` = the project suite:
   run "$CONTRACT"` executes the criteria's declared oracles fail-closed.
   UNMET → hand the dev with the NOT-MET rows verbatim — no
   verifier is spent on a red floor; own budget, max 3 → escalate.
-  MET (an all-manual contract too) → GATE 1.
+  MET (an all-manual contract too) → first pass: see First pass below; a
+  re-loop → GATE 1.
 - GATE 1 — a FRESH verifier judges the MVP against the enriched contract (V1
-  features + `[gated]` design criteria). CONFORME → GATE 2. ECARTS → fix,
-  re-verify, max 3 → STOP + human escalation with the CRITERIA table.
+  features + `[gated]` design criteria). On a re-loop: CONFORME → GATE 2.
+  ECARTS → fix, re-verify, max 3 → STOP + human escalation with the CRITERIA
+  table.
 - GATE 2 — a FRESH security-auditor (`MODE: gate`, `SCOPE: develop..HEAD`).
-  PASS → STEP 10. BLOCK → fix, re-verify request THEN re-scan, max 3 →
-  escalate.
+  On a re-loop: PASS → STEP 10. BLOCK → fix, re-verify request THEN
+  re-scan, max 3 → escalate.
+
+First pass (`lib/verify-secure-loop.md` § FIRST PASS): once GATE 0 is MET,
+GATE 1, GATE 2 and the STEP 10 opus code review go out in ONE message on the
+same diff. The review brief is prepared before that message:
+`requesting-code-review` invoked, the SHAs, `model: "opus"`, `effort="xhigh"`,
+and the advisor sentence. All green (the review's findings triaged per STEP 10:
+one attempt at a failing command, MINOR drop lines, a security finding to the
+user) → STEP 10b. Any red → the human-routed verdicts first, then ONE fix
+dispatch with the dev-fixable reds only (§ FIRST PASS); the re-loop then runs
+GATE 0 → GATE 1 → GATE 2 in order.
 
 This is a verdict against the founding contract. Distinct axis from STEP 10 code review
 ([[LRN-095]]) — both run.
@@ -277,6 +301,9 @@ first ran → the main loop calls the advisor per `lib/verify-secure-loop.md`
 (`lib/effort-shift.md` § Advisor); the answer never enters an executor brief.
 
 ## STEP 10 — CODE REVIEW
+First pass: dispatched with the gates (STEP 9 First pass). After a fix it
+re-runs only when it was red on the first pass, otherwise STEP 10b follows.
+Its brief says not to run the project suite: GATE 0 ran it.
 Invoke `requesting-code-review` (vendored superpowers skill). **Model routing (BDR-077):** the
 review subagent it dispatches MUST carry `model: "opus"` and `effort="xhigh"` in the Agent call —
 craft review is dispatched judgment, never inherited from the session.

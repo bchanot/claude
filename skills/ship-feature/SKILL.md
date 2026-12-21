@@ -127,6 +127,9 @@ The first step of every turn after a user reply is `mcp__model-router__route(pha
 Invoke `writing-plans` (vendored superpowers skill) with the validated design AND the 0d digest: every task
 must be consistent with the in-force constraints; where a task implements or affects one,
 note the ID inline. Break design into tasks (2-5 min each). Each task: exact file paths, full code, verification steps.
+Each task also names its suite: the command that runs only that task's tests
+(`make test suite=<file>` in claude-config, the project's own equivalent
+elsewhere).
 The plan's design choices are settled here, in the main loop. A delegated
 draft or prototype of plan tasks is a general-purpose dispatch with
 `model: "sonnet"` and a brief whose decisions are closed (`lib/model-gate.md`).
@@ -209,6 +212,15 @@ rounds at any round: dispatch them on sonnet too, whatever the SDD skill's
 Model Selection says about the most capable model or a tier above; the
 opus craft review is STEP 6.
 
+Every implementer and fix-round brief names the suites to run and says
+"run only these suites, never the full suite" (the two exceptions below name the full suite instead); the full suite runs at STEP 5, in GATE 0 (the contract's suite criterion).
+A task that names no suite, and a fix round for a red suite criterion, run
+the full suite; any other fix round that covers the whole branch (SDD final
+review fixes, STEP 5 gate fixes) runs the suites of the tasks its red items
+touch.
+This overrides the SDD implementer prompt's "run the full suite once before
+committing", as the sonnet override above does (BDR-066).
+
 ## STEP 4b — ERROR RECOVERY (if STEP 4 fails)
 If a subagent returns a build error, failing test, or type error:
 1. `mcp__model-router__route(phase="escalate")` (route: error recovery; send it with the Read of the analyzer file below), then load
@@ -246,14 +258,25 @@ Run the two fresh gates per `$HOME/.claude/lib/verify-secure-loop.md` with
   run "$CONTRACT"` executes the criteria's declared oracles fail-closed.
   UNMET → hand the dev with the NOT-MET rows verbatim — no
   verifier is spent on a red floor; own budget, max 3 → escalate.
-  MET (an all-manual contract too) → GATE 1.
+  MET (an all-manual contract too) → first pass: see First pass below; a
+  re-loop → GATE 1.
 - GATE 1 — a FRESH verifier judges the branch against the ENRICHED contract
-  (all criteria, including the `[gated]` design ones). CONFORME → GATE 2.
-  ECARTS → hand the dev the gap list, fix, re-verify, max 3 → STOP + human
-  escalation with the CRITERIA table.
+  (all criteria, including the `[gated]` design ones). On a re-loop:
+  CONFORME → GATE 2. ECARTS → hand the dev the gap list, fix, re-verify,
+  max 3 → STOP + human escalation with the CRITERIA table.
 - GATE 2 — a FRESH security-auditor (`MODE: gate`, `SCOPE: develop..HEAD`)
-  scans the branch. PASS → STEP 6. BLOCK → fix, re-verify the request THEN
-  re-scan, max 3 → escalate.
+  scans the branch. On a re-loop: PASS → STEP 6. BLOCK → fix, re-verify the
+  request THEN re-scan, max 3 → escalate.
+
+First pass (`lib/verify-secure-loop.md` § FIRST PASS): once GATE 0 is MET,
+GATE 1, GATE 2 and the STEP 6 opus code review go out in ONE message on the
+same branch diff. The review brief is prepared before that message:
+`requesting-code-review` invoked, the SHAs, `model: "opus"`, `effort="xhigh"`,
+and the advisor sentence. All green (the review's findings triaged per STEP 6:
+one attempt at a failing command, MINOR drop lines, a security finding to the
+user) → STEP 7. Any red → the human-routed verdicts first, then ONE fix
+dispatch with the dev-fixable reds only (§ FIRST PASS); the re-loop then runs
+GATE 0 → GATE 1 → GATE 2 in order.
 
 This is a verdict against the contract, a DISTINCT axis from STEP 6 code review (contract
 conformity + security vs. craft/design) — both run, neither subsumes the
@@ -264,6 +287,9 @@ first ran → the main loop calls the advisor per `lib/verify-secure-loop.md`
 (`lib/effort-shift.md` § Advisor); the answer never enters an executor brief.
 
 ## STEP 6 — CODE REVIEW
+First pass: dispatched with the gates (STEP 5 First pass). After a fix it
+re-runs only when it was red on the first pass, otherwise STEP 7 follows.
+Its brief says not to run the project suite: GATE 0 ran it.
 Invoke `requesting-code-review` (vendored superpowers skill). **Model routing (BDR-077):** the
 review subagent it dispatches MUST carry `model: "opus"` and `effort="xhigh"` in the Agent call —
 craft review is dispatched judgment, never inherited from the session.
@@ -380,7 +406,7 @@ The pipeline must handle these without aborting silently:
 | STEP 3 — user replies "request changes" | Loop back to STEP 2 with user's notes. Cap at 3 iterations; on the 3rd "request changes" without approval, ask "Pause and rescope this feature?" |
 | STEP 4 — subagent crashes (tool error, not test failure) | Treat as STEP 4b error path, present hypothesis-led gate. |
 | STEP 4b — option A retried 2× still failing | Force fall-through to B or C. Do not loop a 3rd time. |
-| STEP 6 — review returns CRITICAL or Important items with reproducible evidence | Loop back to STEP 4 for those items only. Cap at 2 review-cycle iterations; if still CRITICAL, escalate. |
+| STEP 6 — review returns CRITICAL or Important items with reproducible evidence | Loop back to STEP 4 for those items only: STEP 5 First pass routes them on the first pass. Cap at 2 review-cycle iterations; if still CRITICAL, escalate. |
 | STEP 7 — `.claude/memory/` missing | Create the registry files from `~/.claude/templates/memory/` first, then proceed. |
 
 ---
