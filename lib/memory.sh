@@ -17,7 +17,13 @@
 #                 print. Read verbs print at most MEM_OUT_MAX characters
 #                 (28000, under the 30 KB Bash output limit): a cut is the
 #                 last line and names the verb call (keep the same `-C`) or
-#                 the file, relative to the project, to read next
+#                 the file, relative to the project, to read next. show
+#                 keeps 1600 of them for its cut and rerun lines (a cap of
+#                 1600 or less prints those lines only) and lists the IDs
+#                 left in argument order. MEM_OUT_MAX is a whole number of
+#                 1 to 7 digits, no leading zero (empty: 28000); any other
+#                 value is one stderr line and rc 2 from show, find and
+#                 since, before any output
 #   find <word>… [--kind <kind>] [--limit <n>]   the live entries (every
 #                 status but superseded and deprecated) ranked by BM25 over
 #                 the title, counted twice, and the body; words are ORed,
@@ -77,6 +83,7 @@ _MEM_LIB_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MEM_GREP="${MEM_GREP:-/usr/bin/grep}"
 MEM_FIND="${MEM_FIND:-/usr/bin/find}"
 MEM_OUT_MAX="${MEM_OUT_MAX:-28000}"  # characters a read verb prints at most
+_MEM_SHOW_RESERVE=1600  # of them, kept by show for its cut and rerun lines
 _MEM_TABLE='decision decisions BDR
 learning learnings LRN
 blocker blockers BLK
@@ -701,31 +708,45 @@ _mem_cut() {  # <room> → the leading stdin lines that fit in <room> characters
                     !over { print }'
 }
 
+_mem_cap_ok() {  # → rc 2 and one stderr line unless MEM_OUT_MAX is a whole
+  # number of 1 to 7 digits with no leading zero (an empty value is 28000)
+  [[ "$MEM_OUT_MAX" =~ ^[1-9][0-9]{0,6}$ ]] && return 0
+  echo "memory: MEM_OUT_MAX must be a whole number of 1 to 7 digits," \
+    "no leading zero" >&2
+  return 2
+}
+
+_mem_show_rerun() {  # IDs on stdin, one per line → show's rerun line: the IDs
+  # in order while they fit 1400 characters, then a count of the rest; an ID
+  # after the first that does not fit is counted, never appended
+  awk '!rest && length(left) + length($0) + 1 <= 1400 { left = left " " $0
+                                                        next }
+       { rest++ }
+       END { printf "show: output cap reached, rerun: memory.sh show%s", left
+             if (rest) printf " (+%d more IDs after these)", rest
+             printf "\n" }'
+}
+
 memory_show() {  # <ID>… → each entry in full, argument order, under the cap
-  local id text used=0 left="" more=0 rc=0
+  local id text used=0 left="" rc=0
   [ $# -gt 0 ] || { echo "memory: show: no ID given" >&2; return 2; }
+  _mem_cap_ok || return 2
   for id in "$@"; do _mem_id_file "$id" >/dev/null || return 2; done
   while IFS= read -r id; do
-    if [ -n "$left" ]; then  # the rerun line stays short: count the rest
-      if [ $((${#left} + ${#id} + 1)) -le 1400 ]; then left+=" $id"
-      else more=$((more + 1)); fi
-      continue
-    fi
+    if [ -n "$left" ]; then left+=$'\n'"$id"; continue; fi
     text=$(_mem_entry "$(_mem_id_file "$id")" "$id") \
       || { echo "memory: $id: no such entry" >&2; rc=1; continue; }
-    if [ $((used + ${#text} + 2)) -le "$MEM_OUT_MAX" ]; then
-      printf '%s\n\n' "$text"; used=$((used + ${#text} + 2))
-    elif [ "$used" -gt 0 ]; then left=" $id"
+    if [ $((used + ${#text} + 2)) -le $((MEM_OUT_MAX - _MEM_SHOW_RESERVE)) ]
+    then printf '%s\n\n' "$text"; used=$((used + ${#text} + 2))
+    elif [ "$used" -gt 0 ]; then left=$id
     else
-      _mem_cut "$MEM_OUT_MAX" <<< "$text"; used=$MEM_OUT_MAX
+      _mem_cut $((MEM_OUT_MAX - _MEM_SHOW_RESERVE)) <<< "$text"
+      used=$MEM_OUT_MAX
       echo "show: $id cut at the output cap, full text in" \
         "$(_mem_id_file "$id")"
     fi
   done < <(printf '%s\n' "$@" | awk '!seen[$0]++')
-  [ -z "$left" ] && return "$rc"
-  printf 'show: output cap reached, rerun: memory.sh show%s' "$left"
-  [ "$more" -eq 0 ] || printf ' (+%d more IDs after these)' "$more"
-  echo
+  [ -z "$left" ] || _mem_show_rerun <<< "$left"
   return "$rc"
 }
 
@@ -818,6 +839,7 @@ _mem_find_rank() {  # <max> <limit> <query> <awk operand>…
 
 memory_find() {  # <kind|""> <limit> <word>… → ranked live entries, coverage
   local kind=$1 limit=$2 ix file files=()
+  _mem_cap_ok || return 2
   shift 2
   ix=$(memory_index "$kind") || return 2
   while IFS= read -r file; do
@@ -941,6 +963,7 @@ _mem_since_render() {  # <from> <to> <max> <refs, "" outside git> <undated>
 
 memory_since() {  # <from> <to> → the window day by day, under the cap
   local ix tab b refs=()
+  _mem_cap_ok || return 2
   tab=$(printf '\t')
   ix=$(memory_index)
   if git rev-parse --git-dir >/dev/null 2>&1; then

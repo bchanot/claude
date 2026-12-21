@@ -19,6 +19,8 @@ type State = {
   writes: Promise<void> // the one chain every store write runs on
   seen: Map<string, Set<string>> // context key -> injected IDs
   spent: Map<string, number> // context key -> chars injected
+  recalled: Map<string, Set<string>> // main context key -> IDs the prompt
+  // recall injected in the session: kept over a compaction
   fresh: Set<string> // sessions whose next qualifying prompt starts a context
   lastPrompt: Map<string, number> // session id -> time of its last prompt
   rerank: { fails: number; until: number } // failures in a row, pause end
@@ -453,6 +455,13 @@ const INDEX_ROW = new RegExp(
   '^\\|[ \\t]{0,5}((?:BDR|LRN|BLK)-\\d+)[ \\t]{0,5}\\|[^|]{0,40}\\|' +
     '(.{0,900})\\|([^|]{0,100})\\|[ \\t]{0,5}$',
 )
+
+// a `find` row ends with its score cell; a 4-cell index row never matches
+const FIND_ROW = new RegExp(
+  '^\\|[ \\t]{0,5}((?:BDR|LRN|BLK)-\\d+)[ \\t]{0,5}\\|[^|]{0,40}\\|' +
+    '(.{0,900})\\|([^|]{0,100})\\|[ \\t]{0,5}\\d{1,12}\\.\\d{2}' +
+    '[ \\t]{0,5}\\|[ \\t]{0,5}$',
+)
 const MAX_TITLE = 100
 const MAX_LESSON = 280
 const MAX_FIELD = 2000
@@ -511,21 +520,35 @@ export function entriesOf(text: string): Part[] {
   }))
 }
 
-/**
- * ID -> status word and title, from the rows `memory.sh index` prints
- * (`| ID | Date | Title | Status |`); the status is its lowercased first
- * word, `''` when empty.
- */
-export function parseIndex(stdout: string): StatusMap {
+/** ID -> status word and title, in print order, for the rows `row` reads. */
+function tableRows(stdout: string, row: RegExp): StatusMap {
   const rows: StatusMap = new Map()
   for (const line of stdout.split('\n')) {
-    const m = INDEX_ROW.exec(line.slice(0, MAX_INDEX_ROW))
+    const m = row.exec(line.slice(0, MAX_INDEX_ROW))
     if (m === null) continue
     const word = (m[3] ?? '').trim().match(/^[A-Za-z]+/)?.[0] ?? ''
     const title = (m[2] ?? '').trim()
     rows.set(m[1] ?? '', { status: word.toLowerCase(), title })
   }
   return rows
+}
+
+/**
+ * ID -> status word and title, from the rows `memory.sh index` prints
+ * (`| ID | Date | Title | Status |`); the status is its lowercased first
+ * word, `''` when empty.
+ */
+export function parseIndex(stdout: string): StatusMap {
+  return tableRows(stdout, INDEX_ROW)
+}
+
+/**
+ * ID -> status word and title, best first, from the entry rows `memory.sh
+ * find` prints (`| ID | date | title | status | score |`). An EVAL row, the
+ * coverage line and the `no hit for:` line match nothing.
+ */
+export function parseFind(stdout: string): StatusMap {
+  return tableRows(stdout, FIND_ROW)
 }
 
 /** False when the ID is superseded or deprecated, or the map lacks it. */
@@ -676,6 +699,37 @@ async function statusMap($: Api, root: string): Promise<StatusMap | undefined> {
   }
 }
 
+const FIND_LIMIT = 100 // rows asked of `find`; the filters keep 30
+const FIND_COVERAGE = /^scored \d+\/\d+ live /m // ends every `find` answer
+const FIND_FAILED =
+  'memory: memory.sh find failed or timed out; recall skipped'
+
+/**
+ * The rows `memory.sh find` ranks for `words`, best first. `undefined` when
+ * it exits non-zero, runs late, HOME is unset or its output has no coverage
+ * line: logged once, no recall. A changed row format with the coverage
+ * line intact still reads as no match (pinned by FD1 and T22b).
+ */
+async function findRows(
+  $: Api,
+  st: State,
+  root: string,
+  words: string[],
+): Promise<StatusMap | undefined> {
+  try {
+    const home = await $.env.get('HOME')
+    const out = home
+      ? await runWithin($, ['bash', `${home}/.claude/lib/memory.sh`, '-C',
+        root, 'find', '--limit', String(FIND_LIMIT), ...words])
+      : undefined
+    if (out !== undefined && FIND_COVERAGE.test(out)) return parseFind(out)
+  } catch {
+    // an env read that throws is a failed find too
+  }
+  logOnce(st, $, 'find', FIND_FAILED)
+  return undefined
+}
+
 /**
  * True when the project's git config marks it foreign (`gitflow.protect`
  * is `false`). Read once per root and session; any failure: not foreign.
@@ -704,8 +758,6 @@ const STOP_WORDS = new Set(
 const TOKEN = /[\p{L}\p{N}]{2,40}/gu
 const MAX_QUERY = 2000
 const MAX_DOC = 65536
-const BM25_K1 = 1.2
-const BM25_B = 0.75
 const MAX_PICKS = 2
 
 /** Lowercase word runs (2-40 letters or digits) minus function words. */
@@ -714,46 +766,18 @@ export function tokensOf(text: string): string[] {
   return words.filter(w => !STOP_WORDS.has(w))
 }
 
-type Doc = { entry: Entry; tf: Map<string, number>; len: number }
+// what `redact` leaves in place of a secret: never a query word
+const REDACTED = /<redacted(?::[a-z-]{1,20})?>/g
 
-function docOf(entry: Entry): Doc {
-  const tokens = tokensOf(`${entry.title} ${entry.lesson} ${entry.body}`)
-  const tf = new Map<string, number>()
-  for (const t of tokens) tf.set(t, (tf.get(t) ?? 0) + 1)
-  return { entry, tf, len: tokens.length }
-}
-
-function scoreOf(
-  doc: Doc, terms: string[], df: Map<string, number>, n: number, avg: number,
-): number {
-  let score = 0
-  for (const term of terms) {
-    const f = doc.tf.get(term) ?? 0
-    if (f === 0) continue
-    const d = df.get(term) ?? 0
-    const idf = Math.log(1 + (n - d + 0.5) / (d + 0.5))
-    const norm = 1 - BM25_B + (BM25_B * doc.len) / avg
-    score += (idf * f * (BM25_K1 + 1)) / (f + BM25_K1 * norm)
-  }
-  return score
-}
-
-/** The `k` best entries for a query (BM25), highest first, score > 0. */
-export function bm25Rank(entries: Entry[], query: string, k: number): Entry[] {
-  const terms = [...new Set(tokensOf(cap(query, MAX_QUERY)))]
-  const docs = entries.map(docOf)
-  const df = new Map<string, number>()
-  for (const d of docs) for (const t of d.tf.keys()) {
-    df.set(t, (df.get(t) ?? 0) + 1)
-  }
-  const avg = docs.reduce((sum, d) => sum + d.len, 0) / (docs.length || 1)
-  return docs
-    .map(d => ({ e: d.entry, s: scoreOf(d, terms, df, docs.length, avg || 1) }))
-    .filter(x => x.s > 0)
-    .sort((a, b) => b.s - a.s ||
-      a.e.id.localeCompare(b.e.id, 'en', { numeric: true }))
-    .slice(0, k)
-    .map(x => x.e)
+/**
+ * The words `memory.sh find` ranks on: the prompt redacted (the words leave
+ * the process in an argv, BDR-057), then its content words, each once, in
+ * order. [] when the redaction leaves none.
+ */
+export function queryWords(text: string): string[] {
+  // redact first: a secret straddling the cut would escape its pattern
+  const asked = cap(redact(cap(text, MAX_REGEX_INPUT)), MAX_QUERY)
+  return [...new Set(tokensOf(asked.replace(REDACTED, ' ')))]
 }
 
 /** The haiku prompt: the redacted user prompt and one line per candidate. */
@@ -803,12 +827,7 @@ export function failureKey(text: string, command: string): string | undefined {
   return line === undefined ? undefined : normalize(line)
 }
 
-type Registries = {
-  entries: Entry[]
-  status: StatusMap | undefined
-  index: Map<string, string>
-  note: string
-}
+type Registries = { index: Map<string, string>; note: string }
 
 type Loaded = { texts: string[]; note: string }
 
@@ -840,9 +859,13 @@ async function readRegistries(
 const FAILURE_FILES = ['blockers.md', 'learnings.md']
 const FAILURE_KINDS = new Set<Kind>(['BLK', 'LRN'])
 
+/** The error index over the BLK and LRN ones of `entries`. */
+const errorIndex = (entries: Entry[], status: StatusMap | undefined) =>
+  buildIndex(entries.filter(e => FAILURE_KINDS.has(e.kind)), status)
+
 /**
- * The entries of the named registries with their statuses, and the error
- * index over the BLK and LRN ones. No registry read: no process run.
+ * The error index over the BLK and LRN entries of the named registries,
+ * read with their statuses. No registry read: no process run.
  */
 async function loadRegistries(
   $: Api,
@@ -851,13 +874,9 @@ async function loadRegistries(
 ): Promise<Registries> {
   const { texts, note } = await readRegistries($, root, names)
   const status = texts.length > 0 ? await statusMap($, root) : undefined
-  const entries = assembleEntries(texts, status ?? new Map())
-  const failing = entries.filter(e => FAILURE_KINDS.has(e.kind))
   const lost = texts.length > 0 && status === undefined
   return {
-    entries,
-    status,
-    index: buildIndex(failing, status),
+    index: errorIndex(assembleEntries(texts, status ?? new Map()), status),
     note: lost ? `${note}; status reader unavailable` : note,
   }
 }
@@ -976,7 +995,9 @@ export const TRIGGERS: string[] = ['fresh', 'idle', 'keyword', 'tool']
 export const OUTCOMES: string[] = ['injected', 'none', 'timeout', 'refused', 'paused']
 
 // `trigger` and `outcome` are absent on records written before 4c's
-// review; `cands` and `ms` on records written before 4d.1.
+// review; `cands` and `ms` on records written before 4d.1; `engine` on
+// prompt records ranked by the mod's own BM25, on prompt asks `find` did
+// not rank (no word, `find` failed), and on every tool record.
 export type LogRecord = {
   at: number
   session: string
@@ -985,8 +1006,9 @@ export type LogRecord = {
   ids: string[]
   trigger?: Trigger
   outcome?: Outcome
-  cands?: number // prompt: BM25 candidates after the seen filter
+  cands?: number // prompt: the candidates `find` ranked, after the filters
   ms?: number // prompt: rerank wall time, when a rerank ran
+  engine?: 'find' // prompt: what ranked the candidates
 }
 
 // shortcut: one `l:<root>` key per project (about 28 KiB at 200 records),
@@ -1010,7 +1032,8 @@ export function isLogRecord(v: unknown): v is LogRecord {
     Array.isArray(r.ids) && r.ids.every(i => typeof i === 'string') &&
     (r.trigger === undefined || TRIGGERS.includes(r.trigger)) &&
     (r.outcome === undefined || OUTCOMES.includes(r.outcome)) &&
-    isCount(r.cands) && isCount(r.ms)
+    isCount(r.cands) && isCount(r.ms) &&
+    (r.engine === undefined || r.engine === 'find')
 }
 
 const logKey = (root: string) => LOG_PREFIX + root.slice(0, MAX_ROOT)
@@ -1169,6 +1192,7 @@ export function newState(): State {
     writes: Promise.resolve(),
     seen: new Map(),
     spent: new Map(),
+    recalled: new Map(),
     fresh: new Set(),
     lastPrompt: new Map(),
     rerank: { fails: 0, until: 0 },
@@ -1343,13 +1367,16 @@ function registerPending(on: On, st: State): void {
 /** The ending session's recall state; other sessions keep theirs. */
 export function endContext(st: State, session: string): void {
   forgetContexts(st, session)
+  st.recalled.delete(contextKey(session, undefined))
   st.fresh.delete(session)
   st.lastPrompt.delete(session)
 }
 
 /**
  * A context starts on startup, clear and compact (not resume or fork).
- * An agent's start resets that agent's key only.
+ * An agent's start resets that agent's key only. Startup and clear also
+ * forget what the prompt recall gave the session; a compaction keeps it,
+ * so no entry is injected twice in one session.
  */
 export function resetContext(
   st: State,
@@ -1358,10 +1385,14 @@ export function resetContext(
   agent: string | undefined,
 ): void {
   if (!CONTEXT_STARTS.has(source)) return
-  if (agent === undefined) return onContextStart(st, session)
-  const key = contextKey(session, agent)
-  st.seen.delete(key)
-  st.spent.delete(key)
+  if (agent !== undefined) {
+    const key = contextKey(session, agent)
+    st.seen.delete(key)
+    st.spent.delete(key)
+    return
+  }
+  if (source !== 'compact') st.recalled.delete(contextKey(session, undefined))
+  onContextStart(st, session)
 }
 
 function registerContext(on: On, st: State): void {
@@ -1615,11 +1646,11 @@ async function noteFor(
   $: Api,
   st: State,
   at: Where,
-  rx: Registries,
+  index: Map<string, string>,
 ): Promise<string> {
   const first = st.pending[0] ?? ''
   st.pending = []
-  const n = await newFailureCount($, st, at, rx.index)
+  const n = await newFailureCount($, st, at, index)
   return `memory: ${first} \u2014 ${n} new failure mode(s) this session;` +
     ' /capitalize when ready.'
 }
@@ -1706,18 +1737,29 @@ async function askRerank(
   return answer
 }
 
-/** Live entries of the context not injected yet, best BM25 first. */
+/**
+ * The entries `find` ranked that the prompt may still get, best first: the
+ * ones the mod read, live, not injected in the context yet and not given by
+ * the prompt recall earlier in the session (a compaction keeps that list).
+ */
 function candidatesFor(
   st: State,
   key: string,
-  rx: Registries,
-  text: string,
+  entries: Entry[],
+  ranked: StatusMap,
 ): Entry[] {
-  const { status } = rx
-  if (status === undefined) return []
-  const seen = st.seen.get(key)
-  const open = rx.entries.filter(e => isLive(status, e.id) && !seen?.has(e.id))
-  return bm25Rank(open, text, MAX_CANDS)
+  const skip = new Set([
+    ...(st.seen.get(key) ?? []), ...(st.recalled.get(key) ?? []),
+  ])
+  const byId = new Map(entries.map(e => [e.id, e]))
+  const open: Entry[] = []
+  for (const [id, row] of ranked) {
+    const e = byId.get(id)
+    // `find` already drops closed entries; isLive guards a version skew
+    if (e === undefined || skip.has(id) || !isLive(ranked, id)) continue
+    open.push({ ...e, title: clip(row.title, MAX_TITLE) })
+  }
+  return open.slice(0, MAX_CANDS)
 }
 
 type Ask = { at: Where; text: string; trigger: Exclude<Trigger, 'tool'> }
@@ -1741,6 +1783,13 @@ function claimPicks(st: State, key: string, picked: Entry[]): string[] {
   return taken
 }
 
+/** Notes what the prompt recall injected under `key`, for the session. */
+function remember(st: State, key: string, ids: string[]): void {
+  const told = st.recalled.get(key) ?? new Set<string>()
+  for (const id of ids) told.add(id)
+  st.recalled.set(key, told)
+}
+
 /** Claims the picks of a rerank answer; the block to inject. */
 function injectPicks(
   st: State,
@@ -1751,6 +1800,7 @@ function injectPicks(
   const picked = picksOf(answer, cands)
   if (picked.length === 0) return nothing('none')
   const taken = claimPicks(st, key, picked)
+  remember(st, key, taken) // same tick as the claim: no racing prompt
   const block = recallBlock(
     picked.filter(e => taken.includes(e.id)).map(recallLine), RECALL_CAP)
   if (block === '') return nothing('refused')
@@ -1774,18 +1824,56 @@ async function pickRecall(
   return { ...injectPicks(st, key, answer, cands), ms }
 }
 
+const ALL_FILES = ['decisions.md', ...FAILURE_FILES]
+
+type Need = { note: boolean; words: string[] }
+type Memory = {
+  entries: Entry[]
+  status: StatusMap | undefined // `index`, asked when a note is due
+  ranked: StatusMap | undefined // `find`, asked when there are words
+}
+
 /**
- * The recall block for a prompt: BM25 candidates, haiku picks, the ledger
- * claim. Every ask is logged with its outcome; '' when nothing is injected.
+ * What a prompt reads: the registry entries, then `index` for a note and
+ * `find` for a recall, run together (one 2.5 s wait at most). No registry
+ * read: no process run.
+ */
+async function readMemory(
+  $: Api,
+  st: State,
+  root: string,
+  need: Need,
+): Promise<Memory> {
+  const { texts } = await readRegistries($, root, ALL_FILES)
+  const read = texts.length > 0
+  const [status, ranked] = await Promise.all([
+    read && need.note ? statusMap($, root) : undefined,
+    read && need.words.length > 0
+      ? findRows($, st, root, need.words) : undefined,
+  ])
+  return { entries: assembleEntries(texts, new Map()), status, ranked }
+}
+
+/** `engine` names the ranking only when `find` gave one: an ask with no
+ * word, no registry read or a failed `find` stays out of the find sample. */
+const engineOf = (mem: Memory) =>
+  mem.ranked === undefined ? {} : { engine: 'find' as const }
+
+/**
+ * The recall block for a prompt: `find`'s candidates, haiku picks, the
+ * ledger claim. Every ask is logged with its outcome; '' when nothing is
+ * injected. Without a ranking (no word, or `find` failed) there is no
+ * candidate.
  */
 async function recallFor(
   $: Api,
   st: State,
   ask: Ask,
-  rx: Registries,
+  mem: Memory,
 ): Promise<string> {
   const key = contextKey(ask.at.id, undefined)
-  const cands = candidatesFor(st, key, rx, ask.text)
+  const cands = mem.ranked === undefined
+    ? [] : candidatesFor(st, key, mem.entries, mem.ranked)
   const got = cands.length === 0
     ? nothing('none')
     : await pickRecall($, st, key, ask.text, cands)
@@ -1794,12 +1882,11 @@ async function recallFor(
     ids: got.ids, trigger: ask.trigger, outcome: got.outcome,
     cands: cands.length, ...(got.ms === undefined ? {} : { ms: got.ms }),
   }
-  await appendLog($, st, ask.at.root, { ...record, channel: 'prompt' })
+  await appendLog($, st, ask.at.root,
+    { ...record, channel: 'prompt', ...engineOf(mem) })
     .catch(() => undefined)
   return got.block
 }
-
-const ALL_FILES = ['decisions.md', ...FAILURE_FILES]
 
 /** The contexts a prompt adds: the 4b note, then the recall block. */
 async function additions(
@@ -1809,16 +1896,20 @@ async function additions(
   text: string,
   trigger: Ask['trigger'] | undefined,
 ): Promise<string[]> {
-  const rx = await loadRegistries($, at.root, ALL_FILES)
+  const noting = st.pending.length > 0
+  const words = trigger === undefined ? [] : queryWords(text)
+  const mem = await readMemory($, st, at.root, { note: noting, words })
   // separate failures: a throw in one never drops the other
-  const note = st.pending.length > 0
-    ? await noteFor($, st, at, rx).catch(() => {
-      warnOnce(st, $, 'prompt.submit', 'note')
-      return ''
-    })
+  // re-checked after the read: a racing prompt may have taken the note
+  const note = noting && st.pending.length > 0
+    ? await noteFor($, st, at, errorIndex(mem.entries, mem.status))
+      .catch(() => {
+        warnOnce(st, $, 'prompt.submit', 'note')
+        return ''
+      })
     : ''
   const block = trigger !== undefined
-    ? await recallFor($, st, { at, text, trigger }, rx).catch(() => '')
+    ? await recallFor($, st, { at, text, trigger }, mem).catch(() => '')
     : ''
   return [note, block].filter(part => part !== '')
 }

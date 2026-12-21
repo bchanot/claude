@@ -45,8 +45,11 @@ printf '%s' "$OPEN" > "$h/.claude/memory-feedback/state.json"
 touch -t 209901010000 \
   "$h/.claude/plugins/store/memory_skills-dir-a.json"
 check MR5-ran-today "$(run "$h")" "rc=0"
-h=$(home closed); old "$h" '{"lastRun":1,"closed":true}'
+h=$(home closed); old "$h" '{"lastRun":1,"findAt":1,"closed":true}'
 check MR6-closed "$(run "$h")" "rc=0"
+h=$(home oldclosed); old "$h" '{"lastRun":1,"closed":true}'
+check MR6b-closed-before-find "$(run "$h")" "$DUE
+rc=0"
 h=$(home off); old "$h" "$OPEN"
 printf '{"recall": false}' > "$h/.claude/memory.json"
 check MR7-recall-off "$(run "$h")" "rc=0"

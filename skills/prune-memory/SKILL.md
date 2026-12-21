@@ -202,14 +202,15 @@ row is dropped once a curation commit subject carries `noisy-rewrite <ID>`
 (STEP 3 item 4 names it). With a `$ARGUMENTS` filter, keep the rows whose ID
 prefix belongs to a filtered registry.
 - A `noisy` row → candidate: inline rewrite of the title and of the
-  lesson sentence, narrowed to the concrete trigger so BM25 and the
-  rerank stop picking it for unrelated prompts. The lesson sentence is the
-  one the recall line shows: the first sentence (up to 280 characters) of
-  the first labelled field, in the order BDR `Decision`; LRN `Apply`,
-  `Future application`, `Pattern`; BLK `Solution`, `Real cause`. A title
-  or sentence under the NEGATION GUARD (STEP 3.3) is skipped and reported
-  as a manual rewrite. Limit: the tool matcher reads the backtick spans
-  of the body, which this rewrite leaves alone.
+  lesson sentence, narrowed to the concrete trigger so `memory.sh find`
+  and the rerank stop picking it for unrelated prompts. The lesson
+  sentence is the one the recall line shows: the first sentence (up to
+  280 characters) of the first labelled field, in the order BDR
+  `Decision`; LRN `Apply`, `Future application`, `Pattern`; BLK
+  `Solution`, `Real cause`. A title or sentence under the NEGATION GUARD
+  (STEP 3.3) is skipped and reported as a manual rewrite. Limit: the tool
+  matcher reads the backtick spans of the body, which this rewrite leaves
+  alone.
 - A `promote` row → a BDR-100 proposal: name the mechanism (rule line,
   hook, guard, test) in STEP 2; the user decides.
 - `no-feedback-run` → one line in STEP 2. No `noisy`/`promote` row (only

@@ -2,7 +2,7 @@
 // FEEDBACK.md text, computed from labels.tsv rows only (transcripts expire
 // at 7 days, the rows stay). Spec §4.
 import {
-  DAY_MS, GATE1_FIX_AT, GATE_DAYS, PROMPT_GATE_N, T, TOOL_GATE_N,
+  DAY_MS, GATE_DAYS, PROMPT_GATE_N, T, TOOL_GATE_N,
 } from './thresholds.ts'
 import { keyOf, type Row } from './labels.ts'
 
@@ -17,8 +17,8 @@ export type Metrics = {
   late: Rate; msP90: Rate; tool: Rate; missShare: Rate; sampled: number
   noisy: string[]; promote: string[]
   n: { prompt: number; tool: number } // entries
-  postAsks: number // post-fix prompt asks labelled: the floor of the actions
-  preFix: number // pre-fix prompt entries left out of the prompt signals
+  postAsks: number // find-engine prompt asks labelled: the actions' floor
+  preFix: number // earlier-engine prompt entries left out of the signals
 }
 
 const share = (k: number, n: number): Rate => n === 0 ? undefined : k / n
@@ -110,10 +110,15 @@ function promote(entries: Row[]): string[] {
 const itemsOf = (entries: Row[], ch: string) =>
   new Set(entries.filter(r => r.channel === ch).map(keyOf)).size
 
-const postFix = (r: Row) => r.at >= GATE1_FIX_AT
+// The sample restarted when the mod's ranking moved to `memory.sh find`: a
+// row without `engine` was not ranked by find (no word, no registry read,
+// find failed, or the earlier engine, a session left open on the old code
+// included), whatever its date.
+const postFix = (r: Row) => r.engine === 'find'
 
 /** Every 4d signal, from labels.tsv rows. Prompt precision, triggers and
- * the miss share read post-fix rows (BDR-146); the rest read all rows. */
+ * the miss share read the find-engine rows (BDR-146); the rest read all
+ * rows. */
 export function metricsOf(all: Row[]): Metrics {
   const rows = liveRows(all)
   const entries = rows.filter(isEntry)
@@ -201,9 +206,8 @@ function toolLine(m: Metrics, v: Verdict): string {
 }
 
 const postFixLine = (m: Metrics) =>
-  `Post-fix prompt asks: ${m.postAsks}/${PROMPT_GATE_N} (since ` +
-  `${new Date(GATE1_FIX_AT).toISOString()}), pre-fix entries excluded: ` +
-  `${m.preFix}`
+  `Post-fix prompt asks: ${m.postAsks}/${PROMPT_GATE_N} (find engine), ` +
+  `pre-fix entries excluded: ${m.preFix}`
 
 /** FEEDBACK.md: counts and shares; repo tags only in the last lists. */
 export function renderFeedback(m: Metrics, v: Verdict, now: number) {

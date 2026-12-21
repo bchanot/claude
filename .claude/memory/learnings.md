@@ -2327,3 +2327,10 @@ Context: /ship-feature memory-read-verbs GATE 1, 3 verifier iterations, 2026-12-
 Pattern: each post-plan fix (a70773b git log stderr, 66dc6ae bounded rerun/no-hit lines) changed visible output; spec § 1 not updated. Each next fresh verifier found new literal spec-vs-code mismatch → ECARTS, cap of 3 reached on prose only.
 Fix: after any post-plan code fix, sweep spec sentence by sentence against new behavior (output lines, stderr, cut rules) and amend spec + docs + gated contract line in one commit before next verifier.
 Apply: fix waves of SDD final review and gate loops; also re-check docs written by a doc-sync that ran in parallel with a fix.
+
+## LRN-330 — Column added to append-only TSV with strict-width reader is one-way: dual-width reader, cut rollback, embargo (2026-12-20)
+Context: memory engine switch Task 5, labels.tsv gains 13th `engine` column; plan challenge robustness lens MAJOR.
+Lesson: new column on append-only TSV read by strict-width reader = one-way move: old reader (`f.length !== COLS.length`) rejects every new line, so rollback of code alone breaks the store.
+Pattern: reader accepts both widths and both headers (old file keeps its header, takes new rows); new column appended last so `cut -f1-12` on file and its .bak restores old shape; CHANGELOG writes the rollback step.
+Embargo: no consumer run (/memory-feedback) between writer change and reader change. Per LRN-212 window opens when working-tree mod is written (live in new sessions), not at commit.
+Future: any store schema change in a live mod: dual-width reader first or same commit, rollback line in CHANGELOG, embargo stated to user at plan gate.

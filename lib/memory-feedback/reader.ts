@@ -201,7 +201,7 @@ function joinOne(l: Logged, n: number, load: Load): Joined {
   const r = l.rec
   const b: Base = { n, root: tagOf(l.root), session: r.session, at: r.at,
     channel: r.channel, trigger: r.trigger ?? '', outcome: r.outcome ?? '',
-    cands: r.cands, ms: r.ms, ids: r.ids }
+    cands: r.cands, ms: r.ms, ids: r.ids, engine: r.engine }
   const loaded = load(l)
   return r.channel === 'prompt'
     ? promptItem(b, l.root, loaded, r) : toolItem(b, l.root, loaded, r)
@@ -257,10 +257,10 @@ const draftOf = (dir: string) => {
 }
 
 /** The state after this run, and a NEW line per gate or floor first
- * reached. */
+ * reached. `postFixAt` (the gate-1 floor) is carried as read. */
 function nextState(st: State, m: Metrics, v: Verdict, now: number) {
   const news: string[] = []
-  let { promptAt, toolAt, postFixAt } = st
+  let { promptAt, toolAt, findAt } = st
   if (promptAt === undefined && v.prompt === 'reached') {
     promptAt = now
     news.push('NEW: prompt gate reached')
@@ -270,15 +270,15 @@ function nextState(st: State, m: Metrics, v: Verdict, now: number) {
     toolAt = now
     news.push(`NEW: tool gate ${v.tool}`)
   }
-  if (postFixAt === undefined && m.postAsks >= PROMPT_GATE_N) {
-    postFixAt = now
-    news.push('NEW: post-fix prompt sample reached ' +
-      `(${m.postAsks}/${PROMPT_GATE_N} asks)`)
+  if (findAt === undefined && m.postAsks >= PROMPT_GATE_N) {
+    findAt = now
+    news.push('NEW: post-fix prompt sample reached (find engine, ' +
+      `${m.postAsks}/${PROMPT_GATE_N} asks)`)
   }
   const closed = promptAt !== undefined && toolAt !== undefined &&
-    postFixAt !== undefined
-  return { state: { lastRun: now, promptAt, toolAt, postFixAt, closed },
-    news }
+    findAt !== undefined
+  return { state: { lastRun: now, promptAt, toolAt,
+    postFixAt: st.postFixAt, findAt, closed }, news }
 }
 
 const assertFresh = (items: Item[], file: string) => {
@@ -330,6 +330,7 @@ function itemError(raw: unknown): string {
     ['channel', i.channel === 'prompt' || i.channel === 'tool'],
     ['trigger', inEnum(i.trigger, TRIGGERS)],
     ['outcome', inEnum(i.outcome, OUTCOMES)],
+    ['engine', i.engine === undefined || i.engine === 'find'],
     ['ids', idsOk(i.ids)],
     ['cited', idsOk(i.cited) && i.cited.every(c =>
       (i.ids as string[]).includes(c))],
