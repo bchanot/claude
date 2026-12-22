@@ -1734,3 +1734,14 @@ Residuals: redacted words visible in /proc argv to local users (accepted, README
 - Alternatives: keep asks (prompts every npx under auto, LRN-256); convert findings to ask (cause of the problem); strip uv/wp/dart/make/cargo run/go run/yarn/pnpm/pip install too (rejected by user: stack build tools, would prompt every build).
 - Trade-off: under auto, declared npx runs unprompted; undeclared held only by global autoMode.soft_deny. Rule loads on Read only, not Bash/jq rewrite. Existing project entries: user removes by hand (BDR-145).
 - Tests: lib/tests/settings-template.test.sh (20 locks, baseline b88b209: re-baseline on any template edit).
+
+## BDR-167 — extract-guard resolves no variable; only kind-2 refusal wording names literal path (2026-12-22)
+- context: run 3 /bugfix 2026-12-21/22. extract-guard refused 131 temp-dir extractions held in variables. User first chose "Lire les chemins temp" (resolve vars set in same command).
+- decision: hook resolves NO variable. Only kind-2 refusal wording changed (7fac9fc): "only a literal path (or a leading $HOME) is read, never a variable, even one set earlier in the same command". BDR-138 stands unchanged.
+- alternatives rejected (each judged FATAL by plan challengers, copies into / or /usr passed):
+  - rev 1: statement-level state tracking (levels, branches, separators): else-branch, background `&`, case arms resolved empty vars.
+  - rev 2: header-prefix only: `(..) &` after prefix, newline after `&&`, two substitutions, heredoc tab-strip mismatch.
+  - rev 3: `${NAME:?}` guard + raw write census + writer blocklist: guard holds for emptiness, but `then . ./.env`, `export $(cat .env)`, `${!n:=}`, `compgen -V` write unseen.
+  - closed-world builtin allowlist: measured ~70/131 would pass; profile functions invisible; user declined.
+- why: false allow on this hook costs far more than refusals; literal path already passes.
+- plan trail: .claude/tasks/plans/2026-12-21-extract-guard-vars-2336.md (marked rejected).
