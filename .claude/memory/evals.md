@@ -492,3 +492,12 @@ Action: tighten or drop keyword trigger, decide idle with it (TODO). Diagnose mi
 - **Result**: SDD task reviews 5/5 clean; sonnet final whole-branch review clean (7 minor). GATE 0 MET every pass. GATE 1: ECARTS TODO.md out of scope → user authorized; ECARTS spec out of scope → user authorized; CONFORME 15/15. Opus review #1: 3 Important cross-file routing contradictions sonnet final review missed (feat/bugfix "every red result rides ONE fix dispatch"; V4 brief contradicting own exceptions; out-of-scope routed two ways). Review fix e7f0097 reworded gated behavior, no contract amendment → GATE 1 ECARTS(2) C8/C13 → user amended contract. Opus review #2: 0 Important, 6 minor folded (5d1fcbb). Final GATE 1 CONFORME, GATE 2 PASS (3 runs, 0 findings).
 - **Anomalies**: LRN-329 recurrence (fix touching gated criterion re-verified before contract amend, cost 1 verifier round ~10 min). LRN-305 recurrence (dry run concurrent with implementer red phases, C10 contaminated). Implementer ran `git stash` (user stash intact; LRN-127 class).
 - **Action**: keep opus craft review after sonnet final review: only gate catching cross-file routing drift. Fix brief touching gated criterion → amend contract same commit, before verifier. Every worker brief bans stash/checkout/reset.
+
+## EVAL-064 — Memory recall feedback: post-fix precision 57 pct (find engine), under target [keep] (2026-12-22)
+Method: /memory-feedback 2026-12-22. 74 records, 98 injected entries labelled by Claude, 5 spot-checked by user (0 flips after one ambiguous question re-asked), 5 asks searched for misses (hand-picked, not drawn).
+Result:
+- post-fix sample (`find` engine) reached first time: 24/20 asks. Prompt precision 57 % (n=46), target 64 %. fresh 56 % (n=27), idle 50 % (n=4), keyword 60 % (n=15).
+- timeout + paused 1 %. rerank ms p90 3375. Tool gate extended (2/10), 50 % (n=2).
+- misses: 3 of 3 post-fix searched asks. Causes on all searched asks: 6 `overlap`, 1 `no-overlap`.
+Anomalies: EVAL-062 read 31 % on other sessions, so gain NOT attributable to engine. Miss share is signal, not rate (asks picked). Spot-check options "Inverser X" beside label INUTILE read as "confirm useless": 3 false flips, caught by re-asking.
+Action: diagnose misses by cause (TODO). No threshold tuned (BDR-100). Spot check asks "useful or useless?", never "flip?".

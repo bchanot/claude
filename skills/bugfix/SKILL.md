@@ -227,13 +227,14 @@ Parse the `BUGFIX-EXEC REPORT`:
      <what was wrong and why>
      <what the fix does>
 
-   Commit now? (yes / edit message / skip / amend last)
+   Commit now? (yes / edit message / skip)
    ```
 
    - `yes` → run `git commit`.
    - `edit message` → user provides corrected message; redraw gate.
    - `skip` → leave changes uncommitted, exit cleanly.
-   - `amend last` → the fix should fold into the previous commit (use only when prior commit is unpushed).
+   - Add `amend last` (fold the fix into the previous commit) to the choices
+     only when that commit is unpushed, which means manual-push mode.
 
 3. Commit after approval, message per `$HOME/.claude/lib/commit-message.md`
    (project convention first, else short: root cause in the subject, at most

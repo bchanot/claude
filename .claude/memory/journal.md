@@ -865,3 +865,4 @@ rules:
 
 ## 2026-12-22
 - bugfix/extract-guard-msg 9de69e5..: run 3 var resolution dropped after 3 designs FATAL (copies into /usr via . ./.env, export $(..)); shipped kind-2 wording only (7fac9fc), CHANGELOG 3d15479; plan marked rejected, recount ~2026-12-29 in TODO
+- chore/audit-5-6-followup: prompt audit vs Opus 5.6 (5 small edits, none 5.6-specific), /memory-feedback 57 % post-fix, advisor absent in sub-agents = CLI older than 2.1.354, reconcile 5 TODO lines. Effort pins unchanged, re-measure ~2026-12-29.
