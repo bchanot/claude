@@ -455,7 +455,7 @@ Each entry : file:line + WCAG SC reference + suggested approach.
 <Empty until /web-validate --fix completes STEP 3>
 ```
 
-Max 600 lines. Cite file:line or tool output for every finding.
+Cite file:line or tool output for every finding.
 No hand-waving.
 
 ---
