@@ -2349,3 +2349,9 @@ Future: any store schema change in a live mod: dual-width reader first or same c
 - pattern: text-level hook cannot close set of shell variable writers. Every review round finds one more: `.`/`source` after keyword, `export $(..)`, `export "$n=.."`, `${S[0]:=..}`, `${!n:=..}`, `compgen -V`, `printf -vS`, comment line ending `\`. Blocklist of writers never complete.
 - context: extract-guard run 3, 3 designs FATAL across 5 challenger rounds (2026-12-21/22).
 - application: in a guard hook, prove from text only what needs no writer census (literal paths). `${NAME:?}` does settle emptiness (bash aborts), not value. Value proof needs closed world (builtin allowlist), still blind to profile functions. Else refuse + make refusal message name the passing form. Stop after 2nd FATAL on same class (LRN-121).
+
+## LRN-334 — Model id newer than the running CLI: sub-agents lose the advisor silently (2026-12-22)
+- **Context**: 2026-12-21 router table moved `opus` to claude-opus-5-6 while sessions ran older CLIs. Sub-agents reported advisor absent. Transcript tally 2026-12-20..22: sub-agents on opus-5-6 under CLI 2.1.328 / 2.1.336 / 2.1.351 / 2.1.353 = 311 messages, `advisorModel` unset, 0 calls; under 2.1.354 field set, calls served, live probe `ADVISOR: called`. Same old CLIs on opus-5-5: calls served.
+- **Pattern**: mod table reaches live sessions at once, CLI binary does not. Process older than the model drops advisor silently, no error.
+- **Apply**: model id bump → relaunch every open session on a CLI that knows the id BEFORE judging agents. Running version = `/proc/<pid>/exe`, not `claude --version`. Exclude such runs from advisor and effort tallies.
+- **Reference**: 0c82d7a. Links [[LRN-314]], [[LRN-230]], [[LRN-182]].
