@@ -2344,3 +2344,8 @@ Future: any store schema change in a live mod: dual-width reader first or same c
 - Context: settings-template T1c 2026-12-21. First lock "blank-line count equals base" forced executor to leave double blank lines (removed block). Second lock "file has ≥1 blank line" vacuous: structural blanks satisfied it, verifier stripped every allow separator → still green (GATE 1 ECARTS).
 - Pattern: presence lock on layout proves nothing; equality-with-base lock ignores intended removals.
 - Apply: lock layout by exact count vs base minus intended deltas (comment the offset) + no-double-blank check; prove bite by piping a mutated copy on stdout, never write it.
+
+## LRN-333 — Text hook cannot close set of shell variable writers; blocklist never complete (2026-12-22)
+- pattern: text-level hook cannot close set of shell variable writers. Every review round finds one more: `.`/`source` after keyword, `export $(..)`, `export "$n=.."`, `${S[0]:=..}`, `${!n:=..}`, `compgen -V`, `printf -vS`, comment line ending `\`. Blocklist of writers never complete.
+- context: extract-guard run 3, 3 designs FATAL across 5 challenger rounds (2026-12-21/22).
+- application: in a guard hook, prove from text only what needs no writer census (literal paths). `${NAME:?}` does settle emptiness (bash aborts), not value. Value proof needs closed world (builtin allowlist), still blind to profile functions. Else refuse + make refusal message name the passing form. Stop after 2nd FATAL on same class (LRN-121).
