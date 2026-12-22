@@ -202,6 +202,13 @@ check deny-json-shape "$(printf '%s' "$OUT" | jq -r \
 check deny-reason-names-rule "$(printf '%s' "$OUT" \
   | jq -r '.hookSpecificOutput.permissionDecisionReason' \
   | grep -c 'Destructive tools & data loss')" 1
+run 'D=/tmp/w; tar -xf a.tar -C "$D"'
+check deny-var-reason-says-never-a-variable "$(printf '%s' "$OUT" \
+  | jq -r '.hookSpecificOutput.permissionDecisionReason' \
+  | grep -c 'never a variable')" 1
+check deny-reason-home-literal "$(printf '%s' "$OUT" \
+  | jq -r '.hookSpecificOutput.permissionDecisionReason' \
+  | grep -cF '(or a leading $HOME)')" 1
 out=$(printf 'not json' | bash "$H" 2>/dev/null); check badjson "$? [$out]" "0 []"
 out=$(printf '{}' | bash "$H" 2>/dev/null); check nocmd "$? [$out]" "0 []"
 

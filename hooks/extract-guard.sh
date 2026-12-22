@@ -389,7 +389,7 @@ function det_cp(   j, w, rec, last) {
 function why(b, dest, kind) {
   gsub(/\n/, " ", dest)
   if (kind == 2)
-    return "extract-guard: refused: " b " destination " dest " cannot be checked; write the literal path, run mktemp -d alone and extract into the path it prints (CLAUDE.md § Destructive tools & data loss); a real install is the user's: ! <command>"
+    return "extract-guard: refused: " b " destination " dest " cannot be checked: only a literal path (or a leading $HOME) is read, never a variable, even one set earlier in the same command; write the literal path: run mktemp -d alone and extract into the path it prints (CLAUDE.md § Destructive tools & data loss); a real install is the user's: ! <command>"
   return "extract-guard: refused: " b " writes into system directory " dest " (CLAUDE.md § Destructive tools & data loss). List it first (dpkg -c, tar tf, unzip -l), run mktemp -d alone and extract into the literal path it prints, then use PATH or PYTHONPATH; a real system install is the user's: ! <command>"
 }
 
