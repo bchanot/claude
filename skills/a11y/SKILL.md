@@ -159,9 +159,11 @@ file before anything else. Accepted set empty → stop.
    `BLOCKED` → surface it, stop.
 6. **Gates** per `$HOME/.claude/lib/verify-secure-loop.md`, `CONTRACT` the
    path above, `DIFF` the executor's working-tree diff, `TEST` the suite.
-   GATE 0 runs every scanner oracle (the per-fix proof), GATE 1 a fresh
-   verifier, GATE 2 a fresh security-auditor. Loop caps and escalation are
-   the include's; loop decisions stay in this main loop.
+   GATE 0 runs every scanner oracle (the per-fix proof); then GATE 1 (a
+   fresh verifier) and GATE 2 (a fresh security-auditor) go out together in
+   one message on the first pass (`lib/verify-secure-loop.md` § FIRST PASS),
+   their verdicts read together there, in order on a re-loop. Loop caps and
+   escalation are the include's; loop decisions stay in this main loop.
    Stuck: a gate loop fails twice with no main-loop advisor call since GATE 0
    first ran → the main loop calls the advisor per `lib/verify-secure-loop.md`
    (`lib/effort-shift.md` § Advisor); the answer never enters an executor brief.

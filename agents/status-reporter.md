@@ -161,7 +161,7 @@ QUICK ACTIONS
 Rules:
 - Never propose changes or solutions.
 - If any data is unavailable, print "N/A" — do not guess.
-- Keep output under 40 lines.
+- Print the template only: one line per field or item, no commentary.
 
 ---
 

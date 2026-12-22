@@ -860,3 +860,12 @@ rules:
 
 ## 2026-12-20
 - feature/memory-engine-switch fe897c2..14c0225: mod recall ranks via memory.sh find, no repeat after compact, sample restarts on find rows; gates first pass, opus review ready; BDR-164, LRN-330; merge waits user signal + Mac find check
+
+## 2026-12-21
+- feature/pipeline-speed ac39a3c..5d1fcbb: first-pass gates parallel, challenger BUDGET 20, suite-only implementers, auditor advisor dropped (BDR-165). Opus review 3 Important then 6 minor folded; contract amended C8/C13/C15 (user). EVAL-063. Awaiting doc sync + merge go.
+- feature/permissions-defaults b88b209..d311156: template drops npx ask + 6 interpreter allows, rules/settings-permissions.md (BDR-166); verifier ECARTS on vacuous T1c fixed (LRN-332); challenger read ~/.claude.json, briefs now carry bans (LRN-331).
+- feature/model-ids-5-6 8e97c28..: router opus/sonnet ids 5-5 → 5-6 (0c82d7a), ids proven by headless calls, aliases resolve 5.6; running 5.5 session off table until restart; follow-up TODO effort audit (LRN-182/230).
+
+## 2026-12-22
+- bugfix/extract-guard-msg 9de69e5..: run 3 var resolution dropped after 3 designs FATAL (copies into /usr via . ./.env, export $(..)); shipped kind-2 wording only (7fac9fc), CHANGELOG 3d15479; plan marked rejected, recount ~2026-12-29 in TODO
+- chore/audit-5-6-followup: prompt audit vs Opus 5.6 (5 small edits, none 5.6-specific), /memory-feedback 57 % post-fix, advisor absent in sub-agents = CLI older than 2.1.354, reconcile 5 TODO lines. Effort pins unchanged, re-measure ~2026-12-29.

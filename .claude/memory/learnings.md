@@ -2334,11 +2334,33 @@ Lesson: new column on append-only TSV read by strict-width reader = one-way move
 Pattern: reader accepts both widths and both headers (old file keeps its header, takes new rows); new column appended last so `cut -f1-12` on file and its .bak restores old shape; CHANGELOG writes the rollback step.
 Embargo: no consumer run (/memory-feedback) between writer change and reader change. Per LRN-212 window opens when working-tree mod is written (live in new sessions), not at commit.
 Future: any store schema change in a live mod: dual-width reader first or same commit, rollback line in CHANGELOG, embargo stated to user at plan gate.
-## LRN-331 — gitignore child patterns blind ripgrep; anchor re-includes (2026-12-03)
+
+## LRN-331 — Sub-agent briefs carry standing read bans; absent ban = no ban (2026-12-21)
+- Context: permissions-defaults plan challenge 2026-12-21. Correctness challenger counted matches in ~/.claude.json, violating user standing ban; brief carried no ban list.
+- Pattern: sub-agents inherit no standing constraints; a ban absent from brief does not exist for them.
+- Apply: every challenger/verifier/auditor/executor brief touching settings or home config states "never read ~/.claude.json or any .env, never print settings env values". Contract CLARIFICATIONS carries it so gates see it.
+
+## LRN-332 — Layout lock by exact count vs base minus deltas; presence lock vacuous (2026-12-21)
+- Context: settings-template T1c 2026-12-21. First lock "blank-line count equals base" forced executor to leave double blank lines (removed block). Second lock "file has ≥1 blank line" vacuous: structural blanks satisfied it, verifier stripped every allow separator → still green (GATE 1 ECARTS).
+- Pattern: presence lock on layout proves nothing; equality-with-base lock ignores intended removals.
+- Apply: lock layout by exact count vs base minus intended deltas (comment the offset) + no-double-blank check; prove bite by piping a mutated copy on stdout, never write it.
+
+## LRN-333 — Text hook cannot close set of shell variable writers; blocklist never complete (2026-12-22)
+- pattern: text-level hook cannot close set of shell variable writers. Every review round finds one more: `.`/`source` after keyword, `export $(..)`, `export "$n=.."`, `${S[0]:=..}`, `${!n:=..}`, `compgen -V`, `printf -vS`, comment line ending `\`. Blocklist of writers never complete.
+- context: extract-guard run 3, 3 designs FATAL across 5 challenger rounds (2026-12-21/22).
+- application: in a guard hook, prove from text only what needs no writer census (literal paths). `${NAME:?}` does settle emptiness (bash aborts), not value. Value proof needs closed world (builtin allowlist), still blind to profile functions. Else refuse + make refusal message name the passing form. Stop after 2nd FATAL on same class (LRN-121).
+
+## LRN-334 — Model id newer than the running CLI: sub-agents lose the advisor silently (2026-12-22)
+- **Context**: 2026-12-21 router table moved `opus` to claude-opus-5-6 while sessions ran older CLIs. Sub-agents reported advisor absent. Transcript tally 2026-12-20..22: sub-agents on opus-5-6 under CLI 2.1.328 / 2.1.336 / 2.1.351 / 2.1.353 = 311 messages, `advisorModel` unset, 0 calls; under 2.1.354 field set, calls served, live probe `ADVISOR: called`. Same old CLIs on opus-5-5: calls served.
+- **Pattern**: mod table reaches live sessions at once, CLI binary does not. Process older than the model drops advisor silently, no error.
+- **Apply**: model id bump → relaunch every open session on a CLI that knows the id BEFORE judging agents. Running version = `/proc/<pid>/exe`, not `claude --version`. Exclude such runs from advisor and effort tallies.
+- **Reference**: 0c82d7a. Links [[LRN-314]], [[LRN-230]], [[LRN-182]].
+
+## LRN-901 — gitignore child patterns blind ripgrep; anchor re-includes (2026-12-03)
 gitignore `**/.claude/*` (child pattern) makes `rg pattern .claude` return nothing, silently (targeted search blind); dir form `.claude/` keeps targeted search working, repo re-include via `!/.claude/` heading block. Unanchored `!.claude/` re-includes nested `.claude/` at every depth (sub/.claude/settings.local.json committable): anchor re-includes `!/x`. Probe ripgrep with real core.excludesFile in scratch HOME, not --ignore-file.
 
-## LRN-332 — Hook allow path must come from positive detection + exact refs (2026-12-03)
+## LRN-902 — Hook allow path must come from positive detection + exact refs (2026-12-03)
 Hook skip/allow path reusing a "detected" flag that is also set on detection ERROR turns fail-closed into fail-open. Derive allow paths from positive detection only; match both local and remote ref (a skip keyed on destination ref alone lets `git push origin x:upstream/latest` through, then `--not --remotes` hides those commits forever).
 
-## LRN-333 — make-test oracle compares test IDs, suites only via make test (2026-12-03)
+## LRN-903 — make-test oracle compares test IDs, suites only via make test (2026-12-03)
 make-test oracle comparing whole FAIL lines vs baseline flags volatile pids/temp paths as new fails; compare failing test IDs (`sed 's/^FAIL ([^:]+).*/\1/'`) instead. Also run suites only via `make test` (GIT_CONFIG_GLOBAL=/dev/null): direct runs see the machine's global hooksPath and fail spuriously.

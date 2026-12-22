@@ -38,7 +38,7 @@ check T7-timeout "$(jq -r '.hooks.SubagentStart[0].hooks[0].timeout' "$S")" 5
 
 # carriers
 for a in plugin-advisor seo-analyzer geo-analyzer doc-syncer \
-  commit-changer handover-doc-writer; do
+  commit-changer handover-doc-writer security-auditor; do
   check "T8 $a" "$(has "agents/$a.md" \
     "never call the \`advisor\` tool, even though")" yes
 done
@@ -47,10 +47,12 @@ check T9-onboard-briefs \
   "$ROOT/skills/onboard/SKILL.md")" 6
 check T10-handover-children "$(has agents/client-handover-writer.md \
   "never call the \`advisor\` tool in")" yes
-for a in plan-challenger verifier security-auditor analyzer; do
+for a in plan-challenger verifier analyzer; do
   check "T20 $a allowance" "$(has "agents/$a.md" \
     'Advisor, when dispatched as a sub-agent: exactly one call when')" yes
 done
+check T20b-auditor-no-allowance "$(has agents/security-auditor.md \
+  'Advisor, when dispatched as a sub-agent: exactly one call when')" no
 check T10b-handover-top-clean "$(sed -n '1,30p' \
   "$ROOT/agents/client-handover-writer.md" | grep -c "advisor\` tool")" 0
 check T11-tour-phase-b \
@@ -63,6 +65,18 @@ check T13-sdd-pin "$(has CLAUDE.global.md \
   'subagent-driven-development standalone: workers sonnet')" yes
 check T14-global-set "$(has CLAUDE.global.md \
   'and an opus code review exactly')" yes
+check T14b-global-set-members "$(has CLAUDE.global.md \
+  "verifier, \`analyzer\` and an opus code review exactly")" yes
+check T14c-global-set-no-auditor "$(has CLAUDE.global.md \
+  'verifier, security-auditor')" no
+check T14d-effort-set-members "$(has lib/effort-shift.md \
+  'Sub-agents, when dispatched: plan-challenger, verifier,')" yes
+check T14e-effort-set-no-auditor "$(has lib/effort-shift.md \
+  'plan-challenger, verifier, security-auditor')" no
+check T14f-readme-set-no-auditor "$(has README.md \
+  'plan-challenger, verifier, security-auditor')" no
+check T14g-usage-set-no-auditor "$(has USAGE.md \
+  'plan-challenger, verifier, security-auditor')" no
 check T15-effort-hook "$(has lib/effort-shift.md \
   'hooks/subagent-advisor.sh. A skill run by a sub-agent reads')" yes
 check T16-effort-sdd "$(has lib/effort-shift.md \
@@ -76,27 +90,38 @@ check T18-no-old-row "$(cd "$ROOT" && git grep -c 'already called this run)' \
 
 # exactly one call and its effect line (user decision 2026-11-26)
 check T21-hook-exactly "$(in_ctx "$(ctx '{}')" \
-  'When allowed: exactly one call, before your verdict or report; call erroring → proceed, no retry.')" yes
-for a in plan-challenger verifier security-auditor analyzer; do
+  'When allowed: exactly one call, before your verdict or report; call erroring → proceed, no retry; past a stated budget → no call.')" yes
+for a in plan-challenger verifier analyzer; do
   check "T22 $a effect line" "$(has "agents/$a.md" \
-    'ADVISOR: changed: <what> | no change | not called (absent | error)')" yes
+    'ADVISOR: changed: <what> | no change | not called (absent | error')" yes
   check "T22b $a no retry" "$(has "agents/$a.md" \
     'erroring → proceed, no retry.')" yes
 done
+for a in verifier analyzer; do
+  check "T22h $a exact effect line" "$(has "agents/$a.md" \
+    'ADVISOR: changed: <what> | no change | not called (absent | error)')" yes
+done
+check T22k-auditor-no-proof-suffix "$(has agents/security-auditor.md \
+  'advisor <n> added/raised')" no
 check T22c-effect-grammar "$(has lib/effort-shift.md \
   "grammar: \`changed: <what>\` | \`no change\` | \`not called (<reason>)\`.")" yes
-check T23-sec-report-clean "$(has agents/security-auditor.md \
-  "this same block without its \`ADVISOR:\` line")" yes
+check T22g-budget-effect "$(has lib/effort-shift.md \
+  "A plan-challenger also reads \`not called (budget)\`: past")" yes
+check T22n-readme-one-call-exception "$(has README.md \
+  "(a plan-challenger makes none past its tool-call")" yes
+check T22l-readme-budget "$(has README.md \
+  "a plan-challenger also reads \`not called (budget)\`")" yes
+check T22m-usage-budget "$(has USAGE.md \
+  "un plan-challenger lit aussi \`not called (budget)\`")" yes
+check T23-sec-no-advisor-line "$(has agents/security-auditor.md 'ADVISOR:')" no
 check T23c-report-written-last "$(has agents/security-auditor.md \
-  "\`REPORT_WRITTEN: <path>\`, after the \`ADVISOR:\` line.")" yes
+  "end stdout with \`REPORT_WRITTEN: <path>\` as its last line.")" yes
 check T23b-error-none "$(has agents/plan-challenger.md \
   "verdict carries no \`ADVISOR:\` line.")" yes
-for a in verifier security-auditor; do
-  check "T23d $a error none" "$(has "agents/$a.md" \
-    "carries no \`ADVISOR:\` line.")" yes
-  check "T23e $a trace" "$(has "agents/$a.md" \
-    "The OUTPUT's \`ADVISOR:\` line traces the call:")" yes
-done
+check T23d-verifier-error-none "$(has agents/verifier.md \
+  "carries no \`ADVISOR:\` line.")" yes
+check T23e-verifier-trace "$(has agents/verifier.md \
+  "The OUTPUT's \`ADVISOR:\` line traces the call:")" yes
 old_re='at most once, before|at most once per dispatch|one call allowed'
 old_re="$old_re|tool once, before|may call once|allowing one"
 joined() { tr '\n' ' ' < "$ROOT/$1" | tr -s ' '; }

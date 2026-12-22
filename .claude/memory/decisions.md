@@ -1668,6 +1668,7 @@ Supersedes [[BDR-030]].
 - **Why**: Fable reaches reflection without routing (BDR-150); measured opus spend on execution/drafting; effect line makes advisor value countable.
 - **Alternatives rejected**: route main/agent to Fable (BDR-150); reject report without ADVISOR line (retry cost, server tool unforceable); central rule only (LRN-303); advisor on executors (never observed called from sonnet); 3rd call after confirmation (deferred anyway).
 - **Refs**: feature/advisor-mandatory-gp-routing 29e348e a2f8c3e 9632e19 cfc0201 83e483b 6a0384c; contract .claude/tasks/contracts/2026-11-26-advisor-mandatory-gp-routing-1934.md; amends [[BDR-150]] [[BDR-155]] [[BDR-077]] [[BDR-066]]; [[LRN-312]] [[LRN-313]] [[EVAL-061]].
+- **Status (2026-12-21)**: accepted, amended by BDR-165 (security-auditor no advisor call; challenger advisor BUDGET)
 
 ## BDR-159 — Vendor-fork gitflow = DEP-14 names (alphalink/latest + upstream/latest), tag-only deliver, Alphalink + Gbp-Pq trailers [accepted] (2026-11-30)
 - **Context**: user 2026-11-30: Alphalink forks of external projects (accel-ppp, FRR, ifupdown2) need conventional names, Debian practice (PackagingWithGit, gbp, DEP-14), own branch model separate from standard Alphalink repos.
@@ -1720,13 +1721,38 @@ Decision: mod prompt recall ranks via `memory.sh -C <root> find --limit 100 <red
 Rationale: one ranking engine (memory.sh owns live entries, effective statuses, coverage); TS parser + BM25 duplicated it and drifted. Triggers need data from find before tuning. Repeats after compact were 42 of 94 irrelevant labels.
 Alternatives: keep TS BM25 (two engines drift); drop haiku rerank (measured better on French asks); tune keyword/idle triggers now (no find data yet); stamp engine on every prompt record (infra failure would count as ranking miss).
 Residuals: redacted words visible in /proc argv to local users (accepted, README/USAGE); find vs old BM25 never compared before ship, first figure from next /memory-feedback; BWK awk check on Mac pre-merge.
-## BDR-165 — alphalink: Claude's files stay local — pre-commit + pre-push, local opt-in, dir-form global ignore [accepted] (2026-12-03)
+
+## BDR-165 — Pipeline speed: parallel first-pass gates, challenger advisor budget, suite-only implementers, auditor advisor dropped [accepted] (2026-12-21)
+- **Context**: user 2026-12-21: stop waiting on limits with nothing returned, cut useless steps. Advisor log: 314 calls, 37 timeouts; timeouts before tool call 20: 1, before 30: 3, before 50: 11; 2 timeouts today at calls 20 and 28 (123k, 141k ctx). Challenger advisor `changed` 250/254.
+- **Decision**: (V2) first pass: GATE 1 + GATE 2 (+ ship/init opus review) in ONE message once GATE 0 MET, same diff, verdicts read together (`lib/verify-secure-loop.md` § FIRST PASS). ABANDONED, UNVERIFIABLE-only → human first; out-of-scope file removal rides fix dispatch, dev justification → human micro-gate. ONE fix dispatch, dev-fixable reds only. Re-loops keep GATE 0 → 1 → 2 (BDR-050/BDR-083 order invariant, first pass sole exception). Review re-runs only if red. (V3) challenger brief carries SCOPE path list + BUDGET; number lives only in `lib/challenge-plan.md` § BUDGET = 20 tool calls (user pick); advisor call at most BUDGET-th tool call, past → `ADVISOR: not called (budget)`; confirmation challenger gets CHANGED list. (V4) implementer + fix briefs name suites, run only those; full suite once, GATE 0; no-suite task + red suite-criterion fix round → full suite. (V5) security-auditor: no advisor call, no ADVISOR line. Amends BDR-158 (2): callers now plan-challenger, verifier, `analyzer`, opus code review.
+- **Alternatives**: budget 30 (3 timeouts) or 50 (11) rejected by user. Parallel re-loops rejected (order invariant, BDR-050). Advisor kept on auditor rejected: could only add findings, semgrep + checklist carry gate.
+- **Status**: accepted. Branch feature/pipeline-speed ac39a3c..5d1fcbb.
+
+## BDR-166 — Settings template drops interpreter allows and npx ask; permission finding goes to user [accepted] (2026-12-21)
+- Context: security-guidance commit reviews (sport 12-15, 12-18) flagged template interpreter allows; Claude answered by adding asks → useless prompts. User 2026-12-21 "Règle + template".
+- Decision: templates/settings/settings.json drops `Bash(npx *)` ask + six wildcard interpreter allows (node, python, python3, php, ts-node, tsx). Path rule rules/settings-permissions.md (globs settings.json, settings.local.json): finding on permission entry → reported to user; Claude never adds/removes/moves/narrows/widens entry on finding alone; no interpreter allow or npx ask unless user names it. Onboarder l.73 + scaffolder l.44 carry same clause. Commit d940dc3.
+- Alternatives: keep asks (prompts every npx under auto, LRN-256); convert findings to ask (cause of the problem); strip uv/wp/dart/make/cargo run/go run/yarn/pnpm/pip install too (rejected by user: stack build tools, would prompt every build).
+- Trade-off: under auto, declared npx runs unprompted; undeclared held only by global autoMode.soft_deny. Rule loads on Read only, not Bash/jq rewrite. Existing project entries: user removes by hand (BDR-145).
+- Tests: lib/tests/settings-template.test.sh (20 locks, baseline b88b209: re-baseline on any template edit).
+
+## BDR-167 — extract-guard resolves no variable; only kind-2 refusal wording names literal path (2026-12-22)
+- context: run 3 /bugfix 2026-12-21/22. extract-guard refused 131 temp-dir extractions held in variables. User first chose "Lire les chemins temp" (resolve vars set in same command).
+- decision: hook resolves NO variable. Only kind-2 refusal wording changed (7fac9fc): "only a literal path (or a leading $HOME) is read, never a variable, even one set earlier in the same command". BDR-138 stands unchanged.
+- alternatives rejected (each judged FATAL by plan challengers, copies into / or /usr passed):
+  - rev 1: statement-level state tracking (levels, branches, separators): else-branch, background `&`, case arms resolved empty vars.
+  - rev 2: header-prefix only: `(..) &` after prefix, newline after `&&`, two substitutions, heredoc tab-strip mismatch.
+  - rev 3: `${NAME:?}` guard + raw write census + writer blocklist: guard holds for emptiness, but `then . ./.env`, `export $(cat .env)`, `${!n:=}`, `compgen -V` write unseen.
+  - closed-world builtin allowlist: measured ~70/131 would pass; profile functions invisible; user declined.
+- why: false allow on this hook costs far more than refusals; literal path already passes.
+- plan trail: .claude/tasks/plans/2026-12-21-extract-guard-vars-2336.md (marked rejected).
+
+## BDR-901 — alphalink: Claude's files stay local — pre-commit + pre-push, local opt-in, dir-form global ignore [accepted] (2026-12-03)
 - **Decision**: alphalink branch: Claude's files never reach git remote. pre-commit + new pre-push (6th generated hook) refuse `.claude/`, `.gstack/`, `graphify-out/`, `.ctx7-cache/`, `.superpowers/`, `.onboard-audit/`, `docs/superpowers/`, `CLAUDE.local.md`, `.claudeignore`, `.graphifyignore`, ADDED `CLAUDE.md`; deletions pass; merges unjudged. Opt-in per repo `git config claude.trackClaudeFiles true` read `--local` only, human-set, statically denied to Claude, ignored in vendor fork. Versioned `gitignore.global` (dir form) wired by user via core.excludesFile; opt-in socle re-includes anchored at root (`!/.claude/`). memory/deploy-commit no-op in local mode. Verb `gitflow.sh claude-files` local|tracked. Branch feature/claude-files-local 59c2e40..ea2df6f.
 - **Why**: user 2026-12-02: work machine, Claude files must never land on Alphalink remotes; `.claude/` per repo stays (all tooling resolves it relative).
 - **Alternatives rejected**: centralized `~/repos/.claude/<repo>` (rewrite memory.sh, banner, ~20 skills); no ignore layer (every non-opted repo permanently dirty: verifier/release-candidate/tour/onboard break, `git clean -df` erases registries); child-pattern ignore `**/.claude/*` (blinds targeted ripgrep/Grep); pre-commit only (root commit, rebase, cherry-pick, amend bypass).
 - **Residual**: merges unjudged; bare local `alphalink/latest` branch = vendor marker (enables upstream/latest skip); nested `.claude/settings.local.json` in opted-in repo protected only once excludesFile wired; pushes to URL/unfetched remote judge full history.
 
-## BDR-166 — alphalink branch: pushed as backup, never merged into develop/main; only develop → alphalink [accepted] (2026-12-03)
+## BDR-902 — alphalink branch: pushed as backup, never merged into develop/main; only develop → alphalink [accepted] (2026-12-03)
 - **Decision**: `alphalink` = long-lived work-machine variant of develop in this repo. Pushed to its own branch on origin (backup: on machine loss, `git clone` + `git checkout alphalink` restores the config). NEVER merged into develop or main. Only flow: develop → alphalink (user merges develop in on updates).
 - **Why**: user 2026-12-03: Alphalink-specific rules (doc sources EasyRedmine/Raie Manta/GitLab, Claude files never pushed: hooks, gitignore.global, settings denies) must not reach the general config of other machines; branch exists to recover this machine's config.
 - **Alternatives rejected**: merge into develop (would spread Alphalink rules + blocking hooks to personal machines); machine switch on develop (user: some cases will differ).

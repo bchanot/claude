@@ -441,3 +441,8 @@ rules:
 **Friction**: sub-agents (feater, general-purpose, bugfixer) listed "waiting on 1 shell" for days in faunosteo, trucks, game.
 **Real cause**: foreground Bash poll loops (timeout 600000) outlive tool timeout: harness moves them to bg, never kills. Exit cond `! pgrep -f "<pat>"` matches own `bash -c` argv (holds pattern) + sibling loops with same pattern: never true. Other case: guessed `grep -q '^done'` vs ANSI `\e[0mdone`.
 **Solution**: killed 5 live loops (5 already gone). `hooks/poll-guard.sh` (PreToolUse Bash|Monitor) denies poll loop without bound (`$SECONDS` comparison or leading `timeout|gtimeout N>=1`) and `pgrep|pkill -f` in loop or Monitor; reason names bounded form + exit-marker remedy. Test lib/tests/poll-guard.test.sh (90 checks). Pending: user adds hard_deny exception so agent may run the corrected form after a refusal.
+
+## BLK-054 — extract-guard refused temp-dir extractions held in variables, retries refused again [resolved] (2026-12-22)
+- friction: extract-guard refused 131 unique temp-dir extractions/copies in 8 d (`cp -r .. $S/`, `tar -x -C "$T"`, `D=$(mktemp -d) && ..`), Claude retried with variables, refused again.
+- real cause: hook `norm()` returns "$" for any `$` path by design (BDR-138); no sound text-level proof of a variable's value exists (writers unbounded); old kind-2 message did not say vars never resolved.
+- solution: kind-2 wording only, 7fac9fc on bugfix/extract-guard-msg: "only a literal path (or a leading $HOME) is read, never a variable, even one set earlier in the same command". Recount ~2026-12-29 (TODO).

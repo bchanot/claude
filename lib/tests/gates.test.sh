@@ -411,6 +411,8 @@ lock "gate 0 loop bound"       "$VS" "Max 3 floor iterations"
 lock "gate 0 budget separate"  "$VS" "not eat the conformity budget"
 lock "malformed = main loop"   "$VS" "never dispatch a dev for it"
 lock "order invariant"         "$VS" "GATE 0 → GATE 1 → GATE 2"
+lock "order invariant heading" "$VS" "## Order invariant"
+lock "first pass exception"    "$VS" "The first pass is the one exception: once GATE 0 is MET, GATE 1 and"
 
 echo "── verifier.md oracle + abandonment ──"
 lock "verdict grammar"         "$AGT" \

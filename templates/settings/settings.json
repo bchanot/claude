@@ -27,8 +27,6 @@
       "Bash(go vet *)",
       "Bash(go generate *)",
 
-      "Bash(python *)",
-      "Bash(python3 *)",
       "Bash(pytest *)",
       "Bash(pip install *)",
       "Bash(pip install -r *)",
@@ -41,7 +39,6 @@
       "Bash(make)",
       "Bash(make *)",
 
-      "Bash(php *)",
       "Bash(composer *)",
       "Bash(wp *)",
 
@@ -53,16 +50,10 @@
       "Bash(docker images*)",
       "Bash(docker logs *)",
 
-      "Bash(node *)",
-      "Bash(ts-node *)",
-      "Bash(tsx *)",
-
       "Bash(norminette*)"
     ],
 
     "ask": [
-
-      "Bash(npx *)",
 
       "Bash(docker stop *)",
       "Bash(docker rm *)",

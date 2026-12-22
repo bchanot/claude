@@ -479,13 +479,3 @@ After a promotion it names the mechanism to build as a separate `/feat`.
   Local mode: the STEP 0 snapshot is the backup, no clean-tree requirement.
 - Caveman compression touches prose only; code/URLs/error quotes
   verbatim per CLAUDE.md memory format rule.
-
-## TDD note (skill itself)
-
-Baseline RED scenarios were run and their counters are embedded: the
-RED-2/RED-5/RED-6 guards live in the body above, and `tests/` holds the
-fixtures (red3-negation, red4-journal, red6-check) plus
-`run-deterministic.sh` and `run-behavioral.md`. New rationalizations a
-subagent finds → add the fixture and its counter to the "Common
-mistakes" / "Failure paths" tables (`tests/BACKLOG.md` tracks candidates).
-STEP 2's approval gate remains the human safety net regardless.

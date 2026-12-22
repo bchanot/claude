@@ -62,15 +62,15 @@ For Option C (monorepo sequential): path = `${package_root}/CLAUDE.md`.
 Read `~/.claude/templates/settings/settings.json`.
 
 Filter allow blocks based on `stack` + `archetype_category`:
-- Node.js stack → keep npm/node/ts-node/pnpm/yarn blocks
-- Python stack → keep python/pytest/ruff/uv/poetry blocks
+- Node.js stack → keep npm/pnpm/yarn blocks
+- Python stack → keep pytest/ruff/uv/poetry blocks
 - Rust stack → keep cargo blocks
 - Go stack → keep go blocks
 - Shell-heavy (dotfiles-meta) → keep shell/shellcheck blocks
-- WordPress → keep wp-cli/composer/php blocks
+- WordPress → keep wp-cli/composer blocks
 - etc.
 
-Add project-specific commands from `build_cmd`, `test_cmd`, `lint_cmd` in BRIEF.
+Add project-specific commands from `build_cmd`, `test_cmd`, `lint_cmd` in BRIEF; no wildcard interpreter allow (node, python, python3, php, ts-node, tsx) and no npx ask unless the user names one.
 
 Write to `${PROJECT_ROOT}/.claude/settings.json`.
 

@@ -44,7 +44,7 @@ Day to day:
 
 ```bash
 /onboard            # bring an existing repo into the framework
-/ship-feature "…"   # brainstorm → plan → adversarial challenge → TDD → verify + security gates → review → merge on your go
+/ship-feature "…"   # brainstorm → plan → adversarial challenge → TDD → verify + security gates + review (first pass together) → merge on your go
 /feat "…"           # same idea, 1-5 files, no ceremony
 /close              # flush decisions and learnings to memory before quitting
 make update         # keep CLI, plugins, and submodules current
@@ -101,14 +101,17 @@ end-of-run skips waive it; a skill loaded inside such a run makes none).
 skipped, and prints an `ADVISOR` field. End-of-run `Advisor:` lines and
 `ADVISOR` fields state the effect: `changed: <what>`, `no change`, `not called
 (<reason>)` or `skipped (<reason>)`.
-plan-challenger, verifier, security-auditor, `analyzer` and an opus code review
-(`/ship-feature` STEP 6, `/init-project` STEP 10, a standalone
-subagent-driven-development final review) make exactly one call per dispatch
-when the tool is listed, before their verdict or report (a call that errors:
-proceed, no retry), and end that report with `ADVISOR: changed: <what> | no
-change | not called (absent | error)`, a trace for the transcript tally, never
-a gate. Advice can add a finding or raise its severity, never drop, lower or
-clear one. Other sub-agents never call it, even when the tool is listed; the
+plan-challenger, verifier, `analyzer` and an opus code review (`/ship-feature`
+STEP 6, `/init-project` STEP 10, a standalone subagent-driven-development final
+review) make exactly one call per dispatch when the tool is listed
+(a plan-challenger makes none past its tool-call budget, `lib/challenge-plan.md`
+§ BUDGET), before their verdict or report (a call that errors: proceed, no
+retry), and end that report with `ADVISOR: changed: <what> | no change | not
+called (absent | error)`, a trace for the transcript tally, never a gate
+(a plan-challenger also reads `not called (budget)`, past its tool-call budget,
+`lib/challenge-plan.md` § BUDGET). Advice can add a finding or raise its
+severity, never drop, lower or clear one. Other sub-agents never call it, even
+when the tool is listed; the
 SubagentStart hook `hooks/subagent-advisor.sh` restates the rule in every
 sub-agent at spawn. An absent or failing advisor changes nothing, and its
 advice waives no gate, cap or guard (`lib/effort-shift.md` § Advisor). A
@@ -369,7 +372,7 @@ cd my-existing-project/
 # → STEP 2b: adversarial plan-challenge (3 lenses, report-only; a `[deferred]` point stops once: keep / cut / reopen)
 # → STEP 3: validation gate — user approval required
 # → STEP 4: implement (TDD)
-# → STEP 5: verify + secure (fresh verifier and security-auditor gates)
+# → STEP 5: verify + secure (fresh verifier and security-auditor gates; first pass sent with the STEP 6 review)
 # → STEP 6-7: review → capitalize (memory)
 # → STEP 8: doc sync (public docs, committed before finish)
 # → STEP 9: finish, `gitflow finish` into develop on your explicit go

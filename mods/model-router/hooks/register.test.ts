@@ -3,8 +3,8 @@ import type { Engine, MockClock, Plugin } from 'claude-code/testing'
 import type { On, TurnStepInput } from 'claude-code'
 
 const FABLE = 'claude-fable-5-2'
-const OPUS = 'claude-opus-5-5'
-const SONNET = 'claude-sonnet-5-5'
+const OPUS = 'claude-opus-5-6'
+const SONNET = 'claude-sonnet-5-6'
 const HAIKU = 'claude-haiku-5-5'
 
 type Rec = Record<string, unknown>
@@ -419,7 +419,7 @@ test('/route model: alias resolved, id passed, typo refused', async (
   await boot($, on)
   await route($, 'switch off')
   const alias = await route($, 'model=sonnet')
-  expect(mainLine(alias)).toContain('asked claude-sonnet-5-5, keeps ')
+  expect(mainLine(alias)).toContain('asked claude-sonnet-5-6, keeps ')
   const id = await route($, 'model=claude-x-9')
   expect(mainLine(id)).toContain('claude-x-9')
   expect(await route($, 'model=sonet')).toContain('unknown')
@@ -435,7 +435,7 @@ test('Explore spawn gets the sonnet id; an explicit model wins', async (
   await boot($, on)
   await $.agent.spawn(spawnInput())
   await $.agent.spawn(spawnInput('opus'))
-  expect(seen).toEqual(['claude-sonnet-5-5', 'opus'])
+  expect(seen).toEqual(['claude-sonnet-5-6', 'opus'])
 })
 
 test('a sticky /route wins over a model-declared route', async ($, on) => {
@@ -505,7 +505,7 @@ test('the main step carries the routed effort, model untouched', async (
   await boot($, on)
   await $.tool.call({ tool: 'mcp__model-router__route', phase: 'plan' })
   await runStep($, stepInput())
-  expect(seen).toEqual([{ model: 'claude-opus-5-5', effort: 'xhigh' }])
+  expect(seen).toEqual([{ model: 'claude-opus-5-6', effort: 'xhigh' }])
 })
 
 test('a tabled agent steps at its table effort', async ($, on) => {
@@ -544,8 +544,8 @@ test('an in-agent route sets effort only, the model stays', async ($, on) => {
     phase: 'judge',
     agentId: 'a1',
   })
-  await runStep($, { ...stepInput('a1'), model: 'claude-sonnet-5-5' })
-  expect(seen).toEqual([{ model: 'claude-sonnet-5-5', effort: 'xhigh' }])
+  await runStep($, { ...stepInput('a1'), model: 'claude-sonnet-5-6' })
+  expect(seen).toEqual([{ model: 'claude-sonnet-5-6', effort: 'xhigh' }])
 })
 
 test('a rule only scans the first 4096 chars of a prompt', async ($, on) => {
@@ -839,8 +839,8 @@ test('tier: show prints the resolved id of each phase and a down line', async (
   $, on) => {
   await bootRig($, on)
   const text = await route($, 'show')
-  expect(text).toContain('plan=best→claude-opus-5-5/xhigh')
-  expect(text).toContain('judge=big→claude-opus-5-5/xhigh')
+  expect(text).toContain('plan=best→claude-opus-5-6/xhigh')
+  expect(text).toContain('judge=big→claude-opus-5-6/xhigh')
   expect(text).toContain('down: none')
 })
 
@@ -1511,8 +1511,8 @@ test('agent row: an override null drops the row', async ($, on) => {
 test('show lists the write and apply phases', async ($, on) => {
   await bootRun($, on)
   const text = await route($, 'show')
-  expect(text).toContain('apply=work→claude-sonnet-5-5/low')
-  expect(text).toContain('write=work→claude-sonnet-5-5/high')
+  expect(text).toContain('apply=work→claude-sonnet-5-6/low')
+  expect(text).toContain('write=work→claude-sonnet-5-6/high')
 })
 
 // ---- wave 2: typed-slash origins, spawning counter, spawn exclusions ----
@@ -1759,7 +1759,7 @@ test('layers: an invalid routing.json phase falls back by name', async (
   })
   await bootRun($, on, FABLE, w)
   const text = await route($, 'show')
-  expect(text).toContain('reflect=best→claude-opus-5-5/high')
+  expect(text).toContain('reflect=best→claude-opus-5-6/high')
   expect(logs.join('\n')).toContain('config phases.reflect ignored')
 })
 
@@ -1770,7 +1770,7 @@ test('layers: a valid routing.json phase replaces the default', async (
   })
   await bootRun($, on, FABLE, w)
   const text = await route($, 'show')
-  expect(text).toContain('reflect=work→claude-sonnet-5-5/low')
+  expect(text).toContain('reflect=work→claude-sonnet-5-6/low')
 })
 
 test('layers: a routing.json phase gone missing falls back, logged', async (
@@ -1778,7 +1778,7 @@ test('layers: a routing.json phase gone missing falls back, logged', async (
   const logs = recordLogs(on)
   const w = newWorld({ edit: f => { delete (f.phases as Rec).reflect } })
   await bootRun($, on, FABLE, w)
-  expect(await route($, 'show')).toContain('reflect=best→claude-opus-5-5/high')
+  expect(await route($, 'show')).toContain('reflect=best→claude-opus-5-6/high')
   expect(logs.filter(l => l.includes('lacks phases'))).toEqual([
     'model-router: routing.json lacks phases reflect; code defaults kept',
   ])
@@ -1873,7 +1873,7 @@ test('layers: routing.json unreadable at start means defaults, no rows', async (
   const w = newWorld({ routing: 'broken', ask: true })
   const rig = await bootRun($, on, FABLE, w)
   expect(await featerModel($, rig)).toBeUndefined()
-  expect(await route($, 'show')).toContain('plan=best→claude-opus-5-5/xhigh')
+  expect(await route($, 'show')).toContain('plan=best→claude-opus-5-6/xhigh')
   const said = logs.filter(l => l.includes('routing.json unreadable'))
   expect(said).toHaveLength(1)
 })
@@ -2047,7 +2047,7 @@ test('T1: a typed skill asks once, with the real id and effort', async (
   expect(w.asked).toHaveLength(1)
   const first = w.asked[0] as Asked
   expect(first.text).toContain('/feat')
-  expect(first.text).toContain('claude-opus-5-5 at high')
+  expect(first.text).toContain('claude-opus-5-6 at high')
   expect(first.options).toEqual(['Later', 'Keep', 'Change'])
   expect(first.header).toBe('model-router')
 })
@@ -2057,7 +2057,7 @@ test('T1: the question follows the model main will really run on', async (
   const w = asks(['Later'])
   await bootRun($, on, SONNET, w)
   await typeFeat($)
-  expect(w.asked[0]?.text).toContain('claude-opus-5-5 at high')
+  expect(w.asked[0]?.text).toContain('claude-opus-5-6 at high')
 })
 
 test('T1: Keep writes the row and its phase, then the skill never asks', async (
@@ -2549,7 +2549,7 @@ test('T2: a rowed spawn asks with the model and effort it will get', async (
   await $.agent.spawn(spawnOf('feater'))
   const q = w.asked[0] as Asked
   expect(q.text).toContain('First dispatch of feater')
-  expect(q.text).toContain('claude-sonnet-5-5 at medium')
+  expect(q.text).toContain('claude-sonnet-5-6 at medium')
   expect(q.options).toEqual(['Later', 'Keep', 'Change'])
 })
 
@@ -2564,7 +2564,7 @@ test('T2: the question carries an explicit effort param', async ($, on) => {
     tool_use_id: 't1',
   })
   await $.agent.spawn(spawnOf('feater'))
-  expect(w.asked[0]?.text).toContain('claude-sonnet-5-5 at low')
+  expect(w.asked[0]?.text).toContain('claude-sonnet-5-6 at low')
 })
 
 test('T2: Keep writes the agent row and the spawn goes on', async ($, on) => {
@@ -2678,7 +2678,7 @@ test('T3: a phase declared through the route tool asks Keep or Later', async (
   await $.tool.call({ tool: ROUTE_TOOL, phase: 'orchestrate' })
   const q = w.asked[0] as Asked
   expect(q.text).toContain('First use of orchestrate on the main loop')
-  expect(q.text).toContain('claude-opus-5-5 at medium')
+  expect(q.text).toContain('claude-opus-5-6 at medium')
   expect(q.options).toEqual(['Later', 'Keep'])
 })
 
@@ -2832,7 +2832,7 @@ test('layers: enabled:false in the override survives /clear', async (
 const skillPath = (name: string) => `${HOME}/.claude/skills/${name}/SKILL.md`
 const skillMd = (front: string, body = '# body') =>
   `---\nname: feat\n${front}\nallowed-tools: Read\n---\n${body}\n`
-const ROUTED = 'Routed to reflect: claude-opus-5-5 at high. OK?'
+const ROUTED = 'Routed to reflect: claude-opus-5-6 at high. OK?'
 
 /** A typed /feat with `md` served as its SKILL.md; the world after. */
 async function featWith(
@@ -2950,7 +2950,7 @@ test('text: an agent question carries the offered description', async (
   await offerOf($, 'feater', 'userSettings', 'Writes the code.\nMore text.')
   await $.agent.spawn(spawnOf('feater'))
   expect(w.asked[0]?.text).toBe('First dispatch of feater — Writes the code. ' +
-    'Routed to implement: claude-sonnet-5-5 at medium. OK?')
+    'Routed to implement: claude-sonnet-5-6 at medium. OK?')
 })
 
 test('text: an agent description is cleaned like a skill one', async (
@@ -2968,7 +2968,7 @@ test('text: the phase about shows in the skill question', async ($, on) => {
   const w = await featWith($, on, undefined,
     { edit: setPhase('reflect', { about: 'deep thinking' }) })
   expect(w.asked[0]?.text).toBe('First route for /feat. Routed to reflect ' +
-    '(deep thinking): claude-opus-5-5 at high. OK?')
+    '(deep thinking): claude-opus-5-6 at high. OK?')
 })
 
 test('text: the about is cleaned before it enters a question', async (
@@ -3035,7 +3035,7 @@ test('text: a phase question names its about and its consumers', async (
   await $.tool.call({ tool: ROUTE_TOOL, phase: 'orchestrate' })
   expect(w.asked[0]?.text).toBe('First use of orchestrate on the main loop — ' +
     'dispatch work; used by 0 rows, the derived route of dispatches: ' +
-    'claude-opus-5-5 at medium. OK?')
+    'claude-opus-5-6 at medium. OK?')
 })
 
 test('text: a phase question counts rows and prompt rules', async ($, on) => {
@@ -3043,7 +3043,7 @@ test('text: a phase question counts rows and prompt rules', async ($, on) => {
   await bootRun($, on, FABLE, w)
   await $.tool.call({ tool: ROUTE_TOOL, phase: 'reflect' })
   expect(w.asked[0]?.text).toBe('First use of reflect on the main loop — ' +
-    'used by 1 row, 1 prompt rule: claude-opus-5-5 at high. OK?')
+    'used by 1 row, 1 prompt rule: claude-opus-5-6 at high. OK?')
 })
 
 test('text: a phase question names its floor rule', async ($, on) => {
@@ -3051,7 +3051,7 @@ test('text: a phase question names its floor rule', async ($, on) => {
   await bootRun($, on, FABLE, w)
   await $.tool.call({ tool: ROUTE_TOOL, phase: 'escalate' })
   expect(w.asked[0]?.text).toBe('First use of escalate on the main loop — ' +
-    'used by 0 rows, 1 floor rule: claude-opus-5-5 at max. OK?')
+    'used by 0 rows, 1 floor rule: claude-opus-5-6 at max. OK?')
 })
 
 test('T3: a Change answer changes nothing and is said', async ($, on) => {
@@ -3178,7 +3178,7 @@ test('change: with the switch on the toast carries no hint', async (
   await bootRun($, on, FABLE, asks([...TO_IMPLEMENT, 'Everywhere']))
   await route($, 'switch on')
   await typeFeat($)
-  expect(toasts).toContain('/feat now runs claude-sonnet-5-5 at medium')
+  expect(toasts).toContain('/feat now runs claude-sonnet-5-6 at medium')
 })
 
 test('change: an upgrade toast carries no hint', async ($, on) => {
@@ -3186,7 +3186,7 @@ test('change: an upgrade toast carries no hint', async ($, on) => {
   const w = asks(['Change', 'opus (best)', 'xhigh', 'Everywhere'])
   await bootRun($, on, SONNET, w)
   await typeFeat($)
-  expect(toasts).toContain('/feat now runs claude-opus-5-5 at xhigh')
+  expect(toasts).toContain('/feat now runs claude-opus-5-6 at xhigh')
 })
 
 test('change: an upgrade the config holds back carries no hint', async (
@@ -3196,7 +3196,7 @@ test('change: an upgrade the config holds back carries no hint', async (
     { home: { mainUpgrade: false } })
   await bootRun($, on, SONNET, w)
   await typeFeat($)
-  expect(toasts).toContain('/feat now runs claude-sonnet-5-5 at xhigh')
+  expect(toasts).toContain('/feat now runs claude-sonnet-5-6 at xhigh')
 })
 
 test('change: a project scope stores the derived phase, keeps the row', async (
@@ -3217,7 +3217,7 @@ test('change: a security auditor moves to opus at xhigh, at once', async (
   })
   const rig = await bootRun($, on, FABLE, w)
   await $.agent.spawn(spawnOf('security-auditor'))
-  expect(w.asked[0]?.text).toContain('claude-sonnet-5-5 at xhigh')
+  expect(w.asked[0]?.text).toContain('claude-sonnet-5-6 at xhigh')
   expect(rig.specs).toEqual([OPUS])
   expect((routingOf(w).agents as Rec)['security-auditor']).toBe('judge')
   await runStep($, { ...highStep('a1'), model: OPUS })
@@ -6358,7 +6358,7 @@ test('model command: Everywhere drops a sticky tier too, keeps effort', async (
 
 test('model command: no dialog for a call native owns', async ($, on) => {
   const m = await bootModel($, on, [])
-  const args = ['fable opus', 'default', 'opusplan', 'claude-opus-5-6',
+  const args = ['fable opus', 'default', 'opusplan', 'claude-opus-5-7',
     'haiku[1m]', 'whatever']
   for (const a of args) expect(await modelCmd($, a)).toBe('native')
   expect(m.ran).toEqual(args)
@@ -6686,7 +6686,7 @@ const PASSTHROUGH: [string, string | null, SwitchSource][] = [
   ['source sdk', 'fable', 'sdk'],
   ['Default (null)', null, 'picker'],
   ['opusplan', 'opusplan', 'picker'],
-  ['an unknown id', 'claude-opus-5-6', 'picker'],
+  ['an unknown id', 'claude-opus-5-7', 'picker'],
 ]
 
 for (const [name, requested, source] of PASSTHROUGH) {

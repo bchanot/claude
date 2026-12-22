@@ -154,7 +154,7 @@ work outside them, see the triggers in CLAUDE.global.md § Workflow):
 Inside a skill run, the points above also cover the triggers of
 CLAUDE.global.md § Workflow; no second call for the same recommendation.
 
-Sub-agents, when dispatched: plan-challenger, verifier, security-auditor,
+Sub-agents, when dispatched: plan-challenger, verifier,
 `analyzer` and an opus code review (ship-feature STEP 6, init-project
 STEP 10, a standalone subagent-driven-development final review) make
 exactly one call per dispatch when the tool is listed, before their
@@ -181,7 +181,9 @@ grammar: `changed: <what>` | `no change` | `not called (<reason>)`.
 A sub-agent's report carries
 `ADVISOR: changed: <what> | no change | not called (absent | error)`;
 the line is a trace for the transcript tally, never a gate: a report
-without it stands. The main loop's `ADVISOR` fields and end-of-run
+without it stands. A plan-challenger also reads `not called (budget)`: past
+its tool-call budget it makes no call (`lib/challenge-plan.md` § BUDGET).
+The main loop's `ADVISOR` fields and end-of-run
 `Advisor:` lines use the same grammar, plus their `skipped (<reason>)`
 values; the CHALLENGE SUMMARY row keeps its own (`lib/challenge-plan.md`).
 

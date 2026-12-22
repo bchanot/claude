@@ -191,10 +191,15 @@ Parse the `BUGFIX-EXEC REPORT`:
      run "$CONTRACT"` executes the criteria's declared oracles fail-closed
      (the regression-test criterion included). UNMET → re-dispatch a FRESH
      bugfixer with the NOT-MET rows verbatim — no verifier is spent on a red
-     floor; own budget, max 3 → escalate. MET → GATE 1.
+     floor; own budget, max 3 → escalate. MET → on the first pass GATE 1 and
+     GATE 2 go out together in one message; the human-routed verdicts go
+     first, then ONE fix dispatch carries the dev-fixable reds only
+     (`lib/verify-secure-loop.md` § FIRST PASS), their verdicts read
+     together there; the per-gate lines below route re-loops, which run
+     the gates in order, GATE 0 → GATE 1 → GATE 2.
    - GATE 1 — a FRESH verifier judges the fix against the contract (bug gone
-     + regression test present). CONFORME on the first pass → straight to
-     GATE 2, no loop. ECARTS → the "dev" of the loop is the dispatched
+     + regression test present). CONFORME on the first pass → no loop, GATE 2
+     ran with it. ECARTS → the "dev" of the loop is the dispatched
      executor: re-dispatch a FRESH bugfixer with the CONTRACT path + the
      exact gap lines, nothing else. Max 3 → escalate.
    - GATE 2 — a FRESH security-auditor (`MODE: gate`) scans the diff (a bug
@@ -222,13 +227,14 @@ Parse the `BUGFIX-EXEC REPORT`:
      <what was wrong and why>
      <what the fix does>
 
-   Commit now? (yes / edit message / skip / amend last)
+   Commit now? (yes / edit message / skip)
    ```
 
    - `yes` → run `git commit`.
    - `edit message` → user provides corrected message; redraw gate.
    - `skip` → leave changes uncommitted, exit cleanly.
-   - `amend last` → the fix should fold into the previous commit (use only when prior commit is unpushed).
+   - Add `amend last` (fold the fix into the previous commit) to the choices
+     only when that commit is unpushed, which means manual-push mode.
 
 3. Commit after approval, message per `$HOME/.claude/lib/commit-message.md`
    (project convention first, else short: root cause in the subject, at most
