@@ -564,6 +564,16 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/worktree-guard.sh",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "Notification": [
