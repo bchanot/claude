@@ -20,9 +20,13 @@
 # staged-diff assumption, wired into agents/verifier.md STEP 3 rather than a
 # pre-commit hook.
 #
-# Scope: `git diff <base-ref>` — working tree included (uncommitted changes
-# count) — restricted to <pathspec> when given. Every ADDED line is
-# classified into one of six kinds (full pattern tables below):
+# Scope: `git diff <merge-base of base-ref and HEAD>` — working tree included
+# (uncommitted changes count) — restricted to <pathspec> when given. The
+# merge-base, because a test added on a base that moved ahead is not a test
+# this branch deleted. A test lost while merging the base into the branch is
+# still seen: the merge-base is then the base's tip. No common commit →
+# <base-ref> itself. Every ADDED line is classified into one of six kinds
+# (full pattern tables below):
 #   SUPPRESS       a checker-silencing comment added, any file
 #   SKIP           a test disabled or isolated, test files only
 #   DELETED_TEST   a whole test file removed
@@ -47,14 +51,21 @@ if [ $# -gt 0 ]; then
   shift
   PATHSPEC=("$@")
 fi
-git rev-parse --verify -q "${BASE_REF}^{commit}" >/dev/null 2>&1 || _usage
+BASE_SHA="$(git rev-parse --verify -q "${BASE_REF}^{commit}" 2>/dev/null)" \
+  || _usage
+BASE="$(git merge-base "$BASE_SHA" HEAD 2>/dev/null)"
+[ -n "$BASE" ] || BASE="$BASE_SHA"
+if [ "$BASE" != "$BASE_SHA" ]; then
+  echo "floor-guard: $BASE_REF moved ahead, comparing from" \
+    "$(git rev-parse --short "$BASE")" >&2
+fi
 
 TMPDIFF="$(mktemp)" || { echo "floor-guard: mktemp failed" >&2; exit 3; }
 trap 'rm -f "$TMPDIFF"' EXIT
 
-git diff --unified=0 "$BASE_REF" -- "${PATHSPEC[@]}" > "$TMPDIFF" 2>/dev/null
+git diff --unified=0 "$BASE" -- "${PATHSPEC[@]}" > "$TMPDIFF" 2>/dev/null
 FLOOR_DELETED_FILES="$(git diff --diff-filter=D --name-only \
-  "$BASE_REF" -- "${PATHSPEC[@]}" 2>/dev/null)"
+  "$BASE" -- "${PATHSPEC[@]}" 2>/dev/null)"
 export FLOOR_DELETED_FILES
 
 # "working tree included" means brand-new, still-untracked files too: plain

@@ -119,5 +119,64 @@ echo '// helper' >> "$d/src/index.js"
 out=$(cd "$d" && bash "$LIB" "$base" 2>&1); rc=$?
 check_kind CLEAN "$rc" 0 "$out" 'FLOOR GUARD: clean'
 
+# ── base branch moved ahead after the fork ────────────────────────────────
+# mk_moved <name> → repo on `feat` (one commit of its own) while `trunk` got a
+# new test file after the fork.
+mk_moved() {
+  local d; d=$(mk_repo "$1")
+  git -C "$d" branch -m trunk
+  git -C "$d" checkout -q -b feat
+  echo '// feat' >> "$d/src/index.js"; git -C "$d" commit -q -am feat
+  git -C "$d" checkout -q trunk
+  echo 'expect(4).toBe(4);' > "$d/added.test.js"
+  git -C "$d" add added.test.js; git -C "$d" commit -q -m "trunk test"
+  git -C "$d" checkout -q feat
+  echo "$d"
+}
+ERR="$WORK/stderr"
+NOTE='floor-guard: trunk moved ahead, comparing from'
+
+d=$(mk_moved movedclean)
+out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
+check_kind MOVED_CLEAN "$rc" 0 "$out" 'FLOOR GUARD: clean'
+check_kind MOVED_NOTE 0 0 "$(cat "$ERR")" "$NOTE"
+
+d=$(mk_moved moveddel)
+git -C "$d" rm -q sample.test.js; git -C "$d" commit -q -m drop
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind MOVED_DELETED "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
+
+d=$(mk_moved moveduncommitted)
+rm "$d/sample.test.js"
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind MOVED_UNCOMMITTED "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
+
+# the base's own test lost while bringing the base into the branch
+d=$(mk_moved movedmerge)
+git -C "$d" merge -q --no-ff --no-commit trunk >/dev/null 2>&1
+git -C "$d" rm -q -f added.test.js; git -C "$d" commit -q -m "merge trunk"
+out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
+check_kind MERGE_LOST_TEST "$rc" 2 "$out" 'FLOOR DELETED_TEST added.test.js'
+check_kind MERGE_NO_NOTE "$(wc -c < "$ERR" | tr -d ' ')" 0 x x
+
+# base is an ancestor: whole stdout frozen, stderr empty
+d=$(mk_repo ancestor); base=$(git -C "$d" rev-parse HEAD)
+git -C "$d" rm -q sample.test.js; git -C "$d" commit -q -m drop
+out=$(cd "$d" && bash "$LIB" "$base" 2>"$ERR"); rc=$?
+check_kind ANCESTOR_STDOUT "$rc" 2 "[$out]" \
+  '[FLOOR DELETED_TEST sample.test.js:1 sample.test.js'
+check_kind ANCESTOR_LINES "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" 2 \
+  "$out" 'FLOOR GUARD: 1 finding(s), 0 waived'
+check_kind ANCESTOR_NO_NOTE "$(wc -c < "$ERR" | tr -d ' ')" 0 x x
+
+# no common commit: the base itself is used
+d=$(mk_repo unrelated)
+git -C "$d" branch -m trunk
+git -C "$d" checkout -q --orphan alone
+git -C "$d" rm -q -f sample.test.js; git -C "$d" commit -q -m alone
+out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
+check_kind UNRELATED "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
+check_kind UNRELATED_NO_NOTE "$(wc -c < "$ERR" | tr -d ' ')" 0 x x
+
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]
