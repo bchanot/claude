@@ -229,11 +229,19 @@ _gitflow_sync_base() {
   return 0
 }
 
+# gitflow_start <type> <name> [--at <commit>] → stdout: the new branch. --at
+# starts it exactly there: the base tip or one of its ancestors. In a linked
+# worktree the local base is the start point, never checked out nor pulled.
+# rc 2 refused, nothing created · rc 3 base missing · rc 1 git failure.
 gitflow_start() {
   local type="${1:-}" name="${2:-}" base br model rt LC_ALL=C
   model="$(gitflow_model)"
   base="$(gitflow_base_for "$type")" || return 2
   [ -n "$name" ] || { echo "gitflow_start: missing <name>" >&2; return 2; }
+  if [ $# -gt 2 ] && ! { [ $# -eq 4 ] && [ "$3" = --at ] && [ -n "$4" ]; }; then
+    echo "gitflow_start: usage: start <type> <name> [--at <commit>]" >&2
+    return 2
+  fi
   br="$type/$name"
   if [ "$model" = vendor ]; then
     # whole-string allowlist: the name ends up in the trailer and in tag names (LRN-121)
@@ -254,11 +262,81 @@ gitflow_start() {
     fi
     return 3
   fi
-  git checkout -q "$base" || return 1
-  _gitflow_sync_base   # best-effort sync; warns on divergence, never blocks
-  git checkout -q -b "$br" || return 1
+  _gitflow_start_branch "$base" "$br" "${4:-}" || return $?
   _gitflow_push_branch "$br"
   echo "$br"
+}
+
+# rc 0 in a linked worktree. Absolute forms on purpose: the relative ones
+# differ in any subdirectory of the main checkout.
+_gitflow_in_linked_worktree() {
+  local out
+  out="$(git rev-parse --path-format=absolute --git-dir --git-common-dir \
+           2>/dev/null)" || return 1
+  [ "${out%%$'\n'*}" != "${out#*$'\n'}" ]
+}
+
+_gitflow_off_base() {             # <commit> <base> → message, rc 2
+  echo "gitflow_start: $1 is not on $2, nothing created" >&2
+  return 2
+}
+
+# _gitflow_start_branch <base> <br> [<at>] → create and check out <br>, at <at>
+# when given. rc 2 refused, nothing created · rc 1 git failure.
+_gitflow_start_branch() {
+  local at=""
+  if [ -n "$3" ]; then
+    at="$(git rev-parse --verify -q "$3^{commit}")" \
+      || { _gitflow_off_base "$3" "$1"; return 2; }
+  fi
+  if _gitflow_in_linked_worktree; then
+    _gitflow_start_linked "$1" "$2" "$at" "$3"
+  else
+    _gitflow_start_main "$1" "$2" "$at" "$3"
+  fi
+}
+
+# _gitflow_start_linked <base> <br> <at-id> <at-given> → the base may be checked
+# out elsewhere, and an executor must never move it: no checkout, no pull.
+_gitflow_start_linked() {
+  local dirty
+  dirty="$(git status --porcelain --untracked-files=normal)" || return 1
+  if [ -n "$dirty" ]; then
+    echo "gitflow_start: uncommitted changes in this worktree," \
+         "nothing created" >&2
+    return 2
+  fi
+  if [ -n "$3" ] && ! git merge-base --is-ancestor "$3" "refs/heads/$1"; then
+    _gitflow_off_base "$4" "$1"; return 2
+  fi
+  git checkout -q --no-track -b "$2" "${3:-refs/heads/$1}" || return 1
+  _gitflow_note_base_behind "$1"
+}
+
+# _gitflow_start_main <base> <br> <at-id> <at-given>. <at> is refused before
+# leaving the current branch unless the pull can still bring it onto the base.
+_gitflow_start_main() {
+  if [ -n "$3" ] && ! git merge-base --is-ancestor "$3" "refs/heads/$1" \
+     && ! git merge-base --is-ancestor "$3" "$1@{u}" 2>/dev/null; then
+    _gitflow_off_base "$4" "$1"; return 2
+  fi
+  git checkout -q "$1" || return 1
+  _gitflow_sync_base   # best-effort sync; warns on divergence, never blocks
+  if [ -n "$3" ] && ! git merge-base --is-ancestor "$3" "refs/heads/$1"; then
+    git checkout -q -
+    _gitflow_off_base "$4" "$1"; return 2
+  fi
+  git checkout -q -b "$2" ${3:+"$3"} || return 1
+}
+
+# No fetch: only what the recorded origin copy already says.
+_gitflow_note_base_behind() {     # <base>
+  local ref="refs/remotes/origin/$1" n
+  git show-ref --verify -q "$ref" || return 0
+  n="$(git rev-list --count "refs/heads/$1..$ref")" || return 0
+  [ "$n" -gt 0 ] || return 0
+  echo "gitflow: origin/$1 is $n commit(s) ahead of $1 — the branch starts" \
+       "from the local one" >&2
 }
 
 # ── finish (directed merge + hotfix fan-out) ─────────────────────────────────
@@ -534,6 +612,228 @@ gitflow_finish() {
         && gitflow_delete "$br" ;;
     *) echo "gitflow_finish: '$br' is not a finishable gitflow branch" >&2; return 2 ;;
   esac
+}
+
+# ── worktree-remove (free a linked worktree only when nothing can be lost) ───
+# Each _gitflow_wt_* predicate takes the worktree root, works from any cwd of
+# the repo, and prints its reason text (one per line) or nothing. A git command
+# that fails is a reason: what cannot be read is kept.
+
+# Ticks since boot at which <pid> started (field 22 of /proc/<pid>/stat), or
+# nothing. Field 2 may hold spaces and parentheses: parse after the last `)`.
+_gitflow_pid_start() {
+  local stat
+  local -a f
+  stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 0
+  read -r -a f <<<"${stat##*) }"
+  echo "${f[19]:-}"
+}
+
+# _gitflow_agent_lock_state <pid> <start> → live | stale. A running pid whose
+# start cannot be compared counts as live.
+_gitflow_agent_lock_state() {
+  local now
+  if ! kill -0 "$1" 2>/dev/null && ! ps -p "$1" >/dev/null 2>&1; then
+    echo stale; return 0
+  fi
+  now="$(_gitflow_pid_start "$1")"
+  if [ -n "$now" ] && [ "$now" != "$2" ]; then echo stale; else echo live; fi
+}
+
+# The reason file of the lock on worktree <path> (there only when locked).
+_gitflow_wt_lockfile() {
+  local gd
+  gd="$(git -C "$1" rev-parse --path-format=absolute --git-dir)" || return 1
+  echo "$gd/locked"
+}
+
+# _gitflow_wt_lock <path> → none | live | stale | ours | other. live and stale
+# are the harness's agent lock, ours starts with `orchestrate `.
+_gitflow_wt_lock() {
+  local file reason re
+  file="$(_gitflow_wt_lockfile "$1")" || { echo other; return 0; }
+  [ -e "$file" ] || { echo none; return 0; }
+  reason="$(cat "$file" 2>/dev/null)"
+  re='^claude agent .* \(pid ([0-9]+) start ([0-9]+)\)$'
+  if [[ $reason =~ $re ]]; then
+    _gitflow_agent_lock_state "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    return 0
+  fi
+  case "$reason" in "orchestrate "*) echo ours ;; *) echo other ;; esac
+}
+
+# The reason a lock gives to keep the worktree; stale and ours give none.
+_gitflow_wt_lock_reason() {
+  local state why
+  state="$(_gitflow_wt_lock "$1")"
+  case "$state" in live|other) ;; *) return 0 ;; esac
+  why="$(cat "$(_gitflow_wt_lockfile "$1")" 2>/dev/null | tr '\n' ' ')"
+  echo "$state lock: ${why:-no reason given}"
+}
+
+_gitflow_wt_operation() {         # <path>
+  local pair at
+  for pair in MERGE_HEAD:merge rebase-merge:rebase rebase-apply:rebase \
+              CHERRY_PICK_HEAD:cherry-pick REVERT_HEAD:revert \
+              sequencer:cherry-pick BISECT_LOG:bisect; do
+    at="$(git -C "$1" rev-parse --path-format=absolute \
+            --git-path "${pair%%:*}")" \
+      || { echo "git cannot be read"; return 0; }
+    [ ! -e "$at" ] || echo "${pair##*:} in progress"
+  done
+}
+
+# <count-label> then the listed names on stdin → one reason line, first 5 names.
+_gitflow_wt_name_list() {
+  local n=0 names="" line
+  while read -r line; do
+    [ -n "$line" ] || continue
+    n=$((n + 1))
+    [ "$n" -le 5 ] && names="$names${names:+, }$line"
+  done
+  [ "$n" -eq 0 ] || echo "$n $1: $names"
+}
+
+_gitflow_wt_changed() {           # <path>: modified, untracked, hidden entries
+  local out
+  out="$(git -C "$1" status --porcelain --untracked-files=all \
+           --ignore-submodules=none)" || { echo "git status failed"; return 0; }
+  printf '%s\n' "$out" | _gitflow_wt_name_list "modified or untracked file(s)"
+  out="$(git -C "$1" ls-files -v)" || { echo "git ls-files failed"; return 0; }
+  printf '%s\n' "$out" | sed -n 's/^[[:lower:]S] //p' | _gitflow_wt_name_list \
+    "file(s) hidden by assume-unchanged or skip-worktree"
+}
+
+# rc 0 when the ignored entry <e> can be rebuilt: a collapsed directory named
+# like a build or cache output, or a generated file.
+_gitflow_wt_rebuildable() {
+  local e="$1" dir
+  case "$e" in
+    */) dir="${e%/}"; dir="${dir##*/}" ;;
+    *.tsbuildinfo|*.pyc) return 0 ;;
+    *) return 1 ;;
+  esac
+  case "$dir" in
+    node_modules|target|dist|build|.next|.nuxt|.output|.astro|.svelte-kit) ;;
+    .turbo|.cache|coverage|__pycache__|.pytest_cache|.mypy_cache) ;;
+    .ruff_cache|.venv|venv|.gradle) ;;
+    *) return 1 ;;
+  esac
+}
+
+_gitflow_wt_ignored() {           # <path>: names only, first 10
+  local out e n=0
+  out="$(git -C "$1" -c core.quotePath=false ls-files --others --ignored \
+           --exclude-standard --directory --no-empty-directory)" \
+    || { echo "git ls-files failed"; return 0; }
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    _gitflow_wt_rebuildable "$e" && continue
+    n=$((n + 1))
+    [ "$n" -gt 10 ] || echo "ignored, not rebuildable: $e"
+  done <<<"$out"
+  [ "$n" -le 10 ] || echo "ignored, not rebuildable: $((n - 10)) more"
+}
+
+_gitflow_wt_unsaved() {           # <path>: everything only this folder holds
+  _gitflow_wt_changed "$1"
+  _gitflow_wt_ignored "$1"
+}
+
+# Commits of a detached HEAD that no ref holds, the assembled ones aside.
+_gitflow_wt_detached() {
+  local out n
+  out="$(git -C "$1" log --no-show-signature --format=%ce HEAD \
+           --not --branches --remotes --tags --)" \
+    || { echo "git log failed"; return 0; }
+  n="$(printf '%s\n' "$out" | grep -v '^$' \
+         | grep -cvxF "$GITFLOW_ASSEMBLE_EMAIL")"
+  [ "$n" -eq 0 ] || echo "detached HEAD, $n commit(s) no branch holds"
+}
+
+# _gitflow_wt_unpushed <path> → detached: commits no ref holds. On a branch,
+# push on and origin there: commits origin does not have.
+_gitflow_wt_unpushed() {
+  local br n
+  br="$(git -C "$1" symbolic-ref -q --short HEAD)" \
+    || { _gitflow_wt_detached "$1"; return 0; }
+  (cd "$1" && _gitflow_push_off) && return 0
+  git -C "$1" remote get-url origin >/dev/null 2>&1 || return 0
+  n="$(git -C "$1" rev-list --count HEAD --not --remotes=origin --)" \
+    || { echo "git rev-list failed"; return 0; }
+  [ "$n" -eq 0 ] || echo "$n commit(s) of $br not on origin"
+}
+
+# rc 0 when <root> is a linked worktree of this repo, registered at that path
+# (a copy of the folder points back to another one).
+_gitflow_wt_registered() {
+  local ours theirs gd
+  ours="$(git rev-parse --path-format=absolute --git-common-dir)" || return 1
+  theirs="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir \
+              2>/dev/null)" || return 1
+  [ "$ours" -ef "$theirs" ] || return 1
+  gd="$(git -C "$1" rev-parse --path-format=absolute --git-dir)" || return 1
+  [ "$(cat "$gd/gitdir" 2>/dev/null)" -ef "$1/.git" ]
+}
+
+_gitflow_wt_refuse() {            # <message> → rc 2
+  echo "gitflow worktree-remove: $1" >&2
+  return 2
+}
+
+# _gitflow_wt_resolve <path> → stdout: the real path of a removable candidate.
+# rc 2: none given, gone, not a linked worktree root of this repo, or the
+# current directory is inside it.
+_gitflow_wt_resolve() {
+  local top here
+  [ -n "$1" ] || { _gitflow_wt_refuse "missing <path>"; return 2; }
+  [ -d "$1" ] || { _gitflow_wt_refuse "'$1' does not exist (if 'git worktree \
+list' still shows it, its folder was removed by hand)"; return 2; }
+  top="$(CDPATH='' cd -- "$1" && pwd -P)" || return 2
+  [ "$(git -C "$top" rev-parse --show-toplevel 2>/dev/null)" = "$top" ] \
+    || { _gitflow_wt_refuse "'$1' is not the root of a worktree"; return 2; }
+  (cd "$top" && _gitflow_in_linked_worktree) \
+    || { _gitflow_wt_refuse "'$1' is the main worktree"; return 2; }
+  _gitflow_wt_registered "$top" \
+    || { _gitflow_wt_refuse "'$1' is not a worktree of this repo"; return 2; }
+  here="$(pwd -P)"
+  case "$here/" in "$top"/*)
+    _gitflow_wt_refuse "the current directory is inside '$1'"; return 2 ;;
+  esac
+  echo "$top"
+}
+
+# _gitflow_wt_release <root> → unlock a stale or `orchestrate ` lock, remove
+# without --force; a refusal of git puts the lock back. rc 1 git refused.
+_gitflow_wt_release() {
+  local why="" file
+  case "$(_gitflow_wt_lock "$1")" in
+    stale|ours)
+      file="$(_gitflow_wt_lockfile "$1")" || return 1
+      why="$(cat "$file")"
+      git worktree unlock "$1" || return 1 ;;
+  esac
+  git worktree remove "$1" && return 0
+  [ -z "$why" ] || git worktree lock --reason "$why" "$1"
+  echo "gitflow: git refused to remove $1 — kept" >&2
+  return 1
+}
+
+# gitflow_worktree_remove <path> → removes the linked worktree, never a branch.
+# Every reason to keep it is printed, one per line. rc 5 kept · rc 2 bad
+# argument · rc 1 git refused.
+gitflow_worktree_remove() {
+  local top reasons line
+  top="$(_gitflow_wt_resolve "${1:-}")" || return 2
+  reasons="$(_gitflow_wt_lock_reason "$top"; _gitflow_wt_operation "$top"
+             _gitflow_wt_unsaved "$top"; _gitflow_wt_unpushed "$top")"
+  if [ -z "$reasons" ]; then
+    _gitflow_wt_release "$top"; return $?
+  fi
+  while IFS= read -r line; do
+    echo "gitflow: KEPT $top: $line" >&2
+  done <<<"$reasons"
+  return 5
 }
 
 # ── assemble (the develop a series of finishes would produce) ────────────────
@@ -1236,6 +1536,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     deliver)        gitflow_deliver "$@" ;;
     delete)         gitflow_delete "$@" ;;
     assemble)       gitflow_assemble "$@" ;;
+    worktree-remove) gitflow_worktree_remove "$@" ;;
     merged)         [ -n "${1:-}" ] || { echo "usage: gitflow.sh merged <branch>" >&2; exit 2; }
                     gitflow_merged_into_base "$1" ;;
     push-mode)      gitflow_push_mode ;;
@@ -1248,6 +1549,6 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     global-hooks)   gitflow_global_hooks "$@" ;;
     emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start|finish|deliver <version>|delete <br>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start <type> <name> [--at <commit>]|finish|deliver <version>|delete <br>|worktree-remove <path>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
   esac
 fi

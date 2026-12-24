@@ -1102,6 +1102,238 @@ ahead_id="$(gitflow_assemble feature/a 2>"$WORK/aso.err")"
 chk "T42b ahead → note on stderr" 'grep -q "origin/develop is 1 commit(s) ahead" "$WORK/aso.err"'
 chk "T42c … and the same id" '[ -n "$plain_id" ] && [ "$ahead_id" = "$plain_id" ]'
 
+echo "T43 — start in a linked worktree: from the local base, no checkout of it, no pull"
+# strepo <name> → main + develop (2 commits) checked out, pushed to a bare
+# origin; sets $st, $bare and $stwt, a detached worktree on an unrelated commit.
+strepo() { newrepo "$1"; st="$WORK/$1"; bare="$st.git"; stwt="$st-wt"; git symbolic-ref HEAD refs/heads/main
+           echo a > a; git add a; git commit -q -m a; git checkout -q -b develop; echo b > b; git add b; git commit -q -m b
+           git init -q --bare "$bare"; git remote add origin "$bare"; git push -q origin main develop 2>/dev/null
+           git worktree add -q --detach "$stwt" "$(git commit-tree 'HEAD^{tree}' -m unrelated)"; }
+# st_start <arg>... → gitflow_start, stderr in $st_err, rc in $st_rc.
+st_start() { st_rc=0; gitflow_start "$@" >/dev/null 2>"$WORK/st.err" || st_rc=$?
+             # shellcheck disable=SC2034  # read by the deferred chk evals
+             st_err="$(cat "$WORK/st.err")"; }
+no_branch() { ! git rev-parse --verify -q "refs/heads/$1" >/dev/null; }
+strepo st1; tip="$(git rev-parse develop)"; cd "$stwt" || exit 1
+st_start feature x
+chk "T43a branch at the local develop tip, checked out here" \
+    "[ $st_rc -eq 0 ] && [ \"\$(git symbolic-ref --short HEAD)\" = feature/x ] && [ \"\$(git rev-parse HEAD)\" = $tip ]"
+chk "T43b develop not moved, still checked out in the main worktree" \
+    '[ "$(git rev-parse develop)" = "$tip" ] && [ "$(git -C "$st" symbolic-ref --short HEAD)" = develop ]'
+chk "T43c push reached the bare origin, upstream is the branch itself" \
+    '[ "$(git -C "$bare" rev-parse feature/x)" = "$tip" ] && [ "$(git rev-parse --abbrev-ref "@{u}")" = origin/feature/x ]'
+echo dirt > loose
+st_start feature dirty
+chk "T43d untracked file → rc 2, no branch" "[ $st_rc -eq 2 ] && no_branch feature/dirty"
+git config status.showUntrackedFiles no; st_start feature dirty2; git config --unset status.showUntrackedFiles
+chk "T43e … even with status.showUntrackedFiles=no" "[ $st_rc -eq 2 ] && no_branch feature/dirty2"
+rm -f loose; echo more >> a
+st_start feature dirty3
+chk "T43f modified file → rc 2, no branch" "[ $st_rc -eq 2 ] && no_branch feature/dirty3"
+git checkout -q -- a
+git update-ref refs/remotes/origin/develop "$(git commit-tree 'develop^{tree}' -p develop -m elsewhere)"
+st_start feature late
+chk "T43g origin/develop known ahead → note with the count, branch at the local tip" \
+    "[ $st_rc -eq 0 ] && grep -q 'origin/develop is 1 commit(s) ahead' \"\$WORK/st.err\" && [ \"\$(git rev-parse HEAD)\" = $tip ]"
+
+strepo st2; tip="$(git rev-parse develop)"; git checkout -q -b feature/lot; cd "$stwt" || exit 1
+st_start bugfix y
+chk "T43h develop free: neither checked out in the linked worktree nor moved" \
+    "[ $st_rc -eq 0 ] && [ \"\$(git rev-parse develop)\" = $tip ] && ! git worktree list | grep -q '\\[develop\\]'"
+
+echo "T44 — start --at: exactly there, only on the local base"
+strepo st3; tip="$(git rev-parse develop)"; old="$(git rev-parse develop~1)"
+side="$(git commit-tree 'develop^{tree}' -p develop -m side)"; git branch side "$side"; cd "$stwt" || exit 1
+st_start feature attip --at "$tip"
+chk "T44a --at the tip" "[ $st_rc -eq 0 ] && [ \"\$(git rev-parse feature/attip)\" = $tip ]"
+st_start feature atold --at "$old"
+chk "T44b --at an older ancestor" "[ $st_rc -eq 0 ] && [ \"\$(git rev-parse feature/atold)\" = $old ]"
+st_start feature atside --at "$side"
+chk "T44c commit of another branch → rc 2, named, nothing created" \
+    "[ $st_rc -eq 2 ] && no_branch feature/atside && grep -qx 'gitflow_start: $side is not on develop, nothing created' \"\$WORK/st.err\""
+st_start feature atnone --at deadbeef
+chk "T44d unknown commit → rc 2" "[ $st_rc -eq 2 ] && no_branch feature/atnone"
+st_start feature atbare --at
+chk "T44e --at without a value → rc 2" "[ $st_rc -eq 2 ] && no_branch feature/atbare"
+st_start feature atodd "$tip"
+chk "T44f any other third argument → rc 2" "[ $st_rc -eq 2 ] && no_branch feature/atodd"
+cd "$st" || exit 1; git checkout -q -b feature/here
+st_start feature m-side --at "$side"
+chk "T44g main checkout, refusal does not move the checkout" \
+    "[ $st_rc -eq 2 ] && no_branch feature/m-side && [ \"\$(git symbolic-ref --short HEAD)\" = feature/here ]"
+st_start feature m-old --at "$old"
+chk "T44h main checkout --at an ancestor" \
+    "[ $st_rc -eq 0 ] && [ \"\$(git symbolic-ref --short HEAD)\" = feature/m-old ] && [ \"\$(git rev-parse HEAD)\" = $old ]"
+# elsewhere <repo-bare> → one more commit on origin's develop, printed
+elsewhere() { git clone -q "$1" "$1-clone" 2>/dev/null && ( cd "$1-clone" && git config core.hooksPath /dev/null \
+              && git config user.email o@o && git config user.name o && git checkout -q develop && echo z > z && git add z \
+              && git commit -q -m elsewhere && git push -q origin develop 2>/dev/null && git rev-parse HEAD ); }
+strepo st4; git branch -q -u origin/develop develop; far="$(elsewhere "$bare")"; git fetch -q origin
+git checkout -q -b feature/here
+st_start feature m-far --at "$far"
+chk "T44i main checkout --at a commit the pull brings in" \
+    "[ $st_rc -eq 0 ] && [ \"\$(git rev-parse feature/m-far)\" = $far ]"
+
+strepo st6; git branch -q -u origin/develop develop; far="$(elsewhere "$bare")"; git fetch -q origin
+echo d > d; git add d; git commit -q -m diverged; git checkout -q -b feature/here
+st_start feature m-div --at "$far"
+chk "T44j --at only on origin, local base diverged → rc 2, back where it was" \
+    "[ $st_rc -eq 2 ] && no_branch feature/m-div && [ \"\$(git symbolic-ref --short HEAD)\" = feature/here ]"
+
+echo "T45 — classic start from a subdirectory of the main checkout is unchanged"
+strepo st5; git branch -q -u origin/develop develop; far="$(elsewhere "$bare")"
+mkdir sub; cd sub || exit 1; echo more >> ../a
+st_start feature from-sub
+chk "T45a base pulled, dirty tree carried over" \
+    "[ $st_rc -eq 0 ] && [ \"\$(git rev-parse develop)\" = $far ] && [ \"\$(git rev-parse feature/from-sub)\" = $far ] && grep -qx more ../a"
+
+echo "T46 — worktree-remove: clean and pushed goes, the branch stays"
+# wtrepo <name> → main + develop pushed to a bare origin, a usual ignore list,
+# build/ and dist/ holding one tracked file each. Sets $wr and $wrbare.
+wtrepo() { newrepo "$1"; wr="$WORK/$1"; wrbare="$wr.git"; wrn=0; git symbolic-ref HEAD refs/heads/main
+           printf '%s\n' node_modules/ .env data.db build/ dist/ '*.pyc' '*.tsbuildinfo' > .gitignore
+           mkdir build dist; echo k > build/keep; echo k > dist/keep; echo a > a
+           git add .gitignore a; git add -f build/keep dist/keep; git commit -q -m a; git checkout -q -b develop
+           git init -q --bare "$wrbare"; git remote add origin "$wrbare"; git push -q origin main develop 2>/dev/null; }
+# wt_new → a pushed worktree of $wr, path (with a space) in $WT, branch $WB.
+wt_new() { cd "$wr" || exit 1; wrn=$((wrn+1)); WB="feature/w$wrn"; WT="$wr-wt $wrn"
+           git worktree add -q -b "$WB" "$WT" develop; git push -q origin "$WB" 2>/dev/null; }
+# wt_rm <path> → gitflow_worktree_remove, output in $wr_err, rc in $wr_rc.
+wt_rm() { wr_rc=0; gitflow_worktree_remove "$1" >"$WORK/wr.out" 2>&1 || wr_rc=$?
+          wr_err="$(cat "$WORK/wr.out")"; }
+# wt_kept <text>... → rc 5, the folder still there, every text in the output.
+wt_kept() { local t; wt_rm "$WT"; [ "$wr_rc" -eq 5 ] && [ -d "$WT" ] || return 1
+            for t in "$@"; do grep -qF -- "$t" "$WORK/wr.out" || return 1; done; }
+wt_gone() { wt_rm "$WT"; [ "$wr_rc" -eq 0 ] && [ ! -e "$WT" ]; }
+wt_locked() { [ -f "$(git -C "$WT" rev-parse --absolute-git-dir)/locked" ]; }
+wt_mark() { git -C "$WT" rev-parse --path-format=absolute --git-path "$1"; }
+wtrepo wr1; wt_new
+chk "T46a clean and pushed → removed, unlisted, branch kept" \
+    'wt_gone && ! git worktree list | grep -qF "$WT" && git rev-parse --verify -q "refs/heads/$WB" >/dev/null'
+wt_new; mkdir "$WT/node_modules"; echo m > "$WT/node_modules/m"; echo c > "$WT/a.pyc"; echo t > "$WT/x.tsbuildinfo"
+chk "T46b rebuildable ignored entries only → removed" 'wt_gone'
+
+echo "T47 — worktree-remove: locks"
+wt_new; git worktree lock --reason "keep me" "$WT"
+chk "T47a lock state other" '[ "$(_gitflow_wt_lock "$WT")" = other ]'
+chk "T47b foreign lock → kept, named, still locked" 'wt_kept "keep me" && wt_locked'
+wt_new
+chk "T47c lock state none" '[ "$(_gitflow_wt_lock "$WT")" = none ]'
+# the harness text; start is field 22 of /proc/<pid>/stat (1 where there is none)
+start_ticks() { local s; s="$(cat "/proc/$1/stat" 2>/dev/null)" || { echo 1; return; }
+                # shellcheck disable=SC2086
+                set -- ${s##*) }; echo "${20}"; }
+agent_lock() { git worktree lock --reason "claude agent agent-a2013b82eeb82f7ff (pid $1 start $2)" "$WT"; }
+ticks="$(start_ticks $$)"
+wt_new; agent_lock $$ "$ticks"
+chk "T47d running pid, same start → live, kept" '[ "$(_gitflow_wt_lock "$WT")" = live ] && wt_kept "lock" && wt_locked'
+if [ -r "/proc/$$/stat" ]; then
+  wt_new; agent_lock $$ 1
+  chk "T47e running pid, another start → stale, removed" '[ "$(_gitflow_wt_lock "$WT")" = stale ] && wt_gone'
+fi
+sh -c 'exit 0' & dead=$!; wait "$dead"
+wt_new; agent_lock "$dead" 5
+chk "T47f process gone → stale, removed" '[ "$(_gitflow_wt_lock "$WT")" = stale ] && wt_gone'
+wt_new; agent_lock "$dead" 5; echo u > "$WT/u"
+chk "T47g stale lock, work left → kept, STILL locked" 'wt_kept "untracked" && wt_locked'
+wt_new; git worktree lock --reason "orchestrate lot-1" "$WT"
+chk "T47h ours → removed when nothing else stands" '[ "$(_gitflow_wt_lock "$WT")" = ours ] && wt_gone'
+wt_new; git worktree lock --reason "orchestrate lot-2" "$WT"; echo u > "$WT/u"
+chk "T47i ours, work left → kept, STILL locked" 'wt_kept "untracked" && wt_locked'
+wt_new; git worktree lock "$WT"
+chk "T47j a lock without a reason → other, kept" '[ "$(_gitflow_wt_lock "$WT")" = other ] && wt_kept "lock"'
+
+echo "T48 — worktree-remove: operation in progress"
+wt_new; cd "$wr" || exit 1; git checkout -q -b feature/other develop; echo o > o; git add o; git commit -q -m o; git checkout -q develop
+git -C "$WT" merge -q --no-ff --no-commit feature/other >/dev/null 2>&1
+chk "T48a merge in progress" 'wt_kept "merge in progress"'
+for m in rebase-merge:rebase rebase-apply:rebase CHERRY_PICK_HEAD:cherry-pick REVERT_HEAD:revert BISECT_LOG:bisect sequencer:cherry-pick; do
+  wt_new
+  case "${m%%:*}" in *_*) git -C "$WT" rev-parse HEAD > "$(wt_mark "${m%%:*}")" ;; *) mkdir "$(wt_mark "${m%%:*}")" ;; esac
+  chk "T48b ${m%%:*} → ${m##*:} in progress" 'wt_kept "${m##*:}" "in progress"'
+done
+wt_new
+chk "T48c predicate silent when nothing runs" '[ -z "$(_gitflow_wt_operation "$WT")" ]'
+
+echo "T49 — worktree-remove: unsaved files"
+wt_new; echo more >> "$WT/a"
+chk "T49a modified file" 'wt_kept "modified or untracked" " a"'
+wt_new; echo u > "$WT/new file"
+chk "T49b untracked file" 'wt_kept "new file"'
+wt_new; echo u > "$WT/hidden-u"; git config status.showUntrackedFiles no
+chk "T49c untracked file with status.showUntrackedFiles=no" 'wt_kept "hidden-u"'
+git config --unset status.showUntrackedFiles
+wt_new; git -C "$WT" update-index --assume-unchanged a; echo edit >> "$WT/a"
+chk "T49d assume-unchanged edit" 'wt_kept "assume-unchanged" && grep -qx edit "$WT/a"'
+wt_new; git -C "$WT" update-index --skip-worktree a; echo edit >> "$WT/a"
+chk "T49e skip-worktree edit" 'wt_kept "skip-worktree"'
+wt_new; echo SECRET=hunter2 > "$WT/.env"; echo d > "$WT/data.db"
+chk "T49f ignored .env and data.db: kept, named one per line" \
+    'wt_kept "ignored, not rebuildable: .env" "ignored, not rebuildable: data.db" && [ "$(grep -c KEPT "$WORK/wr.out")" -eq 2 ]'
+chk "T49g names only, never content" '! grep -q hunter2 "$WORK/wr.out"'
+wt_new; echo s > "$WT/build/.env"; echo d > "$WT/dist/data.db"
+chk "T49h files beside a tracked one under build/ and dist/: kept" 'wt_kept "build/.env" "dist/data.db"'
+wt_new; echo s > "$WT/.env"; echo u > "$WT/u"
+chk "T49i two reasons → two lines" 'wt_kept "u" ".env" && [ "$(grep -c "^gitflow: KEPT " "$WORK/wr.out")" -eq 2 ]'
+wt_new; mkdir "$WT/build/node_modules"; echo m > "$WT/build/node_modules/m"
+chk "T49j a nested collapsed node_modules/ → removed" 'wt_gone'
+
+echo "T50 — worktree-remove: detached HEAD"
+wt_new; git -C "$WT" checkout -q --detach; echo h > "$WT/h"; git -C "$WT" add h; git -C "$WT" commit -q -m human
+chk "T50a commit no branch holds → kept" 'wt_kept "detached"'
+wt_new; cd "$wr" || exit 1; git checkout -q -b feature/asm develop; echo s > s; git add s; git commit -q -m s; git checkout -q develop
+asm="$(gitflow_assemble feature/asm 2>/dev/null)"; git -C "$WT" checkout -q --detach "$asm"
+chk "T50b detached on an assembled commit → removed" '[ -n "$asm" ] && wt_gone'
+wtrepo wr2; wt_new; cd "$WT" || exit 1; echo l > l; git add l; git commit -q -m lot; git push -q origin "$WB" 2>/dev/null
+echo s > .env; git switch -q --detach; cd "$wr" || exit 1
+git checkout -q "$WB"; fin_rc=0; gitflow_finish >/dev/null 2>&1 || fin_rc=$?
+chk "T50c freed lot merged by finish, ignored .env left → kept and named" \
+    "[ $fin_rc -eq 0 ] && wt_kept '.env' && [ \"\$(grep -c KEPT \"\$WORK/wr.out\")\" -eq 1 ]"
+
+echo "T51 — worktree-remove: commits origin does not have"
+wt_new; echo n > "$WT/n"; git -C "$WT" add n; git -C "$WT" commit -q -m unpushed
+chk "T51a unpushed commit, push on → kept" 'wt_kept "not on origin"'
+git config gitflow.autopush false
+chk "T51b manual push mode → removed" 'wt_gone'
+git config --unset gitflow.autopush
+wt_new; echo n > "$WT/n"; git -C "$WT" add n; git -C "$WT" commit -q -m unpushed; git remote remove origin
+chk "T51c no origin → removed, branch keeps the commit" 'wt_gone && [ "$(git log -1 --format=%s "$WB")" = unpushed ]'
+
+echo "T52 — worktree-remove: bad arguments → rc 2, nothing removed"
+wtrepo wr3; wt_new; mkdir "$WT/dir" "$WORK/plain"
+rc2() { wt_rm "$1"; [ "$wr_rc" -eq 2 ] && [ -n "$wr_err" ] && [ -d "$WT" ]; }
+chk "T52a no path" 'rc2 ""'
+chk "T52b the main worktree" 'rc2 "$wr" && grep -q "main worktree" "$WORK/wr.out" && [ -d "$wr/.git" ]'
+chk "T52c a plain directory" 'rc2 "$WORK/plain"'
+chk "T52d a subdirectory of a worktree" 'rc2 "$WT/build"'
+chk "T52e a worktree of another repository" 'rc2 "$WORK/wr1-wt 3"'
+cd "$WT/build" || exit 1
+chk "T52f the current directory inside it" 'rc2 "$WT"'
+cd "$wr" || exit 1; cp -R "$WT" "$WORK/copy"
+chk "T52g a copy of the folder is not the worktree" 'rc2 "$WORK/copy" && [ -d "$WORK/copy" ]'
+chk "T52h a bare call under set -u" 'bash "$HERE/gitflow.sh" worktree-remove >/dev/null 2>&1; [ $? -eq 2 ]'
+gone="$WT"; mv "$WT" "$WT.moved"; wt_rm "$gone"
+chk "T52i folder already gone → rc 2, said, record not pruned" \
+    "[ $wr_rc -eq 2 ] && grep -q 'does not exist' \"\$WORK/wr.out\" && git worktree list | grep -qF \"\$gone\""
+mv "$gone.moved" "$gone"
+
+echo "T53 — worktree-remove: other forms of the path, git's refusal, CLI"
+wtrepo wr4; wt_new
+chk "T53a relative path" 'wt_rm "../wr4-wt 1"; [ $wr_rc -eq 0 ] && [ ! -e "$WT" ]'
+wt_new; ln -s "$WT" "$WORK/wr4-link"
+chk "T53b through a symlink" 'wt_rm "$WORK/wr4-link"; [ $wr_rc -eq 0 ] && [ ! -e "$WT" ]'
+wt_new; other_wt="$WT"; wt_new; cd "$other_wt" || exit 1
+chk "T53c run from another linked worktree" 'wt_gone'
+cd "$wr" || exit 1; wt_new; git worktree lock --reason "orchestrate lot-3" "$WT"
+# stands for any refusal of git itself (a submodule, say)
+no_remove() { case "$*" in *"worktree remove"*) return 128 ;; *) command git "$@" ;; esac; }
+chk "T53d git refuses → rc 1, folder and lock still there" \
+    '(git() { no_remove "$@"; }; wt_rm "$WT"; [ "$wr_rc" -eq 1 ]) && [ -d "$WT" ] && [ "$(_gitflow_wt_lock "$WT")" = ours ]'
+wt_new
+chk "T53e CLI verb" 'bash "$HERE/gitflow.sh" worktree-remove "$WT" >/dev/null 2>&1 && [ ! -e "$WT" ]'
+chk "T53f usage line lists the three forms" \
+    'u="$(bash "$HERE/gitflow.sh" nope 2>&1)"; [[ "$u" == *"start <type> <name> [--at <commit>]"* && "$u" == *"worktree-remove <path>"* && "$u" == *"assemble <br>..."* ]]'
+
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]
