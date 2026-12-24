@@ -311,11 +311,11 @@ Q: shellcheck directives in test files? / A: the usual `disable` lines of the su
    EXPECT: all suites green
    EVIDENCE: pending
 5. `lib/orchestration.sh`: a second live session cannot claim; `check` reports every drift, a stopped agent behind a lot said running included, whatever the lock; snapshot misses nothing silently; a state file tracked by Git is refused; `steps [<workflow>]` prints the steps of the live SKILL.md with their treatment in a lot; `check` names, for a `ready` lot, each step without proof and each verdict of that workflow missing or not on the tip, and for an `integrated` lot each postponed step still due.
-   CHECK: make test suite=lib/tests/orchestration.test.sh 2>&1 | tail -1
+   CHECK: grep -q missing-check lib/tests/orchestration.test.sh && make test suite=lib/tests/orchestration.test.sh 2>&1 | tail -1
    EXPECT: all suites green
    EVIDENCE: pending
 6. skills/orchestrate holds no copy of a workflow method: no table of gates, no challenge rule, no executor method. It picks an existing workflow per lot, runs its live steps, and states only the place, the state, the order, the shared steps and the integration. The eight verbs and the rules of messages 1 and 2 still hold.
-   CHECK: make test suite=lib/tests/orchestrate-skill.test.sh 2>&1 | tail -1
+   CHECK: [ ! -e skills/orchestrate/references/brief-review.md ] && [ ! -e skills/orchestrate/references/brief-executor.md ] && make test suite=lib/tests/orchestrate-skill.test.sh 2>&1 | tail -1
    EXPECT: all suites green
    EVIDENCE: pending
 7. A new session in a project whose state file is active or paused sees one `orchestration:` line, `--resume` included; without the file the banner is the same as before.
@@ -327,7 +327,7 @@ Q: shellcheck directives in test files? / A: the usual `disable` lines of the su
    EXPECT: all suites green
    EVIDENCE: pending
 9. Classic use: skills feat, bugfix and hotfix are byte-identical to develop; ship-feature and init-project only gain the relay paragraph; the agents only gain text inactive without `LOT:` or `AT:`, plus the stash-free negative control of bugfixer.
-   CHECK: for s in feat bugfix hotfix; do git diff --quiet 3bfbc08 -- skills/$s || exit 1; done; for s in ship-feature init-project; do git diff --numstat 3bfbc08 -- skills/$s/SKILL.md | awk '{ if ($2 > 0 || $1 > 12) exit 1 }' || exit 1; done; echo C9-OK
+   CHECK: for s in feat bugfix hotfix; do git diff --quiet 3bfbc08 -- skills/$s || exit 1; done; for s in ship-feature init-project; do git diff --numstat 3bfbc08 -- skills/$s/SKILL.md | awk '{ if ($2 > 0 || $1 > 12) exit 1 }' && grep -q '/orchestrate' skills/$s/SKILL.md || exit 1; done; echo C9-OK
    EXPECT: C9-OK
    EVIDENCE: pending
 10. settings.json only gains `worktree.baseRef: "head"` and the wiring of the new guard; no deny, ask, allow, autoMode or existing hook line changes. CLAUDE.global.md is unchanged.
