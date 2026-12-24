@@ -98,6 +98,7 @@ Tu veux...
 | Code existant sans config | `/onboard` |
 | Feature complète | `/ship-feature` |
 | Petite feature (1-5 fichiers) | `/feat` |
+| Plusieurs travaux indépendants en parallèle | `/orchestrate` |
 | Bug superficiel (typo, CSS) | `/hotfix` |
 | Bug complexe (root cause) | `/bugfix` |
 | Reprise de session | `/status` |
@@ -143,6 +144,7 @@ Tu veux...
 | `/init-project` | Nouveau projet from scratch | 11-12 steps, deux gates obligatoires |
 | `/ship-feature` | Feature sur projet existant | Pipeline 9 steps, une gate |
 | `/feat` | Petite feature (1-5 fichiers) | Léger, pas d'orchestration lourde |
+| `/orchestrate` | Plusieurs travaux indépendants sur un projet | Un agent, une branche et un dossier par lot ; suivi, reprise, test d'ensemble, fusion sur ton accord (Pattern G) |
 | `/bugfix` | Bug avec investigation root cause | Hypothèses, diagnostic, fix minimal |
 | `/hotfix` | Bug superficiel (typo, CSS, config) | Max 2 fichiers, cause évidente |
 | `/onboard` | Projet existant non géré par ce config | Génère CLAUDE.md + settings ; `/onboard split` découpe un CLAUDE.md existant en règles `.claude/rules/` |
@@ -418,6 +420,55 @@ Ajouter un archétype : créer `~/.claude/lib/project-archetypes/<name>.md` (voi
 | Gate de validation | Oui | Non |
 | Code review auto | Oui (superpowers) | Gates verifier + security-auditor |
 | Tokens estimés | ~1500-3000t | ~300-600t |
+
+---
+
+### Pattern G — Développement parallèle, plusieurs agents (`/orchestrate`)
+
+Pour faire avancer plusieurs travaux indépendants d'un même projet. Un agent
+par lot, chacun sur sa branche et dans son dossier
+(`<projet>/.claude/worktrees/`). La conversation principale répartit, suit,
+fait relire, teste l'ensemble, puis fusionne sur ton accord. Une seule feature
+ou un petit correctif reste en `/feat`, `/ship-feature` ou `/hotfix`.
+
+Rien à installer dans le projet. Il faut un dépôt gitflow (sinon `/onboard`) et
+le dossier principal sur `develop`, sans modification en cours. Pour un projet
+déjà commencé, une branche en cours peut devenir un lot.
+
+| Tu veux | Dis simplement | Ou |
+|---|---|---|
+| Découper et planifier | « orchestre la suite du projet » | `/orchestrate plan` |
+| Lancer | « travaille en parallèle », « lance les lots » | `/orchestrate start` |
+| Suivre | « état des lieux des agents » | `/orchestrate status` |
+| Reprendre (crash, `/clear`, lendemain) | « reprends les développements parallèles » | `/orchestrate resume` |
+| Mettre en pause | « mets l'orchestration en pause » | `/orchestrate pause` |
+| Ajouter une feature en cours de route | « ajoute un lot : … » | |
+| Changer les priorités | « passe le lot L3 avant L2 » | |
+| Faire relire un lot | « vérifie le lot L2 » | `/orchestrate review L2` |
+| Fusionner ce qui est prêt | « intègre les lots prêts » | `/orchestrate integrate` |
+| Nettoyer les dossiers de travail | « nettoie les worktrees » | `/orchestrate cleanup` |
+| Changer les plafonds | « deux agents au maximum » | |
+
+**Ce qui te sera demandé** : un accord sur le découpage, les questions groupées,
+les maquettes et choix importants, puis un accord pour la liste exacte des
+branches à fusionner. Chaque `finish` affiche en plus sa confirmation. Un lot en
+attente de ta réponse n'arrête pas les autres.
+
+**Les mots du suivi** : développé (commité sur sa branche), testé, relu, prêt à
+fusionner, fusionné dans `develop`, publié, déployé. Ce sont des étapes
+distinctes, et Claude ne déploie jamais.
+
+**Plafonds** : 4 exécutants, 8 agents en tout, une suite de tests lourde à la
+fois. Ce sont des maximums, pas des objectifs.
+
+**Reprise** : le suivi est dans `.claude/tasks/orchestration.md`, un fichier
+local, ni commité ni poussé. Il survit à un crash et à une nouvelle session,
+mais ne suit pas sur une autre machine. La bannière de démarrage le signale. Un
+travail non commité est d'abord copié dans un fichier de secours local, puis
+repris là où il est. Deux sessions ne peuvent pas orchestrer le même projet.
+
+**Revenir au mode classique** : « mets l'orchestration en pause », puis finis les
+branches une par une. Rien à désinstaller.
 
 ---
 

@@ -37,9 +37,11 @@ develop [+ any open release/*]).
 
 ```
 bash ~/.claude/lib/gitflow.sh init [msg]          # main+develop; root-commit (fresh) or ensure (existing); reconcile .gitignore; install hook
-bash ~/.claude/lib/gitflow.sh start <type> <name> # branch from the correct base
+bash ~/.claude/lib/gitflow.sh start <type> <name> # branch from the correct base; `--at <commit>` starts exactly there (must be on the base)
 bash ~/.claude/lib/gitflow.sh finish              # directed merge of the CURRENT branch — HUMAN-GATED (below)
 bash ~/.claude/lib/gitflow.sh delete <branch>    # delete a merged branch, local + origin copy — refuses main/develop + anything unmerged
+bash ~/.claude/lib/gitflow.sh assemble <br>...    # commit id of the develop these finishes would produce, in order: objects only, no ref, index, worktree or push touched
+bash ~/.claude/lib/gitflow.sh worktree-remove <path> # free a linked worktree only when nothing would be lost, never --force
 bash ~/.claude/lib/gitflow.sh protected-base [br] # rc 0 on a protected base (main/develop; vendor fork: alphalink/latest, upstream/latest) — the shared predicate
 bash ~/.claude/lib/gitflow.sh model               # vendor | standard — vendor fork = ref alphalink/latest exists (lib/gitflow-vendor.md)
 bash ~/.claude/lib/gitflow.sh init --vendor       # turn a clone of an external project into a vendor fork (alphalink/latest + upstream/latest)
@@ -54,6 +56,9 @@ bash ~/.claude/lib/gitflow.sh push-mode           # auto | manual | invalid on s
 | `feature/*` · `bugfix/*` · `chore/*` | develop | delete local + `origin/` copy |
 | `release/*` | main + develop | delete local + `origin/` copy |
 | `hotfix/*` | main + develop + any open `release/*` | delete local + `origin/` copy |
+
+In a linked worktree, `start` never checks out nor pulls the base: the branch
+starts at the local base tip, and a dirty tree is refused (rc 2).
 
 In a vendor fork the names and the finish rules differ (DEP-14 names, no prod branch, patch branches kept, release refused, `deliver` tags): lib/gitflow-vendor.md.
 
@@ -111,7 +116,9 @@ stays human-gated.
 |---|---|
 | `~/.claude/lib/gitflow.sh` absent (foreign machine, links broken) | STOP; remedy = `bash link.sh` from the config repo. Never emulate the model by hand-git |
 | `finish` rc=4 — merge conflict (message: "resolve, commit, re-run finish") | The conflict sits in the tree ON the target branch. Show conflicted files, resolve WITH the user (it's shared-branch content), `git add` + commit, re-checkout the SOURCE branch, re-run `finish`. The human GO already given covers completing THIS merge — no new gate. A fan-out (hotfix/release) interrupted mid-way resumes on re-run; already-merged targets no-op ("Already up to date") |
-| `start` rc=2 — bad/missing type or name | Fix the arguments (`<type>/<name>`), retry once |
+| `start` rc=2 — bad/missing type or name, a dirty linked worktree, or an `--at` commit that is not on the base | Read the stderr line. Arguments: fix, retry once. Dirty worktree: commit first. `--at`: the expected start is wrong, find out why before starting anywhere else |
+| `assemble` rc=4 — conflict | Nothing was created. The branch and files are named: settle them on that branch, then assemble again |
+| `worktree-remove` rc=5 — KEPT, one line per reason | Something would be lost. Show the lines; commit, move or drop each item on purpose, then retry. Never `git worktree remove --force`, never delete the folder by hand |
 | `start` rc=3 — base branch missing | Standard repo: `gitflow init` first, then retry `start`. Vendor fork: run the printed `git switch -c <base> --track <remote>/<base>` (fresh clone), never `init` |
 | `start`/`finish` rc=1 — checkout failed (dirty tree blocking, or branch already exists) | Report git's message verbatim; if the branch exists, ask resume-it vs new name. Never fall back to raw `git checkout -b` |
 | finish warning "transient artifacts … purge skipped, finishing without it" | Non-fatal BY CONTRACT (purge is best-effort, never aborts a finish) — finish continues; clean `docs/superpowers/` by hand later |
