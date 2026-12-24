@@ -382,6 +382,51 @@ check SD18-real-entry "$(run "$p" "$WORK/startup.json" | digest | grep '^- journ
 printf -- "- note on \`<!--\` parser\n- newest\n" >> "$p/.claude/memory/journal.md"
 check SD18-inline-marker "$(run "$p" "$WORK/startup.json" | digest | grep '^- journal:')" '- journal: newest'
 
+# SD20: an orchestration in progress prints one line, on every source
+p=$(mkproj sd20); blk "$p" 1 open "Twenty"
+git -C "$p" init -q
+git -C "$p" config user.email t@t; git -C "$p" config user.name t
+git -C "$p" config core.hooksPath /dev/null
+git -C "$p" commit -q --allow-empty -m base
+# orch_state <status>: a two-lot state file
+orch_state() {
+  printf '%s\n' '# ORCHESTRATION: demo' "- status: $1" \
+    '- updated: 2026-12-24 10:00' '' '## LOTS' \
+    '| lot | state | after | branch | start | commit | worktree | agent |' \
+    '|---|---|---|---|---|---|---|---|' \
+    '| L1 | running | - | feature/a | - | - | - | - |' \
+    '| L2 | available | - | feature/b | - | - | - | - |' > "$p/.claude/tasks/orchestration.md"
+}
+orch_lines() { grep -c '^orchestration: '; }
+bare=$(run "$p" "$WORK/startup.json")
+check SD20a-no-file "$(printf '%s\n' "$bare" | orch_lines)" 0
+orch_state active
+for src in startup resume clear compact; do
+  check "SD20b-active-$src" "$(run "$p" "$WORK/$src.json" | orch_lines)" 1
+done
+check SD20c-rest-unchanged "$(run "$p" "$WORK/startup.json" \
+  | grep -v '^orchestration: ')" "$bare"
+check SD20d-before-digest "$(run "$p" "$WORK/startup.json" | digest \
+  | orch_lines)" 0
+git -C "$p" worktree add -q --detach "$WORK/sd20-wt" 2>/dev/null
+check SD20e-linked-worktree "$(run "$WORK/sd20-wt" "$WORK/resume.json" \
+  | orch_lines)" 1
+orch_state paused
+check SD20f-paused "$(run "$p" "$WORK/resume.json" | orch_lines)" 1
+orch_state closed
+check SD20g-closed "$(run "$p" "$WORK/startup.json")" "$bare"
+orch_state active
+git -C "$p" config gitflow.protect false
+check SD20h-foreign "$(run "$p" "$WORK/startup.json" | orch_lines)" 0
+git -C "$p" config gitflow.protect true
+# a script that hangs costs its timeout, never the banner
+rm -f "$WORK/sd9/lib/orchestration.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/sd9/lib/memory.sh"
+printf '#!/usr/bin/env bash\nsleep 10\n' > "$WORK/sd9/lib/orchestration.sh"
+t0=$(now_ms); out=$(run "$p" "$WORK/resume.json" "$S9"); rc=$?; t1=$(now_ms)
+check SD20i-hang-bounded \
+  "$([ $((t1 - t0)) -lt 3500 ] && echo yes || echo no)/$rc" yes/0
+
 # SD15: no hook run of this suite called the claude CLI (BLK-043)
 check SD15-no-claude-calls "$(claude_stub_calls)" 0
 
