@@ -4,7 +4,13 @@
 #
 #   orchestration.sh preflight | claim | unclaim | worktrees | check
 #   orchestration.sh snapshot <worktree> <lot> | hold <worktree> <lot>
-#   orchestration.sh banner <root>
+#   orchestration.sh steps [<workflow>] | banner <root>
+#
+# check prints one gap per line, "<NAME> <lot|MAIN|-> <text>":
+#   BAD_STATE NO_BRANCH STARTED MOVED NO_LOCK HELD NO_WORKTREE UNSAVED
+#   OFF_BRANCH IN_OPERATION UNPUSHED NOT_MERGED MERGED BASE_MOVED CONFLICT
+#   NO_WORKFLOW MISSING_STEP MISSING_CHECK PENDING STALE_PART
+#   UNKNOWN_WORKTREE MAIN
 #
 # The worktree predicates, the push mode and `assemble` are those of
 # lib/gitflow.sh, sourced by every verb but banner: banner runs at every
@@ -12,12 +18,72 @@
 
 _ORCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORCH_STATE=".claude/tasks/orchestration.md"
-ORCH_STATES="available waiting-lot waiting-user running review fixing"
-ORCH_STATES="$ORCH_STATES paused ready integrated blocked dropped"
+ORCH_STATES="available waiting-lot waiting-user preparing running review"
+ORCH_STATES="$ORCH_STATES fixing paused ready integrated blocked dropped"
 
 _orch_load() {
   # shellcheck source=lib/gitflow.sh disable=SC1091
   . "$_ORCH_DIR/gitflow.sh"
+}
+
+# ── workflow steps ───────────────────────────────────────────────────────────
+
+# A lot id or a workflow name: it becomes a path component.
+_orch_name() {
+  case "$1" in ''|.|..|*[!A-Za-z0-9._-]*) return 1 ;; esac
+}
+
+_orch_skills() { echo "${ORCH_SKILLS:-$_ORCH_DIR/../skills}"; }
+
+# _orch_headings <SKILL.md> → id, tab, title of each step heading outside
+# fences
+_orch_headings() {
+  awk '
+    /^[ \t]*(```|~~~)/ { fence = !fence; next }
+    fence || !/^## STEP [0-9]/ { next }
+    { rest = substr($0, 9); sub(/\r$/, "", rest)
+      match(rest, /^[0-9]+[A-Za-z]?(\.[0-9]+)?[A-Za-z]?/)
+      id = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1)
+      if (rest !~ /^[ \t]*(:|—|$)/) next
+      sub(/^[ \t]*(:|—)?[ \t]*/, "", rest); gsub(/\t/, " ", rest)
+      print id "\t" rest }
+  ' "$1"
+}
+
+# _orch_steps_of <workflow> → "workflow/id", title, treatment; tab separated.
+# rc 3 no such skill, rc 4 no step heading.
+_orch_steps_of() {
+  local skills heads table
+  skills="$(_orch_skills)"
+  _orch_name "$1" && [ -f "$skills/$1/SKILL.md" ] || return 3
+  heads="$(_orch_headings "$skills/$1/SKILL.md")"
+  [ -n "$heads" ] || return 4
+  table="$skills/orchestrate/references/steps.md"
+  [ -f "$table" ] || table=/dev/null
+  W="$1" awk '
+    FILENAME == ARGV[1] {
+      if (split($0, c, "|") > 3) {
+        gsub(/ /, "", c[2]); gsub(/ /, "", c[3]); how[c[2]] = c[3] }
+      next }
+    { split($0, h, "\t"); key = ENVIRON["W"] "/" h[1]
+      print key "\t" h[2] "\t" ((key in how) ? how[key] : "kept") }
+  ' "$table" - <<<"$heads"
+}
+
+orch_steps() {                  # [<workflow>]
+  local wf rc=0
+  if [ $# -eq 0 ]; then
+    for wf in feat bugfix hotfix ship-feature; do
+      orch_steps "$wf" || return
+    done
+    return 0
+  fi
+  _orch_steps_of "$1" || rc=$?
+  case "$rc" in
+    3) echo "orchestration: unknown workflow: $1" >&2 ;;
+    4) echo "orchestration: no STEP heading in workflow $1" >&2 ;;
+  esac
+  return "$rc"
 }
 
 # ── repo and state file ──────────────────────────────────────────────────────
@@ -38,9 +104,11 @@ _orch_main_root() {
 }
 
 # _orch_rows <state file> → one line per lot, tab separated: lot state after
-# branch start commit worktree agent. rc 4 unreadable table.
+# branch start commit worktree agent workflow checks. rc 4 unreadable table.
+# The last two may be missing: the gaps then name the lot, not the table.
 _orch_rows() {
-  awk -v want="lot state after branch start commit worktree agent" '
+  local want="lot state after branch start commit worktree agent"
+  awk -v want="$want workflow checks" '
     BEGIN { nw = split(want, w, " ") }
     /^## / { on = ($0 ~ /^## LOTS[ \t\r]*$/); next }
     !on || !/^\|/ { next }
@@ -50,13 +118,13 @@ _orch_rows() {
       for (i = 1; i <= n; i++) gsub(/^ +| +$/, "", c[i]) }
     !head { head = n
       for (i = 1; i <= n; i++) col[c[i]] = i
-      for (i = 1; i <= nw; i++) if (!(w[i] in col)) bad = 1
+      for (i = 1; i <= nw - 2; i++) if (!(w[i] in col)) bad = 1
       next }
     { if (n != head) { bad = 1; next }
       if (c[col["lot"]] !~ /^[A-Za-z0-9._-]+$/) { bad = 1; next }
       out = ""
       for (i = 1; i <= nw; i++) {
-        v = c[col[w[i]]]; if (v == "") v = "-"
+        v = (w[i] in col) ? c[col[w[i]]] : ""; if (v == "") v = "-"
         out = out (i > 1 ? "\t" : "") v }
       print out }
     END { if (bad || !head) exit 4 }
@@ -97,9 +165,21 @@ _orch_lot_tree() {
   [ ! -d "$want" ] || echo "$want"
 }
 
-# A tracked state file arrives with a clone, approvals included.
-_orch_tracked() {               # <main root>
-  git -C "$1" ls-files --error-unmatch -- "$ORCH_STATE" >/dev/null 2>&1
+# A state file that a clone can ship arrives with its approvals. Prints why
+# it is not read; rc 1 when it can be. Only "no such path" clears it.
+_orch_refused() {               # <main root>
+  local part rc=0
+  for part in .claude .claude/tasks "$ORCH_STATE"; do
+    [ ! -L "$1/$part" ] \
+      || { echo "reached through a symbolic link"; return 0; }
+  done
+  git -C "$1" ls-files --error-unmatch -- ":(icase,top)$ORCH_STATE" \
+    >/dev/null 2>&1 || rc=$?
+  case "$rc" in
+    1) return 1 ;;
+    0) echo "tracked by git" ;;
+    *) echo "its tracking cannot be read" ;;
+  esac
 }
 
 _orch_commit() {
@@ -140,7 +220,7 @@ _orch_gaps_branch() {
   fi
   case "${a[1]}" in
     integrated|dropped) return 0 ;;
-    available|waiting-lot)      # the session died between dispatch and write
+    available|waiting-lot|preparing)  # died between dispatch and write
       _orch_in_develop "$tip" || _orch_gap STARTED "${a[0]}" \
         "${a[3]} already holds work, state says ${a[1]}" ;;
   esac
@@ -177,6 +257,17 @@ agent works there: ask the harness"
     "no live agent lock ($lock): ask the harness before reassigning"
 }
 
+# A detached or switched worktree takes the agent's next commit elsewhere.
+_orch_gaps_off() {              # <row> <worktree>
+  local a on
+  IFS=$'\t' read -r -a a <<<"$1"
+  case "${a[1]}" in running|fixing|paused) ;; *) return 0 ;; esac
+  [ -n "$(_orch_tip "${a[3]}")" ] || return 0
+  on="$(git -C "$2" symbolic-ref -q --short HEAD || echo detached)"
+  [ "$on" = "${a[3]}" ] || _orch_gap OFF_BRANCH "${a[0]}" \
+    "its worktree is on $on, not ${a[3]}"
+}
+
 _orch_gaps_tree() {
   local a wt text
   IFS=$'\t' read -r -a a <<<"$1"
@@ -187,6 +278,7 @@ _orch_gaps_tree() {
     _orch_gap NO_WORKTREE "${a[0]}" "${a[6]} is not a worktree"
     return 0
   fi
+  _orch_gaps_off "$1" "$wt"
   text="$(_orch_unsaved_text "$wt")"
   [ -z "$text" ] || _orch_gap UNSAVED "${a[0]}" "$text"
   text="$(_gitflow_wt_operation "$wt" | tr '\n' ' ')"
@@ -285,6 +377,131 @@ _orch_gaps_lot() {
   _orch_gaps_base "$1"
 }
 
+# ── check: workflow, ledger, verdicts ────────────────────────────────────────
+
+# _orch_ledger <state file> → "lot workflow/id", mark, text or -; tab
+# separated, one line per entry of ## STEPS, file order
+_orch_ledger() {
+  awk '
+    /^## / { on = ($0 ~ /^## STEPS[ \t\r]*$/); next }
+    on && /^- / { sub(/\r$/, ""); n = split($0, f, " ")
+      if (f[3] !~ /:$/) next
+      sub(/:$/, "", f[3])
+      print f[2] " " f[3] "\t" (n > 3 ? f[4] : "-") \
+        "\t" (n > 4 ? "text" : "-") }
+  ' "$1"
+}
+
+# _orch_unsettled <gap> <lot> <ledger> <steps> <marks> → a gap for each live
+# step whose last line lacks one of <marks> or its text
+_orch_unsettled() {
+  G="$1" L="$2" M=" $5 " awk -F '\t' '
+    FILENAME == ARGV[1] {
+      ok[$1] = ($3 == "text" && index(ENVIRON["M"], " " $2 " ")); next }
+    !ok[ENVIRON["L"] " " $1] {
+      print ENVIRON["G"] " " ENVIRON["L"] " " $1 " " $2 }
+  ' <(printf '%s\n' "$3") <(printf '%s\n' "$4")
+}
+
+# The verdicts a workflow asks for, told by the words its live text uses.
+_orch_needed_checks() {         # <SKILL.md>
+  local pair
+  for pair in 'gate0:GATE 0' 'verifier:GATE 1' \
+      'security:security-auditor|GATE 2' \
+      'review:requesting-code-review' 'smoke:SMOKE'; do
+    ! grep -qE "${pair#*:}" "$1" || echo "${pair%%:*}"
+  done
+}
+
+# The review is rerun only when it was red: an earlier commit still counts.
+_orch_on_tip() {                # <name> <short sha> <tip>
+  case "$2" in *[!0-9a-f]*) return 1 ;; esac
+  [ "${#2}" -ge 7 ] || return 1
+  case "$3" in "$2"*) return 0 ;; esac
+  [ "$1" = review ] && git merge-base --is-ancestor "$2" "$3" 2>/dev/null
+}
+
+# _orch_verdict <name> <checks cell> <tip> → why the check does not count,
+# nothing when it does
+_orch_verdict() {
+  local entry list why=absent
+  IFS=', ' read -r -a list <<<"$2"
+  for entry in ${list[@]+"${list[@]}"}; do
+    case "$entry" in
+      "$1":ok@*) ;;
+      "$1":*) why="not ok"; continue ;;
+      *) continue ;;
+    esac
+    ! _orch_on_tip "$1" "${entry#*@}" "$3" || return 0
+    why="not on the tip"
+  done
+  echo "$why"
+}
+
+_orch_missing_checks() {        # <lot> <workflow> <checks cell> <branch>
+  local tip name why
+  tip="$(_orch_tip "$4")"
+  [ -n "$tip" ] || return 0
+  for name in $(_orch_needed_checks "$(_orch_skills)/$2/SKILL.md"); do
+    why="$(_orch_verdict "$name" "$3" "$tip")"
+    [ -z "$why" ] || _orch_gap MISSING_CHECK "$1" "$name: $why"
+  done
+}
+
+_orch_row() {                   # <rows> <lot>
+  L="$2" awk -F '\t' '$1 == ENVIRON["L"] { print; exit }' <<<"$1"
+}
+
+# A part past its parent's shared step must be in the parent's branch.
+_orch_stale_part() {            # <part row> <parent row> <ledger>
+  local a p ref ptip
+  IFS=$'\t' read -r -a a <<<"$1"
+  IFS=$'\t' read -r -a p <<<"$2"
+  K="${p[0]} ${p[8]}/${a[8]#*/}" awk -F '\t' '
+    $1 == ENVIRON["K"] { m = $2 } END { exit m != "done" }' <<<"$3" \
+    || return 0
+  ptip="$(_orch_tip "${p[3]}")"
+  ref="$(_orch_tip "${a[3]}")"
+  [ -n "$ref" ] || ref="$(_orch_commit "${a[5]}")"
+  [ -n "$ptip" ] && [ -n "$ref" ] || return 0
+  git merge-base --is-ancestor "$ref" "$ptip" 2>/dev/null \
+    || _orch_gap STALE_PART "${p[0]}" \
+         "${a[0]}: $(_orch_short "$ref") is not in ${p[3]}"
+}
+
+# A part has no gate of its own: only its parent is judged.
+_orch_gaps_part() {             # <row> <rows> <ledger>
+  local a parent prow
+  IFS=$'\t' read -r -a a <<<"$1"
+  parent="${a[8]%%/*}"
+  prow="$(_orch_row "$2" "$parent")"
+  if [ -z "$prow" ]; then
+    _orch_gap NO_WORKFLOW "${a[0]}" "part of $parent, which is no lot"
+    return 0
+  fi
+  case "$(cut -f2 <<<"$prow")" in integrated|dropped) return 0 ;; esac
+  _orch_stale_part "$1" "$prow" "$3"
+}
+
+_orch_gaps_flow() {             # <row> <rows> <ledger>
+  local a steps
+  IFS=$'\t' read -r -a a <<<"$1"
+  [ "${a[1]}" != dropped ] || return 0
+  case "${a[8]}" in */*) _orch_gaps_part "$1" "$2" "$3"; return 0 ;; esac
+  steps="$(_orch_steps_of "${a[8]}")" || {
+    _orch_gap NO_WORKFLOW "${a[0]}" "no skill with steps: ${a[8]}"
+    return 0
+  }
+  case "${a[1]}" in
+    ready)
+      _orch_unsettled MISSING_STEP "${a[0]}" "$3" "$steps" \
+        "done skipped central"
+      _orch_missing_checks "${a[0]}" "${a[8]}" "${a[9]}" "${a[3]}" ;;
+    integrated)
+      _orch_unsettled PENDING "${a[0]}" "$3" "$steps" "done skipped" ;;
+  esac
+}
+
 _orch_gaps_unknown() {          # <rows>
   local path br head
   while IFS=$'\t' read -r path br head; do
@@ -305,7 +522,9 @@ _orch_changes() {
 }
 
 _orch_gaps_main() {             # <main root>
-  local br n
+  local br n op
+  op="$(_gitflow_wt_operation "$1" | tr '\n' ' ')"
+  [ -z "$op" ] || _orch_gap IN_OPERATION MAIN "${op% }"
   br="$(git -C "$1" symbolic-ref -q --short HEAD || echo detached)"
   [ "$br" = "$GITFLOW_DEVELOP" ] \
     || _orch_gap MAIN - "on $br, not $GITFLOW_DEVELOP"
@@ -314,20 +533,23 @@ _orch_gaps_main() {             # <main root>
 }
 
 _orch_gaps() {                  # <main root> <rows>
-  local row
+  local row ledger
+  ledger="$(_orch_ledger "$1/$ORCH_STATE")"
   while IFS= read -r row; do
-    [ -z "$row" ] || _orch_gaps_lot "$row"
+    [ -n "$row" ] || continue
+    _orch_gaps_lot "$row"
+    _orch_gaps_flow "$row" "$2" "$ledger"
   done <<<"$2"
   _orch_gaps_unknown "$2"
   _orch_gaps_main "$1"
 }
 
 orch_check() {
-  local main rows out
+  local main rows out why
   main="$(_orch_main_root)" && [ -f "$main/$ORCH_STATE" ] \
     || { echo "orchestration: no state file" >&2; return 3; }
-  ! _orch_tracked "$main" || {
-    echo "orchestration: state file tracked by git: it must stay local" >&2
+  ! why="$(_orch_refused "$main")" || {
+    echo "orchestration: state file $why: it must stay local" >&2
     return 4
   }
   rows="$(_orch_rows "$main/$ORCH_STATE")" \
@@ -418,10 +640,14 @@ _orch_lock_state() {
 }
 
 _orch_held() {                  # <record> <lock path>
-  local pid
+  local pid host
   pid="$(_orch_field "$1" pid)"
+  host="$(_orch_field "$1" host)"
   if [ -z "$pid" ]; then
     echo "claim held: unreadable record $2" >&2
+  elif [ -n "$host" ] && [ "$host" != "$(uname -n)" ]; then
+    echo "claim held by pid $pid on host $host since\
+ $(_orch_field "$1" date): remove $2 once that machine is gone" >&2
   else
     echo "claim held by pid $pid since $(_orch_field "$1" date)" >&2
   fi
@@ -642,11 +868,12 @@ _orch_state_summary() {         # <main root>
 }
 
 _orch_pre_info() {              # <main root>
+  local why
   _orch_say INFO push "$(gitflow_push_mode 2>/dev/null)"
   _orch_say INFO machine "$(_orch_machine)"
   _orch_say INFO worktrees "$(_orch_trees | awk 'END { print NR }') linked"
-  if _orch_tracked "$1"; then
-    _orch_say STOP state "tracked by git: it must stay local"
+  if why="$(_orch_refused "$1")"; then
+    _orch_say STOP state "$why: it must stay local"
   else
     _orch_say INFO state "$(_orch_state_summary "$1")"
   fi
@@ -676,9 +903,8 @@ orch_preflight() {
 # ── snapshot and hold ────────────────────────────────────────────────────────
 
 _orch_lot_id() {
-  case "$1" in ''|.|..|*[!A-Za-z0-9._-]*)
-    echo "orchestration: invalid lot id" >&2; return 2 ;;
-  esac
+  _orch_name "$1" \
+    || { echo "orchestration: invalid lot id" >&2; return 2; }
 }
 
 # _orch_linked <path> → its real path when it is a linked worktree of the repo
@@ -873,7 +1099,7 @@ orch_banner() {
   [ -n "${1:-}" ] || return 0
   main="$(_orch_main_root "$1")" || return 0
   [ -f "$main/$ORCH_STATE" ] && [ -r "$main/$ORCH_STATE" ] || return 0
-  ! _orch_tracked "$main" || return 0
+  ! _orch_refused "$main" >/dev/null || return 0
   _orch_banner_text "$main/$ORCH_STATE"
 }
 
@@ -881,20 +1107,23 @@ orch_banner() {
 
 _orch_usage() {
   echo "usage: orchestration.sh {preflight|claim|unclaim|worktrees|check|\
-snapshot <worktree> <lot>|hold <worktree> <lot>|banner <root>}" >&2
+snapshot <worktree> <lot>|hold <worktree> <lot>|steps [<workflow>]|\
+banner <root>}" >&2
   return 2
 }
 
 _orch_main() {
   local verb="${1:-}"
   [ $# -eq 0 ] || shift
-  [ "$verb" = banner ] || _orch_load
+  case "$verb" in banner|steps) ;; *) _orch_load ;; esac
   case "$verb" in
     preflight) orch_preflight ;;
     claim)     orch_claim ;;
     unclaim)   orch_unclaim ;;
     worktrees) orch_worktrees ;;
     check)     orch_check ;;
+    steps)     [ $# -le 1 ] || { _orch_usage; return 2; }
+               orch_steps "$@" ;;
     snapshot)  [ $# -eq 2 ] || { _orch_usage; return 2; }
                orch_snapshot "$1" "$2" ;;
     hold)      [ $# -eq 2 ] || { _orch_usage; return 2; }

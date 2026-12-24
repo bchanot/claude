@@ -14,6 +14,18 @@ PIDS=""
 # shellcheck disable=SC2086
 trap '[ -z "$PIDS" ] || kill $PIDS 2>/dev/null; rm -rf "$WORK"' EXIT
 export GIT_CEILING_DIRECTORIES="$WORK"
+# fixture workflows: the real skills move, these do not
+export ORCH_SKILLS="$WORK/skills"
+# skill <name> <heading>...
+skill() {
+  mkdir -p "$ORCH_SKILLS/$1"
+  local f="$ORCH_SKILLS/$1/SKILL.md"; shift
+  printf '%s\n' "$@" > "$f"
+}
+skill tiny '## STEP 1 — DO'
+skill gated '## STEP 1 — BUILD' 'GATE 0, GATE 1, security-auditor, SMOKE' \
+  '## STEP 2: ASK' 'requesting-code-review'
+skill two '## STEP 1 — ONE' '## STEP 2 — TWO'
 pass=0; fail=0
 
 check() {
@@ -69,18 +81,27 @@ state() {
   mkdir -p "$1/.claude/tasks"
   {
     printf '# ORCHESTRATION: x\n- status: %s\n' "${STATUS:-active}"
-    printf -- '- updated: %s\n- goal: SECRET-GOAL\n\n## LOTS\n' \
+    printf -- '- updated: %s\n- goal: SECRET-GOAL\n\n' \
       "${UPDATED:-2026-12-24 15:00}"
-    printf '| lot | goal | state | after | branch | start |'
+    printf '## STEPS\n'
+    for i in 1 2 3 4 5 6 7 8 9; do printf -- '- L%s tiny/1: done x\n' "$i"; done
+    printf '\n## LOTS\n'
+    printf '| lot | workflow | goal | state | after | branch | start |'
     printf ' commit | worktree | agent | checks | next |\n'
-    printf '|---|---|---|---|---|---|---|---|---|---|---|\n'
+    printf '|---|---|---|---|---|---|---|---|---|---|---|---|\n'
   } > "$1/.claude/tasks/orchestration.md"
 }
-# row <repo> <lot> <state> <branch> <start|-> [commit] ; $WT = worktree cell
+# row <repo> <lot> <state> <branch> <start|-> [commit] ; $WT = worktree cell,
+# $WF = workflow cell, $CK = checks cell
 row() {
-  printf '| %s | g | %s | - | %s | %s | %s | %s | - | - | - |\n' \
-    "$2" "$3" "$4" "$5" "${6:--}" "${WT:--}" \
+  printf '| %s | %s | g | %s | - | %s | %s | %s | %s | - | %s | - |\n' \
+    "$2" "${WF:-tiny}" "$3" "$4" "$5" "${6:--}" "${WT:--}" "${CK:--}" \
     >> "$1/.claude/tasks/orchestration.md"
+}
+# note <repo> <ledger line>... ; after the last row
+note() {
+  local f="$1/.claude/tasks/orchestration.md"; shift
+  { printf '\n## STEPS\n'; printf -- '- %s\n' "$@"; } >> "$f"
 }
 lock_file() { echo "$1/.git/claude-orchestration.lock"; }
 record() {
@@ -252,6 +273,8 @@ out="$bad"; check claim-race "$([ -z "$bad" ] && echo 1)"
 away() { record "$d" "$1" "$2"; echo 'host=elsewhere.invalid' >> "$l"; }
 away 999999999 ticks:1
 CLAUDE_PID=$B run "$d" claim; want claim-other-host 3 held
+want claim-other-host-named 3 "on host elsewhere.invalid"
+want claim-other-host-record 3 "remove $l"
 CLAUDE_PID=$B run "$d" unclaim; want unclaim-other-host 3 held
 CLAUDE_PID=$B run "$d" preflight; want preflight-other-host 2 "STOP claim"
 away "$A" "ticks:$(ticks "$A")"
@@ -462,6 +485,165 @@ out="$(cd "$d" && bash "$LIB" check 2>/dev/null)"
 check tracked-check-stderr "$([ -z "$out" ] && echo 1)"
 run "$d" banner "$d"; want tracked-banner-rc 0 ""
 check tracked-banner-silent "$([ -z "$out" ] && echo 1)"
+
+# ── check: workflow column ────────────────────────────────────────────────
+d="$(mk_repo flow)"; base="$(sha "$d" develop)"
+state "$d"; WF=- row "$d" L1 available - -
+WF=nothing row "$d" L2 available - -; WF=L9/2 row "$d" L3 available - -
+WF=nothing row "$d" L4 dropped - -; WF=.. row "$d" L5 available - -
+run "$d" check; want no-workflow-dash 2 "NO_WORKFLOW L1"
+want no-workflow-unknown 2 "NO_WORKFLOW L2"
+want no-workflow-orphan-part 2 "NO_WORKFLOW L3"
+want no-workflow-dotdot 2 "NO_WORKFLOW L5"
+lacks no-workflow-dropped "NO_WORKFLOW L4"
+printf '%s\n' '- status: active' '## LOTS' \
+  '| lot | state | after | branch | start | commit | worktree | agent |' \
+  '|---|---|---|---|---|---|---|---|' \
+  '| L1 | available | - | - | - | - | - | - |' \
+  > "$d/.claude/tasks/orchestration.md"
+run "$d" check; want no-workflow-no-column 2 "NO_WORKFLOW L1"
+
+# ── check: the ledger of a ready lot ──────────────────────────────────────
+git -C "$d" update-ref refs/heads/feature/a "$base"
+ready() { state "$d"; WF=two row "$d" L1 ready feature/a "$base" "$base"; }
+ready; run "$d" check; want step-no-line 2 "MISSING_STEP L1 two/1 ONE"
+want step-no-line-each 2 "MISSING_STEP L1 two/2 TWO"
+ready; note "$d" 'L1 two/1: open abc 1/3' 'L1 two/2: finished yes'
+run "$d" check; want step-open 2 "MISSING_STEP L1 two/1"
+want step-unknown-mark 2 "MISSING_STEP L1 two/2"
+ready; note "$d" 'L1 two/1: done' 'L1 tiny/2: done x' 'L2 two/2: done x'
+run "$d" check; want step-no-text 2 "MISSING_STEP L1 two/1"
+want step-other-line 2 "MISSING_STEP L1 two/2"
+ready; note "$d" 'L1 two/1: open a' 'L1 two/1: skipped rule' \
+  'L1 two/2: central later'
+run "$d" check; want step-settled 0 ""
+check step-settled-silent "$([ -z "$out" ] && echo 1)"
+ready; note "$d" 'L1 two/1: done x' 'L1 two/2: done x' 'L1 two/2: open again'
+run "$d" check; want step-last-wins 2 "MISSING_STEP L1 two/2"
+
+# ── check: the verdicts of a ready lot ────────────────────────────────────
+w="$(lot_tree "$d" feature/g)"; echo 1 > "$w/a.txt"; save "$w"
+old="$(git -C "$w" rev-parse --short=9 HEAD)"; echo 2 > "$w/a.txt"; save "$w"
+tip="$(sha "$d" feature/g)"; new="${tip:0:9}"
+gated() {                       # <checks cell> [state] [branch]
+  state "$d"; CK="$1" WF=gated WT="${w}" row "$d" L1 "${2:-ready}" \
+    "${3:-feature/g}" "$base" "$tip"
+  note "$d" 'L1 gated/1: done x' 'L1 gated/2: done x'
+}
+gated -; run "$d" check
+for n in gate0 verifier security review smoke; do
+  want "missing-check-absent-$n" 2 "MISSING_CHECK L1 $n: absent"
+done
+all="gate0:ok@$new verifier:ok@$new, security:ok@$new review:ok@$old"
+gated "$all smoke:ok@$new"; run "$d" check
+check missing-check "$([ -z "$out" ] && [ "$rc" = 0 ] && echo 1)"
+gated "gate0:ok@$old verifier:ecarts@$new security:ok@${tip:0:6} smoke:ok@$tip"
+run "$d" check
+want missing-check-stale 2 "MISSING_CHECK L1 gate0: not on the tip"
+want missing-check-not-ok 2 "MISSING_CHECK L1 verifier: not ok"
+want missing-check-short-sha 2 "MISSING_CHECK L1 security: not on the tip"
+lacks missing-check-full-sha "smoke:"
+git -C "$d" update-ref refs/heads/feature/side "$base"
+side="$(git -C "$d" commit-tree -m side -p "$base" "$base^{tree}")"
+gated "review:ok@${side:0:9}"; run "$d" check
+want missing-check-review-aside 2 "MISSING_CHECK L1 review: not on the tip"
+gated - ready feature/absent; run "$d" check
+lacks missing-check-no-branch "MISSING_CHECK"
+gated - running; run "$d" check
+lacks missing-check-only-ready "MISSING_CHECK"
+lacks missing-step-only-ready "MISSING_STEP"
+state "$d"; WF=tiny row "$d" L1 ready feature/g "$base" "$tip"
+run "$d" check; lacks missing-check-no-gate-word "MISSING_CHECK"
+
+# ── check: what an integrated lot still owes ──────────────────────────────
+state "$d"; WF=two row "$d" L1 integrated feature/a "$base" "$base"
+note "$d" 'L1 two/1: central CHANGELOG line' 'L1 two/2: skipped'
+run "$d" check; want pending-central 2 "PENDING L1 two/1 ONE"
+want pending-no-text 2 "PENDING L1 two/2 TWO"
+lacks pending-not-missing "MISSING_"
+state "$d"; WF=two row "$d" L1 integrated feature/a "$base" "$base"
+note "$d" 'L1 two/1: done abc' 'L1 two/2: skipped rule'
+run "$d" check; lacks pending-settled "PENDING"
+
+# ── check: parts ──────────────────────────────────────────────────────────
+git -C "$d" update-ref refs/heads/feature/part "$tip"
+git -C "$d" update-ref refs/heads/feature/par "$base"
+parts() {                       # <parent state> <part state> [branch] [commit]
+  state "$d"; WF=two row "$d" L1 "$1" feature/par "$base"
+  WF=L1/2 row "$d" L2 "$2" "${3:-feature/part}" "$base" "${4:--}"
+}
+parts running ready; note "$d" 'L1 two/2: done x'; run "$d" check
+want stale-part 2 "STALE_PART L1 L2: "
+lacks part-no-step "MISSING_STEP L2"
+parts running ready feature/gone "$tip"; note "$d" 'L1 two/2: done x'
+run "$d" check; want stale-part-commit 2 "STALE_PART L1 L2"
+parts running ready; note "$d" 'L1 two/2: open x'; run "$d" check
+lacks stale-part-step-open "STALE_PART"
+for s in integrated dropped; do
+  parts "$s" ready; note "$d" 'L1 two/2: done x'; run "$d" check
+  lacks "stale-part-parent-$s" "STALE_PART"
+done
+parts running dropped; note "$d" 'L1 two/2: done x'; run "$d" check
+lacks stale-part-dropped "STALE_PART"
+parts running integrated; run "$d" check; lacks part-no-pending "PENDING L2"
+
+# ── check: preparing, off branch, main checkout ───────────────────────────
+state "$d"; row "$d" L1 preparing feature/none -
+run "$d" check; lacks preparing-known "BAD_STATE"
+lacks preparing-no-branch "NO_BRANCH"
+state "$d"; WT="$w" row "$d" L1 preparing feature/g "$base"
+git -C "$d" worktree lock --reason "orchestrate L1" "$w"
+run "$d" check; lacks preparing-no-held "HELD"
+want preparing-started 2 "STARTED L1"
+git -C "$d" worktree unlock "$w"
+run "$d" check; lacks preparing-no-lock "NO_LOCK"
+git -C "$w" switch -q --detach
+for s in running fixing paused; do
+  state "$d"; WT="$w" row "$d" L1 "$s" feature/g "$base"
+  run "$d" check; want "off-branch-$s" 2 "OFF_BRANCH L1"
+done
+state "$d"; WT="$w" row "$d" L1 review feature/g "$base"
+run "$d" check; lacks off-branch-review "OFF_BRANCH"
+git -C "$w" switch -q feature/g
+state "$d"; WT="$w" row "$d" L1 running feature/g "$base"
+run "$d" check; lacks on-branch "OFF_BRANCH"
+git -C "$d" update-ref MERGE_HEAD "$tip" 2>/dev/null \
+  || echo "$tip" > "$d/.git/MERGE_HEAD"
+state "$d"; run "$d" check; want main-operation 2 "IN_OPERATION MAIN "
+rm "$d/.git/MERGE_HEAD"
+
+# ── a state file that cannot be trusted ───────────────────────────────────
+linked() {                      # <check name prefix> <repo>
+  run "$2" check; want "$1-check" 4 "symbolic link"
+  run "$2" preflight; want "$1-preflight" 2 "STOP state: reached through"
+  run "$2" banner "$2"; check "$1-banner" "$([ -z "$out" ] && echo 1)"
+}
+d="$(mk_repo ln-tasks)"; state "$d"; row "$d" L1 ready feature/a -
+mv "$d/.claude/tasks" "$d/shipped"; ln -s ../shipped "$d/.claude/tasks"
+git -C "$d" add -f shipped .claude/tasks; git -C "$d" commit -q -m link
+linked link-tasks "$d"
+d="$(mk_repo ln-claude)"; state "$d"; row "$d" L1 ready feature/a -
+mv "$d/.claude" "$d/dot"; ln -s dot "$d/.claude"
+linked link-claude "$d"
+d="$(mk_repo ln-file)"; state "$d"; row "$d" L1 ready feature/a -
+mv "$d/.claude/tasks/orchestration.md" "$d/elsewhere.md"
+ln -s ../../elsewhere.md "$d/.claude/tasks/orchestration.md"
+linked link-file "$d"
+d="$(mk_repo icase)"; state "$d"; row "$d" L1 ready feature/a -
+blob="$(echo x | git -C "$d" hash-object -w --stdin)"
+git -C "$d" update-index --add \
+  --cacheinfo "100644,$blob,.claude/tasks/Orchestration.md"
+run "$d" check; want tracked-case-variant 4 "tracked by git"
+d="$(mk_repo unread)"; state "$d"; row "$d" L1 ready feature/a -
+mkdir -p "$WORK/stub3"
+{
+  printf '#!/usr/bin/env bash\n'
+  printf 'for a in "$@"; do [ "$a" = ls-files ] && exit 128; done\n'
+  printf 'exec "%s" "$@"\n' "$real"
+} > "$WORK/stub3/git"
+chmod +x "$WORK/stub3/git"
+out="$(cd "$d" && PATH="$WORK/stub3:$PATH" bash "$LIB" check 2>&1)"; rc=$?
+want tracking-unreadable 4 "cannot be read"
 
 # ── snapshot ──────────────────────────────────────────────────────────────
 d="$(mk_repo snap)"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # lib/tests/orchestrate-skill.test.sh — skills/orchestrate: the eight verbs,
-# the user's rules (one lock each), the bans carried by the executor brief,
-# every lib, agent and reference named exists, and the state template is
+# the user's rules (one lock each), the workflows it runs and never copies,
+# the bans carried by the lot block, the LOT MODE and relay texts it relies
+# on, every lib, agent and reference named exists, and the state template is
 # read without a gap by lib/orchestration.sh.
 # shellcheck disable=SC2013,SC2016
 set -u
@@ -25,10 +26,12 @@ fm() { awk '/^---$/{n++; next} n==1' "$S/SKILL.md"; }
 # ── frontmatter ───────────────────────────────────────────────────────────
 check name "$(fm | grep -qx 'name: orchestrate' && echo 1)"
 check tools-agent "$(fm | grep -qx '  - Agent' && echo 1)"
+check tools-skill "$(fm | grep -qx '  - Skill' && echo 1)"
 for phrase in "travaille en parallèle" "orchestre la suite du projet" \
   "reprends les développements parallèles" "lance les prochaines tâches" \
   "organise les travaux indépendants" "continue l'orchestration" \
-  "état des lieux des agents" "plusieurs agents"; do
+  "état des lieux des agents" "plusieurs agents" \
+  "reprends là où nous en étions" "parallélise ce plan"; do
   check "trigger: $phrase" \
     "$(fm | tr -s ' \n' ' ' | grep -qF "$phrase" && echo 1)"
 done
@@ -41,7 +44,7 @@ done
 
 # ── the user's rules ──────────────────────────────────────────────────────
 M="$S/SKILL.md"
-has flat-dispatch "$M" 'An agent never spawns another.'
+has flat-dispatch "$M" 'An agent never spawns another, never runs a workflow'
 has one-orchestration "$M" '`orch claim` before any dispatch.'
 has one-writer "$M" 'Only you write `.claude/tasks/orchestration.md`'
 has facts "$M" 'on a check run on the recorded commit'
@@ -54,7 +57,7 @@ has refusal "$M" 'Nobody runs it in another form, you included.'
 has no-relay "$M" 'An agent cannot check an approval you relay'
 has no-polling "$M" '**No polling, no blind retry.**'
 has isolation-of-block "$M" '**One blocked lot blocks only itself**'
-has grouped "$M" 'Group the questions.'
+has grouped "$M" 'Group the questions of all the lots'
 has not-asked-again "$M" 'and is never asked again.'
 has after-merge "$M" '**Written after the merge.**'
 has real-data "$M" 'a real database, a secret, or another lot'
@@ -64,37 +67,101 @@ has words-apart "$M" 'Never merge these words: developed'
 has no-percentage "$M" 'No percentage.'
 has plan-saved-early "$M" 'Write the state file now'
 has plan-approved "$M" 'a plan without that line is not approved.'
-has plan-proportionate "$M" 'More than four lots, or one that touches login'
-has go-excludes-merge "$M" 'It does not cover any merge.'
+has go-excludes-merge "$M" 'It does not cover any merge,'
 has never-force "$M" 'show it, never force, never delete the folder by hand.'
 has classic "$M" 'Going back to classic work'
 has no-second-plan "$M" 'never a second plan.'
+has question-kept "$M" \
+  'No question a workflow requires is dropped or answered for the user.'
+has answer-names-lot "$M" \
+  'an answer that names no lot while several wait is asked again'
+has deny-stays "$M" 'and never lifts a deny rule'
+has step-blocks "$M" \
+  'A step that cannot run blocks the lot; it is never skipped.'
+has reread-workflow "$M" \
+  'Read `~/.claude/skills/<workflow>/SKILL.md` again before the step.'
+has reread-after-compaction "$M" 'After a compaction, or when the text'
+has part-not-alone "$M" 'No part is ever merged into develop alone.'
+has part-final-review "$M" 'the final whole-branch review (base START)'
 
-# ── the executor brief carries its own bans ───────────────────────────────
-B="$R/brief-executor.md"
+# ── the workflows of a lot ────────────────────────────────────────────────
+table="$(awk '/^## /{f=($0=="## The workflow of a lot")} f && /^\|/' "$M")"
+for w in hotfix bugfix feat ship-feature; do
+  check "workflow $w" \
+    "$(printf '%s\n' "$table" | grep -qF "| \`$w\` |" && echo 1)"
+done
+missing=""; n=0
+for w in $(printf '%s\n' "$table" | grep -oE '`[a-z0-9-]+` \|$' \
+             | tr -d '`| '); do
+  n=$((n+1))
+  [ -f "$ROOT/skills/$w/SKILL.md" ] || missing="$missing $w"
+done
+check "workflows exist:$missing" \
+  "$([ -z "$missing" ] && [ "$n" -gt 0 ] && echo 1)"
+
+# ── the lot block carries its own bans ────────────────────────────────────
+B="$R/lot-brief.md"
 has brief-start "$B" 'gitflow.sh start <type> <slug> --at <START>'
 has brief-read "$B" 'Read every READ item that is not already in your context.'
-has brief-no-merge "$B" 'Never merge, rebase, push by hand, delete a branch'
-has brief-data "$B" 'Never use real data, a production service'
+has brief-no-merge "$B" \
+  'No merge (except the one this brief orders), rebase, stash, push by hand,'
+has brief-no-force "$B" 'branch deletion, forced operation or --no-verify.'
+has brief-data "$B" 'No real data, production service, secret'
 has brief-destructive "$B" 'No destructive tool'
 has brief-refusal "$B" 'is reported with the rule that stopped it.'
 has brief-shared "$B" 'Owned by another lot, never touched:'
 has brief-docker "$B" 'no docker compose'
 has brief-discard "$B" 'Discard nothing'
 has brief-no-spawn "$B" 'Spawn no agent.'
+has brief-ask-rule "$B" 'never replaced by an equivalent that no rule covers.'
 
 # ── review, integration, resume ───────────────────────────────────────────
-has review-commit "$R/brief-review.md" \
-  'A report that does not name the commit it judged is not a check.'
-has review-criteria "$R/brief-review.md" 'never change a criterion'
-has assemble "$R/integrate.md" 'gitflow.sh assemble <branch>...'
-has go-list "$R/integrate.md" 'The go covers this list only.'
-has rollback "$R/integrate.md" 'rollback point'
-has post-floor "$R/integrate.md" 'floor-guard.sh <develop before the series>'
+has review-commit "$B" \
+  'A report that does not name the commit it judged is not a verdict.'
+has review-criteria "$B" 'never change a criterion'
+I="$R/integrate.md"
+has assemble "$I" 'gitflow.sh assemble <branch>...'
+has go-list "$I" 'The go covers this list only.'
+has rollback "$I" 'rollback point'
+has post-floor "$I" 'floor-guard.sh <develop before the series>'
+has part-parent "$I" 'A part is never integrated alone: its parent is.'
+has one-command-finish "$I" \
+  '`git checkout -q <branch> && bash ~/.claude/lib/gitflow.sh finish`.'
+has failed-back-to-develop "$I" \
+  '| failed, no merge open | `git checkout develop`'
 has snapshot-first "$R/resume.md" \
   'orchestration.sh snapshot <worktree> <lot>` first'
 has no-auto-commit "$R/resume.md" 'Never an automatic commit'
 has live-agent "$R/resume.md" 'leave the lot alone.'
+has held-proves-nothing "$R/resume.md" 'HELD (your own lock proves nothing)'
+
+# ── the texts outside the skill that it relies on ─────────────────────────
+for w in ship-feature:5 init-project:8b; do
+  f="$ROOT/skills/${w%:*}/SKILL.md"
+  has "relay ${w%:*}" "$f" "Only when the user asks to parallelise this \
+plan: instead of the branch above, load \`/orchestrate\` (its § Parts) with \
+the contract and the approved plan."
+  has "relay return ${w%:*}" "$f" "comes back here for STEP ${w#*:}."
+done
+for a in feater bugfixer hotfixer; do
+  has "lot mode $a" "$ROOT/agents/$a.md" \
+    '## LOT MODE — only when the brief carries `LOT:`'
+  has "lot block $a" "$ROOT/agents/$a.md" \
+    "The brief's lot block replaces the"
+done
+has bugfixer-no-stash "$ROOT/agents/bugfixer.md" 'Never `git stash`'
+
+# ── run, never copied ─────────────────────────────────────────────────────
+copied=""
+for t in 'Max 3' plan-challenger challenge-plan.md contract-interview.md \
+  verify-secure-loop.md FEAT-EXEC BUGFIX-EXEC HOTFIX-EXEC; do
+  grep -rqF -- "$t" "$S" && copied="$copied $t"
+done
+check "no workflow copy:$copied" "$([ -z "$copied" ] && echo 1)"
+refs="$(cd "$R" && printf '%s ' *)"
+check "references set: $refs" "$([ "$refs" = \
+  "integrate.md lot-brief.md resume.md state-template.md steps.md " ] \
+  && echo 1)"
 
 # ── everything named exists ───────────────────────────────────────────────
 DOCS=("$M" "$R"/*.md)
@@ -110,8 +177,8 @@ for f in $(grep -ohE 'references/[a-z-]+\.md' "$M" | sort -u); do
 done
 check "references exist:$missing" "$([ -z "$missing" ] && echo 1)"
 missing=""
-for a in feater bugfixer verifier security-auditor; do
-  cat "${DOCS[@]}" | grep -qF "$a" && [ -f "$ROOT/agents/$a.md" ] \
+for a in feater verifier security-auditor; do
+  cat "${DOCS[@]}" | grep -qwF "$a" && [ -f "$ROOT/agents/$a.md" ] \
     || missing="$missing $a"
 done
 check "agents exist:$missing" "$([ -z "$missing" ] && echo 1)"
@@ -129,7 +196,8 @@ for v in $(grep -ohE 'gitflow\.sh [a-z-]+' "${DOCS[@]}" \
 done
 check "gitflow verbs exist:$missing" "$([ -z "$missing" ] && echo 1)"
 check routing-row "$(python3 -I -c "import json,sys
-sys.exit(json.load(open(sys.argv[1]))['skills'].get('orchestrate')!='orchestrate')" \
+skills = json.load(open(sys.argv[1]))['skills']
+sys.exit(skills.get('orchestrate') != 'orchestrate')" \
   "$ROOT/mods/model-router/routing.json" && echo 1)"
 
 # ── the template is a state file the script reads without a gap ───────────

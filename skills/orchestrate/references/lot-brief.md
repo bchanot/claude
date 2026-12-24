@@ -15,6 +15,7 @@ ROOT: <absolute path of the main checkout, read only>
 START: <full commit id: develop at the first dispatch of this lot>
 BRANCH: <type>/<slug>
 MESSAGE: <the commit message, per ~/.claude/lib/commit-message.md>
+FILES: Owned by another lot, never touched: <paths, or none>.
 RUNTIME: port <n>; data and temporary files in a directory you create with
   mktemp -d; <docker rule>
 SUITES: <commands>. Only these: the full suite runs at the gate.
@@ -35,8 +36,9 @@ Rules:
   for the finished work. Before you report NEED-DECISION or BLOCKED, or when a
   step will be long, commit what you have as `wip: <what>`: uncommitted work
   and files ignored by Git can be lost when you stop.
-- No merge, rebase, stash, push by hand, branch deletion, forced operation or
-  --no-verify. Write only inside your worktree, on your branch.
+- No merge (except the one this brief orders), rebase, stash, push by hand,
+  branch deletion, forced operation or --no-verify. Write only inside your
+  worktree, on your branch.
 - No real data, production service, secret, or container, volume or port of
   another lot. No deployment, no publication.
 - No destructive tool (recursive delete, mirror, sync with delete, docker

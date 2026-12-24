@@ -297,7 +297,7 @@ a different package, ships its own conflicting `graphify` bin) — see
 | `/ship-feature` | Ship a feature end-to-end with validation gates (full orchestrator) |
 | `/onboard` | Onboard an existing project: CLAUDE.md, settings, .claudeignore, path rules, archetype audits, report and a sequenced TODO backlog. `/onboard split` moves the path-bound sections of an existing CLAUDE.md into `.claude/rules/` (loaded on Read of a matching file) |
 | `/feat` | Small feature implementation (1-5 files, lightweight) |
-| `/orchestrate` | Several independent pieces of work on one project in parallel: one agent, branch and worktree per lot, tracked, resumable, tested together, merged on your go |
+| `/orchestrate` | Several independent pieces of work on one project in parallel: each lot is a full `/hotfix`, `/bugfix`, `/feat` or `/ship-feature` run on its own branch and worktree, resumable, tested together, merged on your go |
 | `/bugfix` | Structured bug fix with root cause investigation |
 | `/hotfix` | Quick fix for superficial bugs (typos, CSS, config — max 2 files) |
 | `/analyze` | Deep factual analysis of code before any modification |

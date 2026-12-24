@@ -63,7 +63,8 @@ their source. Speak the user's language.
    commit makes the earlier checks stale.
 5. **develop belongs to the user.** No executor merges into it. `finish` runs
    here, only for the branches the user named in their go. Never deploy.
-6. **The main checkout stays on develop** and receives no feature code. Whatever
+6. **The main checkout stays on develop** and receives no feature code; only a
+   merge series leaves it, one command at a time (`integrate.md`). Whatever
    executes code runs in a worktree, never there: some tools would also collect
    the tests of every worktree under it.
 7. **A refusal is a result.** A refused command makes its lot `blocked`. Show
@@ -173,8 +174,8 @@ is active → add lots to it, never a second plan. `start` with no approved plan
    first dispatch. Reflection steps follow one another; the agents of several
    lots go out in one message.
 3. `start` is the full id of develop's tip, taken once for the lot. Before a
-   dispatch, in the state file: `running`, the ledger line `open`. Right after it: agent id and
-   worktree (`orch worktrees` gives the paths).
+   dispatch, in the state file: `running`, the ledger line `open`. Right after
+   it: agent id and worktree (`orch worktrees` gives the paths).
 4. Go on with what does not depend on them, or end the turn. At each
    notification, `orch check`, then:
 

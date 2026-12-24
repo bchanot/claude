@@ -144,7 +144,7 @@ Tu veux...
 | `/init-project` | Nouveau projet from scratch | 11-12 steps, deux gates obligatoires |
 | `/ship-feature` | Feature sur projet existant | Pipeline 9 steps, une gate |
 | `/feat` | Petite feature (1-5 fichiers) | Léger, pas d'orchestration lourde |
-| `/orchestrate` | Plusieurs travaux indépendants sur un projet | Un agent, une branche et un dossier par lot ; suivi, reprise, test d'ensemble, fusion sur ton accord (Pattern G) |
+| `/orchestrate` | Plusieurs travaux indépendants sur un projet | Un niveau au-dessus : chaque lot déroule `/hotfix`, `/bugfix`, `/feat` ou `/ship-feature` en entier sur sa branche ; suivi, reprise, test d'ensemble, fusion sur ton accord (Pattern G) |
 | `/bugfix` | Bug avec investigation root cause | Hypothèses, diagnostic, fix minimal |
 | `/hotfix` | Bug superficiel (typo, CSS, config) | Max 2 fichiers, cause évidente |
 | `/onboard` | Projet existant non géré par ce config | Génère CLAUDE.md + settings ; `/onboard split` découpe un CLAUDE.md existant en règles `.claude/rules/` |
@@ -425,50 +425,59 @@ Ajouter un archétype : créer `~/.claude/lib/project-archetypes/<name>.md` (voi
 
 ### Pattern G — Développement parallèle, plusieurs agents (`/orchestrate`)
 
-Pour faire avancer plusieurs travaux indépendants d'un même projet. Un agent
-par lot, chacun sur sa branche et dans son dossier
-(`<projet>/.claude/worktrees/`). La conversation principale répartit, suit,
-fait relire, teste l'ensemble, puis fusionne sur ton accord. Une seule feature
-ou un petit correctif reste en `/feat`, `/ship-feature` ou `/hotfix`.
+`/orchestrate` se place au-dessus des autres commandes. Chaque lot est un
+passage complet de `/hotfix`, `/bugfix`, `/feat` ou `/ship-feature`, avec toutes
+ses étapes, sur sa branche et dans son dossier (`<projet>/.claude/worktrees/`).
+La commande se choisit tâche par tâche, tu peux la changer, et chacune reste
+utilisable seule comme avant. Pour deux ou trois petites tâches, les enchaîner
+une par une coûte moins cher.
 
-Rien à installer dans le projet. Il faut un dépôt gitflow (sinon `/onboard`) et
-le dossier principal sur `develop`, sans modification en cours. Pour un projet
-déjà commencé, une branche en cours peut devenir un lot.
+Il faut un dépôt gitflow (sinon `/onboard`) et le dossier principal sur
+`develop`, sans modification en cours.
 
 | Tu veux | Dis simplement | Ou |
 |---|---|---|
-| Découper et planifier | « orchestre la suite du projet » | `/orchestrate plan` |
-| Lancer | « travaille en parallèle », « lance les lots » | `/orchestrate start` |
-| Suivre | « état des lieux des agents » | `/orchestrate status` |
-| Reprendre (crash, `/clear`, lendemain) | « reprends les développements parallèles » | `/orchestrate resume` |
-| Mettre en pause | « mets l'orchestration en pause » | `/orchestrate pause` |
-| Ajouter une feature en cours de route | « ajoute un lot : … » | |
+| Découper et planifier | « orchestre la suite », « organise les travaux indépendants » | `/orchestrate plan` |
+| Lancer | « travaille en parallèle », « lance les lots », « les prochaines tâches » | `/orchestrate start` |
+| Suivre | « état des lieux des agents », « où en sont les lots » | `/orchestrate status` |
+| Reprendre | « reprends là où nous en étions », « continue l'orchestration » | `/orchestrate resume` |
+| Mettre en pause | « mets en pause », « arrête de lancer de nouveaux lots » | `/orchestrate pause` |
+| Ajouter un lot en cours de route | « ajoute un lot : … » | |
 | Changer les priorités | « passe le lot L3 avant L2 » | |
+| Changer les plafonds (4 exécutants, 8 agents, 1 suite lourde) | « deux agents au maximum » | |
 | Faire relire un lot | « vérifie le lot L2 » | `/orchestrate review L2` |
 | Fusionner ce qui est prêt | « intègre les lots prêts » | `/orchestrate integrate` |
 | Nettoyer les dossiers de travail | « nettoie les worktrees » | `/orchestrate cleanup` |
-| Changer les plafonds | « deux agents au maximum » | |
+| Partager les tâches d'un plan approuvé | « parallélise ce plan » (après la validation du plan de `/ship-feature` ou `/init-project`) | |
 
-**Ce qui te sera demandé** : un accord sur le découpage, les questions groupées,
-les maquettes et choix importants, puis un accord pour la liste exacte des
-branches à fusionner. Chaque `finish` affiche en plus sa confirmation. Un lot en
-attente de ta réponse n'arrête pas les autres.
+**Ce qui te sera demandé** : un accord sur le découpage, puis les questions de
+chaque commande, groupées et précédées du nom du lot, enfin un accord sur la
+liste exacte des branches à fusionner. Chaque `finish` affiche en plus sa
+confirmation, et Claude ne déploie jamais.
 
-**Les mots du suivi** : développé (commité sur sa branche), testé, relu, prêt à
-fusionner, fusionné dans `develop`, publié, déployé. Ce sont des étapes
-distinctes, et Claude ne déploie jamais.
+Un lot `bugfix` change sur un point : le commit existe avant les contrôles, et
+« Commit now ? » devient « je garde ce correctif ? » après eux. Le message
+t'est montré avec le diagnostic, car une fois poussé il ne se modifie plus.
 
-**Plafonds** : 4 exécutants, 8 agents en tout, une suite de tests lourde à la
-fois. Ce sont des maximums, pas des objectifs.
+**Exemple** :
 
-**Reprise** : le suivi est dans `.claude/tasks/orchestration.md`, un fichier
-local, ni commité ni poussé. Il survit à un crash et à une nouvelle session,
-mais ne suit pas sur une autre machine. La bannière de démarrage le signale. Un
-travail non commité est d'abord copié dans un fichier de secours local, puis
-repris là où il est. Deux sessions ne peuvent pas orchestrer le même projet.
+```
+orchestre la suite : le total est faux avec un code promo,
+ajoute l'export CSV des commandes, refais l'écran de profil
+```
 
-**Revenir au mode classique** : « mets l'orchestration en pause », puis finis les
-branches une par une. Rien à désinstaller.
+Claude propose L1 en `bugfix`, L2 en `feat`, L3 en `ship-feature`, et l'ordre.
+Tu valides, les lots avancent, une question arrive sous la forme « [L3] … ».
+« intègre les lots prêts » teste l'assemblage avant de te demander la fusion.
+
+**Reprise** après un crash, un `/clear` ou un autre jour : le suivi est dans
+`.claude/tasks/orchestration.md`, local, ni commité ni poussé (il ne suit donc
+pas sur une autre machine). La bannière de démarrage le signale. Un travail non
+commité est copié dans un fichier de secours avant d'être repris. Deux
+sessions ne peuvent pas orchestrer le même projet.
+
+**Revenir au mode classique** : « mets en pause », puis finis les branches une
+par une. Rien à désinstaller.
 
 ---
 
