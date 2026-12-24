@@ -334,3 +334,38 @@ external dependency lot, no code for it now.
 MINOR dropped: `start --at` has no failure it prevents (reason in 1a).
 MINOR dropped: the runtime already excludes `.claude/worktrees/` (not in the lab
 repos, F16).
+
+## Confirmation pass (2026-12-24): points settled at coding time
+The plan text above is not rewritten a second time. Each point below wins over
+it and goes into the executor's brief.
+
+[deferred 2026-12-24] MAJOR 1: `--git-dir` differs from `--git-common-dir` in any
+subdirectory of the main checkout (measured), so a classic `start` run from
+`lib/` would take the new path. → One shared predicate,
+`_gitflow_in_linked_worktree`, on `git rev-parse --path-format=absolute`; test:
+classic start from a subdirectory, base pulled, dirty tree accepted.
+
+[deferred 2026-12-24] MAJOR 2: the `orchestrate <lot>` lock cannot be set on a
+worktree that still carries a dead session's lock. → `orchestration.sh hold
+<worktree> <lot>`: unlocks `stale` or `ours`, stops on `live` or `other`, then
+locks. Used at a pause and before a by-path agent. Tested.
+
+[deferred 2026-12-24] MAJOR 3: rename then create gives two winners when the
+second renames the first one's live lock. → The full record is written to a
+temporary file and published with `ln` (fails when the lock exists). After the
+takeover rename, the moved file must be the record judged dead; otherwise it is
+put back with `ln` and rc 3. An empty or unreadable lock counts as held.
+
+MINOR folded in:
+- NO_LOCK covers `running` and `fixing` only, and accepts `ours`.
+  UNKNOWN_WORKTREE: a linked worktree on a gitflow-typed branch that no lot
+  names; detached ones and `worktree-agent-*` are not reported.
+- `worktrees` finds the lot by the `worktree` column first, then by branch.
+- Cleanup of `worktree-agent-*` branches belongs to the skill's `cleanup` verb.
+- Activation step 3: `git checkout feature/orchestrate` in the main checkout
+  before `finish`; the rollback point is given before the go, the merge id after.
+- Order: SKILL.md and its lock suite come after T3, before T7.
+- S in the harness lock is the start in clock ticks: the lock seen at 15:31 read
+  `start 420336255`, that is 4 203 362 s, and `uptime` at 15:33:09 gave 48 days
+  15:37 (4 203 420 s). When pid N runs but S does not compare, keep the worktree.
+- The banner finds the main worktree from the absolute git common dir.
