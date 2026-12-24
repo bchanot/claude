@@ -24,13 +24,28 @@ main checkout is live (`~/.claude/*` links to it) and is never edited.
   elsewhere. `git worktree remove` deletes ignored files silently.
 - F7 The isolated agent gets the project CLAUDE.md and path rules natively,
   read from the MAIN checkout, and can read files there.
-- F8 A sub-agent's `ask` command: 82 s between call and result here, then it
-  ran (a prompt answered by the user, to be confirmed by them). Headless: refused, "requires interactive approval".
+- F8 A sub-agent's `ask` command, headless: refused, "requires interactive
+  approval". Interactive: 82 s between call and result, then it ran; that a
+  prompt was shown to the user is NOT established. Consequence: executor
+  briefs avoid commands an `ask` rule covers, and nothing states F8 as fact.
 - F9 floor-guard reports false DELETED_TEST once develop moved.
 - F10 A nested worktree has no `node_modules`: Node resolves the main
   checkout's copy by walking up.
 - F11 `node --test`, pytest and ripgrep skip `.claude/worktrees`; our
   `lib/source-scope.sh` find list does not. vitest and jest: not measured.
+- F12 A worktree whose only work is an uncommitted edit of a tracked file is
+  kept, with its edit, when the agent ends.
+- F13 In a headless session on a throwaway repo, project skills, project
+  agents and a `--plugin-dir` skill load; the project CLAUDE.md and rules do
+  not (cause not established). Loading is therefore never assumed: every brief
+  carries a READ list and the agent reads what is missing from its context.
+- F14 A fresh worktree lacks every ignored file, links included: a suite can be
+  red there for that reason alone (run-reconcile T6c needed
+  `skills/darwin-skill`).
+- F15 An ad hoc shell comparison of `git merge-tree` and `git merge` was
+  refused by the permission rules (the command held a `git merge` and a
+  `core.hooksPath` setting). Not retried. The equivalence is UNPROVEN until
+  T1's tree-equality tests pass in the gitflow suite.
 
 ## Global constraints (every task)
 
@@ -54,9 +69,12 @@ main checkout is live (`~/.claude/*` links to it) and is never edited.
   `git checkout -q --no-track -b "$br" "refs/heads/$base"`, then push as
   today. When `refs/remotes/origin/<base>` is ahead of the local base, one
   stderr note naming the count (no fetch).
-- `--at <commit>`: the base tip (after the sync in the classic path) must be
-  that commit, else rc 2 `gitflow_start: <base> is at <x>, expected <y>,
-  nothing created`. Unknown commit → rc 2.
+- `--at <commit>`: the branch starts exactly there. The commit must be the
+  local base tip or one of its ancestors, else rc 2 `gitflow_start: <commit>
+  is not on <base>, nothing created`. Unknown commit → rc 2. So a develop that
+  moves between the dispatch and the start (another lot merged, a registry
+  commit) changes nothing: no race, no retry, and a branch can never start
+  from a wrong branch.
 - Any other third argument → rc 2. Without `--at` and with the base free, the
   code path is byte-for-byte today's.
 
@@ -106,9 +124,12 @@ branches. Creates objects only: no ref, no index, no worktree, no network.
 - origin/develop known to be ahead → stderr note (finish will pull first).
 
 ### Tests (append after T36, new T-numbers)
+FIRST subtask, red before any code: the tree-equality tests of `assemble`
+below (F15). If a case cannot be made equal, stop and report it: the assembly
+method changes, the test does not.
 start: linked worktree on an unrelated commit → branch at local develop tip;
 dirty → rc 2, no branch; develop not moved, still checked out in main; `--at`
-right / wrong / unknown; classic path with `--at`; push reached the bare origin.
+tip / older ancestor / commit of another branch / unknown; classic path with `--at`; push reached the bare origin.
 worktree-remove: clean and pushed → gone, `worktree-agent-x` branch gone;
 one case per reason 1 to 6 → rc 5, worktree and file still there; two reasons →
 two lines; stale lock (pid of a finished process) → removed; live lock (`$$`) →
@@ -116,7 +137,8 @@ kept; `node_modules` only → removed; ignored `.env` and `data.db` → kept, na
 main worktree → rc 2; assembly commit detached → removed.
 assemble: tree equality with the REAL `gitflow_finish` sequence run afterwards
 in the same repo, on: two disjoint branches; rename on one side and edit on the
-other, both orders; a `merge=union` file; a branch with `docs/superpowers/plans`
+other, both orders; a `merge=union` file; a lot that itself adds the
+`.gitattributes` line the next lot depends on; a branch with `docs/superpowers/plans`
 tracked; a branch already merged. Conflict → rc 4, file named, stdout empty.
 Refs (`git for-each-ref`), `git status`, index file checksum and `git worktree
 list` identical before and after; two runs → same id; release branch → rc 2.
@@ -135,8 +157,14 @@ CLI usage line lists the three forms.
 
 ## T3: `lib/orchestration.sh` (suite: `lib/tests/orchestration.test.sh`)
 State file: `<main worktree>/.claude/tasks/orchestration.md`, format in
-`skills/orchestrate/references/state-template.md` (T4, written first). The lib
-READS it, never writes it. Table `## LOTS`, columns found by header name:
+`skills/orchestrate/references/state-template.md` (T4, written first). It is
+LOCAL: listed in `<git common dir>/info/exclude`, never committed, never
+pushed. Reasons: committing it would move and push develop at each step, and a
+tracked file edited between two merges blocks `git checkout <lot branch>`. It
+outlives a crash, `/clear` and a new session; it does not follow to another
+machine, where the pushed branches and contracts remain. Durable traces go
+where they already go: TODO.md, contracts, journal. The lib READS it, never
+writes it. Table `## LOTS`, columns found by header name:
 lot, state, after, branch, commit, worktree, agent (others ignored). States:
 available waiting-lot waiting-user running review fixing ready integrated
 blocked dropped. Empty cell = `-`.
@@ -144,8 +172,7 @@ blocked dropped. Empty cell = `-`.
 - `preflight`: one line per check, `OK|INFO|WARN|STOP <check>: <detail>`; rc 0,
   or 2 when a STOP. STOP: not a git repo; no local develop; called from a
   linked worktree; main checkout not on develop; operation in progress;
-  `.claude/worktrees/` not ignored (advice: `.git/info/exclude`); git older
-  than 2.38; claim held by another live session. WARN: uncommitted files
+  git older than 2.38; claim held by another live session. WARN: uncommitted files
   outside `.claude/tasks/`; Dockerfile without `.claude` in `.dockerignore`;
   compose file with `container_name:`, a top-level `name:` or a literal host
   port; `.worktreeinclude` naming env, key, sqlite or db files; vitest, jest or
@@ -154,7 +181,10 @@ blocked dropped. Empty cell = `-`.
   cores and available memory; existing worktrees; state file status.
 - `claim` / `unclaim`: `<git common dir>/claude-orchestration.lock` (pid,
   process start from `ps -o lstart=`, session id, date). Created with
-  `set -C`. Same process → renewed, rc 0. Dead process or same pid with another
+  `set -C`. It also adds `.claude/worktrees/` and
+  `.claude/tasks/orchestration.md` to `<git common dir>/info/exclude` when
+  `git check-ignore` does not already cover them: local, no project file
+  changes. Same process → renewed, rc 0. Dead process or same pid with another
   start → replaced, note, rc 0. Another live process → rc 3 naming pid and
   date. pid = `$CLAUDE_PID`, else the nearest ancestor whose command is
   `claude`, else rc 2 (no claim without an owner). unclaim: own or dead only,
@@ -213,19 +243,33 @@ README table, USAGE page (French), CHANGELOG, ARCHITECTURE, `skills/gitflow`
 verbs; the censuses a new skill moves.
 
 ## T8: scenarios on throwaway repos (main loop, after T1 to T7)
-The live `~/.claude` still points at the main checkout, so the new skill is
-tested by `claude -p --plugin-dir`-style loading or a throwaway HOME-less
-project skill copy; the exact way is settled at T8 and stated in the report.
-Scenarios: the 12 of message 1 § 15, plus resume in a new process, permission
-wait, instruction loading, eight natural phrases and three that must NOT
-trigger, two sessions claiming, a classic project unchanged. Each result is
-labelled: run by a real agent, run by script, or not run.
+The live `~/.claude` still points at the main checkout. Loading (F13): each lab
+repo carries `.claude/skills/orchestrate/` and `.claude/agents/*.md`, copies of
+this branch's files with `~/.claude/lib/` rewritten to this worktree's `lib/`;
+project agents win over user agents of the same name. The banner is tested by
+running this branch's hook on the lab repo.
+- **Real agents, headless `claude -p`**: independent lots in parallel, a
+  dependency, a shared file, an interruption (session killed), resume in a new
+  process, uncommitted work, hook refusal, permission refusal (F8), a security
+  finding, two sessions claiming, eight natural phrases that must load the
+  skill and three that must not, a small fix that stays classic.
+- **Script, inside `make test`**: whatever needs a real `finish` or `git
+  merge`: progressive integration, a Git conflict, a suite red after assembly,
+  cleanup of a worktree holding unsaved work, a classic project unchanged.
+  `ask` rules refuse these headless, and nothing tries to lift them: the
+  headless run must stop at "ready, waiting for your go".
+- **Needs the user**: an interactive `finish` prompt, a permission prompt from
+  a background agent. Labelled "not run" unless they run it.
+Each result in the report carries its label.
 
 ## Order
 T4 state template first. T1, T2, T3 in parallel: three executors, disjoint
 files, same worktree, no commit by them (the main loop commits each). Deviation
 from subagent-driven-development ("never parallel implementers"): its reason is
-file conflicts, and the file sets are disjoint. Then T5 to T7, then T8, gates.
+file conflicts, and the file sets are disjoint. Each brief gives absolute paths
+under this worktree; its first command asserts `git rev-parse --show-toplevel`
+and the branch, else BLOCKED: one edit in the main checkout would reach every
+open session. Then T5 to T7, then T8, gates.
 
 ## Activation (user, after the go)
 Other sessions idle; the main checkout's `routing.json` equals the committed
