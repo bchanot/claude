@@ -59,8 +59,9 @@ verifiable result on its own branch: a feature, a part of one, a fix. Scripts:
    tests of every worktree under it.
 7. **A refusal is a result.** A refused command makes its lot `blocked`. Show
    the user the exact command and the rule or the reason given. Nobody runs it
-   in another form, you included. Once the user approves, pass their words, the
-   date and the exact scope to the agent, nothing wider.
+   in another form, you included. The user's approval, given here, covers that
+   exact action only. An agent cannot check an approval you relay and may
+   decline it: then you do the approved action yourself, in the lot's worktree.
 8. **No polling, no blind retry.** The harness notifies when an agent stops.
    The same lot failing twice for the same reason → `blocked`, and why.
 9. **One blocked lot blocks only itself** and the lots that depend on it.
