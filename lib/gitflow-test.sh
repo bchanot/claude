@@ -1334,6 +1334,39 @@ chk "T53e CLI verb" 'bash "$HERE/gitflow.sh" worktree-remove "$WT" >/dev/null 2>
 chk "T53f usage line lists the three forms" \
     'u="$(bash "$HERE/gitflow.sh" nope 2>&1)"; [[ "$u" == *"start <type> <name> [--at <commit>]"* && "$u" == *"worktree-remove <path>"* && "$u" == *"assemble <br>..."* ]]'
 
+echo "T54 — a git without --path-format: the main checkout is not linked"
+strepo st7; mkdir "$WORK/oldgit"
+# echoes the option it does not know, then relative paths, rc 0 (git < 2.31)
+printf '%s\n' '#!/bin/sh' \
+  'case "$*" in *--path-format=absolute*)' \
+  "  printf '%s\\n' --path-format=absolute .git .git; exit 0 ;; esac" \
+  "exec \"$(command -v git)\" \"\$@\"" > "$WORK/oldgit/git"
+chmod +x "$WORK/oldgit/git"
+chk "T54a main checkout under an old git → not linked" \
+    '! (PATH="$WORK/oldgit:$PATH"; _gitflow_in_linked_worktree)'
+
+echo "T55 — start --at: an option is no commit"
+strepo st8; st_start feature atopt --at --all
+chk "T55a --at --all → rc 2, nothing created" \
+    "[ $st_rc -eq 2 ] && no_branch feature/atopt && grep -q 'nothing created' \"\$WORK/st.err\""
+
+echo "T56 — worktree-remove: the rebuildable folders that go are named"
+wtrepo wr5; wt_new
+chk "T56a no ignored folder → nothing said" \
+    'wt_gone && ! grep -q "removed with it" "$WORK/wr.out"'
+wt_new; mkdir "$WT/node_modules"; echo hunter3 > "$WT/node_modules/secretname"
+echo c > "$WT/a.pyc"
+chk "T56b one folder: named, not its content, not a lone file" \
+    'wt_gone && grep -qx "gitflow: removed with it (rebuildable): node_modules/" "$WORK/wr.out" && ! grep -qE "hunter3|secretname|a\.pyc" "$WORK/wr.out"'
+wt_new
+for f in node_modules build/.cache build/.next build/coverage build/target \
+         build/venv dist/.turbo; do mkdir "$WT/$f"; echo x > "$WT/$f/x"; done
+chk "T56c first 5 named, then the count of the rest" \
+    'wt_gone && grep -qx "gitflow: removed with it (rebuildable): build/.cache/, build/.next/, build/coverage/, build/target/, build/venv/, +2 more" "$WORK/wr.out"'
+wt_new; mkdir "$WT/node_modules"; echo m > "$WT/node_modules/m"; echo u > "$WT/u"
+chk "T56d kept worktree → nothing announced as removed" \
+    'wt_kept "untracked" && ! grep -q "removed with it" "$WORK/wr.out"'
+
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]

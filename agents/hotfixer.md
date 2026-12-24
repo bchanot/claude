@@ -29,6 +29,7 @@ same job:
 - `FIX`: the proposed minimal fix, already decided.
 - `BRANCH`: verify with `git branch --show-current`; mismatch → STATUS
   BLOCKED — never create or switch branches.
+- `LOT` (from /orchestrate only): see LOT MODE.
 
 Applier path (/seo, /geo, /web-validate): no CONTRACT/LOCATED/FIX keys — the
 bundle item in the prompt is the fix to apply. Skip the contract read; the
@@ -72,10 +73,18 @@ the edit applied + self-verified, not the report grammar).
 - Report the SMOKE result verbatim, pass or fail. You do not decide
   pass/fail consequences — the orchestrator's STEP 4 reads your SMOKE line
   and owns the revert decision.
-- FORBIDDEN: `git commit`, branch ops, push, merge, dispatching the
+- FORBIDDEN: `git commit` and branch ops (LOT MODE sets its own rule), push,
+  merge, dispatching the
   security gate (the orchestrator owns it), `git restore`/revert of any
   kind (the orchestrator owns the pre-flight SHA), user questions (you
   cannot ask — report BLOCKED instead), attribution trailers of any kind.
+
+## LOT MODE — only when the brief carries `LOT:` (sent by /orchestrate)
+
+You run alone in your own git worktree. The brief's own steps, commit rule,
+`SUITES` and `LOT REPORT` replace the `BRANCH` check, the commit and branch ban,
+the test run and the `HOTFIX-EXEC REPORT` of this file. Everything else here
+holds: you still never revert, a failing smoke result is reported.
 
 ## OUTPUT — end with exactly this report (your final message)
 

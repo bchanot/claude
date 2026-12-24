@@ -24,7 +24,8 @@
 # (uncommitted changes count) — restricted to <pathspec> when given. The
 # merge-base, because a test added on a base that moved ahead is not a test
 # this branch deleted. A test lost while merging the base into the branch is
-# still seen: the merge-base is then the base's tip. No common commit →
+# still seen: the merge-base is then the base's tip. No common commit, or
+# several merge bases (any single one may predate a dropped test) →
 # <base-ref> itself. Every ADDED line is classified into one of six kinds
 # (full pattern tables below):
 #   SUPPRESS       a checker-silencing comment added, any file
@@ -53,8 +54,13 @@ if [ $# -gt 0 ]; then
 fi
 BASE_SHA="$(git rev-parse --verify -q "${BASE_REF}^{commit}" 2>/dev/null)" \
   || _usage
-BASE="$(git merge-base "$BASE_SHA" HEAD 2>/dev/null)"
-[ -n "$BASE" ] || BASE="$BASE_SHA"
+BASES="$(git merge-base --all "$BASE_SHA" HEAD 2>/dev/null)"
+BASE="$BASE_SHA"
+case "$BASES" in
+  *$'\n'*) echo "floor-guard: several merge bases with $BASE_REF," \
+             "comparing from its tip" >&2 ;;
+  ?*) BASE="$BASES" ;;
+esac
 if [ "$BASE" != "$BASE_SHA" ]; then
   echo "floor-guard: $BASE_REF moved ahead, comparing from" \
     "$(git rev-parse --short "$BASE")" >&2

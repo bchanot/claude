@@ -273,6 +273,8 @@ _gitflow_in_linked_worktree() {
   local out
   out="$(git rev-parse --path-format=absolute --git-dir --git-common-dir \
            2>/dev/null)" || return 1
+  # git < 2.31 echoes the unknown option first and still returns 0
+  case "$out" in /*) ;; *) return 1 ;; esac
   [ "${out%%$'\n'*}" != "${out#*$'\n'}" ]
 }
 
@@ -286,7 +288,7 @@ _gitflow_off_base() {             # <commit> <base> → message, rc 2
 _gitflow_start_branch() {
   local at=""
   if [ -n "$3" ]; then
-    at="$(git rev-parse --verify -q "$3^{commit}")" \
+    at="$(git rev-parse --verify -q --end-of-options "$3^{commit}")" \
       || { _gitflow_off_base "$3" "$1"; return 2; }
   fi
   if _gitflow_in_linked_worktree; then
@@ -721,10 +723,29 @@ _gitflow_wt_rebuildable() {
   esac
 }
 
+_gitflow_wt_ignored_list() {      # <path>: ignored, directories collapsed
+  git -C "$1" -c core.quotePath=false ls-files --others --ignored \
+    --exclude-standard --directory --no-empty-directory
+}
+
+# Folders only, names only: what a removal takes away without keeping it.
+_gitflow_wt_note_rebuildable() {  # <path>
+  local out e n=0 names=""
+  out="$(_gitflow_wt_ignored_list "$1")" || return 0
+  while IFS= read -r e; do
+    case "$e" in */) ;; *) continue ;; esac
+    _gitflow_wt_rebuildable "$e" || continue
+    n=$((n + 1))
+    [ "$n" -gt 5 ] || names="$names${names:+, }$e"
+  done <<<"$out"
+  [ "$n" -gt 0 ] || return 0
+  [ "$n" -le 5 ] || names="$names, +$((n - 5)) more"
+  echo "gitflow: removed with it (rebuildable): $names" >&2
+}
+
 _gitflow_wt_ignored() {           # <path>: names only, first 10
   local out e n=0
-  out="$(git -C "$1" -c core.quotePath=false ls-files --others --ignored \
-           --exclude-standard --directory --no-empty-directory)" \
+  out="$(_gitflow_wt_ignored_list "$1")" \
     || { echo "git ls-files failed"; return 0; }
   while IFS= read -r e; do
     [ -n "$e" ] || continue
@@ -828,6 +849,7 @@ gitflow_worktree_remove() {
   reasons="$(_gitflow_wt_lock_reason "$top"; _gitflow_wt_operation "$top"
              _gitflow_wt_unsaved "$top"; _gitflow_wt_unpushed "$top")"
   if [ -z "$reasons" ]; then
+    _gitflow_wt_note_rebuildable "$top"
     _gitflow_wt_release "$top"; return $?
   fi
   while IFS= read -r line; do

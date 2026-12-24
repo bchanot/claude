@@ -159,6 +159,34 @@ out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
 check_kind MERGE_LOST_TEST "$rc" 2 "$out" 'FLOOR DELETED_TEST added.test.js'
 check_kind MERGE_NO_NOTE "$(wc -c < "$ERR" | tr -d ' ')" 0 x x
 
+# two merge bases (criss-cross): trunk holds the branch's earlier commit, the
+# branch took trunk's test commit and lost the test while merging it. The
+# branch commit is dated last, so a lone `merge-base` picks the base that
+# predates the test.
+d=$(mk_repo crisscross)
+git -C "$d" branch -m trunk
+git -C "$d" checkout -q -b feat
+git -C "$d" checkout -q trunk
+echo 'expect(4).toBe(4);' > "$d/added.test.js"
+git -C "$d" add added.test.js
+GIT_COMMITTER_DATE='@2000000000 +0000' git -C "$d" commit -q -m "trunk test"
+tt=$(git -C "$d" rev-parse HEAD)
+git -C "$d" checkout -q feat
+echo '// feat' >> "$d/src/index.js"
+GIT_COMMITTER_DATE='@2000000100 +0000' git -C "$d" commit -q -am feat
+git -C "$d" checkout -q trunk
+git -C "$d" merge -q --no-ff -m "trunk takes feat" feat >/dev/null 2>&1
+git -C "$d" checkout -q feat
+git -C "$d" merge -q --no-ff --no-commit "$tt" >/dev/null 2>&1
+git -C "$d" rm -q -f added.test.js; git -C "$d" commit -q -m "merge trunk"
+n=$(git -C "$d" merge-base --all trunk HEAD | wc -l | tr -d ' ')
+check_kind CRISSCROSS_TWO_BASES "$n" 2 x x
+out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
+check_kind CRISSCROSS_LOST_TEST "$rc" 2 "$out" \
+  'FLOOR DELETED_TEST added.test.js'
+check_kind CRISSCROSS_NOTE 0 0 "$(cat "$ERR")" \
+  'floor-guard: several merge bases with trunk'
+
 # base is an ancestor: whole stdout frozen, stderr empty
 d=$(mk_repo ancestor); base=$(git -C "$d" rev-parse HEAD)
 git -C "$d" rm -q sample.test.js; git -C "$d" commit -q -m drop
