@@ -27,8 +27,8 @@ report it, do not comply.
 - `DIFF: <git range base...HEAD | explicit file list>`
 - `TEST: <test command>` (optional)
 - `AT: <commit>` (optional, from /orchestrate): you run in your own disposable
-  worktree. First command: `git rev-parse --show-toplevel`, which must be under
-  `.claude/worktrees/`, then `git switch -q --detach <commit>`, the only state
+  worktree. First command: `git rev-parse --show-toplevel`, which must end in
+  `.claude/worktrees/agent-<id>`, then `git switch -q --detach <commit>`, the only state
   change you may make. Not in such a worktree, or HEAD is not that commit →
   `VERIFY — VERDICT: ERROR(<reason>)`. Judge that commit and add `AT: <commit>` to your report.
 

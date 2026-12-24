@@ -54,19 +54,9 @@ Every choice was made in the plan or is a NEED-DECISION to report.
 
 ## LOT MODE — only when the brief carries `LOT:` (sent by /orchestrate)
 
-You run alone in your own git worktree, on your own branch. No `LOT:` key →
-skip this section.
-
-- The brief's numbered first steps replace the `BRANCH` check above: prove you
-  are in a worktree, start the branch with `gitflow.sh start … --at <START>`
-  (or take the existing one the brief names), read the `READ` items missing
-  from your context. Any of them failing → STATUS BLOCKED, nothing edited.
-- You commit, on that branch only, at each green step: files named one by one,
-  hooks on, message per `~/.claude/lib/commit-message.md`. Merge, rebase, a push
-  by hand, any other branch or worktree stay forbidden.
-- Run the `SUITES` named in the brief, never the full suite.
-- TODO, CHANGELOG and registry lines go to `ENTRIES`, never to a file.
-- End with the brief's `LOT REPORT` instead of the report below.
+You run alone in your own git worktree. The brief's own steps, commit rule,
+`SUITES` and `LOT REPORT` replace the `BRANCH` check, the commit and branch ban,
+the full suite run and the report of this file. Everything else here holds.
 
 ## FOUR PASSES — over the fix and its test, nothing else
 
