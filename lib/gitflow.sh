@@ -32,6 +32,9 @@ GITFLOW_GITIGNORE_TEMPLATE="${GITFLOW_GITIGNORE_TEMPLATE:-$_GITFLOW_LIB_DIR/../t
 # read GITFLOW_PURGE_TRANSIENT=0 at finish time to opt out (read in the helper,
 # never cached here, so an inline `VAR=0 gitflow_finish` override works).
 GITFLOW_TRANSIENT_PATHS=("docs/superpowers/specs" "docs/superpowers/plans")
+# Identity of every commit `assemble` writes: it marks what no one authored.
+GITFLOW_ASSEMBLE_NAME="gitflow assemble"
+GITFLOW_ASSEMBLE_EMAIL="gitflow-assemble@localhost"
 # Hook set. Every writer, emitter, reconciler and drift check reads this list
 # (doctor.sh and the tests through `gitflow.sh hooks`), so a hook added here
 # reaches every repo with no second edit.
@@ -531,6 +534,144 @@ gitflow_finish() {
         && gitflow_delete "$br" ;;
     *) echo "gitflow_finish: '$br' is not a finishable gitflow branch" >&2; return 2 ;;
   esac
+}
+
+# ── assemble (the develop a series of finishes would produce) ────────────────
+
+# _gitflow_assemble_commit <dated-from> <tree> <msg> <parent>... → a commit
+# object under the assemble identity, both dates the committer date of
+# <dated-from>: same inputs, same id.
+_gitflow_assemble_commit() {
+  local when tree="$2" msg="$3" p
+  local -a parents=()
+  when="@$(git log -1 --no-show-signature --date=raw \
+             --format=%cd "$1")" || return 1
+  shift 3
+  for p in "$@"; do parents+=(-p "$p"); done
+  GIT_AUTHOR_NAME="$GITFLOW_ASSEMBLE_NAME" GIT_AUTHOR_DATE="$when" \
+  GIT_COMMITTER_NAME="$GITFLOW_ASSEMBLE_NAME" GIT_COMMITTER_DATE="$when" \
+  GIT_AUTHOR_EMAIL="$GITFLOW_ASSEMBLE_EMAIL" \
+  GIT_COMMITTER_EMAIL="$GITFLOW_ASSEMBLE_EMAIL" \
+    git commit-tree "$tree" "${parents[@]}" -m "$msg"
+}
+
+# _gitflow_assemble_purged_tree <commit> <index-file> → the tree of <commit>
+# without the transient paths, built in <index-file>: the real index and the
+# working tree are not touched.
+_gitflow_assemble_purged_tree() {
+  local p
+  local -a specs=()
+  for p in "${GITFLOW_TRANSIENT_PATHS[@]}"; do specs+=(":(top)$p"); done
+  GIT_INDEX_FILE="$2" git read-tree "$1" \
+    && GIT_INDEX_FILE="$2" git rm --cached -r -f -q --sparse --ignore-unmatch \
+         -- "${specs[@]}" >/dev/null \
+    && GIT_INDEX_FILE="$2" git write-tree
+}
+
+# _gitflow_assemble_purge <commit> → what _gitflow_purge_transient would leave
+# on a branch whose tip is <commit>: a purge commit on top of it, or <commit>
+# itself (opt-out, nothing tracked there).
+_gitflow_assemble_purge() {
+  local src="$1" tmp tree rc=0
+  [ "${GITFLOW_PURGE_TRANSIENT:-1}" = 1 ] || { echo "$src"; return 0; }
+  tmp="$(mktemp -d)" || return 1
+  tree="$(_gitflow_assemble_purged_tree "$src" "$tmp/index")" || rc=1
+  rm -f "$tmp/index" "$tmp/index.lock"
+  rmdir "$tmp"
+  [ "$rc" -eq 0 ] || return 1
+  [ "$tree" != "$(git rev-parse "$src^{tree}")" ] || { echo "$src"; return 0; }
+  _gitflow_assemble_commit "$src" "$tree" \
+    "chore: purge transient planning artifacts (BDR-065)" "$src"
+}
+
+# _gitflow_assemble_merge <tip> <source> <branch> → the merge commit of <source>
+# into <tip>. Attributes are read from <tip>, as the real merge reads those of
+# the develop it merges into. rc 4 conflict, files named · rc 1 git failure.
+_gitflow_assemble_merge() {
+  local out rc files
+  out="$(git --attr-source="$1" merge-tree --write-tree --name-only \
+           --no-messages "$1" "$2")"
+  rc=$?
+  if [ "$rc" -eq 1 ]; then
+    files="$(printf '%s\n' "$out" | sed 1d | tr '\n' ' ')"
+    echo "gitflow: conflict merging $3 → $GITFLOW_DEVELOP: ${files% }" >&2
+    return 4
+  fi
+  if [ "$rc" -ne 0 ]; then
+    echo "gitflow: merge-tree failed on $3 (git rc $rc)" >&2; return 1
+  fi
+  _gitflow_assemble_commit "$2" "$out" \
+    "Merge $3 into $GITFLOW_DEVELOP" "$1" "$2"
+}
+
+# _gitflow_assemble_step <tip> <branch> → the tip after finishing <branch>.
+_gitflow_assemble_step() {
+  local src
+  src="$(git rev-parse --verify -q "refs/heads/$2^{commit}")" || return 1
+  case "$(gitflow_branch_type "$2")" in
+    feature|bugfix) src="$(_gitflow_assemble_purge "$src")" || return 1 ;;
+  esac
+  if git merge-base --is-ancestor "$src" "$1"; then
+    echo "gitflow: $2 brings no commit" >&2
+    echo "$1"; return 0
+  fi
+  _gitflow_assemble_merge "$1" "$src" "$2"
+}
+
+# _gitflow_assemble_check <branch>... → rc 0 when assemble can run. rc 2 vendor
+# fork, no develop, no branch, unknown branch or type · rc 1 git too old.
+_gitflow_assemble_check() {
+  local br
+  if [ "$(gitflow_model)" = vendor ]; then
+    echo "gitflow_assemble: not available in a vendor fork" \
+         "(lib/gitflow-vendor.md)" >&2
+    return 2
+  fi
+  [ $# -gt 0 ] || { echo "gitflow_assemble: no branch given" >&2; return 2; }
+  git show-ref --verify -q "refs/heads/$GITFLOW_DEVELOP" \
+    || { echo "gitflow_assemble: base '$GITFLOW_DEVELOP' missing" >&2
+         return 2; }
+  for br in "$@"; do
+    git show-ref --verify -q "refs/heads/$br" \
+      || { echo "gitflow_assemble: no local branch '$br'" >&2; return 2; }
+    case "$(gitflow_branch_type "$br")" in
+      feature|bugfix|chore) ;;
+      *) echo "gitflow_assemble: '$br' is not a feature, bugfix or chore" >&2
+         return 2 ;;
+    esac
+  done
+  git --attr-source=HEAD merge-tree --write-tree HEAD HEAD \
+      >/dev/null 2>&1 && return 0
+  echo "gitflow_assemble: this git lacks 'merge-tree --write-tree' or" \
+       "'--attr-source' (git 2.41 or later)" >&2
+  return 1
+}
+
+# finish pulls develop before it merges; assemble never fetches, so it can only
+# say when the recorded origin copy is ahead.
+_gitflow_assemble_note_origin() {
+  local ref="refs/remotes/origin/$GITFLOW_DEVELOP" n
+  git show-ref --verify -q "$ref" || return 0
+  n="$(git rev-list --count "refs/heads/$GITFLOW_DEVELOP..$ref")" || return 0
+  [ "$n" -gt 0 ] || return 0
+  echo "gitflow: origin/$GITFLOW_DEVELOP is $n commit(s) ahead of" \
+       "$GITFLOW_DEVELOP — finish pulls first, the assembled commit does" \
+       "not hold them" >&2
+}
+
+# gitflow_assemble <branch>... → stdout: ONE commit id, the develop that the
+# ordered gitflow_finish of these branches would produce. Creates objects only:
+# no ref, no index, no worktree, no network. Standard model. rc 2 refused ·
+# rc 1 git failure or too old · rc 4 conflict; nothing on stdout on any of them.
+gitflow_assemble() {
+  local tip br
+  _gitflow_assemble_check "$@" || return $?
+  tip="$(git rev-parse "refs/heads/$GITFLOW_DEVELOP")" || return 1
+  _gitflow_assemble_note_origin
+  for br in "$@"; do
+    tip="$(_gitflow_assemble_step "$tip" "$br")" || return $?
+  done
+  echo "$tip"
 }
 
 # _gitflow_dep14_mangle <version> → the DEP-14 tag form of a Debian version:
@@ -1094,6 +1235,7 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     finish)         gitflow_finish "$@" ;;
     deliver)        gitflow_deliver "$@" ;;
     delete)         gitflow_delete "$@" ;;
+    assemble)       gitflow_assemble "$@" ;;
     merged)         [ -n "${1:-}" ] || { echo "usage: gitflow.sh merged <branch>" >&2; exit 2; }
                     gitflow_merged_into_base "$1" ;;
     push-mode)      gitflow_push_mode ;;
@@ -1106,6 +1248,6 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     global-hooks)   gitflow_global_hooks "$@" ;;
     emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start|finish|deliver <version>|delete <br>|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start|finish|deliver <version>|delete <br>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
   esac
 fi

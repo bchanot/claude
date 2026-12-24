@@ -993,6 +993,115 @@ fc_rc=0
 # shellcheck disable=SC2034  # read by the deferred chk evals
 fc_err="$(gitflow_finish 2>&1 >/dev/null)" || fc_rc=$?
 chk "T36c origin's upstream/latest ahead, patch on the old base → upstream/latest fast-forwarded, rc 2 'does not descend'" "[ $fc_rc -eq 2 ] && [ \"\$(git rev-parse upstream/latest)\" = \"\$(git -C \"$bare5\" rev-parse upstream/latest)\" ] && printf '%s' \"\$fc_err\" | grep -q 'does not descend'"
+echo "T37 — assemble: same tree as the real finishes, run afterwards in the same repo"
+# asmrepo <name> → main + develop (checked out) holding f, CHANGELOG.md, U.txt.
+asmrepo() { newrepo "$1"; git symbolic-ref HEAD refs/heads/main; \
+            printf '%s\n' 1 2 3 4 5 6 7 8 9 > f; echo top > CHANGELOG.md; echo top > U.txt; \
+            git add -A; git commit -q -m base; git checkout -q -b develop; }
+# lot <branch> <shell> → branch off develop, one commit of what <shell> wrote.
+lot() { git checkout -q -b "$1" develop; eval "$2"; git add -A; git commit -q -m "$1"; git checkout -q develop; }
+# asm_same <branch>... → assemble, THEN finish them in order, compare the trees.
+asm_same() { local id br; id="$(gitflow_assemble "$@" 2>/dev/null)" || return 1; [ -n "$id" ] || return 1
+             for br in "$@"; do git checkout -q "$br" && gitflow_finish >/dev/null 2>&1 || return 1; done
+             [ "$(git rev-parse "$id^{tree}")" = "$(git rev-parse 'develop^{tree}')" ]; }
+plan='docs/superpowers/plans/x.md'
+mkplan="mkdir -p docs/superpowers/plans && echo p > $plan"
+ren='git mv f g'; edit='sed "s/^5$/five/" f > f.n && mv f.n f'
+asmrepo as1; lot feature/a 'echo a > a'; lot bugfix/b 'echo b > b'; lot chore/c 'echo c > c'
+chk "T37a disjoint feature, bugfix, chore" 'asm_same feature/a bugfix/b chore/c'
+asmrepo as2; lot feature/ren "$ren"; lot feature/edit "$edit"
+chk "T37b rename, then an edit of the old name" 'asm_same feature/ren feature/edit && grep -qx five g && [ ! -e f ]'
+asmrepo as3; lot feature/ren "$ren"; lot feature/edit "$edit"
+chk "T37c edit, then a rename" 'asm_same feature/edit feature/ren && grep -qx five g && [ ! -e f ]'
+asmrepo as4; echo 'U.txt merge=union' > .gitattributes; git add -A; git commit -q -m attrs
+lot feature/a 'echo from-a >> U.txt'; lot feature/b 'echo from-b >> U.txt'
+chk "T37d merge=union declared in develop" 'asm_same feature/a feature/b && grep -qx from-a U.txt && grep -qx from-b U.txt'
+asmrepo as5
+lot feature/attr 'echo "CHANGELOG.md merge=union" > .gitattributes; echo from-a > CHANGELOG.md'
+lot feature/next 'echo from-b > CHANGELOG.md'
+chk "T37e a lot adds the .gitattributes line the next lot depends on" \
+    'asm_same feature/attr feature/next && grep -qx from-a CHANGELOG.md && grep -qx from-b CHANGELOG.md'
+asmrepo as6; lot feature/p "$mkplan; echo a > a"; lot bugfix/q 'echo b > b'
+chk "T37f a branch tracking a plan is purged like finish does" 'asm_same feature/p bugfix/q && [ ! -e "$plan" ] && [ -f a ]'
+asmrepo as7; lot feature/done 'echo a > a'; git merge -q --no-ff -m m feature/done; lot feature/b 'echo b > b'
+chk "T37g a branch already merged" 'asm_same feature/done feature/b'
+asmrepo as8; lot feature/done "$mkplan"; git merge -q --no-ff -m m feature/done; lot feature/b 'echo b > b'
+chk "T37h a merged branch that still tracks a plan" 'asm_same feature/done feature/b && [ ! -e "$plan" ]'
+asmrepo as9; git branch feature/empty; lot feature/b 'echo b > b'
+# shellcheck disable=SC2034  # read by the deferred chk evals
+empty_err="$(gitflow_assemble feature/empty feature/b 2>&1 >/dev/null)"
+chk "T37i a branch with no commit: noted on stderr" 'printf "%s" "$empty_err" | grep -qx "gitflow: feature/empty brings no commit"'
+chk "T37j … and the same tree as the finishes" 'asm_same feature/empty feature/b'
+asmrepo as10; lot feature/p "$mkplan"
+chk "T37k GITFLOW_PURGE_TRANSIENT=0 keeps the plan, as finish does" \
+    'GITFLOW_PURGE_TRANSIENT=0 asm_same feature/p && [ -f "$plan" ]'
+
+echo "T38 — assemble: conflict → rc 4, files named, nothing on stdout"
+asmrepo asc; lot feature/a 'echo from-a > CHANGELOG.md; echo a > U.txt'
+lot feature/b 'echo from-b > CHANGELOG.md; echo b > U.txt'
+# shellcheck disable=SC2034  # *_out/*_rc are read by the deferred chk evals
+cf_out="$(gitflow_assemble feature/a feature/b 2>"$WORK/asc.err")"; cf_rc=$?
+chk "T38a rc 4, stdout empty" "[ $cf_rc -eq 4 ] && [ -z \"\$cf_out\" ]"
+chk "T38b branch and files named" \
+    'grep -qx "gitflow: conflict merging feature/b → develop: CHANGELOG.md U.txt" "$WORK/asc.err"'
+
+echo "T39 — assemble writes objects only: refs, status, index and worktrees unchanged"
+asmrepo asro; lot feature/a "$mkplan; echo from-a > CHANGELOG.md"; lot feature/b 'echo from-b > CHANGELOG.md'
+lot feature/c 'echo c > c'
+echo staged > s; git add s; echo dirty >> f; echo loose > u
+# status first: it may refresh the index file
+asm_state() { git status --porcelain; git for-each-ref; cksum .git/index; git worktree list; }
+asm_tmp="$WORK/asro-tmp"; mkdir -p "$asm_tmp"
+# shellcheck disable=SC2034
+before="$(asm_state)"
+# shellcheck disable=SC2034
+ro_id="$(TMPDIR="$asm_tmp" gitflow_assemble feature/a feature/c 2>/dev/null)"; ro_rc=$?
+chk "T39a success changes nothing" "[ $ro_rc -eq 0 ] && [ -n \"\$ro_id\" ] && [ \"\$(asm_state)\" = \"\$before\" ]"
+ro_rc=0; TMPDIR="$asm_tmp" gitflow_assemble feature/a feature/b >/dev/null 2>&1 || ro_rc=$?
+chk "T39b a conflict changes nothing" "[ $ro_rc -eq 4 ] && [ \"\$(asm_state)\" = \"\$before\" ]"
+chk "T39c the temporary index is removed" '[ -z "$(ls -A "$asm_tmp")" ]'
+
+echo "T40 — assemble: deterministic, under its own identity"
+# shellcheck disable=SC2034
+id1="$(gitflow_assemble feature/a feature/c 2>/dev/null)"
+sleep 1
+chk "T40a two runs print the same id" '[ -n "$id1" ] && [ "$(gitflow_assemble feature/a feature/c 2>/dev/null)" = "$id1" ]'
+chk "T40b one line on stdout, a merge commit of the source" \
+    '[ "$(printf "%s\n" "$id1" | wc -l)" -eq 1 ] && [ "$(git log -1 --format=%s "$id1")" = "Merge feature/c into develop" ] && [ "$(git rev-parse "$id1^2")" = "$(git rev-parse feature/c)" ]'
+chk "T40c author and committer are the assemble identity" \
+    '[ "$(git log -1 --format="%an <%ae> %cn <%ce>" "$id1")" = "gitflow assemble <gitflow-assemble@localhost> gitflow assemble <gitflow-assemble@localhost>" ]'
+chk "T40d dates are the source's committer date" \
+    '[ "$(git log -1 --format="%ad %cd" "$id1")" = "$(git log -1 --format="%cd %cd" feature/c)" ]'
+chk "T40e CLI verb prints the same id" '[ "$(bash "$HERE/gitflow.sh" assemble feature/a feature/c 2>/dev/null)" = "$id1" ]'
+
+echo "T41 — assemble refusals: rc 2 (rc 1 without the git features), nothing on stdout"
+git branch release/1.0 develop
+# asm_refuses <rc> <branch>...
+asm_refuses() { local want="$1" out rc=0; shift; out="$(gitflow_assemble "$@" 2>/dev/null)" || rc=$?
+                [ "$rc" -eq "$want" ] && [ -z "$out" ]; }
+chk "T41a release branch" 'asm_refuses 2 release/1.0'
+chk "T41b unknown branch, after a good one" 'asm_refuses 2 feature/a feature/nope'
+chk "T41c no argument" 'asm_refuses 2'
+chk "T41d develop itself" 'asm_refuses 2 develop'
+chk "T41e a revision is not a branch name" 'asm_refuses 2 "feature/a~0"'
+# a git whose merge-tree fails stands for an old one
+no_mergetree() { case "$*" in *merge-tree*) return 129 ;; *) command git "$@" ;; esac; }
+chk "T41f git without the features → rc 1, named" \
+    '(git() { no_mergetree "$@"; }; asm_refuses 1 feature/a && grep -q -- "--attr-source" < <(gitflow_assemble feature/a 2>&1))'
+vendorrepo asv; git branch chore/x
+chk "T41g vendor fork" 'asm_refuses 2 chore/x && grep -qi vendor < <(gitflow_assemble chore/x 2>&1)'
+
+echo "T42 — assemble: a known origin/develop ahead is noted, never fetched"
+asmrepo aso; lot feature/a 'echo a > a'
+# shellcheck disable=SC2034
+plain_id="$(gitflow_assemble feature/a 2>"$WORK/aso.err")"
+chk "T42a level → no note" '[ ! -s "$WORK/aso.err" ]'
+git update-ref refs/remotes/origin/develop "$(git commit-tree 'develop^{tree}' -p develop -m elsewhere)"
+# shellcheck disable=SC2034
+ahead_id="$(gitflow_assemble feature/a 2>"$WORK/aso.err")"
+chk "T42b ahead → note on stderr" 'grep -q "origin/develop is 1 commit(s) ahead" "$WORK/aso.err"'
+chk "T42c … and the same id" '[ -n "$plain_id" ] && [ "$ahead_id" = "$plain_id" ]'
+
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]
