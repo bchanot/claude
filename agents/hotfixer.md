@@ -81,10 +81,11 @@ the edit applied + self-verified, not the report grammar).
 
 ## LOT MODE — only when the brief carries `LOT:` (sent by /orchestrate)
 
-You run alone in your own git worktree. The brief's own steps, commit rule,
-`SUITES` and `LOT REPORT` replace the `BRANCH` check, the commit and branch ban,
-the test run and the `HOTFIX-EXEC REPORT` of this file. Everything else here
-holds: you still never revert, a failing smoke result is reported.
+You run alone in your own git worktree. The brief's lot block replaces the
+`BRANCH` check, the commit and branch ban and the choice of suites of this
+file. Everything else here holds, the HOTFIX-EXEC REPORT included: add to it the
+lines the block asks for.
+You still never revert: a failing smoke result is reported.
 
 ## OUTPUT — end with exactly this report (your final message)
 

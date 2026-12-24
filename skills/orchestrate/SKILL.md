@@ -3,16 +3,18 @@ name: orchestrate
 effort: medium
 description: |
   Use when several independent pieces of work on ONE project should advance at
-  the same time, each with its own agent, branch and worktree, or when such a
-  run must be followed, paused, resumed, reviewed, integrated or cleaned up.
-  Splits the work into lots, dispatches, tracks, tests the assembly, merges
-  only on the user's go. NOT one feature (/feat, /ship-feature), one bug
-  (/hotfix, /bugfix), a hygiene pass (/tour), a project snapshot (/status).
+  the same time, or when such a run must be followed, paused, resumed,
+  reviewed, integrated or cleaned up. A level above the workflows: each lot is
+  one run of /feat, /bugfix, /hotfix or /ship-feature with all its steps, on
+  its own branch and worktree; the assembly is tested, merges wait for the
+  user's go. NOT one feature (/feat, /ship-feature), one bug (/hotfix,
+  /bugfix), a hygiene pass (/tour), a project snapshot (/status).
   Triggers: "orchestrate", "travaille en parallèle", "lance les lots en
-  parallèle", "orchestre la suite du projet", "répartis les tâches entre
-  plusieurs agents", "reprends les développements parallèles", "lance les
-  prochaines tâches disponibles", "organise les travaux indépendants",
-  "continue l'orchestration", "état des lieux des agents", "work in parallel".
+  parallèle", "parallélise ce plan", "orchestre la suite du projet",
+  "répartis les tâches entre plusieurs agents", "reprends les développements
+  parallèles", "reprends là où nous en étions", "lance les prochaines tâches
+  disponibles", "organise les travaux indépendants", "continue
+  l'orchestration", "état des lieux des agents", "work in parallel".
 argument-hint: "[plan|start|status|resume|pause|review|integrate|cleanup] [what]"
 allowed-tools:
   - Read
@@ -22,6 +24,7 @@ allowed-tools:
   - Grep
   - Glob
   - Agent
+  - Skill
   - AskUserQuestion
 ---
 
@@ -35,16 +38,21 @@ gate prints the remedy; end the turn, no later step, no dispatch. Nominal
 (big) path is silent.
 ROUTING: follow $HOME/.claude/lib/effort-shift.md (phases via mcp__model-router__route).
 
-You are the orchestrator. A lot is the smallest piece of work that gives a
-verifiable result on its own branch: a feature, a part of one, a fix. Scripts:
-`bash ~/.claude/lib/orchestration.sh <verb>`, written `orch` below, and
-`bash ~/.claude/lib/gitflow.sh`. Their output says what to do: do not read
+You run several existing workflows at once. A lot is one run of one workflow,
+on its own branch. The workflow says how the work is done: its interview, plan,
+challenge, contract, agents, gates and questions are its own, in its live
+SKILL.md, and are not repeated here. This skill says which workflow, where,
+in what order, and what is done together.
+
+Scripts: `bash ~/.claude/lib/orchestration.sh <verb>`, written `orch` below,
+and `bash ~/.claude/lib/gitflow.sh`. Their output says what to do: do not read
 their source. Speak the user's language.
 
 ## Rules that hold in every verb
 
-1. **Flat.** Only this conversation dispatches, decides and talks to the user.
-   An agent never spawns another.
+1. **Flat.** Only this conversation dispatches, decides, runs the workflows and
+   talks to the user. An agent never spawns another, never runs a workflow, and
+   a lot never calls /orchestrate.
 2. **One orchestration per project.** `orch claim` before any dispatch. rc 3 =
    another live session holds it: no dispatch, say which one, offer `status`.
 3. **One writer.** Only you write `.claude/tasks/orchestration.md`
@@ -55,34 +63,67 @@ their source. Speak the user's language.
    commit makes the earlier checks stale.
 5. **develop belongs to the user.** No executor merges into it. `finish` runs
    here, only for the branches the user named in their go. Never deploy.
-6. **The main checkout stays on develop** and receives no feature code. Heavy
-   suites run in a worktree, never there: some tools would also collect the
-   tests of every worktree under it.
+6. **The main checkout stays on develop** and receives no feature code. Whatever
+   executes code runs in a worktree, never there: some tools would also collect
+   the tests of every worktree under it.
 7. **A refusal is a result.** A refused command makes its lot `blocked`. Show
    the user the exact command and the rule or the reason given. Nobody runs it
    in another form, you included. The user's approval, given here, covers that
-   exact action only. An agent cannot check an approval you relay and may
-   decline it: then you do the approved action yourself, in the lot's worktree.
+   exact action only, and never lifts a deny rule: such a command is theirs to
+   run. An agent cannot check an approval you relay and may decline it: then
+   you do the approved action yourself, in the lot's worktree.
 8. **No polling, no blind retry.** The harness notifies when an agent stops.
    The same lot failing twice for the same reason → `blocked`, and why.
 9. **One blocked lot blocks only itself** and the lots that depend on it.
-10. **Ask rarely, ask once.** Group the questions. A validated answer goes to
-    `## DECISIONS` and is never asked again. Fixes inside a lot's contract need
-    no approval. Mockups, important functional choices, destructive operations,
-    merges and publications always do.
+10. **Ask rarely, ask once.** Group the questions of all the lots, each with its
+    lot's name; an answer that names no lot while several wait is asked again.
+    A validated answer goes to `## DECISIONS` and is never asked again. No
+    question a workflow requires is dropped or answered for the user.
 11. **Written after the merge.** TODO, CHANGELOG and registry lines wait in
     `## ENTRIES`; those of a dropped or unmerged lot are never written as done.
 12. **Real data stays out.** No lot uses a production service, a real database,
     a secret, or another lot's port, container or volume.
 
+## The workflow of a lot
+
+| The work | Workflow |
+|---|---|
+| obvious fix, 1-2 files | `hotfix` |
+| bug whose cause must be found | `bugfix` |
+| small feature, 1-5 files | `feat` |
+| feature that needs a design | `ship-feature` |
+
+The workflow's own scope rules have the last word and may change it on the way.
+On the user's word only, one at a time: `guardrails`, `a11y`. Never a lot: a
+production hotfix off main (alone, first), `init-project` before its second
+gate, and everything that touches the whole repository, its memory or its
+releases. Those run before or after, by themselves.
+
+**Load** the workflow with the Skill tool, once per workflow, with the lot's
+request as argument. It is that lot's run: its advisor calls, caps and gates
+count per lot. After a compaction, or when the text of a step is no longer in
+view, Read `~/.claude/skills/<workflow>/SKILL.md` again before the step.
+
+**Run its steps in order**, lot by lot, with only the differences of
+`references/steps.md` and the agents of `references/lot-brief.md`. When a lot
+waits for an agent or for the user, go on with the next step of another one. A
+reflection step starts with `mcp__model-router__route`: phase `plan` for
+ship-feature, `reflect` for the others, since the last dispatch lowered it.
+
+**Keep the ledger**: one line per step in `## STEPS`, `open` before a dispatch
+(agent, commit, round), then `done` with its proof, `skipped` with the
+workflow's rule that allows it, or `central`. A step that cannot run blocks the
+lot; it is never skipped. `orch steps <workflow>` lists them.
+
 ## Size it
 
 Ceilings, on the `limits:` line, changed on the user's word: 4 executors, 8
 agents of all kinds, 1 heavy suite at a time. They are not goals: two lots →
-two agents. Start lower when `preflight` shows little free memory or the lots
-build heavily. One lot, or lots that all touch the same files → say so and use
-/feat, /ship-feature or /bugfix instead. A usage limit reached → no dispatch
-until it resets; the lots stay where they are.
+two executors. Start lower when `preflight` shows little free memory or the
+lots build heavily. One lot, lots that all touch the same files, or two or
+three small tasks → say that the workflows one after the other cost less. A
+usage limit reached → no dispatch until it resets; the lots stay where they
+are.
 
 ## Which verb
 
@@ -91,7 +132,7 @@ until it resets; the lots stay where they are.
 | `plan` | "orchestre la suite", "organise les travaux indépendants" |
 | `start` | "travaille en parallèle", "lance les lots", "les prochaines tâches" |
 | `status` | "état des lieux des agents", "où en sont les lots" |
-| `resume` | "reprends les développements parallèles", "continue l'orchestration" |
+| `resume` | "reprends là où nous en étions", "continue l'orchestration" |
 | `pause` | "mets en pause", "arrête de lancer de nouveaux lots" |
 | `review` | "vérifie le lot X" |
 | `integrate` | "intègre les lots prêts" |
@@ -108,55 +149,80 @@ is active → add lots to it, never a second plan. `start` with no approved plan
    settled first: when it touches the user's own work (a branch in progress, a
    dirty checkout), show the facts and ask, move nothing yourself. Then
    `orch claim`.
-2. Read what exists: the request, TODO, open contracts and plans, registries
-   (`~/.claude/lib/analyze-before-plan.md`), existing branches and worktrees. A
-   feature branch already in progress can become a lot.
-3. Split. For each lot: goal, files it writes, `after`, `<type>/<slug>`, risk,
-   checks (`references/brief-review.md`). A file written by two lots has a
-   single owner, or the lots run one after the other. Migrations, lockfiles,
-   shared types and contracts: serial, or a first lot the others wait for. A lot
-   starts from develop, so `after` means merged, not finished.
+2. Read what exists: the request, TODO, open contracts and plans, existing
+   branches and worktrees. A branch already in progress can become a lot.
+3. Split. For each lot: workflow, goal, files it should write, `after`,
+   `<type>/<slug>`. A file written by two lots has a single owner, or the lots
+   run one after the other. Migrations, lockfiles, shared types: serial, or a
+   first lot the others wait for. A lot starts from develop, so `after` means
+   merged, not finished.
 4. Write the state file now, `next: waiting for the user's go`: a session cut
    during the planning then keeps the plan.
-5. One contract per lot, `~/.claude/lib/contract-interview.md`, all the
-   questions of all the lots in one batch.
-6. More than four lots, or one that touches login, payments, personal data or a
-   migration → `~/.claude/lib/challenge-plan.md` on the whole plan. Smaller
-   plans go straight to the user.
-7. Show the lots table, the order, the questions, and ask for one go. It covers
+5. Show the lots table with each workflow, the order, what stays serial and why,
+   and the questions the requests already leave open. Ask for one go. It covers
    the branches, commits and pushes of these lots, their checks and the assembly
-   test. It does not cover any merge. The go is written in `## DECISIONS`: a
-   plan without that line is not approved.
+   test. It does not cover any merge, nor the approvals a workflow asks for on
+   the way. The go is written in `## DECISIONS`: a plan without that line is not
+   approved.
 
 ## start
 
 1. `orch preflight`, `orch claim`, `orch check`: settle what they report.
-2. `mcp__model-router__route(phase="orchestrate")`. Take the lots that are
-   `available`, whose `after` are all `integrated`, up to the ceilings.
-3. One message, one `Agent` call per lot, `isolation: "worktree"`, brief from
-   `references/brief-executor.md`, all with the same `START`, the full id of
-   develop's tip.
-4. Write `start`, agent id, branch and `running` in the state file.
-   `orch worktrees` gives the paths.
-5. Go on with what does not depend on them, or end the turn. Then, at each
-   notification:
+2. Take the lots that are `available`, whose `after` are all `integrated`, up
+   to the ceilings. Run each one's workflow (above), state `preparing` until its
+   first dispatch. Reflection steps follow one another; the agents of several
+   lots go out in one message.
+3. `start` is the full id of develop's tip, taken once for the lot. Before a
+   dispatch, in the state file: `running`, the ledger line `open`. Right after it: agent id and
+   worktree (`orch worktrees` gives the paths).
+4. Go on with what does not depend on them, or end the turn. At each
+   notification, `orch check`, then:
 
 | The agent | You |
 |---|---|
-| DONE | `orch check`; branch tip = reported commit and nothing unsaved → `review`. Otherwise back to the same agent with the gap |
-| NEED-DECISION, internal | decide, note it, SendMessage |
-| NEED-DECISION, visible, public name or scope | `waiting-user`, question added to the batch |
-| BLOCKED by a refusal | rule 7 |
-| error, silence, usage limit | `orch check`, then the table of `references/resume.md` |
-| says done, a check is red | `fixing`: the red lines verbatim to the same agent |
+| finished; branch tip = reported commit, nothing unsaved | the workflow's next step |
+| finished, but Git shows otherwise | the gap is a failed report: what the workflow says for one |
+| asks for a decision | what the workflow says; the user's part → `waiting-user`, question added to the batch |
+| was refused a command | rule 7 |
+| stands on a permission prompt | the user answers it where it shows: say which lot waits and for which command; approve nothing for them |
+| cannot read a file | another allowed path or the text itself in the brief; never a secret |
+| error, silence, usage limit | the table of `references/resume.md` |
 
    Each time a slot frees, the next available lot starts without waiting for
    the end of a wave.
 
+A lot whose steps before the merge are all proven, with every verdict on its
+tip, is `ready`: `orch check` says what is missing.
+
+## Parts: one workflow's own tasks in parallel
+
+On the user's word only ("parallélise ce plan"), after the plan gate of
+ship-feature (STEP 3) or init-project (STEP 7). The run becomes a lot P, whose
+earlier steps are `done` with their own proofs, never replayed. Only its
+implement step is shared out.
+
+1. Groups of tasks that share no file. One part per group: a lot whose workflow
+   cell is `P/<step>`, branch `feature/<name>-<part>`, all with the same START,
+   its own plan file holding only its tasks. P waits (`waiting-lot`).
+2. Each part runs that step's per-task loop and nothing else, on one ledger
+   line. Done → `ready`, and so until P is merged.
+3. P's worktree: `git worktree add --detach <ROOT>/.claude/worktrees/<name>
+   <START>`, then there `gitflow.sh start feature <name> --at <START>`. One
+   command brings the parts in: `cd <worktree> && git merge --no-ff -q <part> &&
+   git merge --no-ff -q <part>`. It prompts the user, a protection that stays;
+   never written another way. A conflict: both sides are kept or the user
+   decides. P then ends the shared step as written, on that branch: the final
+   whole-branch review (base START), given the deferred and parked findings of
+   every part, and its fix wave.
+4. P goes on with its next step on that branch, once for the whole: gates,
+   review, capitalize, docs, one merge. No part is ever merged into develop
+   alone. A fix is a commit on P's branch. After P's merge the parts are
+   `integrated` and their branches go through `gitflow.sh delete`.
+
 ## status
 
-`orch check` and `orch worktrees` first, then one table: lot, agent, branch,
-steps done, checks with their commit, blockage, next step. No percentage.
+`orch check` and `orch worktrees` first, then one table: lot, workflow, step,
+agent, branch, checks with their commit, blockage, next step. No percentage.
 Never merge these words: developed (committed on its branch), tested (suites
 run), reviewed (verdicts on the tip), ready, merged into develop, published,
 deployed. Say what is not known. A session that does not hold the claim may
@@ -164,7 +230,10 @@ always show the status.
 
 ## review
 
-`references/brief-review.md`. Required checks green on the tip → `ready`.
+Run again, on the lot's tip, the gate steps of its workflow (`lot-brief.md` §
+Gates). Everything green and `orch check` silent on the lot → `ready`. A
+critical finding stops that lot and those that depend on it, nothing else. A
+security finding goes to the user.
 
 ## integrate
 
@@ -175,8 +244,9 @@ always show the status.
 No new dispatch. Let each running agent reach its next commit, or stop it on
 the user's word. Then `orch check`; a worktree with unsaved files →
 `orch snapshot <worktree> <lot>`; each stopped worktree →
-`orch hold <worktree> <lot>`, which keeps the harness from sweeping it. Status
-`paused`, `next:` filled, `orch unclaim`.
+`orch hold <worktree> <lot>`, which keeps the harness from sweeping it. The
+stopped lots become `paused`, their ledger line stays `open`. Status `paused`,
+`next:` filled, `orch unclaim`.
 
 ## resume
 
@@ -186,9 +256,9 @@ banner prints an `orchestration:` line and the user wants to go on.
 ## cleanup
 
 1. `orch worktrees`. For each worktree of a merged or dropped lot, and each
-   assembly worktree nobody uses: `gitflow.sh worktree-remove <path>`. It
-   refuses when something would be lost and says what: show it, never force,
-   never delete the folder by hand.
+   START or assembly worktree nobody uses: `gitflow.sh worktree-remove <path>`.
+   It refuses when something would be lost and says what: show it, never
+   force, never delete the folder by hand.
 2. No agent running → each `worktree-agent-*` branch with no worktree (every
    reviewer leaves one) goes to `gitflow.sh delete <branch>`. It refuses an
    unmerged one: keep it and say so.
@@ -209,9 +279,9 @@ the usual skills. Nothing to uninstall.
 
 ## End of the run
 
-Every lot `integrated` or `dropped`: entries written, `cleanup`, one TODO line
-and one journal line, status `closed`, `orch unclaim`. Report what was run,
-what was not, and what remains with the user.
+Every lot `integrated` or `dropped`, `orch check` silent: entries written,
+`cleanup`, one TODO line and one journal line, status `closed`, `orch unclaim`.
+Report what was run, what was not, and what remains with the user.
 
 Several repositories: one orchestration per repository. Work expected from
 another one is a lot in `waiting-user` whose goal names the repository and the

@@ -54,9 +54,10 @@ Every choice was made in the plan or is a NEED-DECISION to report.
 
 ## LOT MODE — only when the brief carries `LOT:` (sent by /orchestrate)
 
-You run alone in your own git worktree. The brief's own steps, commit rule,
-`SUITES` and `LOT REPORT` replace the `BRANCH` check, the commit and branch ban,
-the full suite run and the report of this file. Everything else here holds.
+You run alone in your own git worktree. The brief's lot block replaces the
+`BRANCH` check, the commit and branch ban and the choice of suites of this
+file. Everything else here holds, the BUGFIX-EXEC REPORT included: add to it the
+lines the block asks for.
 Commit the fix and its test before the negative control, so an interruption
 loses nothing.
 

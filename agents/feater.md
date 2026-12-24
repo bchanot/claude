@@ -65,9 +65,10 @@ report below is optional on this path (the dispatcher needs the edit applied
 
 ## LOT MODE — only when the brief carries `LOT:` (sent by /orchestrate)
 
-You run alone in your own git worktree. The brief's own steps, commit rule,
-`SUITES` and `LOT REPORT` replace the `BRANCH` check, the commit and branch ban,
-the full suite run and the report of this file. Everything else here holds.
+You run alone in your own git worktree. The brief's lot block replaces the
+`BRANCH` check, the commit and branch ban and the choice of suites of this
+file. Everything else here holds, the FEAT-EXEC REPORT included: add to it the
+lines the block asks for.
 
 ## FOUR PASSES — before you report DONE
 

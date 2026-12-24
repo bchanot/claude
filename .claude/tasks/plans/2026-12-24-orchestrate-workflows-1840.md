@@ -13,7 +13,8 @@ state file written by the orchestrator only.
 LOTS gains a `workflow` column: `feat`, `ship-feature`, `bugfix`, `hotfix`
 (develop based), or `<lot>/<step>` for a part (P4). The workflow's own scope
 rules choose it and may change it mid-run (feat STEP 0, hotfix STEP 1). A
-production hotfix off main is never a lot. guardrails and a11y: on the user's
+production hotfix off main is never a lot. `init-project` only as the parent of
+a relay (P4). guardrails and a11y: on the user's
 word, one at a time. Nothing else is a lot.
 
 The live skill is loaded with the Skill tool once per workflow and per
@@ -54,16 +55,19 @@ changes. Every other step runs as written. A step that cannot run makes the lot
    modified files → snapshot, hold, then an agent by path (the one exception to
    native isolation).
 6. Reviewers get `AT: <commit>`, their own worktree, `develop...<commit>`, and no
-   `TEST:` (GATE 0 ran the suites in the executor's worktree).
+   `TEST:`: GATE 0 runs the suites in the executor's worktree. A contract with no
+   runnable suite criterion → the main loop runs the project suite there, as part
+   of GATE 0, and records `suites`.
 7. ship-feature's per-task loop: its scripts run from the main checkout with
-   explicit commits (BASE = tip of the lot's branch); the implementer returns
+   explicit commits (BASE = START for the first task, then the tip of the lot's
+   branch); the implementer returns
    its report as its message and the main loop saves it in the workspace;
    rounds 1 to 3 go to the same agent, whose worktree is kept until the task is
    closed; the branch is freed between tasks.
 8. bugfix: the message is written before the dispatch and shown with the
    diagnosis; the question after the gates is "keep this fix?" (yes, or drop:
-   lot `dropped`, branch kept). A pushed message cannot be edited: the 1-2 line
-   fast path, which stops nowhere before, loses that choice. Said to the user.
+   lot `dropped`, branch kept). A pushed message cannot be edited: every
+   fix that STEP 3 does not hold for approval loses that choice. Said to the user.
 9. hotfix: START replaces the snapshot; a red smoke or a security block drops the
    lot, then a `bugfix` lot.
 
@@ -71,8 +75,9 @@ changes. Every other step runs as written. A step that cannot run makes the lot
 
 `## STEPS`, one line per lot and step, workflow in the key:
 `- <lot> <workflow>/<id>: open|done|skipped|central <text>`.
-`open` is written before each dispatch (agent id, commit, round n/max): after a
-crash or a compaction it says what was in flight. `done` needs a proof,
+`open` is written before each dispatch (commit, round n/max), the agent id right
+after it: after a crash or a compaction it says what was in flight; without an
+id, ask the harness. `done` needs a proof,
 `skipped` the workflow's rule, `central` what is due after the merge.
 Verdicts stay in the `checks` column, `<name>:ok@<commit>`, the only place.
 
@@ -87,7 +92,8 @@ second copy. rc 3 unknown workflow, rc 4 no STEP heading.
 - `MISSING_CHECK <lot> <name>` for a `ready` lot: a verdict the live SKILL.md
   names (GATE 0, GATE 1, security-auditor, requesting-code-review, SMOKE →
   gate0, verifier, security, review, smoke) is absent, not ok, or not on the
-  tip;
+  tip; `review` may be on an ancestor of the tip (the workflow reruns it only
+  when it was red);
 - `PENDING <lot> <workflow>/<id> <title>` for an `integrated` lot: a `central`
   step not turned into `done`;
 - `STALE_PART <parent> <lot>`: P4;
@@ -102,12 +108,14 @@ paragraph: the run becomes a lot P of /orchestrate and only that step is
 shared out. Each independent task group is a part, a lot whose workflow is
 `P/<step>`: branch `feature/<name>-<part>` from the same START, its own plan file
 (only its tasks) and the per-task loop as the step says. A part has no
-ledger and no gate of its own. When all parts are done, P's branch is created
+gate of its own, and one ledger line. It stays `ready` until P is merged, then
+`integrated`; its branch goes through `gitflow.sh delete`. When all parts are done, P's branch is created
 from START in its own worktree and receives the parts by one command, `cd
 <worktree> && git merge --no-ff -q <part> && git merge --no-ff -q <part>`: each
 `git merge` is under the ask rule, the protection stays (never `git -C <dir>
-merge`, which that rule does not cover). P then goes on with its
-own next step, as written, on that branch, once: gates, review, capitalize,
+merge`, which that rule does not cover). P first ends the shared step as written:
+the final whole-branch review (base START), fed with the deferred and parked
+lines of every part, and its one fix wave. Then it goes on with its own next step, as written, on that branch, once: gates, review, capitalize,
 docs, one finish. Nothing partial can reach develop, a fix lands on P's branch.
 P's ledger carries its own workflow's steps (init-project included).
 `check`: a part whose tip is not in P's branch once P is past that step →
@@ -138,8 +146,8 @@ P's ledger carries its own workflow's steps (init-project included).
 three hold: the payload has an `agent_id` (a sub-agent, checked on 2026-12-24),
 an orchestration is claimed on that repository
 (`<git common dir>/claude-orchestration.lock` exists), and the command's folder
-(payload cwd, then a literal `cd <path>` or `git -C <path>`) is under
-`.claude/worktrees/`. The user's sessions and every classic run never meet it.
+(payload cwd, or the target of a literal `cd <path>` or `git -C <path>`) is under
+`.claude/worktrees/`. A target in another repository is left alone. The user's sessions and every classic run never meet it.
 Refused, a closed list:
 - shared state: `stash` (list, show, create stay), `worktree` (list stays),
   `branch` with a delete, force, move or copy option, `update-ref`,
@@ -152,8 +160,10 @@ Refused, a closed list:
   (an agent by path has the main checkout as cwd, its own folder cannot be
   told: MISS, its brief carries the rule): `add commit restore reset checkout
   switch clean rm mv merge rebase cherry-pick revert am apply pull` run by a
-  `cd` or `-C` in a folder outside that worktree.
-Text matching at the level of `poll-guard.sh`: quoted strings are blanked, the
+  `cd` or `-C` in another worktree of the same repository, the main checkout
+  included.
+Text matching at the level of `poll-guard.sh`: the argument
+of `cd` and `-C` is read first, quoted or not, then quoted strings are blanked, the
 text is cut at `; & |` and newlines. MISSES in the header: script file, variable,
 alias, `bash -c`, an agent by path that forgets its `cd`. It stops accidents, it
 is no proof: Git facts read by `check` are.

@@ -4,20 +4,31 @@ One per project, in the main checkout. Written by the orchestrator only, read
 by `~/.claude/lib/orchestration.sh`. Local: `claim` lists it in
 `.git/info/exclude`, so it is never committed or pushed and never blocks a
 checkout between two merges. It survives a crash, `/clear` and a new session.
+A repository that tracks it, or reaches it through a link, is refused: it could
+ship its own approvals.
 
 Rules the script relies on:
 
 - `- status:` is `active`, `paused` or `closed`; `- updated:` is a date.
 - `## LOTS` holds one table; columns are found by their header name, a cell
   never contains `|`, an empty cell is `-`.
-- `state` is one word: `available`, `waiting-lot`, `waiting-user`, `running`,
-  `review`, `fixing`, `ready`, `integrated`, `blocked`, `dropped`.
+- `state` is one word: `available`, `waiting-lot`, `waiting-user`, `preparing`
+  (its workflow's steps before the first dispatch), `running`,
+  `review`, `fixing`, `paused`, `ready`, `integrated`, `blocked`, `dropped`.
+- `workflow` is the name of the skill the lot runs, or `<lot>/<step>` for a part
+  (SKILL.md § Parts).
 - a lot id uses letters, digits, `.`, `_`, `-`. `after` lists ids separated by
   commas. `start` is the commit the branch was started from, `commit` the tip
   the checks were run on, `worktree` an absolute path.
-- `checks` lists `<check>:<result>@<short commit>` for each check really run:
-  `dev`, `suites`, `gate0`, `verifier`, `security`, `review`, `visual`. A check
-  that did not run is absent, never written as passed.
+- `checks` lists `<name>:<result>@<short commit>` for each verdict given:
+  `gate0`, `verifier`, `security`, `review`, `smoke`, and `suites` or `visual`
+  when run. `ok` is the only result that counts. A check that did not run is
+  absent.
+- `## STEPS` holds one line per lot and step:
+  `- <lot> <workflow>/<step>: <mark> <text>`. Marks: `open` (dispatched: commit,
+  round, then agent), `done` (its proof: a path, a commit, a verdict, the
+  user's answer), `skipped` (the workflow's rule), `central` (what waits for the
+  merge). A step that holds gates points to `checks`.
 
 Copy from here:
 
@@ -30,10 +41,13 @@ Copy from here:
 - next: <the next thing the orchestrator does>
 
 ## LOTS
-| lot | goal | state | after | branch | start | commit | worktree | agent | checks | next |
-|---|---|---|---|---|---|---|---|---|---|---|
-| L1 | <goal> | available | - | feature/<slug> | - | - | - | - | - | dispatch |
-| L2 | <goal> | waiting-lot | L1 | feature/<slug> | - | - | - | - | - | after L1 is merged |
+| lot | workflow | goal | state | after | branch | start | commit | worktree | agent | checks | next |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| L1 | feat | <goal> | available | - | feature/<slug> | - | - | - | - | - | dispatch |
+| L2 | bugfix | <goal> | waiting-lot | L1 | feature/<slug> | - | - | - | - | - | after L1 is merged |
+
+## STEPS
+- L1 feat/0: done rule <n>, PROCEED
 
 ## FILES
 - L1 writes: <paths>
@@ -49,5 +63,5 @@ Copy from here:
 - [L1] CHANGELOG: <line>
 
 ## LOG (what was seen, newest last, last 20 lines)
-- <HH:MM> L1 dispatched to feater <agent id>, start <sha>
+- <HH:MM> L1 feat/3 dispatched to feater <agent id>, start <sha>
 ```

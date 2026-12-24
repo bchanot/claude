@@ -299,6 +299,8 @@ Q: Autonomy? / A: defects inside the scope are fixed without asking; a large beh
 Q: Which worktrees does worktree-remove free although locked or detached? / A: a lock whose agent is dead or that the orchestrator itself set ("orchestrate <lot>"), and a detached HEAD holding only commits written by `assemble`. Everything else locked or unheld is kept. [gated 2026-12-24, part of the plan approved by message 6]
 Q: shellcheck directives in test files? / A: the usual `disable` lines of the suites (SC1091, SC2013, SC2016, SC2034, SC2086: deferred evals, literal single quotes) are accepted in lib/gitflow-test.sh and lib/tests/*.test.sh. They silence no security rule. [orchestrator, internal]
 
+Q: The confirmation challenge left four serious findings (lost final review in a relay, `review` verdict required on the tip, no suite run for a contract without a suite criterion, guard silent towards the main checkout)? / A: all four fixed in the plan, each one strengthens a guarantee; message 6 § 5 allows fixes inside the validated scope without asking. [gated 2026-12-24, message 6]
+
 ## ACCEPTANCE CRITERIA
 1. `gitflow.sh start <type> <name> [--at <commit>]` works inside a linked worktree, never moves the base, refuses a dirty tree; in the main checkout it behaves as before; no pre-existing gitflow test is edited.
    CHECK: make test suite=lib/gitflow-test.sh 2>&1 | tail -1

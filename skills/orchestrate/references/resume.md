@@ -5,26 +5,35 @@ claim. A lot that was `running` is never assumed finished.
 
 1. `orchestration.sh preflight`, then `claim`. Held by another live session →
    stop: say which one, offer `status` only. Never start a second one.
-2. `git fetch -q origin` when there is a remote, then `orchestration.sh check`
-   and `orchestration.sh worktrees`.
-3. For each lot not integrated, settle: branch, tip here and on origin,
-   unsaved files, checks that name the current tip, decisions already given,
-   what changed on develop in its files.
-4. Is the old agent still working? A `live` lock or a row in ListAgents → leave
-   the lot alone. NO_LOCK and nothing listed → it has stopped.
-5. Take the work back:
+2. `orchestration.sh check`. `MAIN` or `IN_OPERATION MAIN` first: a session died
+   in the middle of a merge series. No merge open → `git checkout develop`, then
+   look at what is merged. A merge open → show it, abort nothing.
+3. `git fetch -q origin` when there is a remote, `check` again, `worktrees`.
+4. For each lot not integrated, settle: branch, tip here and on origin,
+   unsaved files, checks that name the current tip, ledger, decisions already
+   given, what changed on develop in its files.
+5. Is the old agent still working? A `live` lock or a row in ListAgents → leave
+   the lot alone. NO_LOCK, or HELD (your own lock proves nothing), and nothing
+   listed → it has stopped.
+6. Take the work back:
 
 | What Git shows | Do |
 |---|---|
-| same session, agent stopped | SendMessage to its id: it keeps its worktree |
-| unsaved files | `orchestration.sh snapshot <worktree> <lot>` first, look at what it holds (a secret, real data → tell the user), then `orchestration.sh hold <worktree> <lot>` and a new agent on that worktree (`brief-executor.md`, last variant). Never an automatic commit |
-| clean and pushed | `gitflow.sh worktree-remove`, then a new isolated agent on the branch |
+| unsaved files | `orchestration.sh snapshot <worktree> <lot>` first, look at what it holds (a secret, real data → tell the user), then `orchestration.sh hold <worktree> <lot>` and an agent by path (`lot-brief.md`). Never an automatic commit. `incomplete` → the files it names exist only there |
+| clean and pushed | the worktree freed, then a fresh isolated agent on the branch |
 | merge or rebase in progress | show it to the user, abort nothing |
-| branch, no worktree | a new isolated agent on the branch |
+| branch, no worktree | a fresh isolated agent on the branch |
+| STARTED: the state file is behind | record the branch and its tip, then as above |
 | no branch, commit in develop | `integrated` |
-| no branch, commit nowhere in develop | origin, then `git reflog`; tell the user, recreate nothing silently |
+| no branch, commit in another one (`git branch --contains <commit>`) | it was renamed: ask, then record the new name |
+| no branch, commit nowhere | origin, then `git reflog`; tell the user, recreate nothing silently |
 | committed work not pushed | say why the push failed before going on |
 
-6. Update the state file, show the status table and what is taken up again.
+7. Each lot restarts in its workflow at the first step whose ledger line is
+   missing or `open`. Read `~/.claude/skills/<workflow>/SKILL.md` for that step;
+   `open` tells what was in flight and which round. A verdict that did not come
+   back is dispatched again, on the current tip; a round already used still
+   counts.
+8. Update the state file, show the status table and what is taken up again.
    "Reprends" is the go for that. Questions already answered are not asked
    again; open ones are asked together.
