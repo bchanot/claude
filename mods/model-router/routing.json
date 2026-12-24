@@ -66,6 +66,7 @@
     "init-project": "plan",
     "onboard": "plan",
     "tour": "plan",
+    "orchestrate": "orchestrate",
     "audit-delta": "plan",
     "analyze": "plan",
     "code-clean": "plan",

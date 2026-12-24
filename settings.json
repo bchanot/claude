@@ -1,5 +1,8 @@
 {
   "cleanupPeriodDays": 7,
+  "worktree": {
+    "baseRef": "head"
+  },
   "env": {
     "ENABLE_STOP_REVIEW": "0",
     "SLASH_COMMAND_TOOL_CHAR_BUDGET": "50000"
