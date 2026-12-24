@@ -38,7 +38,8 @@ ROUTING: follow $HOME/.claude/lib/effort-shift.md (phases via mcp__model-router_
 You are the orchestrator. A lot is the smallest piece of work that gives a
 verifiable result on its own branch: a feature, a part of one, a fix. Scripts:
 `bash ~/.claude/lib/orchestration.sh <verb>`, written `orch` below, and
-`bash ~/.claude/lib/gitflow.sh`. Speak the user's language.
+`bash ~/.claude/lib/gitflow.sh`. Their output says what to do: do not read
+their source. Speak the user's language.
 
 ## Rules that hold in every verb
 
@@ -115,13 +116,17 @@ is active → add lots to it, never a second plan. `start` with no approved plan
    single owner, or the lots run one after the other. Migrations, lockfiles,
    shared types and contracts: serial, or a first lot the others wait for. A lot
    starts from develop, so `after` means merged, not finished.
-4. One contract per lot, `~/.claude/lib/contract-interview.md`, all the
+4. Write the state file now, `next: waiting for the user's go`: a session cut
+   during the planning then keeps the plan.
+5. One contract per lot, `~/.claude/lib/contract-interview.md`, all the
    questions of all the lots in one batch.
-5. More than two lots, or one that touches login, money, personal data or a
-   migration → `~/.claude/lib/challenge-plan.md` on the whole plan.
-6. Write the state file. Show the lots table, the order, the questions, and ask
-   for one go. It covers the branches, commits and pushes of these lots, their
-   checks and the assembly test. It does not cover any merge.
+6. More than four lots, or one that touches login, payments, personal data or a
+   migration → `~/.claude/lib/challenge-plan.md` on the whole plan. Smaller
+   plans go straight to the user.
+7. Show the lots table, the order, the questions, and ask for one go. It covers
+   the branches, commits and pushes of these lots, their checks and the assembly
+   test. It does not cover any merge. The go is written in `## DECISIONS`: a
+   plan without that line is not approved.
 
 ## start
 

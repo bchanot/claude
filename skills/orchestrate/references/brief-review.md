@@ -8,7 +8,7 @@ can affect, always GATE 0 and the check that was red.
 |---|---|
 | text, style, single config value | GATE 0, verifier |
 | ordinary code | GATE 0, verifier, security-auditor |
-| login, rights, money, personal data, migration, shared contract | the same, plus the opus code review |
+| login, rights, payments, personal data, migration, a public interface other lots or projects rely on | the same, plus the opus code review |
 | anything visible | the same as its row, plus a screenshot shown to the user |
 
 **Before**: `orchestration.sh check` shows no UNSAVED, MOVED or CONFLICT for the
@@ -17,6 +17,8 @@ lot, and the executor has stopped.
 **GATE 0**, by the orchestrator, in the lot's worktree where the dependencies
 are installed:
 `( cd <worktree> && bash ~/.claude/lib/gates.sh run <absolute contract path> )`.
+No worktree left for the lot → `git worktree add --detach
+<ROOT>/.claude/worktrees/gate-<lot> <commit>`, removed by `worktree-remove`.
 A contract whose oracle is the full suite counts as the heavy suite: one at a
 time for the whole project, in the background.
 
