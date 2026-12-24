@@ -1,0 +1,349 @@
+# CONTRACT — orchestrate-workflows
+- date: 2026-12-24 | flow: ship-feature | branch: feature/orchestrate (worktree .claude/worktrees/orchestrate)
+- run-base: 3bfbc08
+- supersedes: 2026-12-24-orchestrate-1535.md
+- status: active
+
+## REQUEST (verbatim — IMMUTABLE)
+Messages 1 and 2 (2026-12-24): in `2026-12-24-orchestrate-1535.md` § REQUEST, still binding.
+
+### Message 5 (2026-12-24, orchestrator above the existing workflows)
+Précision importante concernant l'architecture de /orchestrate.
+
+Je souhaite vérifier un point avant la finalisation de cette
+nouvelle méthode.
+
+Mon environnement possède déjà plusieurs skills qui sont eux-mêmes
+des orchestrateurs complets, notamment :
+
+- /init-project
+- /ship-feature
+- /feat
+- /bugfix
+- /hotfix
+- Et les autres workflows existants que tu identifieras.
+
+Ces skills réalisent déjà beaucoup de travail :
+
+- Interview utilisateur.
+- Analyse du besoin.
+- Exploration du projet.
+- Proposition et challenge des solutions.
+- Spécifications.
+- Contrats.
+- Planification.
+- Développement.
+- Tests.
+- Vérification de conformité.
+- Relecture indépendante.
+- Sécurité.
+- Challengers.
+- Corrections.
+- Documentation.
+- Mémoire.
+- Gitflow.
+- Validations humaines.
+
+Je veux absolument conserver toute cette méthodologie.
+
+Le nouveau /orchestrate doit constituer un niveau d'orchestration
+supérieur, chargé d'organiser plusieurs workflows existants en
+parallèle et de gérer leurs interactions.
+
+Il ne doit pas remplacer, simplifier ou réimplémenter leurs
+processus internes.
+
+============================================================
+1. AUDIT DES WORKFLOWS EXISTANTS
+============================================================
+
+Analyse tous mes skills d'orchestration existants.
+
+Pour chacun, identifie :
+
+- Son déclencheur.
+- Son périmètre.
+- Ses étapes obligatoires.
+- Ses étapes facultatives.
+- Les agents qu'il sollicite.
+- Ses challengers.
+- Ses contrats.
+- Ses validations.
+- Ses contrôles.
+- Ses interactions avec Git.
+- Ses écritures dans la mémoire.
+- Ses conditions d'arrêt et de reprise.
+
+Présente-moi une matrice de compatibilité entre ces workflows
+et /orchestrate.
+
+Je veux savoir précisément quelles étapes sont conservées,
+centralisées, adaptées ou éventuellement incompatibles.
+
+============================================================
+2. RÉUTILISATION DES WORKFLOWS
+============================================================
+
+Lorsqu'une tâche est identifiée, /orchestrate doit sélectionner
+le workflow existant qui correspond à sa nature.
+
+Exemples à confirmer selon mes règles actuelles :
+
+- Initialisation d'un projet : /init-project.
+- Fonctionnalité complexe : /ship-feature.
+- Fonctionnalité classique : /feat.
+- Correction : /bugfix.
+- Correction urgente : /hotfix.
+
+Une grosse fonctionnalité ne doit pas être réduite à un simple
+appel à l'agent feater si /ship-feature impose des étapes
+supplémentaires.
+
+De même, appeler directement bugfixer ne suffit pas si /bugfix
+possède une méthodologie plus complète.
+
+Je veux conserver la logique et les garanties de chaque workflow.
+
+============================================================
+3. RESPONSABILITÉS DE /ORCHESTRATE
+============================================================
+
+Le nouveau skill doit principalement apporter :
+
+- La détection des tâches parallélisables.
+- La gestion des dépendances.
+- La répartition des responsabilités.
+- La création et la gestion des worktrees.
+- La coordination des différents workflows.
+- La gestion des ressources.
+- La prévention des conflits.
+- La centralisation des questions.
+- Le suivi de l'avancement.
+- La reprise après interruption.
+- L'intégration progressive.
+- Les tests entre fonctionnalités.
+
+Il doit déléguer autant que possible la méthodologie de réalisation
+aux workflows déjà existants.
+
+Évite d'avoir deux sources de vérité pour une même procédure.
+
+Si je modifie demain /ship-feature ou /bugfix, je souhaite que
+/orchestrate bénéficie naturellement de cette évolution sans devoir
+maintenir une seconde copie de leur fonctionnement.
+
+============================================================
+4. COMPATIBILITÉ AVEC LES LIMITES DE CLAUDE CODE
+============================================================
+
+Je comprends que certains workflows nécessitent la conversation
+principale pour les questions utilisateur, les contrats,
+les décisions et certaines délégations.
+
+Si l'exécution intégrale d'un workflow dans un sous-agent est
+techniquement impossible ou peu fiable, adapte son mode d'exécution.
+
+L'orchestrateur principal peut porter les étapes qui nécessitent
+ses capacités et déléguer les autres.
+
+Dans ce cas, assure-toi que chaque étape obligatoire du workflow
+d'origine est réellement exécutée.
+
+Documente les différences et explique les éventuelles limitations.
+
+Ne considère jamais qu'un workflow est respecté simplement parce
+que son agent de développement a été utilisé.
+
+============================================================
+5. INTERVIEWS ET VALIDATIONS
+============================================================
+
+Si plusieurs fonctionnalités nécessitent une interview,
+l'orchestrateur doit pouvoir regrouper les questions pertinentes
+sans perdre les exigences propres à chaque workflow.
+
+Les questions communes ne doivent être posées qu'une fois.
+
+La réponse doit être transmise aux tâches concernées.
+
+Si une fonctionnalité attend ma réponse, les autres peuvent
+continuer dans leur périmètre autorisé.
+
+Conserve les validations humaines obligatoires de chaque workflow.
+
+============================================================
+6. UTILISATION CLASSIQUE ET PARALLÈLE
+============================================================
+
+Je souhaite conserver le fonctionnement actuel lorsque j'utilise
+directement :
+
+/feat
+/ship-feature
+/bugfix
+/hotfix
+/init-project
+
+Ces commandes doivent continuer à fonctionner indépendamment
+de /orchestrate.
+
+Je souhaite également pouvoir demander à un workflow existant
+de paralléliser ses propres tâches indépendantes lorsque cela
+est pertinent.
+
+Évite les appels récursifs entre orchestrateurs et les doubles
+exécutions des mêmes étapes.
+
+============================================================
+7. TESTS DE NON-RÉGRESSION
+============================================================
+
+Ajoute des scénarios représentatifs permettant de vérifier :
+
+- Une fonctionnalité classique avec /feat.
+- Une grosse fonctionnalité avec /ship-feature.
+- Un correctif avec /bugfix.
+- Plusieurs workflows différents exécutés en parallèle.
+- Une fonctionnalité nécessitant une interview.
+- Une fonctionnalité nécessitant un challenger.
+- Un défaut détecté par une relecture.
+- Une validation humaine en attente pendant qu'un autre lot avance.
+- Une reprise après interruption au milieu d'un workflow.
+
+Compare les garanties obtenues avec celles du fonctionnement
+classique de chaque skill.
+
+Je souhaite notamment vérifier qu'aucune étape obligatoire,
+aucun challenger, aucun contrôle de sécurité et aucune validation
+ne disparaissent à cause du parallélisme.
+
+============================================================
+8. SUITE
+============================================================
+
+Continue les vérifications déjà en cours.
+
+Intègre cette exigence à ton audit et à ton plan actuel.
+
+Avant la fusion finale, présente-moi la matrice de compatibilité
+et les éventuels ajustements nécessaires.
+
+Si ton implémentation actuelle respecte déjà ces principes,
+démontre-le simplement.
+
+Si des adaptations sont nécessaires, propose-les sans remettre
+en cause les travaux déjà validés.
+
+Mon objectif est de conserver toute la qualité de mon environnement
+actuel tout en ajoutant la capacité de faire avancer plusieurs
+développements simultanément.
+
+### Message 6 (2026-12-24, go)
+Oui, je t'autorise à lancer les adaptations et les quatre corrections dans le worktree isolé, sans aucune fusion.
+
+Je valide notamment :
+
+- La correction du retour sur develop après une fusion refusée.
+- La détection des agents disparus après une pause ou une interruption.
+- La correction de floor-guard sans affaiblissement de la détection des suppressions de tests.
+- La résolution du problème de git stash partagé de bugfixer.
+- Le mode « lot » de hotfixer.
+- Les adaptations nécessaires de /ship-feature et /init-project.
+- Les adaptations ciblées des autres workflows identifiés dans ton audit.
+
+Je maintiens les exigences suivantes.
+
+1. Rétrocompatibilité
+
+Tous les workflows existants doivent continuer à fonctionner normalement lorsqu'ils sont appelés individuellement, en dehors de /orchestrate.
+
+2. Conservation des méthodologies
+
+Le mode parallèle doit conserver les interviews, challenges, contrats, plans, contrôles, agents spécialisés, tests, relectures, validations et règles de sécurité applicables à chaque workflow.
+
+Évite toute duplication de leur logique métier ou de leurs procédures.
+
+3. Isolation Git
+
+Aucun agent ne doit pouvoir récupérer, restaurer, modifier ou supprimer accidentellement le travail d'un autre agent.
+
+Vérifie particulièrement les états Git partagés entre worktrees, les stash, les références, les branches et les opérations interrompues.
+
+4. Reprise
+
+Teste également les reprises après pause volontaire, interruption brutale, disparition d'un agent, refus d'une permission et nouvelle session.
+
+5. Tests et autonomie
+
+Tu peux réaliser les corrections nécessaires dans le périmètre validé et relancer les contrôles sans me redemander mon accord pour chaque défaut découvert.
+
+Si une modification nécessite un changement important de comportement d'un workflow classique ou une réduction des protections existantes, demande-moi avant.
+
+6. Bilan final
+
+Avant la fusion, présente-moi :
+
+- La matrice de compatibilité des workflows existants.
+- Les modifications réellement apportées à chacun.
+- Les résultats des tests classiques et parallèles.
+- Les limites restantes.
+- Les commandes et formulations naturelles disponibles.
+- Un exemple concret d'orchestration sur Routine.
+- La procédure de reprise après interruption.
+
+Continue jusqu'au bilan final, sans fusionner, publier ni déployer.
+
+## CLARIFICATIONS
+Q: Which design? / A: the plan shown before message 6 (plan-for-review.md): the main loop runs each workflow from its live SKILL.md, native isolation kept, the executor commits on its lot's branch before the gates, "Commit now?" asked after the gates as "keep this fix?", a failed hotfix is a dropped lot, registry writes and doc sync centralised after the merge, finish through the tested assembly. [gated 2026-12-24]
+Q: Autonomy? / A: defects inside the scope are fixed without asking; a large behaviour change of a classic workflow or a weaker protection is asked first. No merge, no publication, no deployment. [gated 2026-12-24]
+Q: Which worktrees does worktree-remove free although locked or detached? / A: a lock whose agent is dead or that the orchestrator itself set ("orchestrate <lot>"), and a detached HEAD holding only commits written by `assemble`. Everything else locked or unheld is kept. [gated 2026-12-24, part of the plan approved by message 6]
+Q: shellcheck directives in test files? / A: the usual `disable` lines of the suites (SC1091, SC2013, SC2016, SC2034, SC2086: deferred evals, literal single quotes) are accepted in lib/gitflow-test.sh and lib/tests/*.test.sh. They silence no security rule. [orchestrator, internal]
+
+## ACCEPTANCE CRITERIA
+1. `gitflow.sh start <type> <name> [--at <commit>]` works inside a linked worktree, never moves the base, refuses a dirty tree; in the main checkout it behaves as before; no pre-existing gitflow test is edited.
+   CHECK: make test suite=lib/gitflow-test.sh 2>&1 | tail -1
+   EXPECT: all suites green
+   EVIDENCE: pending
+2. `gitflow.sh worktree-remove <path>` loses nothing: it refuses the main worktree, a live or foreign lock, an operation in progress, modified or untracked files, ignored files outside the rebuildable list (first ten named, the others counted), unheld or unpushed commits; the exceptions are those of the CLARIFICATIONS. Never --force, never a branch deletion; the rebuildable folders it drops are named.
+3. `gitflow.sh assemble <branch>...` prints the commit the ordered real `finish` runs would produce on develop, same tree and same conflicts, and changes no ref, worktree, index or remote.
+4. `lib/floor-guard.sh`: no false DELETED_TEST when the base moved ahead; a test really deleted on the branch, or lost while merging the base into it, is reported in every history, two merge bases included.
+   CHECK: make test suite=lib/tests/floor-guard.test.sh 2>&1 | tail -1
+   EXPECT: all suites green
+   EVIDENCE: pending
+5. `lib/orchestration.sh`: a second live session cannot claim; `check` reports every drift, a stopped agent behind a lot said running included, whatever the lock; snapshot misses nothing silently; a state file tracked by Git is refused; `steps <workflow> [<lot>]` reads the step headings of the live SKILL.md, and `check` refuses a `ready` lot whose ledger misses one.
+   CHECK: make test suite=lib/tests/orchestration.test.sh 2>&1 | tail -1
+   EXPECT: all suites green
+   EVIDENCE: pending
+6. skills/orchestrate holds no copy of a workflow method: no table of gates, no challenge rule, no executor method. It picks an existing workflow per lot, runs its live steps, and states only the place, the state, the order, the shared steps and the integration. The eight verbs and the rules of messages 1 and 2 still hold.
+   CHECK: make test suite=lib/tests/orchestrate-skill.test.sh 2>&1 | tail -1
+   EXPECT: all suites green
+   EVIDENCE: pending
+7. A new session in a project whose state file is active or paused sees one `orchestration:` line, `--resume` included; without the file the banner is the same as before.
+   CHECK: make test suite=lib/tests/session-digest.test.sh 2>&1 | tail -1
+   EXPECT: all suites green
+   EVIDENCE: pending
+8. No agent can take, restore, change or delete the work of another one through shared Git state: bugfixer never uses `git stash`; inside a `.claude/worktrees/` worktree a guard refuses the commands that write what all worktrees share (stash stack, other branches, other worktrees, shared config); outside such a worktree the guard says nothing.
+   CHECK: make test suite=lib/tests/worktree-guard.test.sh 2>&1 | tail -1
+   EXPECT: all suites green
+   EVIDENCE: pending
+9. Classic use: skills feat, bugfix and hotfix are byte-identical to develop; ship-feature and init-project only gain the relay paragraph; the agents only gain text inactive without `LOT:` or `AT:`, plus the stash-free negative control of bugfixer.
+   CHECK: for s in feat bugfix hotfix; do git diff --quiet 3bfbc08 -- skills/$s || exit 1; done; for s in ship-feature init-project; do git diff --numstat 3bfbc08 -- skills/$s/SKILL.md | awk '{ if ($2 > 0 || $1 > 12) exit 1 }' || exit 1; done; echo C9-OK
+   EXPECT: C9-OK
+   EVIDENCE: pending
+10. settings.json only gains `worktree.baseRef: "head"` and the wiring of the new guard; no deny, ask, allow, autoMode or existing hook line changes. CLAUDE.global.md is unchanged.
+   CHECK: bash .claude/tasks/contracts/2026-12-24-orchestrate-settings.sh
+   EXPECT: C10-OK
+   EVIDENCE: pending
+11. Every workflow of the user is in a compatibility matrix, step by step for those that can be a lot: kept, centralised, adapted or incompatible; the matrix is in the repo and a test fails when a workflow gains a step the matrix does not list.
+   CHECK: make test suite=lib/tests/orchestrate-matrix.test.sh 2>&1 | tail -1
+   EXPECT: all suites green
+   EVIDENCE: pending
+12. Observed in fresh sessions on throwaway repos: the nine scenarios of message 5 § 7, with a classic run and a lot run of the same request compared step by step for feat, bugfix and ship-feature; two bugfix lots at once; the resumes of message 6 § 4 (voluntary pause, sudden kill, lost agent, refused permission, new session); a declined merge leaves the main checkout on develop. What could not be run is named.
+13. README.md, USAGE.md and CHANGELOG.md describe the method as it now works.
+14. The full suite is green.
+   CHECK: bash .claude/tasks/contracts/2026-12-24-orchestrate-suite.sh
+   EXPECT: C13-OK
+   EVIDENCE: pending
+
+## FILE SCOPE
+Everything listed in `2026-12-24-orchestrate-1535.md` § FILE SCOPE, plus: agents/hotfixer.md, skills/ship-feature/SKILL.md and skills/init-project/SKILL.md (relay paragraph), hooks/worktree-guard.sh (new), settings.json (worktree key and guard wiring), lib/tests/{worktree-guard,orchestrate-matrix,orchestrate-flow}.test.sh (new), docs/ORCHESTRATE-MATRIX.md (new)
