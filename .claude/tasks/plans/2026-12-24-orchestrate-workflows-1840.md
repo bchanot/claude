@@ -62,7 +62,8 @@ changes. Every other step runs as written. A step that cannot run makes the lot
    closed; the branch is freed between tasks.
 8. bugfix: the message is written before the dispatch and shown with the
    diagnosis; the question after the gates is "keep this fix?" (yes, or drop:
-   lot `dropped`, branch kept). A pushed message cannot be edited.
+   lot `dropped`, branch kept). A pushed message cannot be edited: the 1-2 line
+   fast path, which stops nowhere before, loses that choice. Said to the user.
 9. hotfix: START replaces the snapshot; a red smoke or a security block drops the
    lot, then a `bugfix` lot.
 
@@ -102,8 +103,10 @@ shared out. Each independent task group is a part, a lot whose workflow is
 `P/<step>`: branch `feature/<name>-<part>` from the same START, its own plan file
 (only its tasks) and the per-task loop as the step says. A part has no
 ledger and no gate of its own. When all parts are done, P's branch is created
-from START in its own worktree and receives the parts by one command of ordinary
-`git merge --no-ff` (it prompts: the protection stays). P then goes on with its
+from START in its own worktree and receives the parts by one command, `cd
+<worktree> && git merge --no-ff -q <part> && git merge --no-ff -q <part>`: each
+`git merge` is under the ask rule, the protection stays (never `git -C <dir>
+merge`, which that rule does not cover). P then goes on with its
 own next step, as written, on that branch, once: gates, review, capitalize,
 docs, one finish. Nothing partial can reach develop, a fix lands on P's branch.
 P's ledger carries its own workflow's steps (init-project included).
@@ -131,25 +134,36 @@ P's ledger carries its own workflow's steps (init-project included).
 
 ## P6. Shared Git state
 
-`hooks/worktree-guard.sh`, PreToolUse Bash|Monitor, only for a sub-agent
-(`agent_id` in the payload, checked on 2026-12-24) working in or towards a
-`.claude/worktrees/` folder (payload cwd, literal `cd`, `git -C`). The user's own
-sessions never meet it, in a worktree or not. Refused:
-- `git stash` (list, show, create stay), `worktree` (list stays), `branch` with a
-  delete, force, move or copy option, `update-ref`, `symbolic-ref` writes,
-  `checkout -B`, `switch -C`, `--ignore-other-worktrees`, `tag -d|-f`,
-  `rebase --update-refs`, `fetch` or `push` with `<src>:<dst>`, `config` writes
-  without `--worktree`, `remote` writes, `gc`, `prune`, `reflog expire|delete`;
-- a git write whose folder is outside the agent's own worktree.
+`hooks/worktree-guard.sh`, PreToolUse Bash|Monitor. It speaks only when all
+three hold: the payload has an `agent_id` (a sub-agent, checked on 2026-12-24),
+an orchestration is claimed on that repository
+(`<git common dir>/claude-orchestration.lock` exists), and the command's folder
+(payload cwd, then a literal `cd <path>` or `git -C <path>`) is under
+`.claude/worktrees/`. The user's sessions and every classic run never meet it.
+Refused, a closed list:
+- shared state: `stash` (list, show, create stay), `worktree` (list stays),
+  `branch` with a delete, force, move or copy option, `update-ref`,
+  `symbolic-ref` with two names or `-d`, `checkout -B`, `switch -C`,
+  `--ignore-other-worktrees`, `tag -d|-f`, `rebase --update-refs`, `fetch` or
+  `push` with `<src>:<dst>`, `config` unless it reads or has `--worktree`,
+  `remote add|remove|rename|set-url|prune`, `gc`, `prune`,
+  `reflog expire|delete`;
+- another folder, only when the payload cwd is itself one of those worktrees
+  (an agent by path has the main checkout as cwd, its own folder cannot be
+  told: MISS, its brief carries the rule): `add commit restore reset checkout
+  switch clean rm mv merge rebase cherry-pick revert am apply pull` run by a
+  `cd` or `-C` in a folder outside that worktree.
 Text matching at the level of `poll-guard.sh`: quoted strings are blanked, the
-text is cut at `; & |` and newlines. MISSES listed in the header (script file,
-variable, `bash -c`, a by-path agent that forgets its `cd`).
+text is cut at `; & |` and newlines. MISSES in the header: script file, variable,
+alias, `bash -c`, an agent by path that forgets its `cd`. It stops accidents, it
+is no proof: Git facts read by `check` are.
 bugfixer's negative control uses copies, never the stash (done).
 
 ## P7. Documents
 
-`docs/ORCHESTRATE.md`: the workflows that are never lots and why, the kinds of
-use, the limits. The step matrix is `orchestration.sh steps`. A suite checks
+`docs/ORCHESTRATE.md`: the audit table the user asked for (each workflow:
+trigger, scope, agents, challengers, contract, validations, Git, memory, stop
+and resume, place under /orchestrate), the limits. The step matrix is `orchestration.sh steps`. A suite checks
 that every row of `steps.md` names a live step.
 
 ## P8. Removed
@@ -163,7 +177,7 @@ contract step and the per-lot checks of `plan`, the return-to-same-agent rows of
 
 Script suites per item; then real sessions on throwaway repos: classic and lot
 runs of the same request for feat, bugfix, ship-feature; mixed lots; interview;
-review defect; pending validation; kill mid-workflow; pause and resume; two
+review defect; pending validation; a classic /bugfix with this branch's agent; kill mid-workflow; pause and resume; two
 bugfix lots at once; declined finish; refused permission; the guard with a real
 sub-agent.
 

@@ -310,7 +310,7 @@ Q: shellcheck directives in test files? / A: the usual `disable` lines of the su
    CHECK: make test suite=lib/tests/floor-guard.test.sh 2>&1 | tail -1
    EXPECT: all suites green
    EVIDENCE: pending
-5. `lib/orchestration.sh`: a second live session cannot claim; `check` reports every drift, a stopped agent behind a lot said running included, whatever the lock; snapshot misses nothing silently; a state file tracked by Git is refused; `steps <workflow> [<lot>]` reads the step headings of the live SKILL.md, and `check` refuses a `ready` lot whose ledger misses one.
+5. `lib/orchestration.sh`: a second live session cannot claim; `check` reports every drift, a stopped agent behind a lot said running included, whatever the lock; snapshot misses nothing silently; a state file tracked by Git is refused; `steps [<workflow>]` prints the steps of the live SKILL.md with their treatment in a lot; `check` names, for a `ready` lot, each step without proof and each verdict of that workflow missing or not on the tip, and for an `integrated` lot each postponed step still due.
    CHECK: make test suite=lib/tests/orchestration.test.sh 2>&1 | tail -1
    EXPECT: all suites green
    EVIDENCE: pending
@@ -322,7 +322,7 @@ Q: shellcheck directives in test files? / A: the usual `disable` lines of the su
    CHECK: make test suite=lib/tests/session-digest.test.sh 2>&1 | tail -1
    EXPECT: all suites green
    EVIDENCE: pending
-8. No agent can take, restore, change or delete the work of another one through shared Git state: bugfixer never uses `git stash`; inside a `.claude/worktrees/` worktree a guard refuses the commands that write what all worktrees share (stash stack, other branches, other worktrees, shared config); outside such a worktree the guard says nothing.
+8. An agent does not take, restore, change or delete the work of another one by accident through shared Git state: bugfixer never uses `git stash`; while an orchestration is claimed, a guard refuses to a sub-agent working under `.claude/worktrees/` the listed commands that write what all worktrees share (stash stack, other branches, other worktrees, shared config) or another folder; it says nothing to the main conversation, without a claim, or elsewhere. Its misses are listed in its header.
    CHECK: make test suite=lib/tests/worktree-guard.test.sh 2>&1 | tail -1
    EXPECT: all suites green
    EVIDENCE: pending
@@ -334,8 +334,8 @@ Q: shellcheck directives in test files? / A: the usual `disable` lines of the su
    CHECK: bash .claude/tasks/contracts/2026-12-24-orchestrate-settings.sh
    EXPECT: C10-OK
    EVIDENCE: pending
-11. Every workflow of the user is in a compatibility matrix, step by step for those that can be a lot: kept, centralised, adapted or incompatible; the matrix is in the repo and a test fails when a workflow gains a step the matrix does not list.
-   CHECK: make test suite=lib/tests/orchestrate-matrix.test.sh 2>&1 | tail -1
+11. Every workflow of the user is in a compatibility matrix (docs/ORCHESTRATE.md); for those that can be a lot, `orchestration.sh steps` prints it step by step from the live SKILL.md (kept, once, central, adapted), so a step added tomorrow is listed with no edit; a test fails when `references/steps.md` names a step that no longer exists.
+   CHECK: make test suite=lib/tests/orchestrate-steps.test.sh 2>&1 | tail -1
    EXPECT: all suites green
    EVIDENCE: pending
 12. Observed in fresh sessions on throwaway repos: the nine scenarios of message 5 § 7, with a classic run and a lot run of the same request compared step by step for feat, bugfix and ship-feature; two bugfix lots at once; the resumes of message 6 § 4 (voluntary pause, sudden kill, lost agent, refused permission, new session); a declined merge leaves the main checkout on develop. What could not be run is named.
@@ -346,4 +346,4 @@ Q: shellcheck directives in test files? / A: the usual `disable` lines of the su
    EVIDENCE: pending
 
 ## FILE SCOPE
-Everything listed in `2026-12-24-orchestrate-1535.md` § FILE SCOPE, plus: agents/hotfixer.md, skills/ship-feature/SKILL.md and skills/init-project/SKILL.md (relay paragraph), hooks/worktree-guard.sh (new), settings.json (worktree key and guard wiring), lib/tests/{worktree-guard,orchestrate-matrix,orchestrate-flow}.test.sh (new), docs/ORCHESTRATE-MATRIX.md (new)
+Everything listed in `2026-12-24-orchestrate-1535.md` § FILE SCOPE, plus: agents/hotfixer.md, skills/ship-feature/SKILL.md and skills/init-project/SKILL.md (relay paragraph), hooks/worktree-guard.sh (new), settings.json (worktree key and guard wiring), lib/tests/{worktree-guard,orchestrate-steps,orchestrate-flow}.test.sh (new), docs/ORCHESTRATE.md (new)
