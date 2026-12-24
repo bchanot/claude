@@ -13,7 +13,7 @@
 _ORCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ORCH_STATE=".claude/tasks/orchestration.md"
 ORCH_STATES="available waiting-lot waiting-user running review fixing"
-ORCH_STATES="$ORCH_STATES ready integrated blocked dropped"
+ORCH_STATES="$ORCH_STATES paused ready integrated blocked dropped"
 
 _orch_load() {
   # shellcheck source=lib/gitflow.sh disable=SC1091
@@ -97,6 +97,11 @@ _orch_lot_tree() {
   [ ! -d "$want" ] || echo "$want"
 }
 
+# A tracked state file arrives with a clone, approvals included.
+_orch_tracked() {               # <main root>
+  git -C "$1" ls-files --error-unmatch -- "$ORCH_STATE" >/dev/null 2>&1
+}
+
 _orch_commit() {
   [ "$1" != - ] || return 0
   git rev-parse -q --verify --end-of-options "$1^{commit}" 2>/dev/null
@@ -113,6 +118,12 @@ _orch_in_develop() {
   git merge-base --is-ancestor "$1" "refs/heads/$GITFLOW_DEVELOP" 2>/dev/null
 }
 
+# `finish` merges with --no-ff: a tip on this line never held work.
+_orch_on_develop_line() {       # <full sha>
+  git rev-list --first-parent "refs/heads/$GITFLOW_DEVELOP" 2>/dev/null \
+    | awk -v s="$1" '$0 == s { f = 1 } END { exit !f }'
+}
+
 # ── check ────────────────────────────────────────────────────────────────────
 
 _orch_gap() { printf '%s %s %s\n' "$1" "$2" "$3"; }
@@ -122,12 +133,17 @@ _orch_gaps_branch() {
   IFS=$'\t' read -r -a a <<<"$1"
   tip="$(_orch_tip "${a[3]}")"
   if [ -z "$tip" ]; then
-    case "${a[1]}" in running|review|fixing|ready|blocked)
+    case "${a[1]}" in running|review|fixing|paused|ready|blocked)
       _orch_gap NO_BRANCH "${a[0]}" "no local branch ${a[3]}" ;;
     esac
     return 0
   fi
-  case "${a[1]}" in integrated|dropped) return 0 ;; esac
+  case "${a[1]}" in
+    integrated|dropped) return 0 ;;
+    available|waiting-lot)      # the session died between dispatch and write
+      _orch_in_develop "$tip" || _orch_gap STARTED "${a[0]}" \
+        "${a[3]} already holds work, state says ${a[1]}" ;;
+  esac
   [ "${a[5]}" != - ] && [ "$(_orch_commit "${a[5]}")" != "$tip" ] || return 0
   _orch_gap MOVED "${a[0]}" \
     "recorded ${a[5]}, tip is $(_orch_short "$tip"): checks are stale"
@@ -150,7 +166,13 @@ _orch_gaps_lock() {             # <row> <worktree or nothing>
   IFS=$'\t' read -r -a a <<<"$1"
   case "${a[1]}" in running|fixing) ;; *) return 0 ;; esac
   [ -z "$2" ] || lock="lock: $(_gitflow_wt_lock "$2")"
-  case "$lock" in "lock: live"|"lock: ours") return 0 ;; esac
+  case "$lock" in
+    "lock: live") return 0 ;;
+    "lock: ours")
+      _orch_gap HELD "${a[0]}" "held by the orchestrator, nothing shows an \
+agent works there: ask the harness"
+      return 0 ;;
+  esac
   _orch_gap NO_LOCK "${a[0]}" \
     "no live agent lock ($lock): ask the harness before reassigning"
 }
@@ -218,6 +240,7 @@ _orch_gaps_merged() {
   start="$(_orch_commit "${a[4]}")"
   [ -n "$ref" ] && [ -n "$start" ] && [ "$ref" != "$start" ] || return 0
   _orch_in_develop "$ref" || return 0
+  ! _orch_on_develop_line "$ref" || return 0
   _orch_gap MERGED "${a[0]}" \
     "$(_orch_short "$ref") is in $GITFLOW_DEVELOP, state says ${a[1]}"
 }
@@ -303,6 +326,10 @@ orch_check() {
   local main rows out
   main="$(_orch_main_root)" && [ -f "$main/$ORCH_STATE" ] \
     || { echo "orchestration: no state file" >&2; return 3; }
+  ! _orch_tracked "$main" || {
+    echo "orchestration: state file tracked by git: it must stay local" >&2
+    return 4
+  }
   rows="$(_orch_rows "$main/$ORCH_STATE")" \
     || { echo "orchestration: unreadable LOTS table" >&2; return 4; }
   out="$(_orch_gaps "$main" "$rows")"
@@ -375,13 +402,16 @@ _orch_me() {                    # → "<pid> <identity>"
 
 _orch_field() { sed -n "s/^$2=//p" <<<"$1"; }
 
-# _orch_lock_state <record> <me> → mine | live | dead | held (unreadable)
+# _orch_lock_state <record> <me> → mine | live | dead | held (unreadable, or
+# another machine's: its pid means nothing here)
 _orch_lock_state() {
-  local pid id
+  local pid id host
   pid="$(_orch_field "$1" pid)"
   id="$(_orch_field "$1" identity)"
+  host="$(_orch_field "$1" host)"
   case "$pid" in ''|*[!0-9]*) echo held; return 0 ;; esac
   [ -n "$id" ] || { echo held; return 0; }
+  [ -z "$host" ] || [ "$host" = "$(uname -n)" ] || { echo held; return 0; }
   [ "$pid $id" != "$2" ] || { echo mine; return 0; }
   if [ "$(_orch_identity "$pid")" = "$id" ]; then echo live
   else echo dead; fi
@@ -450,8 +480,11 @@ orch_claim() {
     return 2
   }
   tmp="$(mktemp "$common/claude-orchestration.lock.XXXXXX")" || return 1
-  printf 'pid=%s\nidentity=%s\nsession=%s\ndate=%s\n' "${me%% *}" "${me#* }" \
-    "${CLAUDE_CODE_SESSION_ID:--}" "$(date '+%Y-%m-%d %H:%M')" > "$tmp"
+  {
+    printf 'pid=%s\nidentity=%s\nhost=%s\n' "${me%% *}" "${me#* }" "$(uname -n)"
+    printf 'session=%s\ndate=%s\n' "${CLAUDE_CODE_SESSION_ID:--}" \
+      "$(date '+%Y-%m-%d %H:%M')"
+  } > "$tmp"
   _orch_publish "$tmp" "$common/claude-orchestration.lock" "$me" || rc=$?
   rm -f "$tmp"
   [ "$rc" -ne 0 ] || _orch_exclude "$(_orch_main_root)" "$common"
@@ -612,7 +645,11 @@ _orch_pre_info() {              # <main root>
   _orch_say INFO push "$(gitflow_push_mode 2>/dev/null)"
   _orch_say INFO machine "$(_orch_machine)"
   _orch_say INFO worktrees "$(_orch_trees | awk 'END { print NR }') linked"
-  _orch_say INFO state "$(_orch_state_summary "$1")"
+  if _orch_tracked "$1"; then
+    _orch_say STOP state "tracked by git: it must stay local"
+  else
+    _orch_say INFO state "$(_orch_state_summary "$1")"
+  fi
 }
 
 _orch_pre_all() {               # <main root>
@@ -657,22 +694,47 @@ _orch_linked() {
   echo "$top"
 }
 
-# Entries Git was told not to look at would be missing from the patch.
+# Entries Git was told not to look at would be missing from the patch. -z:
+# update-index silently fails on a name Git has quoted.
 _orch_unhide() {                # <worktree>, GIT_INDEX_FILE set
-  local tag path
-  while IFS=' ' read -r tag path; do
-    case "$tag" in
-      [a-z]) git -C "$1" update-index --no-assume-unchanged -- "$path" ;;
-    esac
-    case "$tag" in
-      [Ss]) [ ! -e "$1/$path" ] \
-              || git -C "$1" update-index --no-skip-worktree -- "$path" ;;
-    esac
-  done < <(git -C "$1" -c core.quotePath=false ls-files -v)
+  local entry path flag
+  while IFS= read -r -d '' entry; do
+    path="${entry:2}"
+    flag=""
+    case "$entry" in [a-z]\ *) flag=--no-assume-unchanged ;; esac
+    [ -z "$flag" ] || git -C "$1" update-index "$flag" -- "$path" \
+      || { echo "orchestration: cannot unhide $path" >&2; return 1; }
+    case "$entry" in [Ss]\ *) ;; *) continue ;; esac
+    [ -e "$1/$path" ] || continue
+    git -C "$1" update-index --no-skip-worktree -- "$path" \
+      || { echo "orchestration: cannot unhide $path" >&2; return 1; }
+  done < <(git -C "$1" ls-files -v -z)
 }
 
-# _orch_patch <worktree> <temp index> → everything not committed, ignored
-# files aside. The index is a copy, -p keeps its time (racy-git).
+# `add -A` drops these from the index: their staged content is nowhere else.
+_orch_staged_only() {           # <worktree>, GIT_INDEX_FILE set
+  local entry
+  while IFS= read -r -d '' entry; do
+    case "$entry" in "AD "*)
+      echo "not in the snapshot (staged only): ${entry:3}" ;;
+    esac
+  done < <(git -C "$1" status --porcelain -z --no-renames \
+             --untracked-files=no)
+}
+
+# A patch carries a nested repository's commit id, never its files.
+_orch_nested() {                # <worktree>, GIT_INDEX_FILE set
+  local meta path
+  while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+    case "$meta" in :??????\ 160000\ *)
+      echo "not in the snapshot (nested repository): $path" ;;
+    esac
+  done < <(git -C "$1" diff-index -z --ignore-submodules=none HEAD --)
+}
+
+# _orch_patch <worktree> <temp index> <missed file> → everything not
+# committed, ignored files aside; what a patch cannot hold goes to <missed>.
+# The index is a copy, -p keeps its time (racy-git).
 _orch_patch() {
   local index
   index="$(git -C "$1" rev-parse --path-format=absolute --git-path index)" \
@@ -680,9 +742,11 @@ _orch_patch() {
   cp -p "$index" "$2" || return 1
   (
     export GIT_INDEX_FILE="$2"
-    _orch_unhide "$1"
-    git -C "$1" add -A >/dev/null \
-      && git -C "$1" diff-index -p --binary --full-index --cached HEAD --
+    _orch_unhide "$1" || exit 1
+    _orch_staged_only "$1" > "$3"
+    git -C "$1" add -A >/dev/null || exit 1
+    _orch_nested "$1" >> "$3"
+    git -C "$1" diff-index -p --binary --full-index --cached HEAD --
   )
 }
 
@@ -726,15 +790,18 @@ orch_snapshot() {
   _orch_lot_id "$2" || return 2
   top="$(_orch_linked "$1")" || return 2
   tmp="$(mktemp -d)" || return 1
-  if ! _orch_patch "$top" "$tmp/index" > "$tmp/patch"; then
+  if ! _orch_patch "$top" "$tmp/index" "$tmp/missed" > "$tmp/patch"; then
     echo "orchestration: snapshot of $top failed" >&2; rc=1
   elif [ -s "$tmp/patch" ]; then
     _orch_store "$top" "$2" "$tmp/patch" || rc=1
+  elif [ -s "$tmp/missed" ]; then
+    echo "incomplete"
   else
     echo "clean"
   fi
+  [ ! -s "$tmp/missed" ] || cat "$tmp/missed" >&2
   _orch_name_ignored "$top"
-  rm -f "$tmp/index" "$tmp/index.lock" "$tmp/patch"
+  rm -f "$tmp/index" "$tmp/index.lock" "$tmp/patch" "$tmp/missed"
   rmdir "$tmp"
   return "$rc"
 }
@@ -806,6 +873,7 @@ orch_banner() {
   [ -n "${1:-}" ] || return 0
   main="$(_orch_main_root "$1")" || return 0
   [ -f "$main/$ORCH_STATE" ] && [ -r "$main/$ORCH_STATE" ] || return 0
+  ! _orch_tracked "$main" || return 0
   _orch_banner_text "$main/$ORCH_STATE"
 }
 
