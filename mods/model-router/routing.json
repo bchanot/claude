@@ -184,7 +184,8 @@
       "plugin-probe": "apply",
       "plugin-advisor": "judge",
       "Explore": "explore",
-      "release-executor": "apply"
+      "release-executor": "apply",
+      "onboarder": "implement"
     },
     "phases": {
       "verify": "verify",
@@ -207,7 +208,9 @@
       "bugfix": "reflect",
       "capitalize": "apply",
       "memory-feedback": "reflect",
-      "close": "apply"
+      "close": "apply",
+      "onboard": "plan",
+      "init-project": "plan"
     }
   },
   "changed": {},
