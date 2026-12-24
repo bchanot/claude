@@ -48,9 +48,10 @@ set -uo pipefail
 
 _die() { echo "source-scope: $1" >&2; exit 2; }
 
-# Build output + tool caches. Never source.
+# Build output + tool caches. Never source. `.claude` holds the parallel
+# agents' worktrees: each one is a second copy of the whole project.
 ALWAYS=(node_modules .git dist build .next .nuxt .output _site .astro
-        .svelte-kit .cache out coverage .vercel .netlify .turbo)
+        .svelte-kit .cache out coverage .vercel .netlify .turbo .claude)
 
 # public/ is output for exactly these two generators.
 _public_is_output() {
