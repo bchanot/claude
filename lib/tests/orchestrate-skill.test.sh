@@ -102,10 +102,13 @@ check "workflows exist:$missing" \
 # ── the lot block carries its own bans ────────────────────────────────────
 B="$R/lot-brief.md"
 has brief-start "$B" 'gitflow.sh start <type> <slug> --at <START>'
-has brief-read "$B" 'Read every READ item that is not already in your context.'
+has brief-read "$B" 'not already in your context, with the Read tool.'
 has brief-no-merge "$B" \
   'No merge (except the one this brief orders), rebase, stash, push by hand,'
 has brief-no-force "$B" 'branch deletion, forced operation or --no-verify.'
+has brief-no-config "$B" 'No `git config`, not even to read it.'
+has start-subshell "$B" '`( cd <it> && <command> )`'
+has shell-stays "$S/SKILL.md" "Your own shell never leaves the main checkout"
 has brief-data "$B" 'No real data, production service, secret'
 has brief-destructive "$B" 'No destructive tool'
 has brief-refusal "$B" 'is reported with the rule that stopped it.'

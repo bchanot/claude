@@ -319,47 +319,47 @@ Q: The confirmation challenge left four serious findings (lost final review in a
 1. `gitflow.sh start <type> <name> [--at <commit>]` works inside a linked worktree, never moves the base, refuses a dirty tree; in the main checkout it behaves as before; no pre-existing gitflow test is edited.
    CHECK: make test suite=lib/gitflow-test.sh 2>&1 | tail -1
    EXPECT: all suites green
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: all suites green
 2. `gitflow.sh worktree-remove <path>` loses nothing: it refuses the main worktree, a live or foreign lock, an operation in progress, modified or untracked files, ignored files outside the rebuildable list (first ten named, the others counted), unheld or unpushed commits; the exceptions are those of the CLARIFICATIONS. Never --force, never a branch deletion; the rebuildable folders it drops are named.
 3. `gitflow.sh assemble <branch>...` prints the commit the ordered real `finish` runs would produce on develop, same tree and same conflicts, and changes no ref, worktree, index or remote.
 4. `lib/floor-guard.sh`: no false DELETED_TEST when the base moved ahead; a test really deleted on the branch, or lost while merging the base into it, is reported in every history, two merge bases included.
    CHECK: make test suite=lib/tests/floor-guard.test.sh 2>&1 | tail -1
    EXPECT: all suites green
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: all suites green
 5. `lib/orchestration.sh`: a second live session cannot claim; `check` reports every drift, a stopped agent behind a lot said running included, whatever the lock; snapshot misses nothing silently; a state file tracked by Git is refused; `steps [<workflow>]` prints the steps of the live SKILL.md with their treatment in a lot; `check` names, for a `ready` lot, each step without proof and each verdict of that workflow missing or not on the tip, and for an `integrated` lot each postponed step still due.
    CHECK: grep -q missing-check lib/tests/orchestration.test.sh && make test suite=lib/tests/orchestration.test.sh 2>&1 | tail -1
    EXPECT: all suites green
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: all suites green
 6. skills/orchestrate holds no copy of a workflow method: no table of gates, no challenge rule, no executor method. It picks an existing workflow per lot, runs its live steps, and states only the place, the state, the order, the shared steps and the integration. The eight verbs and the rules of messages 1 and 2 still hold.
    CHECK: [ ! -e skills/orchestrate/references/brief-review.md ] && [ ! -e skills/orchestrate/references/brief-executor.md ] && make test suite=lib/tests/orchestrate-skill.test.sh 2>&1 | tail -1
    EXPECT: all suites green
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: all suites green
 7. A new session in a project whose state file is active or paused sees one `orchestration:` line, `--resume` included; without the file the banner is the same as before.
    CHECK: make test suite=lib/tests/session-digest.test.sh 2>&1 | tail -1
    EXPECT: all suites green
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: all suites green
 8. An agent does not take, restore, change or delete the work of another one by accident through shared Git state: bugfixer never uses `git stash`; while an orchestration is claimed, a guard refuses to a sub-agent working under `.claude/worktrees/` the listed commands that write what all worktrees share (stash stack, other branches, other worktrees, shared config) or another folder; it says nothing to the main conversation, without a claim, or elsewhere. Its misses are listed in its header.
    CHECK: make test suite=lib/tests/worktree-guard.test.sh 2>&1 | tail -1
    EXPECT: all suites green
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: all suites green
 9. Classic use: skills feat, bugfix and hotfix are byte-identical to develop; ship-feature and init-project only gain the relay paragraph; the agents only gain text inactive without `LOT:` or `AT:`, plus the stash-free negative control of bugfixer.
    CHECK: for s in feat bugfix hotfix; do git diff --quiet 3bfbc08 -- skills/$s || exit 1; done; for s in ship-feature init-project; do git diff --numstat 3bfbc08 -- skills/$s/SKILL.md | awk '{ if ($2 > 0 || $1 > 12) exit 1 }' && grep -q '/orchestrate' skills/$s/SKILL.md || exit 1; done; echo C9-OK
    EXPECT: C9-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C9-OK
 10. settings.json only gains `worktree.baseRef: "head"` and the wiring of the new guard; no deny, ask, allow, autoMode or existing hook line changes. CLAUDE.global.md is unchanged.
    CHECK: bash .claude/tasks/contracts/2026-12-24-orchestrate-settings.sh
    EXPECT: C10-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C10-OK
 11. Every workflow of the user is in a compatibility matrix (docs/ORCHESTRATE.md); for those that can be a lot, `orchestration.sh steps` prints it step by step from the live SKILL.md (kept, once, central, adapted), so a step added tomorrow is listed with no edit; a test fails when `references/steps.md` names a step that no longer exists.
    CHECK: make test suite=lib/tests/orchestrate-steps.test.sh 2>&1 | tail -1
    EXPECT: all suites green
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: all suites green
 12. Observed in fresh sessions on throwaway repos: the nine scenarios of message 5 § 7, with a classic run and a lot run of the same request compared step by step for feat, bugfix and ship-feature; two bugfix lots at once; the resumes of message 6 § 4 (voluntary pause, sudden kill, lost agent, refused permission, new session); a declined merge leaves the main checkout on develop. What could not be run is named.
 13. README.md, USAGE.md and CHANGELOG.md describe the method as it now works.
 14. The full suite is green.
    CHECK: bash .claude/tasks/contracts/2026-12-24-orchestrate-suite.sh
    EXPECT: C13-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C13-OK
 
 ## FILE SCOPE
 Everything listed in `2026-12-24-orchestrate-1535.md` § FILE SCOPE, plus: agents/hotfixer.md, skills/ship-feature/SKILL.md and skills/init-project/SKILL.md (relay paragraph), hooks/worktree-guard.sh (new), templates/settings/SETTINGS.md (its line), settings.json (worktree key and guard wiring), lib/tests/{worktree-guard,orchestrate-steps,orchestrate-flow}.test.sh (new), docs/ORCHESTRATE.md (new)

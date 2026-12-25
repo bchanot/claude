@@ -26,8 +26,8 @@ First, in this order:
    STATUS BLOCKED, touch nothing.
 2. bash ~/.claude/lib/gitflow.sh start <type> <slug> --at <START>
    A refusal is STATUS BLOCKED with its text.
-3. Read every READ item that is not already in your context. Start no edit
-   before that.
+3. Read every READ item that is not already in your context, with the Read
+   tool. Start no edit before that.
 
 Rules:
 - Install the dependencies in this worktree: it starts without any, and Node
@@ -37,8 +37,8 @@ Rules:
   step will be long, commit what you have as `wip: <what>`: uncommitted work
   and files ignored by Git can be lost when you stop.
 - No merge (except the one this brief orders), rebase, stash, push by hand,
-  branch deletion, forced operation or --no-verify. Write only inside your
-  worktree, on your branch.
+  branch deletion, forced operation or --no-verify. No `git config`, not even
+  to read it. Write only inside your worktree, on your branch.
 - No real data, production service, secret, or container, volume or port of
   another lot. No deployment, no publication.
 - No destructive tool (recursive delete, mirror, sync with delete, docker
@@ -104,7 +104,8 @@ it at the path the skill gives. Its worktree stays until the task is closed.
 Reflection reads the main checkout. Whatever executes code before the first
 dispatch (a reproduction, a related test, the contract dry run) runs in
 `git worktree add --detach <ROOT>/.claude/worktrees/start-<short> <START>`, one
-for all the lots with that START. `run-base` in the contract is START.
+for all the lots with that START, each command there as
+`( cd <it> && <command> )`. `run-base` in the contract is START.
 
 ## Gates
 
