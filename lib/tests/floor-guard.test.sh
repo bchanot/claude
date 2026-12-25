@@ -306,6 +306,20 @@ d=$(mk_cross ownmove)
 git -C "$d" mv added.test.js own.test.js; git -C "$d" commit -q -m own
 cross_check CROSS_OWN_RENAME "$d" 0 'FLOOR GUARD: clean'
 
+# a file left out of the diff frees its rename pair: git would then pair the
+# file it was made from with the deleted test, and hide it
+helpers() {
+  printf 'line(%s);\n' {1..20} > "$1/helper.js"
+  { cat "$1/helper.js"; echo 'expect(1).toBe(1);'; } > "$1/keep.test.js"
+  git -C "$1" add -A; git -C "$1" commit -q -m helpers
+}
+d=$(mk_cross pairs '' helpers)
+git -C "$d" checkout -q trunk; git -C "$d" mv helper.js moved.js
+git -C "$d" commit -q -m "trunk renames"; git -C "$d" checkout -q feat
+git -C "$d" rm -q keep.test.js; git -C "$d" commit -q -m drop
+cross_check CROSS_RENAME_PAIR "$d" 2 'FLOOR DELETED_TEST keep.test.js'
+cross_check CROSS_RENAME_PAIR_ONCE "$d" 2 'FLOOR GUARD: 1 finding(s), 0 waived'
+
 # accepted false alarm: the trunk deleted it, the branch took the deletion
 d=$(mk_cross basegone gone)
 cross_check CROSS_BASE_DELETED_ALARM "$d" 2 \
@@ -393,6 +407,25 @@ left_none TMP_DIFF_FAILS 3 'floor-guard: git diff failed' "$(stub git git \
   "case \"\$*\" in *exclude,literal*) exit 126;; esac
 exec $real_git \"\$@\"")"
 
+# a full temporary folder: a write past the limit fails, no file is written
+d=$(mk_repo tmpfull); git -C "$d" branch trunk
+git -C "$d" rm -q sample.test.js; git -C "$d" commit -q -m drop
+tmp="$WORK/tmp-full"; mkdir "$tmp"
+out=$(cd "$d" && export TMPDIR="$tmp" && trap '' XFSZ && ulimit -f 0 \
+  && bash "$LIB" trunk 2>&1); rc=$?
+check_kind TMP_FULL "$rc" 3 "$out" 'floor-guard: the list cannot be written'
+check_kind TMP_FULL_NONE_LEFT 0 0 "[$(ls -A "$tmp")]" '[]'
+
+# a deleted test whose name is no UTF-8
+d=$(mk_repo badname); git -C "$d" branch trunk
+bad=$(printf 'b\377d.test.js'); echo 'expect(1).toBe(1);' > "$d/$bad"
+git -C "$d" add -A; git -C "$d" commit -q -m bad; git -C "$d" branch -f trunk
+git -C "$d" rm -q -- "$bad"; git -C "$d" commit -q -m drop
+for l in C.UTF-8 en_US.UTF-8; do
+  out=$(cd "$d" && LC_ALL=$l bash "$LIB" trunk 2>/dev/null); rc=$?
+  check_kind "BAD_NAME_$l" "$rc" 2 "$out" 'FLOOR GUARD: 1 finding(s)'
+done
+
 # interrupted while the parser runs
 tmp="$WORK/tmp-term"; mkdir "$tmp"
 slow=$(stub slow python3 ": > '$WORK/started'; exec sleep 2")
@@ -403,6 +436,16 @@ held=("$tmp"/*)
 check_kind TMP_TERM_HELD "${#held[@]}" 2 x x
 kill -TERM "$pid"; wait "$pid" 2>/dev/null; rc=$?
 check_kind TMP_TERM "$rc" 143 "[$(ls -A "$tmp")]" '[]'
+
+# interrupted while mktemp itself runs: the file it makes is known, and goes
+d=$(mk_repo tmpmk); git -C "$d" branch trunk
+tmp="$WORK/tmp-mk"; mkdir "$tmp"
+slow=$(stub slowmk mktemp "$real_mktemp; : > '$WORK/made'; sleep 1")
+(cd "$d" && TMPDIR="$tmp" PATH="$slow:$PATH" exec bash "$LIB" trunk) \
+  >/dev/null 2>&1 & pid=$!
+until [ -e "$WORK/made" ] || [ "$SECONDS" -gt 300 ]; do sleep 0.1; done
+kill -TERM "$pid"; wait "$pid" 2>/dev/null; rc=$?
+check_kind TMP_TERM_IN_MKTEMP "$rc" 143 "[$(ls -A "$tmp")]" '[]'
 
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]

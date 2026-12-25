@@ -6,6 +6,8 @@
 # rc 0 = clean       no floor finding in the diff
 #    2 = <n> finding(s), <m> waived
 #    3 = usage error  (missing <base-ref>, or it does not resolve to a commit)
+#        or no result (no temporary file, a list that cannot be written, git
+#        failing with files left out): never read it as clean
 #
 # WHY (BDR-100 class): "no weakened check in this diff" is exactly the kind
 # of judgment an LLM verifier can miss, or be talked past one line at a time
@@ -94,6 +96,8 @@ _fail() { echo "floor-guard: $1" >&2; exit 3; }
 # The deleted names go through a file: a long list fits no environment.
 TMPDIFF=""; TMPDEL=""
 trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPDEL:+"$TMPDEL"}' EXIT
+# a signal waits for the running command, a mktemp then has given its name
+trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 TMPDIFF="$(mktemp)" || _fail "mktemp failed"
 TMPDEL="$(mktemp)" || _fail "mktemp failed"
 
@@ -105,7 +109,19 @@ _scope_diff() {   # <git diff option>...
     || [ "${#SCOPE[@]}" -eq "${#PATHSPEC[@]}" ] || _fail "git diff failed"
 }
 _scope_diff --unified=0 > "$TMPDIFF"
-_scope_diff --diff-filter=D --name-only > "$TMPDEL"
+DELETED="$(_scope_diff --diff-filter=D --name-only)" || exit 3
+printf '%s\n' "$DELETED" 2>/dev/null > "$TMPDEL" \
+  || _fail "the list cannot be written"
+
+# what git calls deleted with no file left out: leaving one out frees the file
+# it was renamed from, which git may then pair with a deleted test
+_lost_from_tip() {
+  local f
+  while IFS= read -r -d '' f; do
+    _never_held "$f" || printf '%s\n' "$f" || return 1
+  done < <(git diff --diff-filter=D --name-only -z \
+    "$BASE" -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null)
+}
 
 # held by a merge base, lacked by the work tree, gone from the base's tip too:
 # the diff from the tip cannot show these
@@ -120,7 +136,9 @@ _lost_off_tip() {
   done
 }
 case "$BASES" in
-  *$'\n'*) _lost_off_tip >> "$TMPDEL" || _fail "the list cannot be written" ;;
+  *$'\n'*)
+    { _lost_from_tip && _lost_off_tip; } 2>/dev/null >> "$TMPDEL" \
+      || _fail "the list cannot be written" ;;
 esac
 
 # "working tree included" means brand-new, still-untracked files too: plain
@@ -353,8 +371,7 @@ def classify_file(entry, deleted_paths):
 
 
 def load_deleted_paths():
-    with open(sys.argv[2], encoding=sys.getfilesystemencoding(),
-              errors='surrogateescape', newline='') as fh:
+    with open(sys.argv[2], errors='replace', newline='') as fh:
         return {unquote(p) for p in fh.read().split('\n') if p}
 
 
