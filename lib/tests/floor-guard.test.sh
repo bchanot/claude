@@ -398,6 +398,155 @@ out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
 check_kind UNRELATED "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
 check_kind UNRELATED_NO_NOTE "$(wc -c < "$ERR" | tr -d ' ')" 0 x x
 
+# ── the diff is read whatever the repository or the machine says ───────────
+SKIPPED="it.skip('later', () => {});" # floor-guard: allow flip-test fixture
+# ran <NAME> <folder> <want rc> <want substring>: a run against HEAD
+ran() {
+  local out rc
+  out=$(cd "$2" && bash "$LIB" HEAD 2>&1); rc=$?
+  check_kind "$1" "$rc" "$3" "$out" "$4"
+}
+# shaped <NAME> <folder> [path:line]: the skipped test is reported there
+shaped() { ran "$1" "$2" 2 "FLOOR SKIP ${3:-sample.test.js:4} "; }
+# mk_skip <name> [attribute line] [file] → repo whose <file> gained the test
+mk_skip() {
+  local d; d=$(mk_repo "$1")
+  [ -z "${2:-}" ] || echo "$2" > "$d/.gitattributes"
+  printf '%s\n' "$SKIPPED" >> "$d/${3:-sample.test.js}"
+  echo "$d"
+}
+# set_skip <name> <key> <value> [attribute line] [file]: mk_skip and a setting
+set_skip() {
+  local d; d=$(mk_skip "$1" "${4:-}" "${5:-}")
+  git -C "$d" config "$2" "$3"
+  echo "$d"
+}
+
+d=$(mk_skip shnodiff '*.test.js -diff')
+shaped SHAPE_ATTR_NODIFF "$d"
+d=$(mk_skip shbinary '*.test.js binary')
+shaped SHAPE_ATTR_BINARY "$d"
+d=$(mk_skip shattrnew '*.test.js -diff' new.test.js)
+shaped SHAPE_ATTR_NEW "$d" new.test.js:1
+d=$(mk_skip shnul); printf '// \000\n' >> "$d/sample.test.js"
+shaped SHAPE_NUL_TRACKED "$d"
+d=$(mk_skip shnulnew '' new.test.js); printf '// \000\n' >> "$d/new.test.js"
+shaped SHAPE_NUL_NEW "$d" new.test.js:1
+d=$(set_skip shbig core.bigFileThreshold 1)
+shaped SHAPE_BIG_FILE "$d"
+
+d=$(set_skip shexternal diff.external true)
+shaped SHAPE_EXTERNAL "$d"
+d=$(mk_skip shenvext)
+out=$(cd "$d" && GIT_EXTERNAL_DIFF=true bash "$LIB" HEAD 2>&1); rc=$?
+check_kind SHAPE_ENV_EXTERNAL "$rc" 2 "$out" 'FLOOR SKIP sample.test.js:4 '
+driver='*.test.js diff=h'
+d=$(set_skip shtextconv diff.h.textconv true "$driver")
+shaped SHAPE_TEXTCONV "$d"
+d=$(set_skip shcommand diff.h.command true "$driver")
+shaped SHAPE_COMMAND "$d"
+d=$(set_skip shdrvbin diff.h.binary true "$driver")
+shaped SHAPE_DRIVER_BINARY "$d"
+
+d=$(set_skip shcolor color.diff always)
+shaped SHAPE_COLOR "$d"
+d=$(set_skip shcolornew color.ui always '' new.test.js)
+shaped SHAPE_COLOR_NEW "$d" new.test.js:1
+d=$(set_skip shrelative diff.relative true)
+shaped SHAPE_RELATIVE "$d/src"
+
+# a staged copy of a file changed in the same diff: no line of it is "added"
+d=$(mk_repo shcopies)
+{ printf 'line(%s);\n' {1..8}; printf '%s\n' "$SKIPPED"; } > "$d/src/lib.js"
+git -C "$d" add -A; git -C "$d" commit -q -m lib
+cp "$d/src/lib.js" "$d/copy.test.js"; echo 'line(9);' >> "$d/src/lib.js"
+git -C "$d" add -A; git -C "$d" config diff.renames copies
+shaped SHAPE_COPIES "$d" copy.test.js:9
+
+d=$(mk_repo shsubmodule); sub "$d"
+git -C "$d" rm -q --cached tests/bats
+git -C "$d" config diff.ignoreSubmodules all
+ran SHAPE_SUBMODULE "$d" 2 'FLOOR DELETED_TEST tests/bats:1 '
+
+# the report alone is spoiled: the path, then the line number
+d=$(set_skip shprefix diff.mnemonicPrefix true)
+shaped SHAPE_PREFIX "$d"
+# two_places <name> → repo with a line added at the top and the test at the end
+two_places() {
+  local d; d=$(mk_skip "$1")
+  { echo '// head'; cat "$d/sample.test.js"; } > "$d/whole"
+  mv "$d/whole" "$d/sample.test.js"
+  echo "$d"
+}
+d=$(two_places shlineno); git -C "$d" config diff.interHunkContext 50
+shaped SHAPE_LINE_NO "$d" sample.test.js:5
+d=$(mk_skip shenvopts)
+out=$(cd "$d" && GIT_DIFF_OPTS=-u3 bash "$LIB" HEAD 2>&1); rc=$?
+check_kind SHAPE_ENV_OPTS "$rc" 2 "$out" 'FLOOR SKIP sample.test.js:4 '
+
+# ── a carriage return inside a line hides nothing ──────────────────────────
+# wrote <name> <file> → repo whose <file> gained what stdin holds
+wrote() {
+  local d; d=$(mk_repo "$1")
+  cat >> "$d/$2"
+  echo "$d"
+}
+d=$(printf '// floor-guard: allow x\r%s\n' "$SKIPPED" \
+  | wrote crwaiver sample.test.js)
+shaped CR_AFTER_WAIVER "$d"
+d=$(printf 'run();\r%s\n' "$SKIPPED" | wrote crskip sample.test.js)
+shaped CR_THEN_SKIP "$d"
+d=$(printf 'a();\rdiff --git a/o.js b/o.js\r+++ b/o.js\n%s\n' "$SKIPPED" \
+  | wrote crforged sample.test.js)
+shaped CR_FORGED_HEADER "$d" sample.test.js:5
+d=$(printf 'run();\r%s\n' "$SKIPPED" | wrote crnew new.test.js)
+shaped CR_NEW_FILE "$d" new.test.js:1
+# git copies the last line starting at the margin after the @@ of a hunk
+d=$(printf 'function f() {\rdiff --git a/z b/z\n  a();\n  b();\n' \
+  | wrote crheading head.test.js)
+git -C "$d" add -A; git -C "$d" commit -q -m head
+printf '%s\n' "$SKIPPED" >> "$d/head.test.js"
+shaped CR_HEADING "$d" head.test.js:4
+
+# ── a reported line is printed as text ─────────────────────────────────────
+d=$(printf '%s // \033\000\302\233.\n' "$SKIPPED" \
+  | wrote snipctl sample.test.js)
+ran SNIPPET_CONTROL "$d" 2 \
+  "FLOOR SKIP sample.test.js:4 $SKIPPED // "'\033\000\233.'
+d=$(printf '%s // a\tb\n' "$SKIPPED" | wrote sniptab sample.test.js)
+ran KEEP_TAB "$d" 2 "FLOOR SKIP sample.test.js:4 $SKIPPED // a"$'\t''b'
+
+# ── what is reported or clean today stays so ───────────────────────────────
+d=$(printf 'try { a(); } catch (e) {\342\200\250}\n' \
+  | wrote lscatch src/index.js)
+ran KEEP_LS_CATCH "$d" 2 'FLOOR STUB src/index.js:4 '
+d=$(printf '// @ts-expect-error\rrun();\n' | wrote crexpect src/index.js) # floor-guard: allow flip-test fixture
+ran KEEP_CR_TS_EXPECT "$d" 2 'FLOOR SUPPRESS src/index.js:4 '
+d=$(printf 'expect(1);\r\nexpect(2);\r\n' | wrote crlfclean crlf.test.js)
+git -C "$d" add -A; git -C "$d" commit -q -m crlf
+printf 'expect(3);\r\n' >> "$d/crlf.test.js"
+ran CRLF_CLEAN "$d" 0 'FLOOR GUARD: clean'
+d=$(printf '%s // floor-guard: allow x\r\n' "$SKIPPED" \
+  | wrote crlfwaived sample.test.js)
+ran CRLF_WAIVED "$d" 0 'WAIVED SKIP sample.test.js:4 '
+
+# known hole, not a wish: git converts the file when it stores it, so the diff
+# holds other characters than the ones that run (even byte length needed)
+d=$(mk_skip gapenc '*.test.js working-tree-encoding=UTF-16LE' new.test.js)
+ran KNOWN_GAP_ENCODING "$d" 0 'FLOOR GUARD: clean'
+
+# ── binary files under a test path are read like any other ─────────────────
+d=$(printf 'expect(\000\nassert\n' | wrote binrebuilt tests.bin)
+git -C "$d" add -A; git -C "$d" commit -q -m bin
+printf 'x\000\n' > "$d/tests.bin"
+ran BINARY_REBUILT "$d" 2 'FLOOR ASSERT_DROP tests.bin:1 '
+d=$(printf '\211PNG\r\n\032\n\000\000\000\rIHDR\001\002' \
+  | wrote binclean test-logo.png)
+git -C "$d" add -A; git -C "$d" commit -q -m image
+cp "$d/test-logo.png" "$d/test-icon.png"
+printf '\000\003\r\004\n' >> "$d/test-logo.png"
+ran BINARY_CLEAN "$d" 0 'FLOOR GUARD: clean'
+
 # ── a deleted list longer than one environment string (128 KiB) ────────────
 # legacy <repo>: commits a module of 1000 empty files with long names
 legacy() {
