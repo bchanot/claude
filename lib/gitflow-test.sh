@@ -1695,6 +1695,8 @@ cargo_put target/debug/app.d target/debug/libapp.rlib target/debug/app.pdb \
   target/debug/app.dSYM/Contents/Info.plist
 wt_bin target/debug/app; wt_bin target/debug/examples/demo-1a2b
 chk "T61i an ordinary cargo target goes" 'wt_gone'
+chk "T61j cargo's names outside a cargo target" \
+    'listed dist/doc/CLIENT-NOTICE.txt build/criterion/run.json dist/flycheck0/stderr build/a.dSYM/Contents/notes.md'
 chk "T61e no extension outside a cargo target stays" \
     'listed dist/password-manager .cache/token'
 

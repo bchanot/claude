@@ -22,9 +22,9 @@
 # strings holding a space or a separator are blanked, the text is cut at
 # ; & | ( ) backquote and newline.
 #
-# MISSES, those known: a script file; a command held in a variable; an alias; `bash -c`;
-# a substitution inside double quotes; a heredoc body run by a shell behind
-# quotes; git started by another program (xargs, timeout, env); --git-dir as
+# MISSES, those known: a script file; a command held in a variable; an alias;
+# `bash -c`; a substitution inside double quotes; a heredoc body run by a
+# shell behind quotes; git started by another program (xargs, timeout, env); --git-dir as
 # the target; pushd; git after a `cd` that failed; a change in a folder named
 # by a variable; what stands between two quotes of a heredoc body; an agent by
 # path whose cwd is the main checkout and that forgets its `cd`, and class B
@@ -75,6 +75,8 @@ END {
     else if (c == "#" && !have) {
       while (i < n && substr(s, i + 1, 1) != "\n") i++
     } else if (c == " " || c == "\t") endword()
+    else if (c == "&" && (substr(s, i + 1, 1) == ">" \
+             || (i > 1 && substr(s, i - 1, 1) ~ /[<>]/))) continue
     else if (index(";&|()`\n", c)) endline()
     else { word = word c; have = 1 }
   }

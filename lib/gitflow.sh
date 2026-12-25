@@ -925,15 +925,15 @@ GITFLOW_WT_AWK_PATHS='
   }
   # a product by its place: only "no build writes this" is lifted, a personal
   # or secret name still counts
-  function placed(f,   n, h) {
+  function placed(f, r,   n, h) {
     n = base(f); h = parent(f)
     if (n == "version.json" && base(h) == "_app") return 1
     if (n == "package.json" && h ~ /\/\.output\/server$/) return 1
     if (n == "DartConfiguration.tcl" && h in cmake) return 1
-    if (n ~ /(LICENSE|COPYRIGHT|NOTICE)|^\.lock$/ && under(f, "doc")) return 1
-    if (n ~ /\.json$/ && under(f, "criterion")) return 1
-    if (n ~ /^std(out|err)$/ && base(h) ~ /^flycheck[0-9]+$/) return 1
-    if (f ~ /\.dSYM\/Contents\//) return 1
+    if (r == "s" && (f ~ /\.dSYM\/Contents\// \
+        || (n ~ /(LICENSE|COPYRIGHT|NOTICE)|^\.lock$/ && under(f, "doc")) \
+        || (n ~ /\.json$/ && under(f, "criterion")) \
+        || (n ~ /^std(out|err)$/ && base(h) ~ /^flycheck[0-9]+$/))) return 1
     if (n ~ /\.pf_[^.]*$/ && under(f, "pagefind")) return 1
     for (; h != d; h = parent(h))
       if (h ~ /\/Testing\/Temporary$/ && parent(parent(h)) in cmake) return 1
@@ -954,7 +954,7 @@ _gitflow_wt_zones() {             # <dir>
       if (r == "") next
       if (tolower(base($0)) == ".git") print "X " $0
       else if (!known($0, r)) {
-        if (placed($0)) print "r " $0
+        if (placed($0, r)) print "r " $0
         print r " " $0 } }
     END {
       for (f in nested) if (rule(f) != "") print "N " f

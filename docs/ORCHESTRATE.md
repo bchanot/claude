@@ -90,7 +90,8 @@ branche, puis les contrôles, la revue et la fusion se font une fois pour l'ense
   est nommé. Reste invisible : un fichier posé à la main sous un nom de produit de compilation
   courant (`dist/index.html`, `build/photo.png`), sous un nom anodin dans un cache
   (`.cache/notes.md`), ou à l'intérieur d'un paquet de `node_modules/`.
-- Un `target/tmp/` Rust qui contient des bases de données de test garde le worktree.
+- Un `target/` Rust qui contient autre chose que des produits de compilation (bases de test dans
+  `target/tmp/`, notes, caches d'outils) garde le worktree.
 - `git` 2.41 ou plus récent.
 - Les forks vendor ne sont pas pris en charge.
 - Le registre des étapes prouve qu'une étape a laissé une preuve, jamais sa qualité.

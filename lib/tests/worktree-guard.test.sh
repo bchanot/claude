@@ -343,6 +343,14 @@ allow "$A" '2>/dev/null git status'
 deny "$A" 'git branch -D x>/dev/null'
 allow "$A" 'git stash list>/dev/null'
 allow "$A" 'git status>/dev/null'
+for c in '2>&1 git stash' '>&2 git stash' 'git 2>&1 stash' \
+         'git &>/dev/null stash' 'git stash &>/dev/null' 'git stash>&2' \
+         'git status & git stash' 'git status 2>&1 && git stash'; do
+  deny "$A" "$c"
+done
+for c in 'git status 2>&1' 'git log &>/dev/null' '2>&1 git diff'; do
+  allow "$A" "$c"
+done
 allow "$A" 'git log 2>/dev/null'
 # ── history rewritten for every branch ──
 deny "$A" 'git filter-branch --all'
