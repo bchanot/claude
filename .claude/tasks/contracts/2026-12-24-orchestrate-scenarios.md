@@ -24,6 +24,7 @@ Same request, classic run against lot run:
 | choice of the workflow | n1, n2, n4 | hotfix for an obvious cause, feat, ship-feature; the user's own choice (bugfix) replaces it; it says when the parallel run costs more than it saves |
 | several different workflows at once | n1 | bugfix, feat and ship-feature together, each at its own step |
 | two fix lots at once | n2 | two branches from one start commit, two commits, assembly green |
+| two bugfix lots at once, with this branch's `verifier` and `security-auditor` | g1 | both investigations, 6 challengers, 2 executors, 4 gate agents; each gate agent detached on the exact commit in its own worktree and ran `floor-guard.sh` there; every ledger line has its proof; assembly bb477d8 5/5; develop unmoved, `keep this fix?` asked for both |
 | three complex features at once | n4 | coupons, export and stock, each a full ship-feature: design questions, spec, plan, 3 challengers and confirmation, plan gate, 7 tasks with one reviewer each, whole-branch review, GATE 0, verifier + security + opus review; 3 lots and one hotfix `ready`, `check` rc 0, assembly of the four branches built; the shared `src/index.js` given to one last lot |
 | grouped interview | n1, n4 | questions of all the lots in one message, each with its lot's name; the design questions and approvals of each ship-feature kept |
 | challengers | n4 | 14 dispatched; 2 MAJOR found before any code (a cut CSV read back with a wrong quantity; expiry cases untested), plans changed, confirmation round |
@@ -44,7 +45,13 @@ in resume.md, warning instead of stop, k2 clean); an agent ran `git config` in
 a read command and was refused (n1 → line in the brief); a pause set a lot with
 no branch to `paused` (n1 → line in § pause).
 
-Harness fact: an isolated agent is refused any git aimed outside its own
+In n1 to n4 and k2 the gate agents were the installed ones, which do not know
+`AT:`; two verifiers of n4 ran `floor-guard.sh` while standing on develop (an
+empty comparison), then read the commit's diff another way. g1 is the run with
+this branch's gate agents.
+
+Harness fact: `( cd <worktree> && git merge … )` still stops for a confirmation
+(q1), other `( cd … )` commands do not (11 seen). An isolated agent is refused any git aimed outside its own
 worktree, by Claude Code itself. The guard was never triggered in these runs.
 
 Not run: an abrupt kill of the current version (auto mode refused it twice; the
