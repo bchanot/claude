@@ -6,8 +6,8 @@
 # rc 0 = clean       no floor finding in the diff
 #    2 = <n> finding(s), <m> waived
 #    3 = usage error  (missing <base-ref>, or it does not resolve to a commit)
-#        or no result (no temporary file, a diff or a list that cannot be
-#        written): never read it as clean
+#        or no result (a pathspec git refuses, no temporary file, a diff or a
+#        list that cannot be written): never read it as clean
 #
 # WHY (BDR-100 class): "no weakened check in this diff" is exactly the kind
 # of judgment an LLM verifier can miss, or be talked past one line at a time
@@ -98,10 +98,8 @@ _diff() {   # <git diff argument>...
   git -c core.quotePath=false diff "$@" \
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null
 }
-# a pathspec git refuses holds nothing to compare; any other failure is no diff
 _diff --unified=0 "$BASE" > "$TMPDIFF" \
-  || ! git ls-files -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} >/dev/null 2>&1 \
-  || _fail "the diff cannot be read"
+  || _fail "the diff cannot be read (pathspec outside the repository?)"
 
 # deleted since the base's tip, and held by no merge base
 _added_on_base() {

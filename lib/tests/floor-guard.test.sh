@@ -457,7 +457,7 @@ git -C "$d" commit -q -am long
 out=$(cd "$d" && trap '' XFSZ && ulimit -f 1 && bash "$LIB" trunk 2>&1); rc=$?
 check_kind TMP_CUT "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
 out=$(cd "$d" && bash "$LIB" trunk -- /nowhere 2>&1); rc=$?
-check_kind PATHSPEC_OUTSIDE "$rc" 0 "$out" 'FLOOR GUARD: clean'
+check_kind PATHSPEC_OUTSIDE "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
 
 # a deleted test whose name is no UTF-8
 d=$(mk_repo badname); git -C "$d" branch trunk
