@@ -116,14 +116,13 @@ waits for an agent or for the user, go on with the next step of another one. A
 reflection step starts with `mcp__model-router__route`: phase `plan` for
 ship-feature, `reflect` for the others, since the last dispatch lowered it.
 
-**Keep the ledger**: one line per step in `## STEPS`, with the id and the first
-words of the title that `orch steps` prints (a proof belongs to a step, not to a
-number: the workflow may be renumbered under a running lot), `open` before a dispatch
-(agent, commit, round), then `done` with its proof, `skipped` with the
-workflow's rule that allows it, or `central`. A step that cannot run blocks the
-lot; it is never skipped. `orch steps <workflow>` lists them as the workflow
-has them today: `kept` is run as written, `moved` too, and the user is told that
-its row in `steps.md` needs a look.
+**Keep the ledger**: one line per step in `## STEPS`, with the id and the whole
+title that `orch steps <workflow>` prints: a proof belongs to a step, not to a
+number that a later edit of the workflow may give to another one. `open` before
+a dispatch (agent, commit, round), then `done` with its proof, `skipped` with
+the workflow's rule that allows it, or `central`. A step that cannot run blocks
+the lot; it is never skipped. In that list, `kept` is run as written, `moved`
+too, and the user is told that its row in `steps.md` needs a look.
 
 ## Size it
 

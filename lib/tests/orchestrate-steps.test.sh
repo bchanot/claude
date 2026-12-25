@@ -179,9 +179,14 @@ fresh() {                       # <workflow>: unchanged copies
 # ledger <workflow> [<id left central>] → a proof for each current step
 ledger() {
   run "$1"
-  ids | awk -v c="$1/${2:-}" \
-    '{ print "- L1 " $1 ": " ($1 == c ? "central later" : "done x") }'
+  printf '%s\n' "$out" | awk -F '\t' -v c="$1/${2:-}" \
+    '{ print "- L1 " $1 " " $2 ": " ($1 == c ? "central later" : "done x") }'
 }
+# title <workflow> <id> → the title `steps` prints for it
+title() { run "$1"; printf '%s\n' "$out" | awk -F '\t' -v k="$1/$2" \
+  '$1 == k { print $2 }'; }
+# gap <line> → 1 when the last check prints exactly that line
+gap() { printf '%s\n' "$out" | grep -qxF "$1" && echo 1; }
 # lot <workflow> <ledger> [<more checks>] → the state file, then `check`
 lot() {
   local n ck="${3:-}"
@@ -223,12 +228,24 @@ for pair in feat:6 bugfix:7 hotfix:6 ship-feature:8; do
   lot "$wf" "$before"
   check "$wf: an inserted step is due" "$(only "MISSING_STEP L1 $wf/4z ")"
   lot "$wf" "$before
-- L1 $wf/4z: done x"
+- L1 $wf/4z LICENCE CHECK: done x"
   check "$wf: the inserted step, settled" "$(silent)"
   renumbered "$SKILLS/$wf/SKILL.md" > "$skill"
   lot "$wf" "$(ledger "$wf" "$id")"
   check "$wf: a renumbered step inherits no central row" \
     "$(only "MISSING_STEP L1 $wf/$id ")"
+  fresh "$wf"; old="$(title "$wf" 5)"; renumbered "$SKILLS/$wf/SKILL.md" \
+    > "$skill"
+  lot "$wf" "$before"
+  check "$wf: old proofs do not settle the renumbering's new step" \
+    "$(gap "MISSING_STEP L1 $wf/5 LICENCE CHECK (its ledger line names: $old)")"
+  lot "$wf" "$(ledger "$wf")"
+  check "$wf: the ledger rewritten with the new ids and titles" "$(silent)"
+  sed 's/^## STEP 5 .*/## STEP 5 — LICENCE REVIEW/' "$SKILLS/$wf/SKILL.md" \
+    > "$skill"
+  lot "$wf" "$before"
+  check "$wf: a step replaced under its id is due" "$(only \
+    "MISSING_STEP L1 $wf/5 LICENCE REVIEW (its ledger line names: $old)")"
   [ "$wf" != hotfix ] || continue
   fresh "$wf"
   echo '## GATE 3 — LICENCE' >> "$WORK/live/lib/verify-secure-loop.md"

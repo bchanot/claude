@@ -62,7 +62,7 @@ state() {
   {
     printf '%s\n' '# ORCHESTRATION: demo' '- status: active' \
       '- updated: 2026-12-24 10:00' '' '## STEPS'
-    printf -- '- L%s tiny/1: done x\n' 1 2 3
+    printf -- '- L%s tiny/1 DO: done x\n' 1 2 3
     [ -z "${LEDGER:-}" ] || printf '%s\n' "$LEDGER"
     printf '\n## LOTS\n'
     printf '| lot | workflow | goal | state | after | branch | start |'
@@ -242,7 +242,7 @@ rows=("L1|running|-|feature/p|$start|-|3|relay"
       "L2|ready|-|feature/p-one|$start|$(tip feature/p-one)|1|L1/2"
       "L3|ready|-|feature/p-two|$start|$(tip feature/p-two)|2|L1/2")
 ( cd "$WP" && git merge --no-ff -q -m one feature/p-one )
-LEDGER='- L1 relay/2: done both parts' state "${rows[@]}"
+LEDGER='- L1 relay/2 BUILD: done both parts' state "${rows[@]}"
 chk "the part not yet received is stale, the other is not" \
   'named "STALE_PART L1 L3: " && ! named "STALE_PART L1 L2: "'
 chk "a part owes neither a step nor a check of its own" \

@@ -419,28 +419,40 @@ _orch_gaps_lot() {
 
 # ── check: workflow, ledger, verdicts ────────────────────────────────────────
 
-# _orch_ledger <state file> → "lot workflow/id", mark, text or -; tab
-# separated, one line per entry of ## STEPS, file order
+# _orch_ledger <state file> → "lot workflow/id", mark or -, text or -, title;
+# tab separated, one line per entry of ## STEPS, file order. A colon ends the
+# title only before a blank or the end of the line.
 _orch_ledger() {
   awk '
     /^## / { on = ($0 ~ /^## STEPS[ \t\r]*$/); next }
-    on && /^- / { sub(/\r$/, ""); n = split($0, f, " ")
-      if (f[3] !~ /:$/) next
-      sub(/:$/, "", f[3])
-      print f[2] " " f[3] "\t" (n > 3 ? f[4] : "-") \
-        "\t" (n > 4 ? "text" : "-") }
+    on && /^- / { sub(/\r$/, ""); gsub(/\t/, " ")
+      if (!match($0, /:( |$)/)) next
+      n = split(substr($0, RSTART + 1), w, " ")
+      title = substr($0, 3, RSTART - 3)
+      if (split(title, f, " ") < 2) next
+      sub(/^ *[^ ]+ +[^ ]+ */, "", title); sub(/ +$/, "", title)
+      print f[1] " " f[2] "\t" (n ? w[1] : "-") \
+        "\t" (n > 1 ? "text" : "-") "\t" title }
   ' "$1"
 }
 
 # _orch_unsettled <gap> <lot> <ledger> <steps> <marks> → a gap for each live
-# step whose last line lacks one of <marks> or its text. `central` settles only
-# a step whose treatment is central.
+# step whose last line lacks one of <marks> or its text. A line is a step's
+# when it has its id and the start of its title: a renumbered step inherits no
+# proof. `central` settles only a step whose treatment is central.
 _orch_unsettled() {
   G="$1" L="$2" M=" $5 " awk -F '\t' '
-    FILENAME == ARGV[1] { mark[$1] = ($3 == "text") ? $2 : ""; next }
-    { m = mark[ENVIRON["L"] " " $1] }
+    FILENAME == ARGV[1] { i = ++n[$1]
+      mark[$1, i] = ($3 == "text") ? $2 : ""; name[$1, i] = $4; next }
+    { key = ENVIRON["L"] " " $1; m = other = hint = ""; hit = 0
+      for (i = 1; i <= n[key]; i++) {
+        t = name[key, i]
+        if (t == "" ? $2 == "" : index($2, t) == 1) {
+          hit = 1; m = mark[key, i] }
+        else other = (t == "") ? "nothing" : t }
+      if (!hit && other != "") hint = " (its ledger line names: " other ")" }
     !index(ENVIRON["M"], " " m " ") || (m == "central" && $3 != m) {
-      print ENVIRON["G"] " " ENVIRON["L"] " " $1 " " $2 }
+      print ENVIRON["G"] " " ENVIRON["L"] " " $1 " " $2 hint }
   ' <(printf '%s\n' "$3") <(printf '%s\n' "$4")
 }
 

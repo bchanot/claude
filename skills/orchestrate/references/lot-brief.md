@@ -145,8 +145,9 @@ Start your report with `AT: <commit>`.
 ```
 
 - Record each verdict in `checks` as `<name>:ok@<commit>`: `gate0`, `verifier`,
-  `security`, `review`, `smoke`. A new commit makes them stale, except `review`,
-  which its workflow runs again only when it was red.
+  `security`, `review`, `smoke`, and `gate<n>` for any other numbered gate. A
+  new commit makes them stale, except `review`, which its workflow runs again
+  only when it was red.
 - A test that fails then passes with no change is not green: run it 3 times
   alone, record it as flaky, tell the user. Never delete, skip or loosen it, and
   never change a criterion, to get a green line.

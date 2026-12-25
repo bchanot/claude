@@ -26,10 +26,13 @@ Rules the script relies on:
   numbered gate of the workflow, and `suites` or `visual` when run. `ok` is
   the only result that counts. A check that did not run is absent.
 - `## STEPS` holds one line per lot and step:
-  `- <lot> <workflow>/<step>: <mark> <text>`. Marks: `open` (dispatched: commit,
-  round, then agent), `done` (its proof: a path, a commit, a verdict, the
-  user's answer), `skipped` (the workflow's rule), `central` (what waits for the
-  merge). A step that holds gates points to `checks`.
+  `- <lot> <workflow>/<step> <TITLE>: <mark> <text>`. TITLE is the whole
+  title `orchestration.sh steps` prints, up to a colon followed by a blank if it
+  holds one (`check` accepts its first words): a proof belongs to a titled step,
+  so that a renumbered workflow cannot pass it to another one. Marks: `open`
+  (dispatched: commit, round, then agent), `done` (its proof: a path, a commit,
+  a verdict, the user's answer), `skipped` (the workflow's rule), `central`
+  (what waits for the merge). A step that holds gates points to `checks`.
 
 Copy from here:
 
@@ -48,7 +51,7 @@ Copy from here:
 | L2 | bugfix | <goal> | waiting-lot | L1 | bugfix/<slug> | - | - | - | - | - | after L1 is merged |
 
 ## STEPS
-- L1 feat/0: done rule <n>, PROCEED
+- L1 feat/0 SCOPE CHECK: done rule <n>, PROCEED
 
 ## FILES
 - L1 writes: <paths>

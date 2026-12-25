@@ -67,6 +67,7 @@ has speed-on-request "$M" \
   'The user asks for parallel work in so many words → speed first'
 has speed-no-agent "$M" 'Speed adds no agent: a lot gets those its workflow'
 has new-step-runs "$M" 'A step the workflow gained since is run as written'
+has ledger-whole-title "$M" 'a proof belongs to a step, not to a number'
 has moved-step "$M" '`moved` too, and the user is told that its row'
 has ready-held "$M" '`orch hold <worktree> <lot>`, so that the harness does not'
 has data-first "$M" 'The data comes before the tidiness'

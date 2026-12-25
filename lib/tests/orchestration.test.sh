@@ -84,7 +84,9 @@ state() {
     printf -- '- updated: %s\n- goal: SECRET-GOAL\n\n' \
       "${UPDATED:-2026-12-24 15:00}"
     printf '## STEPS\n'
-    for i in 1 2 3 4 5 6 7 8 9; do printf -- '- L%s tiny/1: done x\n' "$i"; done
+    for i in 1 2 3 4 5 6 7 8 9; do
+      printf -- '- L%s tiny/1 DO: done x\n' "$i"
+    done
     printf '\n## LOTS\n'
     printf '| lot | workflow | goal | state | after | branch | start |'
     printf ' commit | worktree | agent | checks | next |\n'
@@ -515,14 +517,15 @@ git -C "$d" update-ref refs/heads/feature/a "$base"
 ready() { state "$d"; WF=two row "$d" L1 ready feature/a "$base" "$base"; }
 ready; run "$d" check; want step-no-line 2 "MISSING_STEP L1 two/1 ONE"
 want step-no-line-each 2 "MISSING_STEP L1 two/2 TWO"
-ready; note "$d" 'L1 two/1: open abc 1/3' 'L1 two/2: finished yes'
+ready; note "$d" 'L1 two/1 ONE: open abc 1/3' 'L1 two/2 TWO: finished yes'
 run "$d" check; want step-open 2 "MISSING_STEP L1 two/1"
 want step-unknown-mark 2 "MISSING_STEP L1 two/2"
-ready; note "$d" 'L1 two/1: done' 'L1 tiny/2: done x' 'L2 two/2: done x'
+ready; note "$d" 'L1 two/1 ONE: done' 'L1 tiny/2 DO: done x' \
+  'L2 two/2 TWO: done x'
 run "$d" check; want step-no-text 2 "MISSING_STEP L1 two/1"
 want step-other-line 2 "MISSING_STEP L1 two/2"
-ready; note "$d" 'L1 two/1: open a' 'L1 two/1: skipped rule' \
-  'L1 two/2: central later'
+ready; note "$d" 'L1 two/1 ONE: open a' 'L1 two/1 ONE: skipped rule' \
+  'L1 two/2 TWO: central later'
 run "$d" check; want step-settled 2 "MISSING_STEP L1 two/2"
 lacks step-settled-skipped "MISSING_STEP L1 two/1"
 skill cen '## STEP 1 — ONE' '## STEP 2 — TWO'
@@ -530,11 +533,42 @@ mkdir -p "$ORCH_SKILLS/orchestrate/references"
 printf '| cen/2 TWO | central | after the merge |\n' \
   > "$ORCH_SKILLS/orchestrate/references/steps.md"
 state "$d"; WF=cen row "$d" L1 ready feature/a "$base" "$base"
-note "$d" 'L1 cen/1: done x' 'L1 cen/2: central later'
+note "$d" 'L1 cen/1 ONE: done x' 'L1 cen/2 TWO: central later'
 run "$d" check; want step-central 0 ""
 check step-central-silent "$([ -z "$out" ] && echo 1)"
-ready; note "$d" 'L1 two/1: done x' 'L1 two/2: done x' 'L1 two/2: open again'
+ready; note "$d" 'L1 two/1 ONE: done x' 'L1 two/2 TWO: done x' \
+  'L1 two/2 TWO: open again'
 run "$d" check; want step-last-wins 2 "MISSING_STEP L1 two/2"
+
+# A proof belongs to a step by id and title, not to a number.
+hint='(its ledger line names:'
+ready; note "$d" 'L1 two/1: done x' 'L1 two/2 OTHER: done x'
+run "$d" check
+want title-none 2 "MISSING_STEP L1 two/1 ONE $hint nothing)"
+want title-other 2 "MISSING_STEP L1 two/2 TWO $hint OTHER)"
+ready; note "$d" 'L1 two/1 ONE: done x' 'L1 two/1 ONE: open y' \
+  'L1 two/2 TWO: done x' 'L1 two/2 OTHER: open y'
+run "$d" check; want title-last-match 2 "MISSING_STEP L1 two/1 ONE"
+lacks title-other-hides-nothing "two/2"
+lacks title-matched-no-hint "$hint"
+skill col '## STEP 1 — A:B (main, x)' '## STEP 2 — TWO WORDS' '## STEP 3'
+col() {                         # <ledger line>...
+  state "$d"; WF=col row "$d" L1 ready feature/a "$base" "$base"
+  note "$d" "$@"; run "$d" check
+}
+col 'L1 col/1 A:B: done x' 'L1 col/2 TWO: done x' 'L1 col/3: done x'
+check title-colon-prefix-untitled "$([ -z "$out" ] && echo 1)"
+col 'L1 col/1 A:B (main, x): done x' 'L1 col/2 TWO WORDS: done x' \
+  'L1 col/3: done x'
+check title-whole "$([ -z "$out" ] && echo 1)"
+col 'L1 col/1 A: done x' 'L1 col/2 TWO WORDS AND MORE: done x' \
+  'L1 col/3 X: done x'
+want title-shorter-is-prefix 2 "MISSING_STEP L1 col/2 TWO WORDS $hint"
+lacks title-first-letters "col/1"
+want title-on-untitled-step 2 "MISSING_STEP L1 col/3  $hint X)"
+state "$d"; WF=two row "$d" L1 integrated feature/a "$base" "$base"
+note "$d" 'L1 two/1 ONE: done x' 'L1 two/2 OTHER: done x'
+run "$d" check; want title-pending 2 "PENDING L1 two/2 TWO $hint OTHER)"
 
 # ── check: the verdicts of a ready lot ────────────────────────────────────
 w="$(lot_tree "$d" feature/g)"; echo 1 > "$w/a.txt"; save "$w"
@@ -543,7 +577,7 @@ tip="$(sha "$d" feature/g)"; new="${tip:0:9}"
 gated() {                       # <checks cell> [state] [branch]
   state "$d"; CK="$1" WF=gated WT="${w}" row "$d" L1 "${2:-ready}" \
     "${3:-feature/g}" "$base" "$tip"
-  note "$d" 'L1 gated/1: done x' 'L1 gated/2: done x'
+  note "$d" 'L1 gated/1 BUILD: done x' 'L1 gated/2 ASK: done x'
 }
 gated -; run "$d" check
 for n in gate0 verifier security review smoke; do
@@ -572,12 +606,12 @@ run "$d" check; lacks missing-check-no-gate-word "MISSING_CHECK"
 
 # ── check: what an integrated lot still owes ──────────────────────────────
 state "$d"; WF=two row "$d" L1 integrated feature/a "$base" "$base"
-note "$d" 'L1 two/1: central CHANGELOG line' 'L1 two/2: skipped'
+note "$d" 'L1 two/1 ONE: central CHANGELOG line' 'L1 two/2 TWO: skipped'
 run "$d" check; want pending-central 2 "PENDING L1 two/1 ONE"
 want pending-no-text 2 "PENDING L1 two/2 TWO"
 lacks pending-not-missing "MISSING_"
 state "$d"; WF=two row "$d" L1 integrated feature/a "$base" "$base"
-note "$d" 'L1 two/1: done abc' 'L1 two/2: skipped rule'
+note "$d" 'L1 two/1 ONE: done abc' 'L1 two/2 TWO: skipped rule'
 run "$d" check; lacks pending-settled "PENDING"
 
 # ── check: parts ──────────────────────────────────────────────────────────
@@ -587,20 +621,22 @@ parts() {                       # <parent state> <part state> [branch] [commit]
   state "$d"; WF=two row "$d" L1 "$1" feature/par "$base"
   WF="${PART:-L1/2}" row "$d" L2 "$2" "${3:-feature/part}" "$base" "${4:--}"
 }
-parts running ready; note "$d" 'L1 two/2: done x'; run "$d" check
+parts running ready; note "$d" 'L1 two/2 TWO: done x'; run "$d" check
 want stale-part 2 "STALE_PART L1 L2: "
 lacks part-no-step "MISSING_STEP L2"
-PART=L1/two/2 parts running ready; note "$d" 'L1 two/2: done x'
+PART=L1/two/2 parts running ready; note "$d" 'L1 two/2 TWO: done x'
 run "$d" check; want stale-part-long-cell 2 "STALE_PART L1 L2: "
-parts running ready feature/gone "$tip"; note "$d" 'L1 two/2: done x'
+parts running ready feature/gone "$tip"; note "$d" 'L1 two/2 TWO: done x'
 run "$d" check; want stale-part-commit 2 "STALE_PART L1 L2"
-parts running ready; note "$d" 'L1 two/2: open x'; run "$d" check
+parts running ready; note "$d" 'L1 two/2 TWO: open x'; run "$d" check
 lacks stale-part-step-open "STALE_PART"
+parts running ready; note "$d" 'L1 two/2 OTHER: done x'; run "$d" check
+want stale-part-any-title 2 "STALE_PART L1 L2: "
 for s in integrated dropped; do
-  parts "$s" ready; note "$d" 'L1 two/2: done x'; run "$d" check
+  parts "$s" ready; note "$d" 'L1 two/2 TWO: done x'; run "$d" check
   lacks "stale-part-parent-$s" "STALE_PART"
 done
-parts running dropped; note "$d" 'L1 two/2: done x'; run "$d" check
+parts running dropped; note "$d" 'L1 two/2 TWO: done x'; run "$d" check
 lacks stale-part-dropped "STALE_PART"
 parts running integrated; run "$d" check; lacks part-no-pending "PENDING L2"
 
