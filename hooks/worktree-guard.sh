@@ -6,13 +6,16 @@
 #   2. the payload has an agent_id (a sub-agent);
 #   3. the payload cwd, or the folder a git call targets (after a literal
 #      `cd <path>`, or `git -C <path>`), is under .claude/worktrees/<name>;
-#   4. <git common dir of that target>/claude-orchestration.lock exists.
+#   4. <git common dir of that target>/claude-orchestration.lock exists and
+#      is not left by a dead session: it names this host (or none) and a
+#      numeric pid `ps` no longer finds. Any doubt keeps the guard active.
 # Refused: A. a change of shared state (stash, worktree, refs, config,
 # remotes, gc), wherever the agent stands; B. from a worktree only, a change
 # of the work tree or history of another checkout of the same repository.
 #
 # Deny form: JSON on stdout, exit 0. Writes nothing, never prints the command
-# back, reads nothing but git rev-parse and existence tests. jq, awk or git
+# back, reads nothing but git rev-parse, existence tests, the pid and host
+# lines of the claim record, ps and uname. jq, awk or git
 # missing, or an internal failure: one stderr warning, allow.
 # Text matching, no shell parser: cd and -C arguments are kept, other quoted
 # strings holding a space or a separator are blanked, the text is cut at
@@ -218,10 +221,26 @@ common() {
   real "$d"
 }
 
+# ps, not kill -0: another user's process runs too. ps must first see us.
+dead_claim() { # dead_claim <record>: its process ran here and is gone
+  local line pid="" host=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      pid=*) pid=${line#pid=} ;;
+      host=*) host=${line#host=} ;;
+    esac
+  done 2>/dev/null <"$1"
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  [ -z "$host" ] || [ "$host" = "$(uname -n)" ] || return 1
+  ps -p "$$" >/dev/null 2>&1 || return 1
+  ! ps -p "$pid" >/dev/null 2>&1
+}
+
 claimed() { # claimed <folder>: an orchestration holds its repository
   local c
   c=$(common "$1") || return 1
-  [ -e "$c/claude-orchestration.lock" ]
+  [ -e "$c/claude-orchestration.lock" ] || return 1
+  ! dead_claim "$c/claude-orchestration.lock"
 }
 
 at_stake_shared() { # <target>

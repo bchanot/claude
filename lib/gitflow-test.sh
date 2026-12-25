@@ -1361,8 +1361,8 @@ chk "T56b one folder: named, not its content, not a lone file" \
 wt_new
 for f in node_modules build/.cache build/.next build/coverage build/target \
          build/venv dist/.turbo; do mkdir "$WT/$f"; echo x > "$WT/$f/x"; done
-chk "T56c first 5 named, then the count of the rest" \
-    'wt_gone && grep -qx "gitflow: removed with it (rebuildable): build/.cache/, build/.next/, build/coverage/, build/target/, build/venv/, +2 more" "$WORK/wr.out"'
+chk "T56c every one is named, none only counted" \
+    'wt_gone && grep -qx "gitflow: removed with it (rebuildable): build/.cache/, build/.next/, build/coverage/, build/target/, build/venv/, dist/.turbo/, node_modules/" "$WORK/wr.out"'
 wt_new; mkdir "$WT/node_modules"; echo m > "$WT/node_modules/m"; echo u > "$WT/u"
 chk "T56d kept worktree → nothing announced as removed" \
     'wt_kept "untracked" && ! grep -q "removed with it" "$WORK/wr.out"'

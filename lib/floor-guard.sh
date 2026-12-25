@@ -26,7 +26,9 @@
 # this branch deleted. A test lost while merging the base into the branch is
 # still seen: the merge-base is then the base's tip. No common commit, or
 # several merge bases (any single one may predate a dropped test) →
-# <base-ref> itself. Every ADDED line is classified into one of six kinds
+# <base-ref> itself. With several, a file the diff deletes that NO merge base
+# holds was added on the base and never taken: it is left out of the diff.
+# Every ADDED line is classified into one of six kinds
 # (full pattern tables below):
 #   SUPPRESS       a checker-silencing comment added, any file
 #   SKIP           a test disabled or isolated, test files only
@@ -66,12 +68,30 @@ if [ "$BASE" != "$BASE_SHA" ]; then
     "$(git rev-parse --short "$BASE")" >&2
 fi
 
+_never_held() {   # <root-relative path>: no merge base has it
+  local mb
+  for mb in $BASES; do
+    ! git cat-file -e "$mb:$1" 2>/dev/null || return 1
+  done
+}
+
+# what the two diffs below read: PATHSPEC, less the never held files
+SCOPE=(${PATHSPEC[@]+"${PATHSPEC[@]}"})
+case "$BASES" in
+  *$'\n'*)
+    while IFS= read -r -d '' f; do
+      ! _never_held "$f" || SCOPE+=(":(top,exclude,literal)$f")
+    done < <(git diff --no-renames --diff-filter=D --name-only -z \
+      "$BASE" -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null) ;;
+esac
+
 TMPDIFF="$(mktemp)" || { echo "floor-guard: mktemp failed" >&2; exit 3; }
 trap 'rm -f "$TMPDIFF"' EXIT
 
-git diff --unified=0 "$BASE" -- "${PATHSPEC[@]}" > "$TMPDIFF" 2>/dev/null
+git diff --unified=0 "$BASE" -- ${SCOPE[@]+"${SCOPE[@]}"} \
+  > "$TMPDIFF" 2>/dev/null
 FLOOR_DELETED_FILES="$(git diff --diff-filter=D --name-only \
-  "$BASE" -- "${PATHSPEC[@]}" 2>/dev/null)"
+  "$BASE" -- ${SCOPE[@]+"${SCOPE[@]}"} 2>/dev/null)"
 export FLOOR_DELETED_FILES
 
 # "working tree included" means brand-new, still-untracked files too: plain

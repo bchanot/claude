@@ -187,6 +187,25 @@ check_kind CRISSCROSS_LOST_TEST "$rc" 2 "$out" \
 check_kind CRISSCROSS_NOTE 0 0 "$(cat "$ERR")" \
   'floor-guard: several merge bases with trunk'
 
+# several merge bases, a test added on the base afterwards: no base holds it,
+# the branch never had it
+never='né w.test.js'
+git -C "$d" checkout -q trunk
+printf 'expect(5).toBe(5);\n' > "$d/$never"
+git -C "$d" add -A; git -C "$d" commit -q -m "trunk new test"
+git -C "$d" checkout -q feat
+n=$(git -C "$d" merge-base --all trunk HEAD | wc -l | tr -d ' ')
+check_kind CRISSCROSS_STILL_TWO "$n" 2 x x
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind CRISSCROSS_ONLY_LOST "$rc" 2 "$out" \
+  'FLOOR GUARD: 1 finding(s), 0 waived'
+check_kind CRISSCROSS_LOST_STILL "$rc" 2 "$out" \
+  'FLOOR DELETED_TEST added.test.js'
+git -C "$d" checkout -q "$tt" -- added.test.js
+git -C "$d" commit -q -m restore
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind CRISSCROSS_BASE_NEW_TEST "$rc" 0 "$out" 'FLOOR GUARD: clean'
+
 # base is an ancestor: whole stdout frozen, stderr empty
 d=$(mk_repo ancestor); base=$(git -C "$d" rev-parse HEAD)
 git -C "$d" rm -q sample.test.js; git -C "$d" commit -q -m drop

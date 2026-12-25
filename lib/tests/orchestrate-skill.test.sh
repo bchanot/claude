@@ -108,6 +108,12 @@ has brief-no-merge "$B" \
 has brief-no-force "$B" 'branch deletion, forced operation or --no-verify.'
 has brief-no-config "$B" 'No `git config`, not even to read it.'
 has brief-git-here "$B" 'git aimed at <ROOT> is refused'
+has parts-merge-subshell "$M" '`( cd <worktree> && git merge --no-ff -q <part>'
+has parts-worktrees-first "$M" 'their worktrees go first'
+has classic-frees-branch "$M" 'free each branch, which its worktree still holds'
+has review-knows-at "$B" 'It replaces any `git worktree add`'
+has resume-own-changes "$R/resume.md" "the user's own work"
+has resume-active-again "$R/resume.md" '`status: active` again'
 has start-subshell "$B" '`( cd <it> && <command> )`'
 has resume-no-cd "$R/resume.md" 'never with a `cd`: the session would stay there'
 has shell-stays "$S/SKILL.md" "Your own shell never leaves the main checkout"

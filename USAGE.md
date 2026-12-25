@@ -476,8 +476,10 @@ pas sur une autre machine). La bannière de démarrage le signale. Un travail no
 commité est copié dans un fichier de secours avant d'être repris. Deux
 sessions ne peuvent pas orchestrer le même projet.
 
-**Revenir au mode classique** : « mets en pause », puis finis les branches une
-par une. Rien à désinstaller.
+**Revenir au mode classique** : « mets en pause, puis libère les branches ».
+Chaque branche est retenue par son dossier de travail tant qu'il n'est pas
+libéré ; ensuite `git checkout <branche>` dans le dossier principal et tes
+commandes habituelles, une branche à la fois. Rien à désinstaller.
 
 ---
 

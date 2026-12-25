@@ -523,8 +523,16 @@ run "$d" check; want step-no-text 2 "MISSING_STEP L1 two/1"
 want step-other-line 2 "MISSING_STEP L1 two/2"
 ready; note "$d" 'L1 two/1: open a' 'L1 two/1: skipped rule' \
   'L1 two/2: central later'
-run "$d" check; want step-settled 0 ""
-check step-settled-silent "$([ -z "$out" ] && echo 1)"
+run "$d" check; want step-settled 2 "MISSING_STEP L1 two/2"
+lacks step-settled-skipped "MISSING_STEP L1 two/1"
+skill cen '## STEP 1 — ONE' '## STEP 2 — TWO'
+mkdir -p "$ORCH_SKILLS/orchestrate/references"
+printf '| cen/2 | central | after the merge |\n' \
+  > "$ORCH_SKILLS/orchestrate/references/steps.md"
+state "$d"; WF=cen row "$d" L1 ready feature/a "$base" "$base"
+note "$d" 'L1 cen/1: done x' 'L1 cen/2: central later'
+run "$d" check; want step-central 0 ""
+check step-central-silent "$([ -z "$out" ] && echo 1)"
 ready; note "$d" 'L1 two/1: done x' 'L1 two/2: done x' 'L1 two/2: open again'
 run "$d" check; want step-last-wins 2 "MISSING_STEP L1 two/2"
 
@@ -577,11 +585,13 @@ git -C "$d" update-ref refs/heads/feature/part "$tip"
 git -C "$d" update-ref refs/heads/feature/par "$base"
 parts() {                       # <parent state> <part state> [branch] [commit]
   state "$d"; WF=two row "$d" L1 "$1" feature/par "$base"
-  WF=L1/2 row "$d" L2 "$2" "${3:-feature/part}" "$base" "${4:--}"
+  WF="${PART:-L1/2}" row "$d" L2 "$2" "${3:-feature/part}" "$base" "${4:--}"
 }
 parts running ready; note "$d" 'L1 two/2: done x'; run "$d" check
 want stale-part 2 "STALE_PART L1 L2: "
 lacks part-no-step "MISSING_STEP L2"
+PART=L1/two/2 parts running ready; note "$d" 'L1 two/2: done x'
+run "$d" check; want stale-part-long-cell 2 "STALE_PART L1 L2: "
 parts running ready feature/gone "$tip"; note "$d" 'L1 two/2: done x'
 run "$d" check; want stale-part-commit 2 "STALE_PART L1 L2"
 parts running ready; note "$d" 'L1 two/2: open x'; run "$d" check
@@ -799,6 +809,26 @@ named snapshot-staged-only-named "(staged only): only here.txt"
 echo edit > "$w/a.txt"; snap "$w" L1
 want snapshot-staged-only-patch 0 "L1-20"
 named snapshot-staged-only-again "(staged only): only here.txt"
+
+# `add -A` also drops a staged version the file on disk has since left
+d="$(mk_repo version)"; w="$(lot_tree "$d" feature/v)"
+echo staged > "$w/a.txt"; git -C "$w" add a.txt; rm "$w/a.txt"
+echo staged > "$w/b.txt"; git -C "$w" add b.txt; echo disk > "$w/b.txt"
+echo staged > "$w/new.txt"; git -C "$w" add new.txt; echo disk > "$w/new.txt"
+snap "$w" L1
+named snapshot-md "(staged only): a.txt"
+named snapshot-mm "(staged version): b.txt"
+named snapshot-am "(staged version): new.txt"
+d="$(mk_repo reverted)"; w="$(lot_tree "$d" feature/r)"
+echo staged > "$w/a.txt"; git -C "$w" add a.txt; echo one > "$w/a.txt"
+snap "$w" L1
+check snapshot-reverted-out "$([ "$rc $out" = "0 incomplete" ] && echo 1)"
+named snapshot-reverted-named "(staged version): a.txt"
+d="$(mk_repo onestate)"; w="$(lot_tree "$d" feature/o)"
+echo staged > "$w/a.txt"; git -C "$w" add a.txt; echo disk > "$w/b.txt"
+snap "$w" L1
+want snapshot-one-state 0 "L1-20"
+check snapshot-one-state-silent "$(! grep -q '(staged' "$WORK/err" && echo 1)"
 
 d="$(mk_repo nest)"; w="$(lot_tree "$d" feature/n)"
 git init -q "$w/inner"

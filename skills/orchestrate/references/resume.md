@@ -7,9 +7,12 @@ would stay there.
 
 1. `orchestration.sh preflight`, then `claim`. Held by another live session →
    stop: say which one, offer `status` only. Never start a second one.
-2. `orchestration.sh check`. `MAIN` or `IN_OPERATION MAIN` first: a session died
-   in the middle of a merge series. No merge open → `git checkout develop`, then
-   look at what is merged. A merge open → show it, abort nothing.
+2. `orchestration.sh check`. The main checkout first:
+   - `IN_OPERATION MAIN`: a merge is open → show it, abort nothing.
+   - `MAIN … on <branch>`: a session died in the middle of a merge series → `git
+     checkout develop`, then look at what is merged.
+   - `MAIN … changed file(s)`: the user's own work → show the files, touch
+     nothing, ask before a merge series.
 3. `git fetch -q origin` when there is a remote, `check` again, `worktrees`.
 4. For each lot not integrated, settle: branch, tip here and on origin,
    unsaved files, checks that name the current tip, ledger, decisions already
@@ -36,6 +39,6 @@ would stay there.
    `open` tells what was in flight and which round. A verdict that did not come
    back is dispatched again, on the current tip; a round already used still
    counts.
-8. Update the state file, show the status table and what is taken up again.
+8. Update the state file (`status: active` again), show the status table and what is taken up again.
    "Reprends" is the go for that. Questions already answered are not asked
    again; open ones are asked together.

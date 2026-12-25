@@ -730,16 +730,14 @@ _gitflow_wt_ignored_list() {      # <path>: ignored, directories collapsed
 
 # Folders only, names only: what a removal takes away without keeping it.
 _gitflow_wt_note_rebuildable() {  # <path>
-  local out e n=0 names=""
+  local out e names=""
   out="$(_gitflow_wt_ignored_list "$1")" || return 0
   while IFS= read -r e; do
     case "$e" in */) ;; *) continue ;; esac
     _gitflow_wt_rebuildable "$e" || continue
-    n=$((n + 1))
-    [ "$n" -gt 5 ] || names="$names${names:+, }$e"
+    names="$names${names:+, }$e"
   done <<<"$out"
-  [ "$n" -gt 0 ] || return 0
-  [ "$n" -le 5 ] || names="$names, +$((n - 5)) more"
+  [ -n "$names" ] || return 0
   echo "gitflow: removed with it (rebuildable): $names" >&2
 }
 

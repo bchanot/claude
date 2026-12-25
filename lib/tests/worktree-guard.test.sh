@@ -8,7 +8,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 H="$ROOT/hooks/worktree-guard.sh"
-WORK=$(mktemp -d)
+WORK=$(mktemp -d) || exit 1
 trap 'rm -rf "$WORK"' EXIT
 WORK=$(cd "$WORK" && pwd -P)
 export GITFLOW_NO_PUSH=1
@@ -287,6 +287,22 @@ allow "$A" "xargs git stash"
 allow "$A" "cd /nonexistent; git stash"
 allow "$A" 'cd "$d" && git add x'
 allow "$M" 'git stash'
+
+# ── a claim left by a dead session: inactive only when that is certain ──
+LOCK="$M/.git/claude-orchestration.lock"
+record() { # record <pid> <host>: the lines orchestration.sh publishes
+  printf 'pid=%s\nidentity=ticks:1\nhost=%s\nsession=s\ndate=%s\n' \
+    "$1" "$2" '2026-01-01 00:00' > "$LOCK"
+}
+sleep 0 & GONE=$!; wait "$GONE"
+record "$GONE" "$(uname -n)"; allow "$A" 'git stash'
+record "$GONE" ''; allow "$A" 'git stash'
+record "$GONE" elsewhere.invalid; deny "$A" 'git stash'
+record "$$" "$(uname -n)"; deny "$A" 'git stash'
+record 1 "$(uname -n)"; deny "$A" 'git stash'   # another user's process
+record '' "$(uname -n)"; deny "$A" 'git stash'
+record 'x1' "$(uname -n)"; deny "$A" 'git stash'
+: > "$LOCK"; deny "$A" 'git stash'
 
 # ── plumbing ──
 run "$A" 'git stash'

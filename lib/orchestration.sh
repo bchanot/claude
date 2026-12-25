@@ -404,12 +404,13 @@ _orch_ledger() {
 }
 
 # _orch_unsettled <gap> <lot> <ledger> <steps> <marks> → a gap for each live
-# step whose last line lacks one of <marks> or its text
+# step whose last line lacks one of <marks> or its text. `central` settles only
+# a step whose treatment is central.
 _orch_unsettled() {
   G="$1" L="$2" M=" $5 " awk -F '\t' '
-    FILENAME == ARGV[1] {
-      ok[$1] = ($3 == "text" && index(ENVIRON["M"], " " $2 " ")); next }
-    !ok[ENVIRON["L"] " " $1] {
+    FILENAME == ARGV[1] { mark[$1] = ($3 == "text") ? $2 : ""; next }
+    { m = mark[ENVIRON["L"] " " $1] }
+    !index(ENVIRON["M"], " " m " ") || (m == "central" && $3 != m) {
       print ENVIRON["G"] " " ENVIRON["L"] " " $1 " " $2 }
   ' <(printf '%s\n' "$3") <(printf '%s\n' "$4")
 }
@@ -468,7 +469,7 @@ _orch_stale_part() {            # <part row> <parent row> <ledger>
   local a p ref ptip
   IFS=$'\t' read -r -a a <<<"$1"
   IFS=$'\t' read -r -a p <<<"$2"
-  K="${p[0]} ${p[8]}/${a[8]#*/}" awk -F '\t' '
+  K="${p[0]} ${p[8]}/${a[8]##*/}" awk -F '\t' '
     $1 == ENVIRON["K"] { m = $2 } END { exit m != "done" }' <<<"$3" \
     || return 0
   ptip="$(_orch_tip "${p[3]}")"
@@ -770,7 +771,7 @@ _orch_pre_branches() {          # <main root>
 _orch_pre_git() {               # <main root>
   local op
   if _gitflow_in_linked_worktree; then
-    # every verb reads the main checkout; only the merge series needs to be there
+    # every verb reads the main checkout; only the merge series must run there
     _orch_say WARN worktree "called from a linked worktree: absolute paths \
 under $(_orch_real "$1") only, and no merge series from here"
   else
@@ -950,12 +951,15 @@ _orch_unhide() {                # <worktree>, GIT_INDEX_FILE set
   done < <(git -C "$1" ls-files -v -z)
 }
 
-# `add -A` drops these from the index: their staged content is nowhere else.
+# `add -A` replaces a staged version the file on disk has left, or drops it
+# with the file: that content is nowhere else.
 _orch_staged_only() {           # <worktree>, GIT_INDEX_FILE set
   local entry
   while IFS= read -r -d '' entry; do
-    case "$entry" in "AD "*)
-      echo "not in the snapshot (staged only): ${entry:3}" ;;
+    case "$entry" in
+      [AMT]D" "*) echo "not in the snapshot (staged only): ${entry:3}" ;;
+      [AMT][MT]" "*)
+        echo "not in the snapshot (staged version): ${entry:3}" ;;
     esac
   done < <(git -C "$1" status --porcelain -z --no-renames \
              --untracked-files=no)

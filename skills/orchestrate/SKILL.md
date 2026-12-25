@@ -212,17 +212,18 @@ implement step is shared out.
 2. Each part runs that step's per-task loop and nothing else, on one ledger
    line. Done → `ready`, and so until P is merged.
 3. P's worktree: `git worktree add --detach <ROOT>/.claude/worktrees/<name>
-   <START>`, then there `gitflow.sh start feature <name> --at <START>`. One
-   command brings the parts in: `cd <worktree> && git merge --no-ff -q <part> &&
-   git merge --no-ff -q <part>`. It prompts the user, a protection that stays;
-   never written another way. A conflict: both sides are kept or the user
-   decides. P then ends the shared step as written, on that branch: the final
-   whole-branch review (base START), given the deferred and parked findings of
-   every part, and its fix wave.
+   <START>`, then there `gitflow.sh start feature <name> --at <START>`: P is
+   `running` from here. One command brings the parts in: `( cd <worktree> && git
+   merge --no-ff -q <part> && git merge --no-ff -q <part> )`. It prompts the
+   user, a protection that stays; never written another way. A conflict: both
+   sides are kept or the user decides. P then ends the shared step as written,
+   on that branch: the final whole-branch review (base START), given the
+   deferred and parked findings of every part, and its fix wave.
 4. P goes on with its next step on that branch, once for the whole: gates,
    review, capitalize, docs, one merge. No part is ever merged into develop
    alone. A fix is a commit on P's branch. After P's merge the parts are
-   `integrated` and their branches go through `gitflow.sh delete`.
+   `integrated`: their worktrees go first (`gitflow.sh worktree-remove`), then
+   their branches (`gitflow.sh delete`).
 
 ## status
 
@@ -280,12 +281,16 @@ reorder. Two lots that become incompatible: stop the later one, show the
 conflict and one recommendation. develop moved under a lot: `orch check` names
 the files that overlap; no overlap → nothing to do.
 
-Going back to classic work: `pause`, then finish the branches one by one with
-the usual skills. Nothing to uninstall.
+Going back to classic work: `pause`, then free each branch, which its worktree
+still holds: `gitflow.sh worktree-remove <path>`, or `git -C <path> switch
+--detach` when it keeps files. A worktree with unsaved work is settled first,
+with the user. Then `git checkout <branch>` in the main checkout, one branch at
+a time, and the usual skills. Nothing to uninstall.
 
 ## End of the run
 
-Every lot `integrated` or `dropped`, `orch check` silent: entries written,
+Every lot `integrated` or `dropped`, `orch check` silent on them (a worktree of
+the user's own may still show as UNKNOWN_WORKTREE): entries written,
 `cleanup`, one TODO line and one journal line, status `closed`, `orch unclaim`.
 Report what was run, what was not, and what remains with the user.
 

@@ -132,7 +132,18 @@ Dependencies are not installed here: GATE 0 ran the suites, read its EVIDENCE.
 ```
 
   `DIFF` is `SCOPE` for the security-auditor. No `TEST:`. A report that does not
-  name the commit it judged is not a verdict.
+  name the commit it judged is not a verdict. `AT:` is known to `verifier` and
+  `security-auditor` only; for any other reviewer (code review, whole-branch
+  review) add:
+
+```
+Your worktree is disposable and stands on another commit. First `git rev-parse
+--show-toplevel`, which must end in .claude/worktrees/agent-<id>, then `git
+switch -q --detach <commit>`: the only state change you may make. It replaces
+any `git worktree add` your instructions suggest, which is refused here.
+Start your report with `AT: <commit>`.
+```
+
 - Record each verdict in `checks` as `<name>:ok@<commit>`: `gate0`, `verifier`,
   `security`, `review`, `smoke`. A new commit makes them stale, except `review`,
   which its workflow runs again only when it was red.
