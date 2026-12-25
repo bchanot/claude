@@ -253,9 +253,9 @@ def parse_diff(lines):   # yields per-file entries (adds/dels + paths)
                 old_no, new_no = int(m.group(1)), int(m.group(2))
                 if cur['first_new'] is None:
                     cur['first_new'] = new_no
-        elif raw.startswith('+') and not raw.startswith('+++'):
+        elif raw.startswith('+'):
             cur['adds'] += pieces(new_no, raw[1:]); new_no += 1
-        elif raw.startswith('-') and not raw.startswith('---'):
+        elif raw.startswith('-'):
             cur['dels'] += pieces(old_no, raw[1:]); old_no += 1
     if cur:
         yield cur

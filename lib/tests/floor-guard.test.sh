@@ -508,6 +508,26 @@ git -C "$d" add -A; git -C "$d" commit -q -m head
 printf '%s\n' "$SKIPPED" >> "$d/head.test.js"
 shaped CR_HEADING "$d" head.test.js:4
 
+# ── a line opening with ++ or -- is content, not a file header ─────────────
+d=$(printf '++i;\r%s\n' "$SKIPPED" | wrote crplusplus sample.test.js)
+shaped CR_PLUS_PLUS "$d"
+d=$(printf '++n; %s\n' "$SKIPPED" | wrote plusplus sample.test.js)
+shaped PLUS_PLUS "$d"
+d=$(printf -- '--n; expect(n);\n--m; expect(m);\n' \
+  | wrote minusminus sample.test.js)
+git -C "$d" commit -q -am counters
+sed '/^--/d' "$d/sample.test.js" > "$d/kept"
+mv "$d/kept" "$d/sample.test.js"
+ran MINUS_MINUS "$d" 2 \
+  'FLOOR ASSERT_DROP sample.test.js:3 assertion lines 2 -> 0'
+# the skipped test stands in a later hunk: its number comes from that header
+d=$(printf -- '-- a/x\n// mid\n' | wrote headerlike sample.test.js)
+git -C "$d" commit -q -am dashes
+sed 's|^-- a/x$|++ b/other.js|' "$d/sample.test.js" > "$d/swapped"
+mv "$d/swapped" "$d/sample.test.js"
+printf '%s\n' "$SKIPPED" >> "$d/sample.test.js"
+shaped KEEP_HEADER_LIKE "$d" sample.test.js:6
+
 # ── a reported line is printed as text ─────────────────────────────────────
 d=$(printf '%s // \033\000\302\233.\n' "$SKIPPED" \
   | wrote snipctl sample.test.js)
