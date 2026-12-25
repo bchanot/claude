@@ -1052,9 +1052,8 @@ echo staged > s; git add s; echo dirty >> f; echo loose > u
 # status first: it may refresh the index file
 asm_state() { git status --porcelain; git for-each-ref; cksum .git/index; git worktree list; }
 asm_tmp="$WORK/asro-tmp"; mkdir -p "$asm_tmp"
-# shellcheck disable=SC2034
 before="$(asm_state)"
-# shellcheck disable=SC2034
+# shellcheck disable=SC2034  # read by the deferred chk evals
 ro_id="$(TMPDIR="$asm_tmp" gitflow_assemble feature/a feature/c 2>/dev/null)"; ro_rc=$?
 chk "T39a success changes nothing" "[ $ro_rc -eq 0 ] && [ -n \"\$ro_id\" ] && [ \"\$(asm_state)\" = \"\$before\" ]"
 ro_rc=0; TMPDIR="$asm_tmp" gitflow_assemble feature/a feature/b >/dev/null 2>&1 || ro_rc=$?
@@ -1062,7 +1061,7 @@ chk "T39b a conflict changes nothing" "[ $ro_rc -eq 4 ] && [ \"\$(asm_state)\" =
 chk "T39c the temporary index is removed" '[ -z "$(ls -A "$asm_tmp")" ]'
 
 echo "T40 — assemble: deterministic, under its own identity"
-# shellcheck disable=SC2034
+# shellcheck disable=SC2034  # read by the deferred chk evals
 id1="$(gitflow_assemble feature/a feature/c 2>/dev/null)"
 sleep 1
 chk "T40a two runs print the same id" '[ -n "$id1" ] && [ "$(gitflow_assemble feature/a feature/c 2>/dev/null)" = "$id1" ]'
@@ -1093,11 +1092,11 @@ chk "T41g vendor fork" 'asm_refuses 2 chore/x && grep -qi vendor < <(gitflow_ass
 
 echo "T42 — assemble: a known origin/develop ahead is noted, never fetched"
 asmrepo aso; lot feature/a 'echo a > a'
-# shellcheck disable=SC2034
+# shellcheck disable=SC2034  # read by the deferred chk evals
 plain_id="$(gitflow_assemble feature/a 2>"$WORK/aso.err")"
 chk "T42a level → no note" '[ ! -s "$WORK/aso.err" ]'
 git update-ref refs/remotes/origin/develop "$(git commit-tree 'develop^{tree}' -p develop -m elsewhere)"
-# shellcheck disable=SC2034
+# shellcheck disable=SC2034  # read by the deferred chk evals
 ahead_id="$(gitflow_assemble feature/a 2>"$WORK/aso.err")"
 chk "T42b ahead → note on stderr" 'grep -q "origin/develop is 1 commit(s) ahead" "$WORK/aso.err"'
 chk "T42c … and the same id" '[ -n "$plain_id" ] && [ "$ahead_id" = "$plain_id" ]'
@@ -1221,7 +1220,7 @@ wt_new
 chk "T47c lock state none" '[ "$(_gitflow_wt_lock "$WT")" = none ]'
 # the harness text; start is field 22 of /proc/<pid>/stat (1 where there is none)
 start_ticks() { local s; s="$(cat "/proc/$1/stat" 2>/dev/null)" || { echo 1; return; }
-                # shellcheck disable=SC2086
+                # shellcheck disable=SC2086  # the fields of /proc/<pid>/stat, split on purpose
                 set -- ${s##*) }; echo "${20}"; }
 agent_lock() { git worktree lock --reason "claude agent agent-a2013b82eeb82f7ff (pid $1 start $2)" "$WT"; }
 ticks="$(start_ticks $$)"
