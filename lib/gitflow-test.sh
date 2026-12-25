@@ -1388,6 +1388,23 @@ if [ "$(id -u)" -ne 0 ]; then
          && ! grep -q kept "$WORK/wr.out"'
   chmod 755 "$stuck"
 fi
+# A list above the pipe size sends a here-string to a temporary file. One
+# git process writes the branch log that makes it that long.
+wtrepo wrmem3; wt_new; wt_detour left; git branch long
+a="$(git rev-parse HEAD)"
+b="$(git commit-tree -p HEAD -m b 'HEAD^{tree}')"
+for ((i = 0; i < 850; i++)); do
+  printf 'start\nupdate refs/heads/long %s\ncommit\n' "$b" "$a"
+done | git update-ref -m x --stdin >/dev/null
+# no file can grow past 1 KiB: the output goes through a pipe, to a cat
+# the limit does not hold
+(trap '' XFSZ; ulimit -f 1; rc=0
+ bash "$HERE/gitflow.sh" worktree-remove "$WT" || rc=$?
+ echo "rc=$rc") 2>&1 | cat >"$WORK/wr.out"
+chk "T66q long branch logs, no temporary file to be had → kept, counted" \
+    '[ "$(git log -g --format=%H long -- | wc -l)" -ge 1700 ] && [ -d "$WT" ] \
+       && grep -qx rc=5 "$WORK/wr.out" \
+       && grep -qF "1 commit(s) only this worktree remembers" "$WORK/wr.out"'
 
 echo "T52 — worktree-remove: bad arguments → rc 2, nothing removed"
 wtrepo wr3; wt_new; mkdir "$WT/dir" "$WORK/plain"

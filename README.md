@@ -375,7 +375,8 @@ cd my-existing-project/
 # → STEP 2b: adversarial plan-challenge (3 lenses, report-only; a `[deferred]` point stops once: keep / cut / reopen)
 # → STEP 3: validation gate — user approval required
 # → STEP 4: implement (TDD)
-# → STEP 5: verify + secure (fresh verifier and security-auditor gates; first pass sent with the STEP 6 review)
+# → STEP 5: verify + secure (fresh verifier and security-auditor gates; first pass sent with the STEP 6 review;
+#   a criterion changed on the way needs your acceptance before the verifier says CONFORME)
 # → STEP 6-7: review → capitalize (memory)
 # → STEP 8: doc sync (public docs, committed before finish)
 # → STEP 9: finish, `gitflow finish` into develop on your explicit go

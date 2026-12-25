@@ -411,6 +411,10 @@ Ajouter un archétype : créer `~/.claude/lib/project-archetypes/<name>.md` (voi
 # Pas de brainstorming superpowers, pas de gate de validation (seul un point `[deferred]` du challenge arrête le run, une fois : garder / couper / rouvrir)
 ```
 
+Dans tous les workflows à contrat (`/feat`, `/bugfix`, `/ship-feature`…), un critère d'acceptation
+modifié en cours de route laisse une trace dans le contrat, et le vérificateur ne conclut pas
+`CONFORME` tant que tu n'as pas accepté la modification.
+
 **Choisir entre /ship-feature et /feat :**
 
 | Critère | `/ship-feature` | `/feat` |

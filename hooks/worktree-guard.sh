@@ -32,8 +32,10 @@
 # `--autostash`; `git switch` to a branch of another lot no worktree holds; a
 # prune asked by the configuration (`fetch.prune`, `-c fetch.prune=true`);
 # `bisect`, `read-tree` and `submodule update` aimed at another checkout;
-# `submodule init`, `sparse-checkout` and `branch --edit-description`, which
-# write the shared configuration.
+# `submodule init`, `submodule sync`, `submodule deinit`, `sparse-checkout`,
+# `branch --edit-description` and `fast-import`, which write the shared
+# configuration or objects; odd forms: `function f { git ...; }`, `coproc git`,
+# `git "" stash`, `git > $(cmd) stash`, `{a[0]}>x git`, `a[1<2]=x git`.
 # ACCEPTED FALSE POSITIVES: an unquoted heredoc line that starts with a
 # refused git command; a folder named by a variable (`cd "$d"`, `git -C "$d"`)
 # is judged as the last known folder; a `cd` inside ( ) still counts after it;

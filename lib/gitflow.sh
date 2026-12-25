@@ -778,13 +778,15 @@ _gitflow_wt_ignored_list() {      # <path> [flag]: ignored, folders collapsed
 _gitflow_wt_note_rebuildable() {  # <path>
   local out e names=""
   out="$(_gitflow_wt_ignored_list "$1" --no-empty-directory)" || return 0
-  while IFS= read -r e; do
-    case "$e" in */) ;; *) continue ;; esac
-    _gitflow_wt_rebuildable "$e" || continue
-    names="$names${names:+, }$e"
-  done <<<"$out"
-  [ -n "$names" ] || return 0
-  echo "gitflow: removed with it (rebuildable): $names" >&2
+  printf '%s\n' "$out" | {
+    while IFS= read -r e; do
+      case "$e" in */) ;; *) continue ;; esac
+      _gitflow_wt_rebuildable "$e" || continue
+      names="$names${names:+, }$e"
+    done
+    [ -z "$names" ] \
+      || echo "gitflow: removed with it (rebuildable): $names" >&2
+  }
 }
 
 # <label>, names on stdin → one reason line each for 10, then a count.
@@ -1072,9 +1074,10 @@ _gitflow_wt_ignored() {           # <path>: names only, first 10 of each kind
   out="$(_gitflow_wt_ignored_list "$1" --no-empty-directory)" || bad=1
   all="$(_gitflow_wt_ignored_list "$1")" || bad=1
   [ "$bad" -eq 0 ] || echo "git could not read every ignored folder"
-  while IFS= read -r e; do
+  # a pipe: a here-string that cannot be written would give no reason
+  printf '%s\n' "$out" | while IFS= read -r e; do
     _gitflow_wt_rebuildable "$e" || printf '%s\n' "$e"
-  done <<<"$out" | _gitflow_wt_first10 "ignored, not rebuildable"
+  done | _gitflow_wt_first10 "ignored, not rebuildable"
   # to git, a folder holding only a `.git` or an unreadable one is empty:
   # what is looked into comes from the list that keeps those.
   seen="$(_gitflow_wt_inspect "$1" "$all")"
@@ -1096,7 +1099,8 @@ _gitflow_wt_readonly() {          # <path>
   local out p
   out="$(cd "$1" && find . -type d ! -perm -u+w -print 2>/dev/null)" \
     || echo "the folders could not all be checked for write permission"
-  while IFS= read -r p; do printf '%s\n' "${p#./}"; done <<<"$out" \
+  printf '%s\n' "$out" \
+    | while IFS= read -r p; do printf '%s\n' "${p#./}"; done \
     | _gitflow_wt_first10 "read-only folder, git could not remove it"
 }
 
@@ -1151,8 +1155,9 @@ _gitflow_wt_remembered() {
   _gitflow_wt_headlog "$1" \
     || { echo "the log of its HEAD cannot be read"; return 0; }
   list="$(_gitflow_wt_memory "$1")" || { echo "git log failed"; return 0; }
-  # nothing to start from: `git log` must not be left to pick HEAD
-  grep -q '^[^^]' <<<"$list" || return 0
+  # nothing to start from: `git log` must not be left to pick HEAD. No
+  # here-string: with no temporary file to write, it would read as nothing.
+  case $'\n'"$list" in *$'\n'[!^$'\n']*) ;; *) return 0 ;; esac
   n="$(printf '%s\n' "$list" ${2:+"$2"} | _gitflow_wt_orphans "$1")" \
     || { echo "git log failed"; return 0; }
   [ "$n" = 0 ] || echo "${n:-unknown} commit(s) only this worktree remembers" \
@@ -1253,9 +1258,9 @@ gitflow_worktree_remove() {
     _gitflow_wt_note_rebuildable "$top"
     _gitflow_wt_release "$top"; return $?
   fi
-  while IFS= read -r line; do
+  printf '%s\n' "$reasons" | while IFS= read -r line; do
     echo "gitflow: KEPT $top: $line" >&2
-  done <<<"$reasons"
+  done
   return 5
 }
 
