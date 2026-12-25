@@ -51,19 +51,19 @@ return is treated, backlog line. [gated 2026-12-25]
    plan lists as must flip and on no other case.
    CHECK: bash .claude/tasks/contracts/2026-12-25-floor-guard-red.sh
    EXPECT: RED-FIRST-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: red on the run base: 29 cases RED-FIRST-OK
 2. The same suite is green on the corrected script.
    CHECK: make test suite=lib/tests/floor-guard.test.sh
    EXPECT: all suites green
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: == lib/tests/floor-guard.test.sh PASS SUPPRESS PASS SKIP PASS SKIP_EXIT_CLEAN PASS SKIP_XIT_FLAGS PASS SKIP_FIT_FLAGS PASS SKIP_FDESCRIBE_FL…
 3. Every suite of the repository is green, the `/orchestrate` ones included.
    CHECK: bash .claude/tasks/contracts/2026-12-24-orchestrate-suite.sh
    EXPECT: C13-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: C13-OK
 4. The scripts pass shellcheck.
    CHECK: shellcheck *.sh hooks/*.sh lib/*.sh && echo SHELLCHECK-OK
    EXPECT: SHELLCHECK-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: SHELLCHECK-OK
 5. Nothing that protects today is removed or weakened: no existing case of
    `lib/tests/floor-guard.test.sh` is deleted or changed in what it asserts;
    pattern tables, file classes, waiver syntax, the six kinds, the command
