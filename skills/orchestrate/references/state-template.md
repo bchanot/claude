@@ -21,15 +21,17 @@ Rules the script relies on:
   commas. `start` is the develop commit the lot is worked out on and its branch
   starts from, `commit` the tip the checks were run on, `worktree` an absolute
   path.
+- `agent` holds the executor only, never a challenger, an analyzer or a gate
+  agent: a filled cell says the lot's work was dispatched.
 - `checks` lists `<name>:<result>@<short commit>` for each verdict given:
   `gate0`, `verifier`, `security`, `review`, `smoke`, `gate<n>` for any other
   numbered gate of the workflow, and `suites` or `visual` when run. `ok` is
   the only result that counts. A check that did not run is absent.
 - `## STEPS` holds one line per lot and step:
   `- <lot> <workflow>/<step> <TITLE>: <mark> <text>`. TITLE is the whole
-  title `orchestration.sh steps` prints, up to a colon followed by a blank if it
-  holds one (`check` accepts its first words): a proof belongs to a titled step,
-  so that a renumbered workflow cannot pass it to another one. Marks: `open`
+  title `orchestration.sh steps` prints, colons included, compared as text; a
+  step without one is `<workflow>/<step>:`. A proof belongs to a titled step, so
+  that an edited workflow cannot pass it to another one. Marks: `open`
   (dispatched: commit, round, then agent), `done` (its proof: a path, a commit,
   a verdict, the user's answer), `skipped` (the workflow's rule), `central`
   (what waits for the merge). A step that holds gates points to `checks`.

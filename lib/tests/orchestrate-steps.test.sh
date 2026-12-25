@@ -38,13 +38,15 @@ while IFS='|' read -r _ cell how _; do
   case "$key" in */*) ;; *) continue ;; esac
   rows=$((rows+1))
   case "$how" in once|central|adapted) ;; *) bad="$bad $key:$how" ;; esac
+  # the id of a row is for the reader: the title alone names the step
   printf '%s' "$live" \
-    | awk -F '\t' -v k="$key" -v t="$text" -v h="$how" \
-        '$1 == k && $3 == h && t != "" && index($2, t) == 1 { f = 1 }
-         END { exit !f }' || bad="$bad $key($text)"
+    | awk -F '\t' -v w="${key%/*}/" -v t="$text" -v h="$how" \
+        't != "" && index($1, w) == 1 && ($2 == t || index($2, t " ") == 1) {
+           n++; if ($3 == h) same++ }
+         END { exit !(n == 1 && same == 1) }' || bad="$bad $key($text)"
 done < "$TABLE"
 out="$bad"
-check "every row names a live step by id and title" \
+check "every row matches exactly one live step, by title" \
   "$([ -z "$bad" ] && [ "$rows" -gt 0 ] && echo 1)"
 out="$(printf '%s' "$live" | grep "$(printf '\tmoved$')")"
 check "no moved step in the live workflows" "$([ -z "$out" ] && echo 1)"
@@ -120,6 +122,19 @@ heading_is "letter and digits" '## STEP B2: X' B2 X
 heading_is "no id" '## STEP — X' '?' X
 heading_is "a word is no id" '## STEP final check' '?' 'final check'
 heading_is "empty title" '## STEP 4' 4 ''
+heading_is "trailing blanks" '## STEP 4 — X   ' 4 X
+# fences: closed by their own character, at least as long, nothing after it
+printf '%s\n' '## STEP 1 — A' '````' '```' '## STEP 7 — INSIDE' '```' '````' \
+  '## STEP 2 — B' '```' '~~~' '```bash' '## STEP 8 — INSIDE' '````' \
+  '## STEP 3 — C' > "$ORCH_SKILLS/bare/SKILL.md"
+run bare
+check "a fence closes on its own marker only" \
+  "$([ "$(ids | tr '\n' ' ')" = 'bare/1 bare/2 bare/3 ' ] && echo 1)"
+printf '%s\n' '## STEP 1 — A' '````' '```' '## STEP 2 — B' \
+  > "$ORCH_SKILLS/bare/SKILL.md"
+run bare; check "a fence left open: rc 4" "$([ "$rc" = 4 ] && echo 1)"
+check "a fence left open is named" "$(case "$out" in
+  *"a code block is never closed in workflow bare"*) echo 1 ;; esac)"
 printf '%s\n' '## STEPS' '##### STEP 1 — X' '# STEP 2 — X' '## STEPPE 3' \
   '~~~' '### STEP 4 — X' '~~~' > "$ORCH_SKILLS/bare/SKILL.md"
 run bare; check "not a step heading, or fenced" "$([ "$rc" = 4 ] && echo 1)"
@@ -139,7 +154,20 @@ printf '%s\n' '## STEP 2 — COMMIT' '## STEP 3 — PLAN (and more)' \
 run bare
 want="$(printf 'bare/%s\t%s\t%s\n' 2 COMMIT moved 3 'PLAN (and more)' once \
   4 ANY moved)"
-check "another title or no title in the row is moved, a longer one applies" \
+check "another title or no title in the row is moved, a longer live one kept" \
+  "$([ "$out" = "$want" ] && echo 1)"
+printf '%s\n' '| Step | In a lot | What changes |' '|---|---|---|' \
+  '| bare/5 COMMIT | adapted | x |' '| bare/6 DOC | once | x |' \
+  '| bare/7 DOC SYNC | central | x |' '| other/1 PLAN | once | x |' \
+  > "$ORCH_SKILLS/orchestrate/references/steps.md"
+printf '%s\n' '## STEP 1 — COMMIT + LICENCE' '## STEP 2 — COMMITTEE REVIEW' \
+  '## STEP 3 — DOC SYNC (auto)' '## STEP 4 — PLAN' '## STEP 5 — OTHER' \
+  '## STEP 6 — DOC' > "$ORCH_SKILLS/bare/SKILL.md"
+run bare
+want="$(printf 'bare/%s\t%s\t%s\n' 1 'COMMIT + LICENCE' adapted \
+  2 'COMMITTEE REVIEW' kept 3 'DOC SYNC (auto)' central 4 PLAN kept \
+  5 OTHER moved 6 DOC once)"
+check "a row follows its title, up to a word end, the longest first" \
   "$([ "$out" = "$want" ] && echo 1)"
 echo '## Nothing' > "$ORCH_SKILLS/bare/SKILL.md"
 
@@ -176,11 +204,20 @@ fresh() {                       # <workflow>: unchanged copies
   cp "$SKILLS/$1/SKILL.md" "$ORCH_SKILLS/$1/SKILL.md"
   cp "$ROOT/lib/verify-secure-loop.md" "$WORK/live/lib/"
 }
-# ledger <workflow> [<id left central>] → a proof for each current step
+# ledger <workflow> [<id also left central>] → what an unmerged lot can truly
+# write for each current step. What waits for the merge is told here by title,
+# not by the treatment under test.
 ledger() {
   run "$1"
   printf '%s\n' "$out" | awk -F '\t' -v c="$1/${2:-}" \
-    '{ print "- L1 " $1 " " $2 ": " ($1 == c ? "central later" : "done x") }'
+    '{ later = ($2 ~ /^(DOC SYNC|CAPITALIZE|FINISH)/ || $1 == c)
+       mark = later ? "central later" : "done x"
+       print "- L1 " $1 " " $2 ": " mark }'
+}
+# treated <workflow> → title and treatment, the added step aside
+treated() {
+  run "$1"
+  printf '%s\n' "$out" | cut -f2,3 | grep -v '^LICENCE CHECK'
 }
 # title <workflow> <id> → the title `steps` prints for it
 title() { run "$1"; printf '%s\n' "$out" | awk -F '\t' -v k="$1/$2" \
@@ -188,9 +225,10 @@ title() { run "$1"; printf '%s\n' "$out" | awk -F '\t' -v k="$1/$2" \
 # gap <line> → 1 when the last check prints exactly that line
 gap() { printf '%s\n' "$out" | grep -qxF "$1" && echo 1; }
 # lot <workflow> <ledger> [<more checks>] → the state file, then `check`
+GIVEN="gate0 verifier security review smoke"
 lot() {
   local n ck="${3:-}"
-  for n in gate0 verifier security review smoke; do
+  for n in $GIVEN; do
     ck="$ck $n:ok@${tip:0:9}"
   done
   {
@@ -218,8 +256,9 @@ renumbered() {
     { print }' "$1"
 }
 
-# <workflow>:<id whose row is central, after the renumbering>
-for pair in feat:6 bugfix:7 hotfix:6 ship-feature:8; do
+# <workflow>:<id that carries a central row, borne after the renumbering by a
+# step that is not central>
+for pair in feat:6 bugfix:7 hotfix:5 ship-feature:7; do
   wf="${pair%:*}"; id="${pair#*:}"; skill="$ORCH_SKILLS/$wf/SKILL.md"
   fresh "$wf"; before="$(ledger "$wf")"
   lot "$wf" "$before"; check "$wf unchanged: silent" "$(silent)"
@@ -240,7 +279,11 @@ for pair in feat:6 bugfix:7 hotfix:6 ship-feature:8; do
   check "$wf: old proofs do not settle the renumbering's new step" \
     "$(gap "MISSING_STEP L1 $wf/5 LICENCE CHECK (its ledger line names: $old)")"
   lot "$wf" "$(ledger "$wf")"
-  check "$wf: the ledger rewritten with the new ids and titles" "$(silent)"
+  check "$wf: renumbered, a truthful ledger with the new ids is enough" \
+    "$(silent)"
+  now="$(treated "$wf")"; fresh "$wf"; out="$now"
+  check "$wf: a renumbered step keeps its treatment" \
+    "$([ "$now" = "$(treated "$wf")" ] && echo 1)"
   sed 's/^## STEP 5 .*/## STEP 5 — LICENCE REVIEW/' "$SKILLS/$wf/SKILL.md" \
     > "$skill"
   lot "$wf" "$before"
@@ -265,6 +308,59 @@ echo 'Then GATE 2b.' >> "$ORCH_SKILLS/hotfix/SKILL.md"
 lot hotfix "$before"
 check "a numbered gate of the workflow is due" \
   "$(only 'MISSING_CHECK L1 gate2b: absent')"
+
+# a gate is the capital word GATE with its whole number, nothing else
+GIVEN="security smoke"
+fresh hotfix; lot hotfix "$before"
+check "hotfix asks for no verifier" "$(silent)"
+echo 'INVESTIGATE 3, then DELEGATE 4.' >> "$ORCH_SKILLS/hotfix/SKILL.md"
+lot hotfix "$before"
+check "a word ending in GATE is no gate" "$(silent)"
+echo 'GATE 10 follows.' >> "$ORCH_SKILLS/hotfix/SKILL.md"
+lot hotfix "$before"
+check "GATE 10 is gate10, never the verifier" \
+  "$(only 'MISSING_CHECK L1 gate10: absent')"
+GIVEN="gate0 verifier security review smoke"
+
+fresh feat; before="$(ledger feat)"
+echo 'Then GATE 1.5.' >> "$ORCH_SKILLS/feat/SKILL.md"
+lot feat "$before"
+check "a decimal gate of the workflow is due" \
+  "$(only 'MISSING_CHECK L1 gate1.5: absent')"
+lot feat "$before" "gate1.5:ok@${tip:0:9}"
+check "the decimal gate, given" "$(silent)"
+lot feat "$before" "gate1.5:skipped@${tip:0:9}"
+check "a skipped gate is not ok" \
+  "$(only 'MISSING_CHECK L1 gate1.5: not ok')"
+fresh feat
+echo '## GATE 2.5 — LICENCE' >> "$WORK/live/lib/verify-secure-loop.md"
+lot feat "$before"
+check "a decimal gate of the shared loop is due" \
+  "$(only 'MISSING_CHECK L1 gate2.5: absent')"
+
+# a title reworded under its id takes no old proof
+retitled() {                    # <new title of feat STEP 5>
+  sed "s/^## STEP 5 .*/## STEP 5 — $1/" "$SKILLS/feat/SKILL.md" \
+    > "$ORCH_SKILLS/feat/SKILL.md"
+}
+# reworded <new title> → the gap it must give
+reworded() {
+  retitled "$1"; lot feat "$before"
+  only "MISSING_STEP L1 feat/5 $1 (its ledger line names: COMMIT)"
+}
+fresh feat
+check "an extended title is due" "$(reworded 'COMMIT + LICENCE CHECK')"
+check "a replaced title is due" "$(reworded 'COMMITTEE REVIEW')"
+run feat
+check "a replaced title takes no row of the old word" \
+  "$(printf '%s\n' "$out" \
+     | grep -qx "$(printf 'feat/5\tCOMMITTEE REVIEW\tmoved')" && echo 1)"
+
+# a code block left open hides the steps after it: nothing is settled
+fresh feat; echo '```' >> "$ORCH_SKILLS/feat/SKILL.md"
+lot feat "$before"
+check "an open fence in a lot workflow: NO_WORKFLOW" \
+  "$(only 'NO_WORKFLOW L1 ')"
 
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]

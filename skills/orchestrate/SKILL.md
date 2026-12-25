@@ -122,7 +122,13 @@ number that a later edit of the workflow may give to another one. `open` before
 a dispatch (agent, commit, round), then `done` with its proof, `skipped` with
 the workflow's rule that allows it, or `central`. A step that cannot run blocks
 the lot; it is never skipped. In that list, `kept` is run as written, `moved`
-too, and the user is told that its row in `steps.md` needs a look.
+too unless it writes outside the lot (`steps.md`); the user is told that its
+row there needs a look.
+
+After an edit of a workflow, a step that only changed number or title gets a
+new ledger line with its old proof when its text asks for nothing more;
+otherwise it is run. A step that now comes after the merge is `central` and
+needs a row in `steps.md`: `orch check` accepts no `central` line without one.
 
 ## Size it
 
@@ -134,10 +140,10 @@ cost. One lot, lots that all touch the same files, or two or three small tasks
 → say that the workflows one after the other cost less.
 
 The user asks for parallel work in so many words → speed first: every lot whose
-`after` is met starts at once, up to the ceilings, and a freed slot is filled
-right away. A cost remark is then one line in the plan, never a question or a
-reason to run in series. Speed adds no agent: a lot gets those its workflow
-asks for, no more.
+`after` is met starts at once, up to the ceilings and to what the memory
+allows, and a freed slot is filled right away. A cost remark is then one line
+in the plan, never a question or a reason to run in series. Speed adds no
+agent: a lot gets those its workflow asks for, no more.
 
 A usage limit reached → no dispatch until it resets; the lots stay where they
 are.

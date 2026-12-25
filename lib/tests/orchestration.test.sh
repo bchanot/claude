@@ -11,7 +11,6 @@ LIB="$ROOT/lib/orchestration.sh"
 WORK="$(mktemp -d)" || exit 1
 WORK="$(cd "$WORK" && pwd -P)"
 PIDS=""
-# shellcheck disable=SC2086
 trap '[ -z "$PIDS" ] || kill $PIDS 2>/dev/null; rm -rf "$WORK"' EXIT
 export GIT_CEILING_DIRECTORIES="$WORK"
 # fixture workflows: the real skills move, these do not
@@ -328,7 +327,7 @@ run "$d" check; want check-idle-lots 0 ""
 check check-idle-silent "$([ -z "$out" ] && echo 1)"
 row "$d" L5 finished feature/e -
 run "$d" check; want check-bad-state 2 "BAD_STATE L5"
-for s in running review fixing paused ready blocked; do
+for s in running review fixing paused ready; do
   state "$d"; row "$d" L1 "$s" feature/gone -
   run "$d" check; want "no-branch-$s" 2 "NO_BRANCH L1"
 done
@@ -551,20 +550,24 @@ ready; note "$d" 'L1 two/1 ONE: done x' 'L1 two/1 ONE: open y' \
 run "$d" check; want title-last-match 2 "MISSING_STEP L1 two/1 ONE"
 lacks title-other-hides-nothing "two/2"
 lacks title-matched-no-hint "$hint"
-skill col '## STEP 1 — A:B (main, x)' '## STEP 2 — TWO WORDS' '## STEP 3'
+skill col '## STEP 1 — A:B (main, x)' '## STEP 2 — TWO WORDS' '## STEP 3' \
+  '## STEP 4 — SCOPE: the files'
 col() {                         # <ledger line>...
   state "$d"; WF=col row "$d" L1 ready feature/a "$base" "$base"
   note "$d" "$@"; run "$d" check
 }
-col 'L1 col/1 A:B: done x' 'L1 col/2 TWO: done x' 'L1 col/3: done x'
-check title-colon-prefix-untitled "$([ -z "$out" ] && echo 1)"
 col 'L1 col/1 A:B (main, x): done x' 'L1 col/2 TWO WORDS: done x' \
-  'L1 col/3: done x'
-check title-whole "$([ -z "$out" ] && echo 1)"
-col 'L1 col/1 A: done x' 'L1 col/2 TWO WORDS AND MORE: done x' \
-  'L1 col/3 X: done x'
-want title-shorter-is-prefix 2 "MISSING_STEP L1 col/2 TWO WORDS $hint"
-lacks title-first-letters "col/1"
+  'L1 col/3: done x' 'L1 col/4 SCOPE: the files: done x'
+check title-whole "$([ -z "$out" ] && [ "$rc" = 0 ] && echo 1)"
+col 'L1 col/1 A:B: done x' 'L1 col/2 TWO: done x' 'L1 col/3: done x' \
+  'L1 col/4 SCOPE: done x'
+want title-part-colon 2 "MISSING_STEP L1 col/1 A:B (main, x) $hint A:B)"
+want title-part-words 2 "MISSING_STEP L1 col/2 TWO WORDS $hint TWO)"
+want title-cut-at-colon 2 "MISSING_STEP L1 col/4 SCOPE: the files $hint SCOPE)"
+lacks title-untitled "col/3"
+col 'L1 col/2 TWO WORDS AND MORE: done x' 'L1 col/3 X: done x'
+want title-longer-line 2 \
+  "MISSING_STEP L1 col/2 TWO WORDS $hint TWO WORDS AND MORE)"
 want title-on-untitled-step 2 "MISSING_STEP L1 col/3  $hint X)"
 state "$d"; WF=two row "$d" L1 integrated feature/a "$base" "$base"
 note "$d" 'L1 two/1 ONE: done x' 'L1 two/2 OTHER: done x'
@@ -632,6 +635,8 @@ parts running ready; note "$d" 'L1 two/2 TWO: open x'; run "$d" check
 lacks stale-part-step-open "STALE_PART"
 parts running ready; note "$d" 'L1 two/2 OTHER: done x'; run "$d" check
 want stale-part-any-title 2 "STALE_PART L1 L2: "
+parts running ready; note "$d" 'L1 two/2 TWO: BOTH: done x'; run "$d" check
+want stale-part-colon-title 2 "STALE_PART L1 L2: "
 for s in integrated dropped; do
   parts "$s" ready; note "$d" 'L1 two/2 TWO: done x'; run "$d" check
   lacks "stale-part-parent-$s" "STALE_PART"
@@ -652,6 +657,16 @@ state "$d"; WT=/nowhere/wt row "$d" L1 waiting-user feature/gone -
 run "$d" check; want no-branch-waiting-worktree 2 "NO_BRANCH L1"
 state "$d"; row "$d" L1 waiting-user feature/gone -
 run "$d" check; lacks no-branch-waiting-never "NO_BRANCH"
+# refused before any dispatch: blocked with nothing to lose
+state "$d"; row "$d" L1 blocked feature/gone "$base"
+run "$d" check; lacks no-branch-blocked-never "NO_BRANCH"
+lacks no-branch-blocked-no-gap "L1"
+state "$d"; row "$d" L1 blocked feature/gone - "$base"
+run "$d" check; want no-branch-blocked-committed 2 "NO_BRANCH L1"
+state "$d"; AG=a1b2c3 row "$d" L1 blocked feature/gone -
+run "$d" check; want no-branch-blocked-agent 2 "NO_BRANCH L1"
+state "$d"; WT=/nowhere/wt row "$d" L1 blocked feature/gone -
+run "$d" check; want no-branch-blocked-worktree 2 "NO_BRANCH L1"
 
 # ── check: preparing, off branch, main checkout ───────────────────────────
 state "$d"; row "$d" L1 preparing feature/none -

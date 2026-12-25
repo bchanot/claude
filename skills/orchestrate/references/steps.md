@@ -8,11 +8,16 @@ its workflow writes it. Nothing here restates a step: only what changes.
   merge. Its ledger line is `central` until then, `done` after.
 - `adapted`: runs in the lot, with the change named here.
 
-The first cell is the step id, then the first words of its live title: a number
-alone would pass to whatever step is renumbered onto it. When the title no
-longer starts with them, the step is printed `moved`: the workflow changed
-here, so read the step in the live SKILL.md, run it as written, and tell the
-user that its row needs a look. Its ledger line is `done` or `skipped`.
+The first cell is the step id, then the first words of its live title. A row
+follows its title, up to a word end: a step that only changed number keeps it,
+and the id is there for the reader. When several rows start a title, the
+longest applies.
+
+A step printed `moved` carries the id of a row and the title of none: the
+workflow changed here. Read the step in the live SKILL.md. It runs as written
+unless it writes to develop, the main checkout or the registries: then the
+rules of SKILL.md come first. Tell the user that its row needs a look. Its
+ledger line is `done` or `skipped`.
 
 | Step | In a lot | What changes |
 |---|---|---|
@@ -24,30 +29,30 @@ user that its row needs a look. Its ledger line is `done` or `skipped`.
 | feat/7 CAPITALIZE | central | scan, proposal and approval in the lot; written after the merge |
 | bugfix/2 INVESTIGATE | adapted | tests and reproductions run in the START worktree |
 | bugfix/3 DIAGNOSE | adapted | write the commit message here and show it with the diagnosis: it cannot be edited once pushed |
-| bugfix/4 BRANCH | adapted | as feat/2 |
-| bugfix/5 DISPATCH | adapted | as feat/3 |
-| bugfix/6 VERIFY | adapted | as feat/4 and feat/5; "Commit now?" becomes "keep this fix?" after the gates: yes, or drop (lot `dropped`, branch kept) |
-| bugfix/7 DOC SYNC | central | as feat/6 |
-| bugfix/8 CAPITALIZE | central | as feat/7 |
-| hotfix/2 PRE-FLIGHT | adapted | as feat/2; START is the snapshot, a dirty main checkout does not matter |
-| hotfix/3 DISPATCH | adapted | as feat/3; no edit is reverted, see hotfix/4 |
+| bugfix/4 BRANCH | adapted | as feat BRANCH |
+| bugfix/5 DISPATCH | adapted | as feat DISPATCH |
+| bugfix/6 VERIFY | adapted | as feat VERIFY and feat COMMIT; "Commit now?" becomes "keep this fix?" after the gates: yes, or drop (lot `dropped`, branch kept) |
+| bugfix/7 DOC SYNC | central | as feat DOC SYNC |
+| bugfix/8 CAPITALIZE | central | as feat CAPITALIZE |
+| hotfix/2 PRE-FLIGHT | adapted | as feat BRANCH; START is the snapshot, a dirty main checkout does not matter |
+| hotfix/3 DISPATCH | adapted | as feat DISPATCH; no edit is reverted, see hotfix VERIFY |
 | hotfix/4 VERIFY | adapted | the smoke line and the security gate judge the commit; a red one drops the lot instead of reverting, then a new `bugfix` lot |
-| hotfix/5 DOC SYNC | central | as feat/6 |
-| hotfix/6 CAPITALIZE | central | as feat/7 |
+| hotfix/5 DOC SYNC | central | as feat DOC SYNC |
+| hotfix/6 CAPITALIZE | central | as feat CAPITALIZE |
 | ship-feature/0 PLUGIN CHECK | once | one plugin check for the batch |
 | ship-feature/0b PROJECT CONTEXT | once | one context check for the batch |
 | ship-feature/0c CTX7 | once | one cache; its absolute path goes in every READ |
 | ship-feature/1 BRAINSTORM | adapted | one question per lot and per message; the spec goes under `.claude/tasks/plans/`, uncommitted |
 | ship-feature/2 PLAN | adapted | the plan goes under `.claude/tasks/plans/`, uncommitted |
-| ship-feature/4 IMPLEMENT | adapted | as feat/2 and feat/3; per-task loop: `lot-brief.md` § Several agents in turn |
-| ship-feature/5 VERIFY | adapted | as feat/4 |
+| ship-feature/4 IMPLEMENT | adapted | as feat BRANCH and feat DISPATCH; per-task loop: `lot-brief.md` § Several agents in turn |
+| ship-feature/5 VERIFY | adapted | as feat VERIFY |
 | ship-feature/6 CODE REVIEW | adapted | the reviewer gets `AT:` and its own worktree |
-| ship-feature/7 CAPITALIZE | central | as feat/7 |
-| ship-feature/8 DOC SYNC | central | as feat/6 |
+| ship-feature/7 CAPITALIZE | central | as feat CAPITALIZE |
+| ship-feature/8 DOC SYNC | central | as feat DOC SYNC |
 | ship-feature/9 FINISH | central | diff stat and advisor call as written; the merge follows `integrate.md` |
 | init-project/8 IMPLEMENT | adapted | only shared out (SKILL.md § Parts), after its own gate #2 |
-| init-project/9 VERIFY | adapted | as feat/4 |
-| init-project/10 CODE REVIEW | adapted | as ship-feature/6 |
-| init-project/10b CAPITALIZE | central | as feat/7 |
-| init-project/10c DOC SYNC | central | as feat/6 |
-| init-project/11 FINISH | central | as ship-feature/9 |
+| init-project/9 VERIFY | adapted | as feat VERIFY |
+| init-project/10 CODE REVIEW | adapted | as ship-feature CODE REVIEW |
+| init-project/10b CAPITALIZE | central | as feat CAPITALIZE |
+| init-project/10c DOC SYNC | central | as feat DOC SYNC |
+| init-project/11 FINISH | central | as ship-feature FINISH |

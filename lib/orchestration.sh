@@ -37,10 +37,17 @@ _orch_skills() { echo "${ORCH_SKILLS:-$_ORCH_DIR/../skills}"; }
 
 # _orch_headings <SKILL.md> → id, tab, title of each step heading outside
 # fences. A repeated id is numbered: one ledger line never settles two steps.
+# A fence closes on its own character, at least as many, with nothing after.
+# rc 4 when one is left open: the steps behind it would go unseen.
 _orch_headings() {
   awk '
-    /^[ \t]*(```|~~~)/ { fence = !fence; next }
-    fence || !/^(##|###|####)[ \t]+[Ss][Tt][Ee][Pp][ \t]/ { next }
+    { mark = $0; sub(/^[ \t]+/, "", mark); sub(/[ \t\r]+$/, "", mark)
+      n = match(mark, /^(````*|~~~~*)/) ? RLENGTH : 0 }
+    open != "" {
+      if (n == length(mark) && index(mark, open) == 1) open = ""
+      next }
+    n { open = substr(mark, 1, n); next }
+    !/^(##|###|####)[ \t]+[Ss][Tt][Ee][Pp][ \t]/ { next }
     { rest = $0; sub(/\r$/, "", rest); gsub(/\t/, " ", rest)
       sub(/^#+ +[^ ]+ +/, "", rest); id = "?"
       if (match(rest, /^[A-Za-z0-9]+([.-][A-Za-z0-9]+)*/)) {
@@ -48,36 +55,43 @@ _orch_headings() {
         if (word ~ /^([0-9]|[A-Za-z][0-9]*$)/) {
           id = word; rest = substr(rest, RLENGTH + 1) } }
       sub(/^ +/, "", rest); sub(/^(—|–|-|:|\.|\)) */, "", rest)
+      sub(/ +$/, "", rest)
       if (seen[id]++) id = id "#" seen[id]
       print id "\t" rest }
+    END { if (open != "") exit 4 }
   ' "$1"
 }
 
-# _orch_treated <workflow> <table>, headings on stdin. A row names its step by
-# id and first title words, so a renumbered step never inherits it: `moved`.
+# _orch_treated <workflow> <table>, headings on stdin. A row belongs to a
+# title, whatever the number: the longest row text that starts the title, up to
+# a word end, gives the treatment. `moved`: the id is in a row, no title is.
 _orch_treated() {
   W="$1" awk '
     FILENAME == ARGV[1] {
       if (split($0, c, "|") > 3) {
         gsub(/^[ \t]+|[ \t]+$/, "", c[2]); gsub(/ /, "", c[3])
-        key = c[2]; sub(/[ \t].*/, "", key); how[key] = c[3]
-        name[key] = substr(c[2], length(key) + 1)
-        sub(/^[ \t]+/, "", name[key]) }
+        key = c[2]; sub(/[ \t].*/, "", key); used[key] = 1
+        text = substr(c[2], length(key) + 1); sub(/^[ \t]+/, "", text)
+        if (index(key, ENVIRON["W"] "/") == 1 && text != "") how[text] = c[3] }
       next }
-    { split($0, h, "\t"); key = ENVIRON["W"] "/" h[1]; as = "kept"
-      if (key in how) as = "moved"
-      if (name[key] != "" && index(h[2], name[key]) == 1) as = how[key]
+    { split($0, h, "\t"); key = ENVIRON["W"] "/" h[1]; best = ""
+      for (text in how)
+        if (length(text) > length(best) && index(h[2], text) == 1 &&
+            substr(h[2], length(text) + 1, 1) !~ /[A-Za-z0-9_-]/) best = text
+      as = (key in used) ? "moved" : "kept"
+      if (best != "") as = how[best]
       print key "\t" h[2] "\t" as }
   ' "$2" -
 }
 
 # _orch_steps_of <workflow> → "workflow/id", title, treatment; tab separated.
-# rc 3 no such skill, rc 4 no step heading.
+# rc 3 no such skill, rc 4 no step heading, rc 5 a code block never closed.
 _orch_steps_of() {
-  local skills heads table
+  local skills heads table rc=0
   skills="$(_orch_skills)"
   _orch_name "$1" && [ -f "$skills/$1/SKILL.md" ] || return 3
-  heads="$(_orch_headings "$skills/$1/SKILL.md")"
+  heads="$(_orch_headings "$skills/$1/SKILL.md")" || rc=$?
+  [ "$rc" -ne 4 ] || return 5
   [ -n "$heads" ] || return 4
   table="$skills/orchestrate/references/steps.md"
   [ -f "$table" ] || table=/dev/null
@@ -96,6 +110,8 @@ orch_steps() {                  # [<workflow>]
   case "$rc" in
     3) echo "orchestration: unknown workflow: $1" >&2 ;;
     4) echo "orchestration: no STEP heading in workflow $1" >&2 ;;
+    5) echo "orchestration: a code block is never closed in workflow $1" >&2
+       rc=4 ;;
   esac
   return "$rc"
 }
@@ -239,10 +255,11 @@ _orch_gaps_branch() {
   tip="$(_orch_tip "${a[3]}")"
   if [ -z "$tip" ]; then
     case "${a[1]}" in
-      running|review|fixing|paused|ready|blocked) ;;
+      running|review|fixing|paused|ready) ;;
       # start is taken before a dispatch: only commit, worktree and agent
       # say one happened
-      waiting-user) [ "${a[5]}${a[6]}${a[7]}" != --- ] || return 0 ;;
+      waiting-user|blocked)
+        [ "${a[5]}${a[6]}${a[7]}" != --- ] || return 0 ;;
       *) return 0 ;;
     esac
     _orch_gap NO_BRANCH "${a[0]}" "no local branch ${a[3]}"
@@ -419,37 +436,34 @@ _orch_gaps_lot() {
 
 # ── check: workflow, ledger, verdicts ────────────────────────────────────────
 
-# _orch_ledger <state file> → "lot workflow/id", mark or -, text or -, title;
-# tab separated, one line per entry of ## STEPS, file order. A colon ends the
-# title only before a blank or the end of the line.
+# _orch_ledger <state file> → lot, tab, the rest of its line; one line per
+# entry of ## STEPS, file order.
 _orch_ledger() {
   awk '
     /^## / { on = ($0 ~ /^## STEPS[ \t\r]*$/); next }
-    on && /^- / { sub(/\r$/, ""); gsub(/\t/, " ")
-      if (!match($0, /:( |$)/)) next
-      n = split(substr($0, RSTART + 1), w, " ")
-      title = substr($0, 3, RSTART - 3)
-      if (split(title, f, " ") < 2) next
-      sub(/^ *[^ ]+ +[^ ]+ */, "", title); sub(/ +$/, "", title)
-      print f[1] " " f[2] "\t" (n ? w[1] : "-") \
-        "\t" (n > 1 ? "text" : "-") "\t" title }
+    on && /^- / { sub(/\r$/, ""); gsub(/\t/, " "); sub(/^- +/, "")
+      lot = $0; sub(/ .*/, "", lot); sub(/^[^ ]+ +/, "")
+      print lot "\t" $0 }
   ' "$1"
 }
 
 # _orch_unsettled <gap> <lot> <ledger> <steps> <marks> → a gap for each live
 # step whose last line lacks one of <marks> or its text. A line is a step's
-# when it has its id and the start of its title: a renumbered step inherits no
-# proof. `central` settles only a step whose treatment is central.
+# when it starts with its id and WHOLE title: a renumbered or reworded step
+# inherits no proof. `central` settles only a step whose treatment is central.
 _orch_unsettled() {
   G="$1" L="$2" M=" $5 " awk -F '\t' '
-    FILENAME == ARGV[1] { i = ++n[$1]
-      mark[$1, i] = ($3 == "text") ? $2 : ""; name[$1, i] = $4; next }
-    { key = ENVIRON["L"] " " $1; m = other = hint = ""; hit = 0
-      for (i = 1; i <= n[key]; i++) {
-        t = name[key, i]
-        if (t == "" ? $2 == "" : index($2, t) == 1) {
-          hit = 1; m = mark[key, i] }
-        else other = (t == "") ? "nothing" : t }
+    FILENAME == ARGV[1] { if ($1 == ENVIRON["L"]) line[++n] = $2; next }
+    { pre = $1 ($2 == "" ? "" : " " $2) ":"; m = other = hint = ""; hit = 0
+      for (i = 1; i <= n; i++) {
+        s = line[i]
+        if (s == pre || index(s, pre " ") == 1) { hit = 1
+          m = (split(substr(s, length(pre) + 1), w, " ") > 1) ? w[1] : "" }
+        else if ((index(s, $1 " ") == 1 || index(s, $1 ":") == 1) &&
+            (match(s, /: +(open|done|skipped|central)( |$)/) ||
+             match(s, /:( |$)/))) {
+          other = substr(s, length($1) + 1, RSTART - length($1) - 1)
+          sub(/^ +/, "", other); if (other == "") other = "nothing" } }
       if (!hit && other != "") hint = " (its ledger line names: " other ")" }
     !index(ENVIRON["M"], " " m " ") || (m == "central" && $3 != m) {
       print ENVIRON["G"] " " ENVIRON["L"] " " $1 " " $2 hint }
@@ -464,21 +478,21 @@ _orch_gates() {
   loop="$(_orch_skills)/../lib/verify-secure-loop.md"
   ! grep -qF verify-secure-loop.md "$1" || [ ! -f "$loop" ] \
     || files+=("$loop")
-  grep -ohE 'GATE [0-9]+[A-Za-z]?' "${files[@]}" \
-    | sed 's/^GATE //; s/^0$/gate0/; s/^1$/verifier/; s/^2$/security/
+  # GATE is a word of its own: INVESTIGATE 3 and DELEGATE 4 are none
+  grep -ohE '(^|[^A-Za-z])GATE [0-9]+(\.[0-9]+)?[A-Za-z]?' "${files[@]}" \
+    | sed 's/.*GATE //; s/^0$/gate0/; s/^1$/verifier/; s/^2$/security/
            s/^[0-9]/gate&/'
 }
 
-# The verdicts a workflow asks for, told by the words and gate numbers of its
+# The verdicts a workflow asks for, told by the gate numbers and words of its
 # live text.
 _orch_needed_checks() {         # <SKILL.md>
   local pair
-  { for pair in 'gate0:GATE 0' 'verifier:GATE 1' \
-        'security:security-auditor|GATE 2' \
+  { _orch_gates "$1"
+    for pair in 'security:security-auditor' \
         'review:requesting-code-review' 'smoke:SMOKE'; do
       ! grep -qE "${pair#*:}" "$1" || echo "${pair%%:*}"
-    done
-    _orch_gates "$1"; } | awk '!seen[$0]++'
+    done; } | awk '!seen[$0]++'
 }
 
 # The review is rerun only when it was red: an earlier commit still counts.
@@ -525,9 +539,12 @@ _orch_stale_part() {            # <part row> <parent row> <ledger>
   local a p ref ptip
   IFS=$'\t' read -r -a a <<<"$1"
   IFS=$'\t' read -r -a p <<<"$2"
-  K="${p[0]} ${p[8]}/${a[8]##*/}" awk -F '\t' '
-    $1 == ENVIRON["K"] { m = $2 } END { exit m != "done" }' <<<"$3" \
-    || return 0
+  L="${p[0]}" K="${p[8]}/${a[8]##*/}" awk -F '\t' '
+    $1 == ENVIRON["L"] && (index($2, ENVIRON["K"] " ") == 1 ||
+        index($2, ENVIRON["K"] ":") == 1) { d = 0
+      if (match($2, /: +(open|done|skipped|central)( |$)/))
+        d = substr($2, RSTART, RLENGTH) ~ /done/ }
+    END { exit !d }' <<<"$3" || return 0
   ptip="$(_orch_tip "${p[3]}")"
   ref="$(_orch_tip "${a[3]}")"
   [ -n "$ref" ] || ref="$(_orch_commit "${a[5]}")"

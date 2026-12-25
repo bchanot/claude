@@ -68,7 +68,19 @@ has speed-on-request "$M" \
 has speed-no-agent "$M" 'Speed adds no agent: a lot gets those its workflow'
 has new-step-runs "$M" 'A step the workflow gained since is run as written'
 has ledger-whole-title "$M" 'a proof belongs to a step, not to a number'
-has moved-step "$M" '`moved` too, and the user is told that its row'
+has moved-step "$M" '`moved` too unless it writes outside the lot (`steps.md`)'
+has moved-writes "$R/steps.md" \
+  'unless it writes to develop, the main checkout or the registries'
+has edit-new-line "$M" \
+  'a step that only changed number or title gets a new ledger line'
+has edit-after-merge "$M" 'is `central` and needs a row in `steps.md`'
+has speed-memory "$M" 'up to the ceilings and to what the memory allows'
+has agent-executor "$R/state-template.md" \
+  '`agent` holds the executor only, never a challenger'
+# rows and their cross-references name a step by title: numbers move
+check refs-by-title "$(awk -F '|' \
+  '$4 ~ /(feat|bugfix|hotfix|feature|project)\/[0-9]/ { n++ }
+   END { exit n > 0 }' "$R/steps.md" && echo 1)"
 has ready-held "$M" '`orch hold <worktree> <lot>`, so that the harness does not'
 has data-first "$M" 'The data comes before the tidiness'
 has single-owner "$M" 'has a single owner, or the lots run one after the other.'
@@ -100,7 +112,6 @@ for w in hotfix bugfix feat ship-feature; do
     "$(printf '%s\n' "$table" | grep -qF "| \`$w\` |" && echo 1)"
 done
 missing=""; n=0
-# shellcheck disable=SC2013  # one word per line, no blank inside
 for w in $(printf '%s\n' "$table" | grep -oE '`[a-z0-9-]+` \|$' \
              | tr -d '`| '); do
   n=$((n+1))

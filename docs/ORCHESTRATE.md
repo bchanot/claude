@@ -31,7 +31,8 @@ En lot, la reprise repart de la première étape sans preuve dans le registre de
 
 La matrice vivante s'affiche avec `bash ~/.claude/lib/orchestration.sh steps` (un seul :
 `… steps feat`), depuis les titres en vigueur et `skills/orchestrate/references/steps.md`.
-Une étape ajoutée demain y figure comme conservée, et `check` réclame sa preuve.
+Une étape ajoutée demain y figure sans rien modifier ici, et `check` réclame sa preuve. Elle est
+marquée conservée, ou `moved` quand elle prend le numéro d'une ligne du tableau.
 
 ## Les autres workflows
 
@@ -91,9 +92,16 @@ branche, puis les contrôles, la revue et la fusion se font une fois pour l'ense
 - `git` 2.41 ou plus récent.
 - Les forks vendor ne sont pas pris en charge.
 - Le registre des étapes prouve qu'une étape a laissé une preuve, jamais sa qualité.
-- Une étape ou un `GATE <n>` ajoutés plus tard à un workflow sont dus sans rien modifier ici. Une
-  consigne ajoutée dans le texte d'une étape existante, sans titre à elle, n'a pas de ligne propre :
-  elle est suivie parce que le texte est relu, rien ne prouve à part qu'elle l'a été.
+- Sont lus : un titre `STEP <id>` de niveau 2 à 4, et `GATE <n>` en majuscules. Ce qui est ajouté
+  sous cette forme à un workflow est dû sans rien modifier ici. Le reste (titre sans `STEP`, texte
+  en gras, titre de niveau 1 ou 5, consigne glissée dans une étape existante) est suivi parce que
+  le texte est relu, sans ligne propre : rien ne prouve à part que ça l'a été.
+- Une étape qui change de titre est redue. Une nouvelle étape placée après la fusion bloque le lot
+  tant qu'elle n'a pas sa ligne `central` dans `steps.md`.
+- Tout `GATE <n>` écrit compte, même dans une remarque ou un bloc de code. Un contrôle
+  conditionnel qui ne s'applique pas n'a pas d'échappatoire : seul `ok` compte, `<nom>:skipped`
+  laisse le lot non prêt.
+- Un bloc de code jamais refermé dans un workflow donne `NO_WORKFLOW`.
 - Le garde Git des sous-agents lit le texte des commandes : il arrête les accidents, il ne prouve
   rien. Ses angles morts connus sont en tête de `hooks/worktree-guard.sh`, sans être exhaustifs.
 - `floor-guard.sh`, historique à plusieurs ancêtres communs : fausse alerte possible quand
