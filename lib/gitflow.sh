@@ -61,7 +61,7 @@ GITFLOW_WT_PRODUCT='\.(js|mjs|cjs|css|map|html|htm|svg|png|gif|webp|avif|ico'
 GITFLOW_WT_PRODUCT+='|woff|woff2|ttf|otf|eot|wasm|webmanifest|d\.ts|d\.mts'
 GITFLOW_WT_PRODUCT+='|d\.cts|tsbuildinfo|info|o|a|so|dylib|dll|exe|lib|obj|d'
 GITFLOW_WT_PRODUCT+='|rlib|rmeta|class|jar|war|lst|pyc|whl|cmake|make|ninja'
-GITFLOW_WT_PRODUCT+='|gcda|gcno)$|\.LICENSE\.txt$|\.so\.'
+GITFLOW_WT_PRODUCT+='|gcda|gcno|pdb|dwp)$|\.LICENSE\.txt$|\.so\.'
 GITFLOW_WT_PRODUCT+='|^(LICENSE|NOTICE|CNAME|BUILD_ID|Makefile|_headers'
 GITFLOW_WT_PRODUCT+='|_redirects|\.nojekyll|\.gitignore|\.gitkeep'
 GITFLOW_WT_PRODUCT+='|CACHEDIR\.TAG|CMakeCache\.txt|robots\.txt|humans\.txt'
@@ -912,8 +912,9 @@ GITFLOW_WT_AWK_PATHS='
   # what builds and caches write where the names would be doubted
   function known(f, r,   n, h) {
     n = base(f); h = parent(f)
-    if (r == "d") return n ~ /^(CACHEDIR\.TAG|\.cargo-lock)$/ \
-      || n ~ /^\.(rustc_info|rustdoc_fingerprint|future-incompat-report)\.json$/
+    if (r ~ /[ds]/ && n ~ /^(CACHEDIR\.TAG|\.cargo-([a-z]+-)?lock)$/) return 1
+    if (r == "d") return \
+      n ~ /^\.(rustc_info|rustdoc_fingerprint|future-incompat-report)\.json$/
     if (n == "CMakeConfigureLog.yaml") return f ~ /\/CMakeFiles\//
     if (h in cmake && n ~ /^(CTestTestfile|cmake_install)\.cmake$/) return 1
     if (h in cmake && n ~ /^(install_manifest\.txt|\.ninja_(deps|log))$/)
@@ -929,6 +930,10 @@ GITFLOW_WT_AWK_PATHS='
     if (n == "version.json" && base(h) == "_app") return 1
     if (n == "package.json" && h ~ /\/\.output\/server$/) return 1
     if (n == "DartConfiguration.tcl" && h in cmake) return 1
+    if (n ~ /(LICENSE|COPYRIGHT|NOTICE)|^\.lock$/ && under(f, "doc")) return 1
+    if (n ~ /\.json$/ && under(f, "criterion")) return 1
+    if (n ~ /^std(out|err)$/ && base(h) ~ /^flycheck[0-9]+$/) return 1
+    if (f ~ /\.dSYM\/Contents\//) return 1
     if (n ~ /\.pf_[^.]*$/ && under(f, "pagefind")) return 1
     for (; h != d; h = parent(h))
       if (h ~ /\/Testing\/Temporary$/ && parent(parent(h)) in cmake) return 1
@@ -971,7 +976,7 @@ _gitflow_wt_judge() {             # <strict>
       if (b ~ ENVIRON["secret"] \
           && (s ~ ENVIRON["data"] || (s !~ /\./ && !(r == "s" && p in made))))
         return 1
-      if (r != "o" || ENVIRON["strict"] != 1) return 0
+      if (r != "s" && (r != "o" || ENVIRON["strict"] != 1)) return 0
       if (n == "browserconfig.xml") return 0
       if (b ~ ENVIRON["config"] && s ~ ENVIRON["data"]) return 1
       return n !~ ENVIRON["product"] && !(p in made)

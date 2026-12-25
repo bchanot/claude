@@ -22,7 +22,7 @@
 # strings holding a space or a separator are blanked, the text is cut at
 # ; & | ( ) backquote and newline.
 #
-# MISSES: a script file; a command held in a variable; an alias; `bash -c`;
+# MISSES, those known: a script file; a command held in a variable; an alias; `bash -c`;
 # a substitution inside double quotes; a heredoc body run by a shell behind
 # quotes; git started by another program (xargs, timeout, env); --git-dir as
 # the target; pushd; git after a `cd` that failed; a change in a folder named
@@ -232,6 +232,7 @@ shared() { # shared <folder>
   has '^--ignore-other-worktrees$' && return 0
   case "$SUB" in
     update-ref|gc|prune|pack-refs|repack|maintenance) return 0 ;;
+    filter-branch|filter-repo) return 0 ;;
     stash) case "$first" in list|show|create) return 1 ;; esac ;;
     worktree) [ "$first" != list ] ;;
     reflog) [ "$first" = expire ] || [ "$first" = delete ] ;;
@@ -314,12 +315,14 @@ it."
 }
 
 set_args() { # set_args <index>: ARGS = the words from there, no redirection
-  local i=$1
+  local i=$1 word
   ARGS=()
   while [ "$i" -lt "${#W[@]}" ]; do
     case "${W[i]}" in
       '>'|'>>'|'<'|[0-9]'>'|[0-9]'>>') i=$((i+1)) ;;
-      *'>'*|*'<'*) ;;
+      *'>'*|*'<'*)
+        word=${W[i]%%[<>]*}
+        case "$word" in ''|[0-9]) ;; *) ARGS+=("$word") ;; esac ;;
       *) ARGS+=("${W[i]}") ;;
     esac
     i=$((i+1))
@@ -332,11 +335,12 @@ git_call() { # git_call <index of the first word after git>
     case "${W[i]-}" in
       -C) dir=$(join "$dir" "${W[i+1]-}"); i=$((i+2)) ;;
       -c|--git-dir|--work-tree|--namespace|--config-env) i=$((i+2)) ;;
-      -*) i=$((i+1)) ;;
+      '>'|'>>'|'<'|[0-9]'>'|[0-9]'>>') i=$((i+2)) ;;
+      -*|'>'*|'<'*|[0-9]'>'*) i=$((i+1)) ;;
       *) break ;;
     esac
   done
-  SUB=${W[i]-}
+  SUB=${W[i]-}; SUB=${SUB%%[<>]*}
   [ -n "$SUB" ] || return 0
   set_args $((i+1))
   if shared "$dir" && at_stake_shared "$dir"; then
@@ -350,7 +354,14 @@ working beside you"
 
 segment() {
   local i=0
-  while is_prefix "${W[i]-}"; do i=$((i+1)); done
+  while :; do
+    case "${W[i]-}" in
+      '>'|'>>'|'<'|[0-9]'>'|[0-9]'>>') i=$((i+2)); continue ;;
+      '>'*|'<'*|[0-9]'>'*) i=$((i+1)); continue ;;
+    esac
+    is_prefix "${W[i]-}" || break
+    i=$((i+1))
+  done
   case "${W[i]-}" in
     cd)
       i=$((i+1))

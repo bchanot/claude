@@ -107,8 +107,8 @@ branche, puis les contrôles, la revue et la fusion se font une fois pour l'ense
   `NO_WORKFLOW`.
 - Le garde Git des sous-agents lit le texte des commandes : il arrête les accidents, il ne prouve
   rien. Ses angles morts connus sont en tête de `hooks/worktree-guard.sh`, sans être exhaustifs.
-- `floor-guard.sh`, historique à plusieurs ancêtres communs : fausse alerte possible quand
-  `develop` a lui-même supprimé un test.
+- `floor-guard.sh`, historique à plusieurs ancêtres communs (branche et `develop` fusionnés l'un
+  dans l'autre) : un test ajouté depuis sur `develop` est signalé à tort comme supprimé.
 - Pas encore vu avec de vrais agents : la confirmation interactive d'un `finish`, la fin d'un plan
   parallélisé après sa fusion, un arrêt brutal sur cette version, une limite d'usage atteinte, des
   projets Rust, React ou Docker, macOS.

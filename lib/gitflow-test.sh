@@ -1584,7 +1584,7 @@ cargo_put() { local d=target/debug f=target/debug/.fingerprint/password-hash-1a2
   wt_put target/.rustc_info.json "$f/lib-password_hash" \
     "$f/lib-password_hash.json" "$d/deps/libpassword_hash-1.rlib" \
     "$d/build/x/out/gen.rs" "$d/incremental/secret-1/q.bin" \
-    "$d/.cargo-lock" target/tmp/run/out.bin "$@"; }
+    "$d/.cargo-lock" target/tmp/run/out.o "$@"; }
 cargo_put target/tmp/test.db
 chk "T59j a database in cargo's tmp/ → kept, it alone" \
     'one_doubt && wt_doubt target/tmp/test.db'
@@ -1667,7 +1667,7 @@ chk "T61a a secret's name in cargo's tmp/" \
     'wt_doubt target/tmp/api-token.json'
 cargo_put target/tmp/clone/.git/HEAD
 chk "T61b a clone in cargo's tmp/" 'wt_doubt target/tmp/clone/.git'
-cargo_put target/debug/app
+cargo_put
 for f in debug/token-cli release/password-manager debug/examples/secret_box; do
   wt_bin "target/$f"
 done
@@ -1682,6 +1682,19 @@ chk "T61d the same words with a data extension stay" \
 cargo_put target/tmp/run/build/api-token.json
 chk "T61g a folder named build/ in cargo's tmp/ is no intermediate" \
     'wt_doubt target/tmp/run/build/api-token.json'
+chk "T61h what no build writes, below a cargo target" \
+    'cargo_put target/debug/config.json target/release/settings.json target/debug/notes.md target/tmp/config.json target/tmp/notes.md target/recording/run.json target/debug/draft.rs && wt_doubt target/debug/config.json target/release/settings.json target/debug/notes.md target/tmp/config.json target/tmp/notes.md target/recording/run.json target/debug/draft.rs'
+cargo_put target/debug/app.d target/debug/libapp.rlib target/debug/app.pdb \
+  target/debug/.cargo-build-lock target/debug/.cargo-artifact-lock \
+  target/wasm32-unknown-unknown/CACHEDIR.TAG \
+  target/wasm32-unknown-unknown/release/app.wasm target/doc/.lock \
+  target/doc/index.html target/doc/static.files/SourceSerif4-LICENSE-a.md \
+  target/doc/static.files/COPYRIGHT-b.txt target/doc/app/all.html \
+  target/criterion/sum/new/estimates.json target/criterion/report/index.html \
+  target/rust-analyzer/flycheck0/stderr target/nextest/ci/junit.xml \
+  target/debug/app.dSYM/Contents/Info.plist
+wt_bin target/debug/app; wt_bin target/debug/examples/demo-1a2b
+chk "T61i an ordinary cargo target goes" 'wt_gone'
 chk "T61e no extension outside a cargo target stays" \
     'listed dist/password-manager .cache/token'
 

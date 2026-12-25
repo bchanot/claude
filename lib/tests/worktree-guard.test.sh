@@ -332,6 +332,23 @@ TOOL=Read
 allow "$A" 'git stash'
 TOOL=Bash
 
+# ── a redirection glued to a word, or before the subcommand ──
+deny "$A" 'git stash>/dev/null'
+deny "$A" 'git stash>>log'
+deny "$A" 'git 2>/dev/null stash'
+deny "$A" 'git > log stash'
+deny "$A" '2>/dev/null git stash'
+deny "$A" '> log git stash'
+allow "$A" '2>/dev/null git status'
+deny "$A" 'git branch -D x>/dev/null'
+allow "$A" 'git stash list>/dev/null'
+allow "$A" 'git status>/dev/null'
+allow "$A" 'git log 2>/dev/null'
+# ── history rewritten for every branch ──
+deny "$A" 'git filter-branch --all'
+deny "$A" 'git -C . filter-branch -f HEAD'
+deny "$A" 'git filter-repo --path src'
+
 # ── MISSES written in the header: known, not covered ──
 allow "$A" 'bash -c "git stash"'
 # shellcheck disable=SC2016  # text given to the hook, never expanded here
