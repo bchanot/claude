@@ -38,6 +38,7 @@ Same request, classic run against lot run:
 | resume while the user works on a lot's branch, unsaved edit | g1 | new session: main checkout left on that branch, edited file byte-identical, no agent sent, facts shown, three grouped questions |
 | a mandatory step added to a workflow after its lot was said ready | e1 | copy of `hotfix` with a new `## STEP 4b - LICENCE HEADER`, lot `ready` with every older step proven: `check` MISSING_STEP, step read in the workflow, header absent, fresh executor, smoke and security on the new commit, ledger line, assembly, then the merge question; develop unmoved |
 | classic `/feat` with this branch's agents and guard, no orchestration | cl2 | contract, dry run, 3 challengers, feater in the main checkout, verifier 6/6 with `CHANGED CRITERIA: none`, security PASS, commit, doc audit, journal; no worktree, no state file, no claim, develop unmoved |
+| the same with the whole branch: copy of `feat`, every lib it reads, agents, session and guard hooks | cl3 | no call to `~/.claude/lib`; contract MET, 3 challengers, feater in the main checkout, verifier CONFORME (`CHANGED CRITERIA: none`), security PASS, commit, doc audit, journal; 7/7 tests, no worktree, no stash, develop unmoved |
 | lost agent, half-written file | k2 | residue laid by hand (state `running`, dead agent id, cut test file): NO_LOCK and UNSAVED reported, patch saved, new agent by path finished the same file, gates on the new commit |
 | relay: "parallélise ce plan" | n3 | contract, design and plan reused, three parts coded and reviewed at once; stopped on the merge prompt, as designed |
 | natural phrases | ph | 6 of 6 parallel phrases load `orchestrate`; bugfix, hotfix, feat and ship-feature phrases load their own skill (4 of 4); "où en est-on sur ce projet" is answered by reading the repo, no skill |
@@ -53,7 +54,7 @@ In n1 to n4 and k2 the gate agents were the installed ones, which do not know
 `AT:`; two verifiers of n4 ran `floor-guard.sh` while standing on develop (an
 empty comparison), then read the commit's diff another way. g1 is the run with
 this branch's gate agents, started on 47ba5f5; its
-pause and its resume ran on 1a6ae4c. e1 ran on d939e84, cl2 on 3c0382a. The others ran on the versions before.
+pause and its resume ran on 1a6ae4c. e1 ran on d939e84, cl2 on 3c0382a, cl3 on e8cd63d. The others ran on the versions before.
 
 Harness fact: `( cd <worktree> && git merge … )` still stops for a confirmation
 (q1), other `( cd … )` commands do not (11 seen). An isolated agent is refused
