@@ -89,14 +89,23 @@ case "$BASES" in
       "$BASE" -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null) ;;
 esac
 
-TMPDIFF="$(mktemp)" || { echo "floor-guard: mktemp failed" >&2; exit 3; }
-trap 'rm -f "$TMPDIFF"' EXIT
+_fail() { echo "floor-guard: $1" >&2; exit 3; }
 
-# quotePath off: accents stay as written in the headers and in the list
-git -c core.quotePath=false diff --unified=0 "$BASE" \
-  -- ${SCOPE[@]+"${SCOPE[@]}"} > "$TMPDIFF" 2>/dev/null
-FLOOR_DELETED_FILES="$(git -c core.quotePath=false diff --diff-filter=D \
-  --name-only "$BASE" -- ${SCOPE[@]+"${SCOPE[@]}"} 2>/dev/null)"
+# The deleted names go through a file: a long list fits no environment.
+TMPDIFF=""; TMPDEL=""
+trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPDEL:+"$TMPDEL"}' EXIT
+TMPDIFF="$(mktemp)" || _fail "mktemp failed"
+TMPDEL="$(mktemp)" || _fail "mktemp failed"
+
+# quotePath off: accents stay as written in the headers and in the list. With
+# files left out, a git that fails (too many of them) is no clean diff.
+_scope_diff() {   # <git diff option>...
+  git -c core.quotePath=false diff "$@" "$BASE" \
+    -- ${SCOPE[@]+"${SCOPE[@]}"} 2>/dev/null \
+    || [ "${#SCOPE[@]}" -eq "${#PATHSPEC[@]}" ] || _fail "git diff failed"
+}
+_scope_diff --unified=0 > "$TMPDIFF"
+_scope_diff --diff-filter=D --name-only > "$TMPDEL"
 
 # held by a merge base, lacked by the work tree, gone from the base's tip too:
 # the diff from the tip cannot show these
@@ -104,15 +113,15 @@ _lost_off_tip() {
   local mb f
   for mb in $BASES; do
     while IFS= read -r -d '' f; do
-      git cat-file -e "$BASE_SHA:$f" 2>/dev/null || printf '%s\n' "$f"
+      git cat-file -e "$BASE_SHA:$f" 2>/dev/null \
+        || printf '%s\n' "$f" || return 1
     done < <(git diff --no-renames --diff-filter=D --name-only -z \
       "$mb" -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null)
   done
 }
 case "$BASES" in
-  *$'\n'*) FLOOR_DELETED_FILES+=$'\n'"$(_lost_off_tip)" ;;
+  *$'\n'*) _lost_off_tip >> "$TMPDEL" || _fail "the list cannot be written" ;;
 esac
-export FLOOR_DELETED_FILES
 
 # "working tree included" means brand-new, still-untracked files too: plain
 # `git diff <ref>` never shows them (git only diffs what it already tracks),
@@ -126,7 +135,7 @@ while IFS= read -r f; do
     -- /dev/null "$f" >> "$TMPDIFF" 2>/dev/null
 done < <(git ls-files --others --exclude-standard -- "${PATHSPEC[@]}" 2>/dev/null)
 
-python3 - "$TMPDIFF" <<'PY'
+python3 - "$TMPDIFF" "$TMPDEL" <<'PY'
 import fnmatch
 import os
 import re
@@ -344,8 +353,9 @@ def classify_file(entry, deleted_paths):
 
 
 def load_deleted_paths():
-    raw = os.environ.get('FLOOR_DELETED_FILES', '')
-    return {unquote(p) for p in raw.split('\n') if p}
+    with open(sys.argv[2], encoding=sys.getfilesystemencoding(),
+              errors='surrogateescape', newline='') as fh:
+        return {unquote(p) for p in fh.read().split('\n') if p}
 
 
 def snippet_of(text):

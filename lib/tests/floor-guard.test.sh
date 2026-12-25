@@ -236,11 +236,12 @@ out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
 check_kind CRISSCROSS_BASE_NEW_TEST "$rc" 0 "$out" 'FLOOR GUARD: clean'
 
 # ── two merge bases, the base or the branch moves a test afterwards ────────
-# mk_cross <name> [lose|gone] → criss-cross repo on `feat`: trunk added
+# mk_cross <name> [lose|gone] [seed] → criss-cross repo on `feat`: trunk added
 # added.test.js, the branch took it by a merge. lose: that merge drops it.
 # gone: the trunk commit also deleted sample.test.js, the merge takes that.
+# <seed>: a function run on the repo first, before the two lines part.
 mk_cross() {
-  local d a; d=$(mk_repo "$1")
+  local d a; d=$(mk_repo "$1"); [ -z "${3:-}" ] || "$3" "$d"
   git -C "$d" branch -m trunk; git -C "$d" branch feat
   printf 'expect(%s).toBe(%s);\n' 4 4 5 5 6 6 > "$d/added.test.js"
   git -C "$d" add added.test.js
@@ -328,6 +329,80 @@ git -C "$d" rm -q -f sample.test.js; git -C "$d" commit -q -m alone
 out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
 check_kind UNRELATED "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
 check_kind UNRELATED_NO_NOTE "$(wc -c < "$ERR" | tr -d ' ')" 0 x x
+
+# ── a deleted list longer than one environment string (128 KiB) ────────────
+# legacy <repo>: commits a module of 1000 empty files with long names
+legacy() {
+  local i long; long=$(printf 'n%.0s' {1..130}); mkdir "$1/legacy"
+  for i in {1001..2000}; do : > "$1/legacy/$long-$i.js"; done
+  git -C "$1" add legacy; git -C "$1" commit -q -m legacy
+}
+# drops <repo> [test]: the module goes, and the test with it
+drops() {
+  git -C "$1" rm -q -r legacy
+  [ -z "${2:-}" ] || git -C "$1" rm -q "$2"
+  git -C "$1" commit -q -m "legacy dropped"
+}
+# long_list <name> <repo> <base>: the test alone is reported, once
+long_list() {
+  local out rc size
+  size=$(git -C "$2" diff --diff-filter=D --name-only \
+    "$(git -C "$2" merge-base "$3" HEAD)" | wc -c)
+  check_kind "$1_IS_LONG" "$([ "$size" -gt 131072 ] && echo 1)" 1 x x
+  out=$(cd "$2" && bash "$LIB" "$3" 2>&1); rc=$?
+  check_kind "$1_NAMED" "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
+  check_kind "$1_ONCE" "$rc" 2 "$out" 'FLOOR GUARD: 1 finding(s), 0 waived'
+}
+d=$(mk_repo longone); legacy "$d"; base=$(git -C "$d" rev-parse HEAD)
+drops "$d" sample.test.js
+long_list LONG_ONE_BASE "$d" "$base"
+
+d=$(mk_cross longtwo '' legacy)
+git -C "$d" checkout -q trunk; drops "$d"
+git -C "$d" checkout -q feat; drops "$d" sample.test.js
+n=$(git -C "$d" merge-base --all trunk HEAD | wc -l | tr -d ' ')
+check_kind LONG_TWO_BASES "$n" 2 x x
+long_list LONG_TWO "$d" trunk
+
+# ── no temporary file is left, whatever happens ────────────────────────────
+# left_none <name> <want rc> <want text> [stub dir]: a run on $d with its own
+# TMPDIR, empty afterwards
+left_none() {
+  local out rc tmp="$WORK/tmp-$1"; mkdir "$tmp"
+  out=$(cd "$d" && TMPDIR="$tmp" PATH="${4:+$4:}$PATH" bash "$LIB" trunk 2>&1)
+  rc=$?
+  check_kind "$1" "$rc" "$2" "$out" "$3"
+  check_kind "$1_NONE_LEFT" 0 0 "[$(ls -A "$tmp")]" '[]'
+}
+# stub <name> <tool> <sh body> → a folder where <tool> is that script
+stub() {
+  mkdir "$WORK/stub-$1"
+  printf '#!/bin/sh\n%s\n' "$3" > "$WORK/stub-$1/$2"
+  chmod +x "$WORK/stub-$1/$2"; echo "$WORK/stub-$1"
+}
+real_mktemp=$(command -v mktemp); real_git=$(command -v git)
+left_none TMP_FINDING 2 'FLOOR DELETED_TEST sample.test.js'
+left_none TMP_SECOND_FAILS 3 'floor-guard: mktemp failed' "$(stub mk mktemp \
+  "[ -e '$WORK/once' ] && exit 1; : > '$WORK/once'; exec $real_mktemp")"
+left_none TMP_PARSER_FAILS 9 '' "$(stub py python3 'exit 9')"
+d=$(mk_cross tmpexcl); git -C "$d" checkout -q trunk
+echo 'expect(7).toBe(7);' > "$d/new.test.js"; git -C "$d" add new.test.js
+git -C "$d" commit -q -m new; git -C "$d" checkout -q feat
+left_none TMP_CLEAN 0 'FLOOR GUARD: clean'
+left_none TMP_DIFF_FAILS 3 'floor-guard: git diff failed' "$(stub git git \
+  "case \"\$*\" in *exclude,literal*) exit 126;; esac
+exec $real_git \"\$@\"")"
+
+# interrupted while the parser runs
+tmp="$WORK/tmp-term"; mkdir "$tmp"
+slow=$(stub slow python3 ": > '$WORK/started'; exec sleep 2")
+(cd "$d" && TMPDIR="$tmp" PATH="$slow:$PATH" exec bash "$LIB" trunk) \
+  >/dev/null 2>&1 & pid=$!
+until [ -e "$WORK/started" ] || [ "$SECONDS" -gt 300 ]; do sleep 0.1; done
+held=("$tmp"/*)
+check_kind TMP_TERM_HELD "${#held[@]}" 2 x x
+kill -TERM "$pid"; wait "$pid" 2>/dev/null; rc=$?
+check_kind TMP_TERM "$rc" 143 "[$(ls -A "$tmp")]" '[]'
 
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]
