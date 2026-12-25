@@ -82,8 +82,23 @@ branche, puis les contrôles, la revue et la fusion se font une fois pour l'ense
 - Une seule orchestration par dépôt. Plusieurs dépôts : une orchestration chacun.
 - Le fichier d'état `.claude/tasks/orchestration.md` est local, jamais commité ni poussé.
 - Le harnais balaie les worktrees après 7 jours, sauf ceux retenus par `orchestration.sh hold`.
-- Les fichiers ignorés par Git d'un worktree peuvent être perdus.
+- Un worktree n'est retiré que si rien ne se perd. Les dossiers ignorés au nom de sortie de
+  compilation (`build/`, `dist/`, `node_modules/`…) sont fouillés : un fichier qui peut être
+  personnel, une configuration, une base, un secret ou un travail unique garde le worktree, et il
+  est nommé. Reste invisible : un fichier posé à la main sous un nom de produit de compilation
+  courant (`dist/export.json`, `build/photo.png`), sous un nom anodin dans un cache
+  (`.cache/notes.md`), ou à l'intérieur d'un paquet de `node_modules/`.
 - `git` 2.41 ou plus récent.
 - Les forks vendor ne sont pas pris en charge.
 - Le registre des étapes prouve qu'une étape a laissé une preuve, jamais sa qualité.
+- Une étape ou un `GATE <n>` ajoutés plus tard à un workflow sont dus sans rien modifier ici. Une
+  consigne ajoutée dans le texte d'une étape existante, sans titre à elle, n'a pas de ligne propre :
+  elle est suivie parce que le texte est relu, rien ne prouve à part qu'elle l'a été.
+- Le garde Git des sous-agents lit le texte des commandes : il arrête les accidents, il ne prouve
+  rien. Ses angles morts connus sont en tête de `hooks/worktree-guard.sh`, sans être exhaustifs.
+- `floor-guard.sh`, historique à plusieurs ancêtres communs : fausse alerte possible quand
+  `develop` a lui-même supprimé un test.
+- Pas encore vu avec de vrais agents : la confirmation interactive d'un `finish`, la fin d'un plan
+  parallélisé après sa fusion, un arrêt brutal sur cette version, une limite d'usage atteinte, des
+  projets Rust, React ou Docker, macOS.
 - Le message de commit d'un lot `bugfix` ne peut plus être modifié une fois poussé.

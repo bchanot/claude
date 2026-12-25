@@ -4,7 +4,7 @@
 # the bans carried by the lot block, the LOT MODE and relay texts it relies
 # on, every lib, agent and reference named exists, and the state template is
 # read without a gap by lib/orchestration.sh.
-# shellcheck disable=SC2013,SC2016
+# shellcheck disable=SC2016  # every lock is a literal text with backticks
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 S="$ROOT/skills/orchestrate"
@@ -62,6 +62,14 @@ has not-asked-again "$M" 'and is never asked again.'
 has after-merge "$M" '**Written after the merge.**'
 has real-data "$M" 'a real database, a secret, or another lot'
 has ceilings "$M" '4 executors, 8 agents of all kinds, 1 heavy suite at a time.'
+has ceilings-no-goal "$M" 'They are not goals: as many executors as there are'
+has speed-on-request "$M" \
+  'The user asks for parallel work in so many words → speed first'
+has speed-no-agent "$M" 'Speed adds no agent: a lot gets those its workflow'
+has new-step-runs "$M" 'A step the workflow gained since is run as written'
+has moved-step "$M" '`moved` too, and the user is told that its row'
+has ready-held "$M" '`orch hold <worktree> <lot>`, so that the harness does not'
+has data-first "$M" 'The data comes before the tidiness'
 has single-owner "$M" 'has a single owner, or the lots run one after the other.'
 has words-apart "$M" 'Never merge these words: developed'
 has no-percentage "$M" 'No percentage.'
@@ -91,6 +99,7 @@ for w in hotfix bugfix feat ship-feature; do
     "$(printf '%s\n' "$table" | grep -qF "| \`$w\` |" && echo 1)"
 done
 missing=""; n=0
+# shellcheck disable=SC2013  # one word per line, no blank inside
 for w in $(printf '%s\n' "$table" | grep -oE '`[a-z0-9-]+` \|$' \
              | tr -d '`| '); do
   n=$((n+1))
@@ -193,12 +202,14 @@ check "references set: $refs" "$([ "$refs" = \
 # ── everything named exists ───────────────────────────────────────────────
 DOCS=("$M" "$R"/*.md)
 missing=""
+# shellcheck disable=SC2013  # one word per line, no blank inside
 for f in $(grep -ohE '(~|\$HOME)/\.claude/lib/[a-z0-9.-]+\.(sh|md)' \
              "${DOCS[@]}" | sed 's|.*/lib/|lib/|' | sort -u); do
   [ -f "$ROOT/$f" ] || missing="$missing $f"
 done
 check "libs exist:$missing" "$([ -z "$missing" ] && echo 1)"
 missing=""
+# shellcheck disable=SC2013  # one word per line, no blank inside
 for f in $(grep -ohE 'references/[a-z-]+\.md' "$M" | sort -u); do
   [ -f "$S/$f" ] || missing="$missing $f"
 done
@@ -210,6 +221,7 @@ for a in feater verifier security-auditor; do
 done
 check "agents exist:$missing" "$([ -z "$missing" ] && echo 1)"
 missing=""
+# shellcheck disable=SC2013  # one word per line, no blank inside
 for v in $(grep -ohE '(`orch|orchestration\.sh) [a-z]+' "${DOCS[@]}" \
              | awk '{print $NF}' | sort -u); do
   grep -qE "^ +$v\)" "$ROOT/lib/orchestration.sh" 2>/dev/null \
@@ -217,6 +229,7 @@ for v in $(grep -ohE '(`orch|orchestration\.sh) [a-z]+' "${DOCS[@]}" \
 done
 check "state verbs exist:$missing" "$([ -z "$missing" ] && echo 1)"
 missing=""
+# shellcheck disable=SC2013  # one word per line, no blank inside
 for v in $(grep -ohE 'gitflow\.sh [a-z-]+' "${DOCS[@]}" \
              | awk '{print $NF}' | sort -u); do
   grep -qE "^ +$v\)" "$ROOT/lib/gitflow.sh" || missing="$missing $v"

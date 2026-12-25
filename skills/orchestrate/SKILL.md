@@ -110,24 +110,37 @@ count per lot. After a compaction, or when the text of a step is no longer in
 view, Read `~/.claude/skills/<workflow>/SKILL.md` again before the step.
 
 **Run its steps in order**, lot by lot, with only the differences of
-`references/steps.md` and the agents of `references/lot-brief.md`. When a lot
+`references/steps.md` and the agents of `references/lot-brief.md`. A step the
+workflow gained since is run as written, like any other. When a lot
 waits for an agent or for the user, go on with the next step of another one. A
 reflection step starts with `mcp__model-router__route`: phase `plan` for
 ship-feature, `reflect` for the others, since the last dispatch lowered it.
 
-**Keep the ledger**: one line per step in `## STEPS`, `open` before a dispatch
+**Keep the ledger**: one line per step in `## STEPS`, with the id and the first
+words of the title that `orch steps` prints (a proof belongs to a step, not to a
+number: the workflow may be renumbered under a running lot), `open` before a dispatch
 (agent, commit, round), then `done` with its proof, `skipped` with the
 workflow's rule that allows it, or `central`. A step that cannot run blocks the
-lot; it is never skipped. `orch steps <workflow>` lists them.
+lot; it is never skipped. `orch steps <workflow>` lists them as the workflow
+has them today: `kept` is run as written, `moved` too, and the user is told that
+its row in `steps.md` needs a look.
 
 ## Size it
 
 Ceilings, on the `limits:` line, changed on the user's word: 4 executors, 8
-agents of all kinds, 1 heavy suite at a time. They are not goals: two lots →
-two executors. Start lower when `preflight` shows little free memory or the
-lots build heavily. One lot, lots that all touch the same files, or two or
-three small tasks → say that the workflows one after the other cost less. A
-usage limit reached → no dispatch until it resets; the lots stay where they
+agents of all kinds, 1 heavy suite at a time. They are not goals: as many
+executors as there are lots free to run, fewer when `preflight` shows little
+free memory, when the lots build heavily, or when the gain is not worth the
+cost. One lot, lots that all touch the same files, or two or three small tasks
+→ say that the workflows one after the other cost less.
+
+The user asks for parallel work in so many words → speed first: every lot whose
+`after` is met starts at once, up to the ceilings, and a freed slot is filled
+right away. A cost remark is then one line in the plan, never a question or a
+reason to run in series. Speed adds no agent: a lot gets those its workflow
+asks for, no more.
+
+A usage limit reached → no dispatch until it resets; the lots stay where they
 are.
 
 ## Which verb
@@ -197,7 +210,8 @@ is active → add lots to it, never a second plan. `start` with no approved plan
    the end of a wave.
 
 A lot whose steps before the merge are all proven, with every verdict on its
-tip, is `ready`: `orch check` says what is missing.
+tip, is `ready`: `orch check` says what is missing. Its worktree may wait for
+days: `orch hold <worktree> <lot>`, so that the harness does not sweep it.
 
 ## Parts: one workflow's own tasks in parallel
 
@@ -267,8 +281,12 @@ banner prints an `orchestration:` line and the user wants to go on.
 
 1. `orch worktrees`. For each worktree of a merged or dropped lot, and each
    START or assembly worktree nobody uses: `gitflow.sh worktree-remove <path>`.
-   It refuses when something would be lost and says what: show it, never
-   force, never delete the folder by hand.
+   It refuses when something would be lost or might be (`perhaps not
+   rebuildable`: a file in a build folder that does not look like a product of
+   the build), and says what: show it, never force, never delete the folder by
+   hand. The data comes before the tidiness: a worktree kept for nothing costs
+   some disk. The user looks at the named files, saves what counts, and removes
+   the rest themselves; then the command goes through.
 2. No agent running → each `worktree-agent-*` branch with no worktree (every
    reviewer leaves one) goes to `gitflow.sh delete <branch>`. It refuses an
    unmerged one: keep it and say so.

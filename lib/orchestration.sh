@@ -36,18 +36,39 @@ _orch_name() {
 _orch_skills() { echo "${ORCH_SKILLS:-$_ORCH_DIR/../skills}"; }
 
 # _orch_headings <SKILL.md> → id, tab, title of each step heading outside
-# fences
+# fences. A repeated id is numbered: one ledger line never settles two steps.
 _orch_headings() {
   awk '
     /^[ \t]*(```|~~~)/ { fence = !fence; next }
-    fence || !/^## STEP [0-9]/ { next }
-    { rest = substr($0, 9); sub(/\r$/, "", rest)
-      match(rest, /^[0-9]+[A-Za-z]?(\.[0-9]+)?[A-Za-z]?/)
-      id = substr(rest, 1, RLENGTH); rest = substr(rest, RLENGTH + 1)
-      if (rest !~ /^[ \t]*(:|—|$)/) next
-      sub(/^[ \t]*(:|—)?[ \t]*/, "", rest); gsub(/\t/, " ", rest)
+    fence || !/^(##|###|####)[ \t]+[Ss][Tt][Ee][Pp][ \t]/ { next }
+    { rest = $0; sub(/\r$/, "", rest); gsub(/\t/, " ", rest)
+      sub(/^#+ +[^ ]+ +/, "", rest); id = "?"
+      if (match(rest, /^[A-Za-z0-9]+([.-][A-Za-z0-9]+)*/)) {
+        word = substr(rest, 1, RLENGTH)
+        if (word ~ /^([0-9]|[A-Za-z][0-9]*$)/) {
+          id = word; rest = substr(rest, RLENGTH + 1) } }
+      sub(/^ +/, "", rest); sub(/^(—|–|-|:|\.|\)) */, "", rest)
+      if (seen[id]++) id = id "#" seen[id]
       print id "\t" rest }
   ' "$1"
+}
+
+# _orch_treated <workflow> <table>, headings on stdin. A row names its step by
+# id and first title words, so a renumbered step never inherits it: `moved`.
+_orch_treated() {
+  W="$1" awk '
+    FILENAME == ARGV[1] {
+      if (split($0, c, "|") > 3) {
+        gsub(/^[ \t]+|[ \t]+$/, "", c[2]); gsub(/ /, "", c[3])
+        key = c[2]; sub(/[ \t].*/, "", key); how[key] = c[3]
+        name[key] = substr(c[2], length(key) + 1)
+        sub(/^[ \t]+/, "", name[key]) }
+      next }
+    { split($0, h, "\t"); key = ENVIRON["W"] "/" h[1]; as = "kept"
+      if (key in how) as = "moved"
+      if (name[key] != "" && index(h[2], name[key]) == 1) as = how[key]
+      print key "\t" h[2] "\t" as }
+  ' "$2" -
 }
 
 # _orch_steps_of <workflow> → "workflow/id", title, treatment; tab separated.
@@ -60,14 +81,7 @@ _orch_steps_of() {
   [ -n "$heads" ] || return 4
   table="$skills/orchestrate/references/steps.md"
   [ -f "$table" ] || table=/dev/null
-  W="$1" awk '
-    FILENAME == ARGV[1] {
-      if (split($0, c, "|") > 3) {
-        gsub(/ /, "", c[2]); gsub(/ /, "", c[3]); how[c[2]] = c[3] }
-      next }
-    { split($0, h, "\t"); key = ENVIRON["W"] "/" h[1]
-      print key "\t" h[2] "\t" ((key in how) ? how[key] : "kept") }
-  ' "$table" - <<<"$heads"
+  _orch_treated "$1" "$table" <<<"$heads"
 }
 
 orch_steps() {                  # [<workflow>]
@@ -430,14 +444,29 @@ _orch_unsettled() {
   ' <(printf '%s\n' "$3") <(printf '%s\n' "$4")
 }
 
-# The verdicts a workflow asks for, told by the words its live text uses.
+# _orch_gates <SKILL.md> → the check name of every `GATE <n>` stated by the
+# workflow, or by the shared gate loop when the workflow names it
+_orch_gates() {
+  local files loop
+  files=("$1")
+  loop="$(_orch_skills)/../lib/verify-secure-loop.md"
+  ! grep -qF verify-secure-loop.md "$1" || [ ! -f "$loop" ] \
+    || files+=("$loop")
+  grep -ohE 'GATE [0-9]+[A-Za-z]?' "${files[@]}" \
+    | sed 's/^GATE //; s/^0$/gate0/; s/^1$/verifier/; s/^2$/security/
+           s/^[0-9]/gate&/'
+}
+
+# The verdicts a workflow asks for, told by the words and gate numbers of its
+# live text.
 _orch_needed_checks() {         # <SKILL.md>
   local pair
-  for pair in 'gate0:GATE 0' 'verifier:GATE 1' \
-      'security:security-auditor|GATE 2' \
-      'review:requesting-code-review' 'smoke:SMOKE'; do
-    ! grep -qE "${pair#*:}" "$1" || echo "${pair%%:*}"
-  done
+  { for pair in 'gate0:GATE 0' 'verifier:GATE 1' \
+        'security:security-auditor|GATE 2' \
+        'review:requesting-code-review' 'smoke:SMOKE'; do
+      ! grep -qE "${pair#*:}" "$1" || echo "${pair%%:*}"
+    done
+    _orch_gates "$1"; } | awk '!seen[$0]++'
 }
 
 # The review is rerun only when it was red: an earlier commit still counts.

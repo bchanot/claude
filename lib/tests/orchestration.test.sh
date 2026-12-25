@@ -527,7 +527,7 @@ run "$d" check; want step-settled 2 "MISSING_STEP L1 two/2"
 lacks step-settled-skipped "MISSING_STEP L1 two/1"
 skill cen '## STEP 1 — ONE' '## STEP 2 — TWO'
 mkdir -p "$ORCH_SKILLS/orchestrate/references"
-printf '| cen/2 | central | after the merge |\n' \
+printf '| cen/2 TWO | central | after the merge |\n' \
   > "$ORCH_SKILLS/orchestrate/references/steps.md"
 state "$d"; WF=cen row "$d" L1 ready feature/a "$base" "$base"
 note "$d" 'L1 cen/1: done x' 'L1 cen/2: central later'

@@ -4,7 +4,6 @@
 # git calls that change what the worktrees share (A) or another checkout of
 # the same repository (B); silent everywhere else. The refused commands are
 # only text given to the hook, none is run. Also locks the settings wiring.
-# shellcheck disable=SC2016 # the commands are text, never expanded here
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 H="$ROOT/hooks/worktree-guard.sh"
@@ -335,10 +334,13 @@ TOOL=Bash
 
 # ── MISSES written in the header: known, not covered ──
 allow "$A" 'bash -c "git stash"'
+# shellcheck disable=SC2016  # text given to the hook, never expanded here
 allow "$A" 'x="git stash"; $x'
+# shellcheck disable=SC2016  # text given to the hook, never expanded here
 allow "$A" 'echo "$(git stash)"'
 allow "$A" "xargs git stash"
 allow "$A" "cd /nonexistent; git stash"
+# shellcheck disable=SC2016  # text given to the hook, never expanded here
 allow "$A" 'cd "$d" && git add x'
 allow "$M" 'git stash'
 

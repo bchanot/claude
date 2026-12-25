@@ -22,9 +22,9 @@ Rules the script relies on:
   starts from, `commit` the tip the checks were run on, `worktree` an absolute
   path.
 - `checks` lists `<name>:<result>@<short commit>` for each verdict given:
-  `gate0`, `verifier`, `security`, `review`, `smoke`, and `suites` or `visual`
-  when run. `ok` is the only result that counts. A check that did not run is
-  absent.
+  `gate0`, `verifier`, `security`, `review`, `smoke`, `gate<n>` for any other
+  numbered gate of the workflow, and `suites` or `visual` when run. `ok` is
+  the only result that counts. A check that did not run is absent.
 - `## STEPS` holds one line per lot and step:
   `- <lot> <workflow>/<step>: <mark> <text>`. Marks: `open` (dispatched: commit,
   round, then agent), `done` (its proof: a path, a commit, a verdict, the
