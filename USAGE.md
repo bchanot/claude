@@ -481,6 +481,9 @@ Chaque branche est retenue par son dossier de travail tant qu'il n'est pas
 libéré ; ensuite `git checkout <branche>` dans le dossier principal et tes
 commandes habituelles, une branche à la fois. Rien à désinstaller.
 
+Quelles commandes peuvent devenir un lot, lesquelles se lancent avant ou après,
+et les limites : [`docs/ORCHESTRATE.md`](./docs/ORCHESTRATE.md).
+
 ---
 
 ## Exemples complets

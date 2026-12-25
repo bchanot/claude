@@ -162,7 +162,8 @@ into a system directory only, quoted remote scripts included,
 `hooks/poll-guard.sh` (Bash and Monitor) for an until/while + `sleep` poll
 loop with no time bound, or `pgrep`/`pkill -f` in a loop or a Monitor command,
 and `hooks/worktree-guard.sh` (Bash and Monitor) for a sub-agent's git call on
-state its neighbours share, only while `/orchestrate` holds the repository.
+state its neighbours share, or one that changes another checkout of the
+repository, only while `/orchestrate` holds the repository.
 Its header lists what it misses.
 
 Push discipline lives in `lib/gitflow.sh`: `start` pushes the branch,

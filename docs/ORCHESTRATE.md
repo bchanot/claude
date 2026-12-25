@@ -81,7 +81,7 @@ branche, puis les contrôles, la revue et la fusion se font une fois pour l'ense
 
 - Une seule orchestration par dépôt. Plusieurs dépôts : une orchestration chacun.
 - Le fichier d'état `.claude/tasks/orchestration.md` est local, jamais commité ni poussé.
-- Le harnais balaie les worktrees après 7 jours, sauf ceux retenus par `orch hold`.
+- Le harnais balaie les worktrees après 7 jours, sauf ceux retenus par `orchestration.sh hold`.
 - Les fichiers ignorés par Git d'un worktree peuvent être perdus.
 - `git` 2.41 ou plus récent.
 - Les forks vendor ne sont pas pris en charge.

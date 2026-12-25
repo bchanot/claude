@@ -20,11 +20,12 @@ claude-config/
 ├── update-all.sh          # One-command update for all components
 ├── Makefile               # Unified entry point: make install / doctor / update / test (make help)
 ├── plugins.lock.json      # Version pinning for non-marketplace dependencies and vendored skills
-├── hooks/                 # Claude Code hooks: session start, statusline, RTK rewrite, ctx7 reminder, attention notify, unpushed-work guard, manual-mode push guard, system-dir extraction guard, instruction-load log, memory digest (open blockers, first unchecked TODO items, parked ones skipped, last journal line) and memory feedback reminder at session start, code-limits line-width signal, sub-agent advisor rule at spawn
+├── hooks/                 # Claude Code hooks: session start, statusline, RTK rewrite, ctx7 reminder, attention notify, unpushed-work guard, manual-mode push guard, system-dir extraction guard, unbounded poll-loop guard, shared-Git-state guard for /orchestrate sub-agents, instruction-load log, memory digest (open blockers, first unchecked TODO items, parked ones skipped, last journal line), memory feedback reminder and orchestration line at session start, code-limits line-width signal, sub-agent advisor rule at spawn
 ├── githooks/              # Generated git hooks (pre-commit, post-commit, post-merge, reference-transaction, commit-msg), git's global core.hooksPath
 ├── .githooks/             # This repo's own copy of the same hooks
 ├── .claude/rules/         # This repo's project path rules (paths: frontmatter), loaded on Read of a matching file
 ├── rules/                 # Rule files deployed to ~/.claude/rules (path-scoped or always-on)
+├── docs/                  # Reference pages: ORCHESTRATE.md (which workflow can be an /orchestrate lot, and its limits)
 ├── agents/                # Execution units called by skills (never invoked directly)
 ├── skills/                # Entry points invoked via /skill-name
 │   └── pack-<n>/          # Skills-dir packs: manifest + tracked symlinks into skills-external/ (seo, geo, web-validate, site-motion: real dirs)
