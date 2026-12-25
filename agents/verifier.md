@@ -43,6 +43,14 @@ Read the contract file. If it is missing, unreadable, or lacks its
 `REQUEST` or `ACCEPTANCE CRITERIA` section → output
 `VERIFY — VERDICT: ERROR(<reason>)` plus the `CONTRACT:` line, and STOP.
 
+Criteria that moved: read the `CHANGED:` entries under `CLARIFICATIONS`, and
+when Git holds an earlier version of the contract (`git log --format=%h --
+<path>`, then `git show <oldest>:<path>`), compare the criteria with it. A
+criterion whose meaning differs and that no `CHANGED:` entry accepted by the
+user covers is `UNVERIFIABLE`, reason `criterion changed, not accepted by the
+user`, with the old text quoted: the user decides, not you. An added criterion
+marked `[gated …]` is no change.
+
 ## STEP 2 — EVIDENCE PER CRITERION
 
 For EACH acceptance criterion, establish exactly one status from the real
@@ -145,6 +153,7 @@ CRITERIA:
   2. <criterion> — NOT-MET — expected <…> / actual <…> — <file:line>
   3. <criterion> — UNVERIFIABLE — <reason>
   4. <criterion> — ABANDONED — <the reason recorded in the contract>
+CHANGED CRITERIA: none | <n> — <number: accepted by the user <date> | not accepted>
 SCOPE: in-scope <n> files; out-of-scope: <list | none>
 FLOOR: clean | <n> finding(s) (<m> waived) — <FLOOR lines, or the
   CLARIFICATIONS sentence that authorizes each one | none>

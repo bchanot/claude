@@ -307,13 +307,107 @@ Tu peux créer les fichiers de tests nécessaires et corriger les défauts relev
 
 Continue jusqu'au bilan final, sans fusionner, publier ni déployer.
 
+### Message 8 (2026-12-25, decisions and conditional go for the merge)
+
+Je valide l'architecture générale de /orchestrate et les résultats des essais présentés.
+
+J'ai également pris connaissance de ORCHESTRATE.md et du rapport détaillé des scénarios.
+
+La conservation des workflows existants, des interviews, des challengers, des contrats, des contrôles et des relectures correspond à mes attentes.
+
+Je valide les décisions suivantes.
+
+1. Critères
+
+Je valide les reformulations des critères 5 et 8.
+
+Je valide également le principe du critère 11 avec la lecture dynamique des workflows.
+
+Vérifie toutefois qu'une nouvelle étape obligatoire ajoutée ultérieurement à un workflow est effectivement détectée et que son absence de preuve empêche de considérer le lot comme terminé.
+
+Je souhaite que les évolutions futures de mes workflows soient naturellement prises en compte par l'orchestrateur.
+
+Pour les prochaines évolutions, conserve une trace explicite des modifications significatives des critères d'acceptation et signale-les avant de considérer le contrat comme conforme.
+
+2. Shellcheck
+
+Je valide les directives shellcheck disable ajoutées aux tests, sous réserve qu'elles soient ciblées, justifiées et limitées aux cas nécessaires.
+
+3. Mémoire
+
+Je valide l'ensemble des décisions et apprentissages proposés.
+
+Tu peux les inscrire dans la mémoire du projet.
+
+4. Nettoyage des worktrees
+
+Je souhaite une dernière précaution concernant le nettoyage.
+
+Un dossier ignoré nommé build/ ou dist/ peut potentiellement contenir autre chose que des fichiers reconstruisibles.
+
+Vérifie que la procédure de nettoyage limite raisonnablement ce risque.
+
+En cas de doute sur la présence de fichiers personnels, de configurations, de bases de données, de secrets ou de travail non récupérable, conserve le worktree et signale-le.
+
+Le nettoyage ne doit jamais être prioritaire sur la préservation des données.
+
+5. Niveau de parallélisme
+
+Je conserve les limites initiales de quatre exécutants simultanés et huit agents au total.
+
+Ces limites restent des maximums.
+
+Adapte naturellement le parallélisme aux ressources, aux dépendances et au coût du travail.
+
+Je souhaite pouvoir privilégier la rapidité lorsque je demande explicitement une orchestration parallèle, tout en évitant les agents inutiles.
+
+6. Dernière vérification ciblée
+
+Les dernières corrections issues de la revue de code n'ayant pas été relues, effectue une relecture indépendante ciblée de ces corrections et des éventuels ajustements supplémentaires.
+
+Il n'est pas nécessaire de recommencer l'intégralité des campagnes de scénarios déjà validées si les modifications ne les concernent pas.
+
+Vérifie également que la configuration classique reste pleinement fonctionnelle lorsque l'orchestration est inactive.
+
+7. Autorisation de fusion
+
+Je t'autorise à finaliser les ajustements précédents, à enregistrer les entrées mémoire puis à fusionner feature/orchestrate dans develop avec la procédure Gitflow habituelle et à pousser develop sur origin, sous les conditions suivantes :
+
+- Les autres sessions Claude Code concernées sont réellement inactives.
+- Aucun défaut important non résolu ne subsiste.
+- Les contrôles concernés sont satisfaisants.
+- Mes modifications personnelles de settings.json et routing.json sont préservées conformément à BDR-131.
+- Aucun autre projet applicatif n'est modifié.
+
+Si une autre session est encore active, attends sa mise au repos avant l'activation.
+
+Après la fusion :
+
+- Restaure et vérifie mes réglages personnels.
+- Vérifie l'état de develop et sa synchronisation avec origin.
+- Relance les contrôles globaux pertinents.
+- Vérifie que le skill /orchestrate est effectivement accessible depuis une nouvelle session.
+- Vérifie que les workflows classiques restent accessibles.
+- Confirme-moi la procédure exacte pour commencer à utiliser cette nouvelle configuration dans Routine.
+
+Conserve les limites connues dans la documentation et le backlog.
+
+La première intégration interactive réelle sera réalisée sous ma supervision.
+
+Aucune modification de main et aucun déploiement.
+
 ## CLARIFICATIONS
 Q: Which design? / A: the plan shown before message 6 (plan-for-review.md): the main loop runs each workflow from its live SKILL.md, native isolation kept, the executor commits on its lot's branch before the gates, "Commit now?" asked after the gates as "keep this fix?", a failed hotfix is a dropped lot, registry writes and doc sync centralised after the merge, finish through the tested assembly. [gated 2026-12-24]
 Q: Autonomy? / A: defects inside the scope are fixed without asking; a large behaviour change of a classic workflow or a weaker protection is asked first. No merge, no publication, no deployment. [gated 2026-12-24]
 Q: Which worktrees does worktree-remove free although locked or detached? / A: a lock whose agent is dead or that the orchestrator itself set ("orchestrate <lot>"), and a detached HEAD holding only commits written by `assemble`. Everything else locked or unheld is kept. [gated 2026-12-24, part of the plan approved by message 6]
-Q: shellcheck directives in test files? / A: the usual `disable` lines of the suites (SC1091, SC2013, SC2016, SC2034, SC2086: deferred evals, literal single quotes) are accepted in lib/gitflow-test.sh and lib/tests/*.test.sh. They silence no security rule. [orchestrator, internal]
+Q: shellcheck directives in test files? / A: the usual `disable` lines of the suites (SC1091, SC2013, SC2016, SC2034, SC2086: deferred evals, literal single quotes) are accepted in lib/gitflow-test.sh and lib/tests/*.test.sh. They silence no security rule. [orchestrator, internal; accepted by the user 2026-12-25 as long as each is targeted, justified and needed: message 8 § 2]
 
 Q: The confirmation challenge left four serious findings (lost final review in a relay, `review` verdict required on the tip, no suite run for a contract without a suite criterion, guard silent towards the main checkout)? / A: all four fixed in the plan, each one strengthens a guarantee; message 6 § 5 allows fixes inside the validated scope without asking. [gated 2026-12-24, message 6]
+
+CHANGED: criterion 5, commit ad54280, 2026-12-24 / was: "... `steps <workflow> [<lot>]` reads the step headings of the live SKILL.md, and `check` refuses a `ready` lot whose ledger misses one." / why: said in full what `check` names, nothing dropped / accepted by the user 2026-12-25, message 8 § 1 [gated]
+CHANGED: criterion 8, commit ad54280, 2026-12-24 / was: "No agent can take, restore, change or delete the work of another one through shared Git state: ... inside a `.claude/worktrees/` worktree a guard refuses the commands that write what all worktrees share ...; outside such a worktree the guard says nothing." / why: a guard that reads the text of a command stops accidents, it proves nothing against every form / accepted by the user 2026-12-25, message 8 § 1 [gated]
+CHANGED: criterion 11, commit ad54280, 2026-12-24 / was: "... the matrix is in the repo and a test fails when a workflow gains a step the matrix does not list." / why: the step table is read live instead, a new step is listed and due with no edit / accepted by the user 2026-12-25, message 8 § 1, with criterion 15 as condition [gated]
+Q: What does message 8 add? / A: criteria 15 to 19 below, FILE SCOPE extended to lib/contract-interview.md and its suite. [gated 2026-12-25]
 
 ## ACCEPTANCE CRITERIA
 1. `gitflow.sh start <type> <name> [--at <commit>]` works inside a linked worktree, never moves the base, refuses a dirty tree; in the main checkout it behaves as before; no pre-existing gitflow test is edited.
@@ -360,6 +454,20 @@ Q: The confirmation challenge left four serious findings (lost final review in a
    CHECK: bash .claude/tasks/contracts/2026-12-24-orchestrate-suite.sh
    EXPECT: C13-OK
    EVIDENCE: MET exit=0 marker-found :: C13-OK
+15. A step added later to a lot workflow is due with no edit, whatever the usual form of its heading (dash, dot, other level, id used twice, inserted with a renumbering), and so is a gate added to the workflow or to `lib/verify-secure-loop.md`: `check` refuses the `ready` lot and names what lacks its proof, on copies of the real workflows. [gated 2026-12-25]
+   CHECK: make test suite=lib/tests/orchestrate-steps.test.sh && echo C15-OK
+   EXPECT: C15-OK
+   EVIDENCE: pending
+16. `worktree-remove` looks into the folders named like a build output: a file that may be personal, a configuration, a database, a secret or unique work, and that is not a copy of a committed file, keeps the worktree and is named; an ordinary build output, dependency folder or cache still goes. [gated 2026-12-25]
+   CHECK: make test suite=lib/gitflow-test.sh && echo C16-OK
+   EXPECT: C16-OK
+   EVIDENCE: pending
+17. A criterion whose meaning changes after it was written leaves a `CHANGED` entry (old text, why, who accepted it) in the contract; the verifier does not return CONFORME while such a change is not accepted by the user. [gated 2026-12-25]
+   CHECK: make test suite=lib/tests/contract-verifier.test.sh && echo C17-OK
+   EXPECT: C17-OK
+   EVIDENCE: pending
+18. The ceilings stay 4 executors, 8 agents, 1 heavy suite; the skill sizes the run on resources, dependencies and cost, and favours speed on an explicit parallel request without adding an agent no workflow asks for. [gated 2026-12-25]
+19. With no orchestration, a classic workflow runs from end to end with this branch's agents, hooks and libraries, seen in a fresh session on a throwaway repository. [gated 2026-12-25]
 
 ## FILE SCOPE
-Everything listed in `2026-12-24-orchestrate-1535.md` § FILE SCOPE, plus: agents/hotfixer.md, skills/ship-feature/SKILL.md and skills/init-project/SKILL.md (relay paragraph), hooks/worktree-guard.sh (new), templates/settings/SETTINGS.md (its line), settings.json (worktree key and guard wiring), lib/tests/{worktree-guard,orchestrate-steps,orchestrate-flow}.test.sh (new), docs/ORCHESTRATE.md (new)
+Everything listed in `2026-12-24-orchestrate-1535.md` § FILE SCOPE, plus: agents/hotfixer.md, skills/ship-feature/SKILL.md and skills/init-project/SKILL.md (relay paragraph), hooks/worktree-guard.sh (new), templates/settings/SETTINGS.md (its line), settings.json (worktree key and guard wiring), lib/tests/{worktree-guard,orchestrate-steps,orchestrate-flow}.test.sh (new), docs/ORCHESTRATE.md (new); lib/contract-interview.md and lib/tests/contract-verifier.test.sh [gated 2026-12-25]
