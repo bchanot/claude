@@ -121,8 +121,9 @@ plus untracked files). Run artifacts are in scope by default, whatever
 or `docs/superpowers/plans/`; on an existing plan, appended
 `MINOR dropped:` lines only; the CONTRACT you were handed, whole when
 untracked or added, else only its `EVIDENCE:` lines, `- run-base:` line,
-`[gated]` entries and the criteria an accepted `CHANGED:` entry covers. Any other change to a plan or a contract stays out of
-scope. Report every other out-of-scope file.
+`[gated]` entries, the criteria an accepted `CHANGED:` entry covers and a
+`CHECK:` repaired under an unchanged sentence. Any other change to a plan or a
+contract stays out of scope. Report every other out-of-scope file.
 Disposition is NOT your call: the orchestrator treats each one as a
 gap — the dev removes it or justifies it, and an accepted justification
 only enters the contract through a human micro-gate.
