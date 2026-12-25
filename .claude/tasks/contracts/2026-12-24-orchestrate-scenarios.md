@@ -48,11 +48,12 @@ no branch to `paused` (n1 → line in § pause).
 In n1 to n4 and k2 the gate agents were the installed ones, which do not know
 `AT:`; two verifiers of n4 ran `floor-guard.sh` while standing on develop (an
 empty comparison), then read the commit's diff another way. g1 is the run with
-this branch's gate agents.
+this branch's gate agents, started after the last change of the skill (47ba5f5);
+the others ran on the versions before it.
 
 Harness fact: `( cd <worktree> && git merge … )` still stops for a confirmation
-(q1), other `( cd … )` commands do not (11 seen). An isolated agent is refused any git aimed outside its own
-worktree, by Claude Code itself. The guard was never triggered in these runs.
+(q1), other `( cd … )` commands do not (11 seen). An isolated agent is refused
+any git aimed outside its own worktree, by Claude Code itself. The guard was never triggered in these runs.
 
 Not run: an abrupt kill of the current version (auto mode refused it twice; the
 residue was laid by hand instead, and l2 below did it on the previous version);

@@ -66,6 +66,10 @@ ou écrit l'état partagé, il ne fait partie d'aucune orchestration.
 | analyze | analyse en lecture seule | rien | avant ou après, seul | ne produit pas de lot |
 | status | instantané du projet | rien | avant ou après, seul | en cours de route : `/orchestrate status` |
 
+Les utilitaires (`plugin-check`, `profile`, `skills-perso`, `disk-clean`, `explain-diff`,
+`pdf-translate`, `deepseek-delegate`) et les skills tiers n'y figurent pas : ils ne livrent pas de
+travail dans le projet et s'utilisent comme avant.
+
 ## Paralléliser le plan d'un workflow déjà lancé
 
 Sur ta demande (« parallélise ce plan »), après la validation du plan de `/ship-feature` (3) ou
