@@ -2375,3 +2375,8 @@ Future: any store schema change in a live mod: dual-width reader first or same c
 - **Pattern**: absence assertion can pass without testing. `! cmd | grep -q X` under `set -o pipefail` is also true when `cmd` itself failed; same for missing file or empty output. Capture output first, assert rc and one expected line, then assert absence.
 - **Context**: `/orchestrate` suite `orchestrate-flow` 2026-12-24: negated assertions green while command under test failed, fixed with one capture helper (`gaps()`). Same class: declined-merge test asserting what it had just done itself (1a6ae4c).
 - **Apply**: every negative check in bash suites and contract `CHECK:` lines: positive control first. Links [[LRN-187]], [[LRN-233]].
+
+## LRN-339 — git diff is a display command: pin its options before parsing it (2026-12-26)
+- **Pattern**: `git diff` = display command. Script that parses it pins shape first: `--text --no-ext-diff --no-textconv --no-color --no-relative --find-renames --inter-hunk-context=0 --ignore-submodules=dirty --src-prefix=a/ --dst-prefix=b/`, unset `GIT_DIFF_OPTS`, split on `\n` only. Options say nothing of what git converts at storage.
+- **Context**: floor-guard 2026-12-25 ([[LRN-304]] saw two of these). Detector that starts reading MORE can also lose: extra text offsets counts and last-wins values. Verifier caught it, green suite did not. Keep old reading beside new one, report either.
+- **Apply**: any hook, gate or script reading raw diff text; any detector widened: replay real history old vs new, plus one hostile case per aggregate kind. Links [[LRN-164]], [[LRN-234]].

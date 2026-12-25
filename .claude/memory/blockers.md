@@ -446,3 +446,8 @@ rules:
 - friction: extract-guard refused 131 unique temp-dir extractions/copies in 8 d (`cp -r .. $S/`, `tar -x -C "$T"`, `D=$(mktemp -d) && ..`), Claude retried with variables, refused again.
 - real cause: hook `norm()` returns "$" for any `$` path by design (BDR-138); no sound text-level proof of a variable's value exists (writers unbounded); old kind-2 message did not say vars never resolved.
 - solution: kind-2 wording only, 7fac9fc on bugfix/extract-guard-msg: "only a literal path (or a leading $HOME) is read, never a variable, even one set earlier in the same command". Recount ~2026-12-29 (TODO).
+
+## BLK-055 — floor-guard read clean on a diff shaped by attributes, settings or a carriage return [resolved] (2026-12-26)
+- **Friction**: `lib/floor-guard.sh` printed `clean` on branches that skip a test: `.gitattributes` `-diff`, NUL byte, `diff.external`, `color.ui=always`, `diff.relative`, or `\r` inside added line. Line opening with `++` dropped too.
+- **Real cause**: (1) `git diff` text shaped by attributes, settings, content; only `core.quotePath` pinned. (2) python text mode, universal newlines: `\r` ends line, rest loses its `+` or reads as header.
+- **Solution**: `DIFF_OPTS` pins what takes line out of diff; `newline='\n'`, line cut at `\r`; whole-file kinds (THRESHOLD_DOWN, ASSERT_DROP) judged on old reading AND full one, else later piece offsets real drop. 6bf8cc8, 61f1160, 5e66b4c, 79afdf6. 31 cases red first; 8040 real commits replayed, 1668 findings before and after. Still open: conversions at storage (`working-tree-encoding`, `filter`), TODO.

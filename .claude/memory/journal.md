@@ -869,3 +869,6 @@ rules:
 
 ## 2026-12-25
 - feature/orchestrate 7423243..6197241 merged into develop (user go on screen): /orchestrate above workflows (BDR-168), worktree-guard hook, gitflow worktree-remove + assemble, floor-guard unreadable file rc 3. Post-merge: 113 suites green + memory-feedback green once bun on PATH, 6/6 plain phrases route right in fresh sessions, deny/ask unchanged. Next: first supervised run on Routine; 2 floor-guard MEDIUM wait user go.
+
+## 2026-12-26
+- bugfix/floor-guard-diff-input 933eb87..3aa4de5: floor-guard reads diff as content, \r and ++/-- lines included (31 red-first cases, 8040 commits replayed, no finding lost). Cost: twice time on replaced binaries. Verifier ECARTS(1) then CONFORME 9/9, security PASS. bun on no PATH found, backlog. Merge go from user. Next: bun, working-tree-encoding (proposals first).

@@ -42,6 +42,14 @@
 #
 # Waiver: an added line also carrying `floor-guard: allow <reason>` prints as
 # WAIVED and does not count toward the finding total or the rc.
+#
+# The diff is read as content: the options of DIFF_OPTS overrule the attributes
+# and settings that would take a line out of it or spoil a path or line number.
+# A carriage return inside a line starts another piece of the same line.
+# Still not seen: what git converts when it stores a file (filters,
+# working-tree-encoding), a test file stored in UTF-16, and U+2028 / U+2029,
+# which are not cut. A compiled program is read too: it can raise a finding
+# that has no line to carry a waiver.
 set -uo pipefail
 
 _usage() {
@@ -83,13 +91,22 @@ TMPDIFF="$(mktemp)" || _fail "mktemp failed"
 TMPDEL="$(mktemp)" || _fail "mktemp failed"
 TMPNEW="$(mktemp)" || _fail "mktemp failed"
 
+# it would win over --unified and shift the line numbers
+unset GIT_DIFF_OPTS
+# The content git holds, whatever an attribute, a setting, a NUL byte or
+# a .gitmodules line would have the diff show instead.
+DIFF_OPTS=(--text --no-ext-diff --no-textconv --no-color --no-relative
+  --find-renames --inter-hunk-context=0 --ignore-submodules=dirty
+  --src-prefix=a/ --dst-prefix=b/)
+
 # quotePath off: accents stay as written
 _diff() {   # <git diff argument>...
-  git -c core.quotePath=false diff "$@" "$BASE" \
+  git -c core.quotePath=false diff "${DIFF_OPTS[@]}" "$@" "$BASE" \
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null
 }
 _diff --unified=0 > "$TMPDIFF" \
-  || _fail "the diff cannot be read (pathspec outside the repository?)"
+  || _fail "the diff cannot be read (pathspec outside the repository,\
+ or a file too large to compare?)"
 _diff --diff-filter=D --name-only -z > "$TMPDEL" \
   || _fail "the deleted files cannot be listed"
 
@@ -110,8 +127,8 @@ esac
 
 _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
   [ -e "$1" ] || [ -L "$1" ] || return 2
-  git -c core.quotePath=false diff --no-index --unified=0 -- /dev/null "$1" \
-    2>/dev/null </dev/null
+  git -c core.quotePath=false diff "${DIFF_OPTS[@]}" --no-index --unified=0 \
+    -- /dev/null "$1" 2>/dev/null </dev/null
   [ $? -le 1 ]
 }
 while IFS= read -r -d '' f; do
@@ -208,19 +225,19 @@ def strip_prefix(raw):
     return raw[2:] if raw[:2] in ('a/', 'b/') else raw
 
 
-def _new_file_entry(files):
-    entry = {'old_path': None, 'new_path': None, 'adds': [], 'dels': [],
-             'first_new': None}
-    files.append(entry)
-    return entry
+def _new_file_entry():
+    return {'old_path': None, 'new_path': None, 'adds': [], 'dels': [],
+            'first_new': None}
 
 
-def parse_diff(lines):   # → list of per-file entries (adds/dels + paths)
-    files, cur = [], None
+def parse_diff(lines):   # yields per-file entries (adds/dels + paths)
+    cur = None
     old_no = new_no = 0
     for raw in lines:
         if raw.startswith('diff --git '):
-            cur = _new_file_entry(files)
+            if cur:
+                yield cur
+            cur = _new_file_entry()
         elif raw.startswith('--- ') and cur['first_new'] is None:
             cur['old_path'] = strip_prefix(raw[4:])
         elif raw.startswith('+++ ') and cur['first_new'] is None:
@@ -231,11 +248,12 @@ def parse_diff(lines):   # → list of per-file entries (adds/dels + paths)
                 old_no, new_no = int(m.group(1)), int(m.group(2))
                 if cur['first_new'] is None:
                     cur['first_new'] = new_no
-        elif raw.startswith('+') and not raw.startswith('+++'):
+        elif raw.startswith('+'):
             cur['adds'].append((new_no, raw[1:])); new_no += 1
-        elif raw.startswith('-') and not raw.startswith('---'):
+        elif raw.startswith('-'):
             cur['dels'].append((old_no, raw[1:])); old_no += 1
-    return files
+    if cur:
+        yield cur
 
 
 def effective_path(entry):
@@ -282,15 +300,32 @@ def _is_assertion(text):
     return any(p in text for p in ASSERT_SUBSTRINGS)
 
 
+# a carriage return ends a line for the language, not for git
+def pieces(lines):
+    return [(n, piece) for n, text in lines for piece in text.split('\r')]
+
+
+# a whole-file verdict also reads each line cut short, ++ and -- left out:
+# else a later piece or such a line offsets a weakening the guard caught
+def plain_lines(lines, marker):
+    return [(n, t.split('\r')[0]) for n, t in lines if not t.startswith(marker)]
+
+
+def readings(entry):   # → (adds, dels) of the plain reading, then of the full
+    yield plain_lines(entry['adds'], '++'), plain_lines(entry['dels'], '--')
+    yield pieces(entry['adds']), pieces(entry['dels'])
+
+
 def assert_drop_finding(path, entry):
-    added = sum(1 for _, t in entry['adds'] if _is_assertion(t))
-    removed = sum(1 for _, t in entry['dels'] if _is_assertion(t))
-    if removed <= added:
-        return None
-    lineno = entry['adds'][0][0] if entry['adds'] else (entry['first_new'] or 1)
-    waived = any(is_waived(t) for _, t in entry['adds'])
-    snippet = 'assertion lines %d -> %d' % (removed, added)
-    return ('ASSERT_DROP', path, lineno, snippet, waived)
+    for adds, dels in readings(entry):
+        added = sum(1 for _, t in adds if _is_assertion(t))
+        removed = sum(1 for _, t in dels if _is_assertion(t))
+        if removed > added:
+            lineno = adds[0][0] if adds else (entry['first_new'] or 1)
+            waived = any(is_waived(t) for _, t in adds)
+            snippet = 'assertion lines %d -> %d' % (removed, added)
+            return ('ASSERT_DROP', path, lineno, snippet, waived)
+    return None
 
 
 def extract_kv(lines):   # → {key: (lineno, value, raw text)} last-wins
@@ -302,15 +337,23 @@ def extract_kv(lines):   # → {key: (lineno, value, raw text)} last-wins
     return kv
 
 
+def lowered_keys(adds, dels):   # → {key: (lineno, raw text)}
+    old = extract_kv(dels)
+    return {key: (lineno, text)
+            for key, (lineno, value, text) in extract_kv(adds).items()
+            if key in old and value < old[key][1]}
+
+
 def threshold_down_findings(path, entry):
-    removed_kv = extract_kv(entry['dels'])
-    added_kv = extract_kv(entry['adds'])
-    out = []
-    for key, (lineno, new_val, text) in added_kv.items():
-        old = removed_kv.get(key)
-        if old and new_val < old[1]:
-            out.append(('THRESHOLD_DOWN', path, lineno, text, is_waived(text)))
-    return out
+    found = {}
+    for adds, dels in readings(entry):
+        for key, hit in lowered_keys(adds, dels).items():
+            # the plain reading's comes first, but a waived one hides no other
+            kept = found.setdefault(key, hit)
+            if is_waived(kept[1]) and not is_waived(hit[1]):
+                found[key] = hit
+    return [('THRESHOLD_DOWN', path, lineno, text, is_waived(text))
+            for lineno, text in found.values()]
 
 
 def deleted_finding(path):
@@ -333,7 +376,7 @@ def classify_file(entry, deleted_paths):
     if gone and test_file:
         return [deleted_finding(path)]
     findings = []
-    for lineno, text in entry['adds']:
+    for lineno, text in pieces(entry['adds']):
         findings += line_findings(path, lineno, text, test_file)
     if test_file:
         dropped = assert_drop_finding(path, entry)
@@ -357,8 +400,10 @@ def load_deleted_paths():
         return {shown(p) for p in fh.read().split('\0') if p}
 
 
+# control characters as text, the tab apart: a line never drives the terminal
 def snippet_of(text):
-    return text.strip()[:100]
+    return re.sub(r'[\x00-\x08\x0a-\x1f\x7f-\x9f]',
+                  lambda m: '\\%03o' % ord(m[0]), text.strip()[:100])
 
 
 def emit(findings):
@@ -377,12 +422,11 @@ def emit(findings):
 
 
 def main():
-    with open(sys.argv[1], 'r', errors='replace') as fh:
-        lines = fh.read().split('\n')
     deleted = load_deleted_paths()
     findings = []
-    for entry in parse_diff(lines):
-        findings += classify_file(entry, deleted)
+    with open(sys.argv[1], 'r', errors='replace', newline='\n') as fh:
+        for entry in parse_diff(line.rstrip('\n') for line in fh):
+            findings += classify_file(entry, deleted)
     findings += unseen_deletions(deleted, findings)
     return emit(findings)
 
