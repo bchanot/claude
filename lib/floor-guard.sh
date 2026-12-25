@@ -42,6 +42,14 @@
 #
 # Waiver: an added line also carrying `floor-guard: allow <reason>` prints as
 # WAIVED and does not count toward the finding total or the rc.
+#
+# The diff is read as content: the options of DIFF_OPTS overrule the attributes
+# and settings that would take a line out of it or spoil a path or line number.
+# A carriage return inside a line starts another piece of the same line.
+# Still not seen: what git converts when it stores a file (filters,
+# working-tree-encoding), a test file stored in UTF-16, and U+2028 / U+2029,
+# which are not cut. A compiled program is read too: it can raise a finding
+# that has no line to carry a waiver.
 set -uo pipefail
 
 _usage() {
@@ -83,13 +91,22 @@ TMPDIFF="$(mktemp)" || _fail "mktemp failed"
 TMPDEL="$(mktemp)" || _fail "mktemp failed"
 TMPNEW="$(mktemp)" || _fail "mktemp failed"
 
+# it would win over --unified and shift the line numbers
+unset GIT_DIFF_OPTS
+# The content git holds, whatever an attribute, a setting, a NUL byte or
+# a .gitmodules line would have the diff show instead.
+DIFF_OPTS=(--text --no-ext-diff --no-textconv --no-color --no-relative
+  --find-renames --inter-hunk-context=0 --ignore-submodules=dirty
+  --src-prefix=a/ --dst-prefix=b/)
+
 # quotePath off: accents stay as written
 _diff() {   # <git diff argument>...
-  git -c core.quotePath=false diff "$@" "$BASE" \
+  git -c core.quotePath=false diff "${DIFF_OPTS[@]}" "$@" "$BASE" \
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null
 }
 _diff --unified=0 > "$TMPDIFF" \
-  || _fail "the diff cannot be read (pathspec outside the repository?)"
+  || _fail "the diff cannot be read (pathspec outside the repository,\
+ or a file too large to compare?)"
 _diff --diff-filter=D --name-only -z > "$TMPDEL" \
   || _fail "the deleted files cannot be listed"
 
@@ -110,8 +127,8 @@ esac
 
 _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
   [ -e "$1" ] || [ -L "$1" ] || return 2
-  git -c core.quotePath=false diff --no-index --unified=0 -- /dev/null "$1" \
-    2>/dev/null </dev/null
+  git -c core.quotePath=false diff "${DIFF_OPTS[@]}" --no-index --unified=0 \
+    -- /dev/null "$1" 2>/dev/null </dev/null
   [ $? -le 1 ]
 }
 while IFS= read -r -d '' f; do
@@ -208,19 +225,24 @@ def strip_prefix(raw):
     return raw[2:] if raw[:2] in ('a/', 'b/') else raw
 
 
-def _new_file_entry(files):
-    entry = {'old_path': None, 'new_path': None, 'adds': [], 'dels': [],
-             'first_new': None}
-    files.append(entry)
-    return entry
+def _new_file_entry():
+    return {'old_path': None, 'new_path': None, 'adds': [], 'dels': [],
+            'first_new': None}
 
 
-def parse_diff(lines):   # → list of per-file entries (adds/dels + paths)
-    files, cur = [], None
+# a carriage return ends a line for the language, not for git
+def pieces(lineno, text):
+    return [(lineno, piece) for piece in text.split('\r')]
+
+
+def parse_diff(lines):   # yields per-file entries (adds/dels + paths)
+    cur = None
     old_no = new_no = 0
     for raw in lines:
         if raw.startswith('diff --git '):
-            cur = _new_file_entry(files)
+            if cur:
+                yield cur
+            cur = _new_file_entry()
         elif raw.startswith('--- ') and cur['first_new'] is None:
             cur['old_path'] = strip_prefix(raw[4:])
         elif raw.startswith('+++ ') and cur['first_new'] is None:
@@ -232,10 +254,11 @@ def parse_diff(lines):   # → list of per-file entries (adds/dels + paths)
                 if cur['first_new'] is None:
                     cur['first_new'] = new_no
         elif raw.startswith('+') and not raw.startswith('+++'):
-            cur['adds'].append((new_no, raw[1:])); new_no += 1
+            cur['adds'] += pieces(new_no, raw[1:]); new_no += 1
         elif raw.startswith('-') and not raw.startswith('---'):
-            cur['dels'].append((old_no, raw[1:])); old_no += 1
-    return files
+            cur['dels'] += pieces(old_no, raw[1:]); old_no += 1
+    if cur:
+        yield cur
 
 
 def effective_path(entry):
@@ -357,8 +380,10 @@ def load_deleted_paths():
         return {shown(p) for p in fh.read().split('\0') if p}
 
 
+# control characters as text, the tab apart: a line never drives the terminal
 def snippet_of(text):
-    return text.strip()[:100]
+    return re.sub(r'[\x00-\x08\x0a-\x1f\x7f-\x9f]',
+                  lambda m: '\\%03o' % ord(m[0]), text.strip()[:100])
 
 
 def emit(findings):
@@ -377,12 +402,11 @@ def emit(findings):
 
 
 def main():
-    with open(sys.argv[1], 'r', errors='replace') as fh:
-        lines = fh.read().split('\n')
     deleted = load_deleted_paths()
     findings = []
-    for entry in parse_diff(lines):
-        findings += classify_file(entry, deleted)
+    with open(sys.argv[1], 'r', errors='replace', newline='\n') as fh:
+        for entry in parse_diff(line.rstrip('\n') for line in fh):
+            findings += classify_file(entry, deleted)
     findings += unseen_deletions(deleted, findings)
     return emit(findings)
 
