@@ -293,6 +293,20 @@ Avant la fusion, présente-moi :
 
 Continue jusqu'au bilan final, sans fusionner, publier ni déployer.
 
+### Message 7 (2026-12-25, guard and rest of the checks)
+
+Oui, je t'autorise à créer lib/tests/worktree-guard.test.sh et à lancer make test.
+
+Je valide les corrections du garde Git et la documentation de ses limites.
+
+Le choix de /hotfix pour les deux bugs me paraît cohérent avec mes conventions existantes. Conserve les règles de routage actuelles et leurs seuils.
+
+Continue les vérifications, notamment la conservation intégrale des workflows existants et la parallélisation de plusieurs fonctionnalités complexes.
+
+Tu peux créer les fichiers de tests nécessaires et corriger les défauts relevant du périmètre validé sans me redemander mon autorisation à chaque fois.
+
+Continue jusqu'au bilan final, sans fusionner, publier ni déployer.
+
 ## CLARIFICATIONS
 Q: Which design? / A: the plan shown before message 6 (plan-for-review.md): the main loop runs each workflow from its live SKILL.md, native isolation kept, the executor commits on its lot's branch before the gates, "Commit now?" asked after the gates as "keep this fix?", a failed hotfix is a dropped lot, registry writes and doc sync centralised after the merge, finish through the tested assembly. [gated 2026-12-24]
 Q: Autonomy? / A: defects inside the scope are fixed without asking; a large behaviour change of a classic workflow or a weaker protection is asked first. No merge, no publication, no deployment. [gated 2026-12-24]
@@ -348,4 +362,4 @@ Q: The confirmation challenge left four serious findings (lost final review in a
    EVIDENCE: pending
 
 ## FILE SCOPE
-Everything listed in `2026-12-24-orchestrate-1535.md` § FILE SCOPE, plus: agents/hotfixer.md, skills/ship-feature/SKILL.md and skills/init-project/SKILL.md (relay paragraph), hooks/worktree-guard.sh (new), settings.json (worktree key and guard wiring), lib/tests/{worktree-guard,orchestrate-steps,orchestrate-flow}.test.sh (new), docs/ORCHESTRATE.md (new)
+Everything listed in `2026-12-24-orchestrate-1535.md` § FILE SCOPE, plus: agents/hotfixer.md, skills/ship-feature/SKILL.md and skills/init-project/SKILL.md (relay paragraph), hooks/worktree-guard.sh (new), templates/settings/SETTINGS.md (its line), settings.json (worktree key and guard wiring), lib/tests/{worktree-guard,orchestrate-steps,orchestrate-flow}.test.sh (new), docs/ORCHESTRATE.md (new)

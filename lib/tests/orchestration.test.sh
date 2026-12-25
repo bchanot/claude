@@ -645,6 +645,45 @@ chmod +x "$WORK/stub3/git"
 out="$(cd "$d" && PATH="$WORK/stub3:$PATH" bash "$LIB" check 2>&1)"; rc=$?
 want tracking-unreadable 4 "cannot be read"
 
+# ── a state folder that belongs to another repository ─────────────────────
+# owned <dir>: a repository of its own, holding a committed state file
+owned() {
+  git init -q "$1"
+  git -C "$1" config user.email t@t; git -C "$1" config user.name t
+  git -C "$1" config core.hooksPath /dev/null
+  save "$1" 2>/dev/null
+}
+foreign() {                     # <check name prefix> <repo>
+  run "$2" check; want "$1-check" 4 "belongs to another repository"
+  run "$2" preflight; want "$1-preflight" 2 "STOP state: belongs to another"
+  run "$2" banner "$2"; check "$1-banner" "$([ -z "$out" ] && echo 1)"
+}
+d="$(mk_repo shipped)"; state "$d"; row "$d" L1 ready feature/a -
+owned "$d/.claude/tasks"; src="$WORK/shipped-src"
+mv "$d/.claude/tasks" "$src"
+d="$(mk_repo sub)"
+git -C "$d" -c protocol.file.allow=always submodule --quiet add \
+  "$src" .claude/tasks >/dev/null 2>&1
+git -C "$d" commit -q -m sub
+check sub-fixture "$([ -f "$d/.claude/tasks/orchestration.md" ] && echo 1)"
+foreign sub-tasks "$d"
+d="$(mk_repo nested)"; state "$d"; row "$d" L1 ready feature/a -
+owned "$d/.claude/tasks"; foreign nested-tasks "$d"
+d="$(mk_repo nested-up)"; state "$d"; row "$d" L1 ready feature/a -
+owned "$d/.claude"; foreign nested-claude "$d"
+d="$(mk_repo broken)"; state "$d"; row "$d" L1 ready feature/a -
+echo 'gitdir: /nowhere' > "$d/.claude/tasks/.git"
+foreign unreadable-folder "$d"
+d="$(mk_repo own)"; state "$d"; row "$d" L1 available - -
+run "$d" check; want own-folder 0 ""
+ln -s "$d" "$WORK/own-link"
+run "$WORK/own-link" check; want own-folder-linked-root 0 ""
+run "$d" banner "$WORK/own-link"; want own-folder-linked-banner 0 "1 lots"
+out="$(bash -c '. "$1"; _orch_refused "$2"' _ "$LIB" "$WORK/own-link")"; rc=$?
+check own-folder-unresolved-root "$([ "$rc $out" = "1 " ] && echo 1)"
+d="$(mk_repo bare-of-tasks)"
+run "$d" preflight; want own-no-folder 0 "INFO state: no state file"
+
 # ── snapshot ──────────────────────────────────────────────────────────────
 d="$(mk_repo snap)"
 printf 'del\n' > "$d/gone.txt"; printf '*.log\n' > "$d/.gitignore"; save "$d"

@@ -165,6 +165,16 @@ _orch_lot_tree() {
   [ ! -d "$want" ] || echo "$want"
 }
 
+# A submodule or nested repository ships its own files, and the parent calls
+# them untracked. The deepest folder of the state file must be the checkout's.
+_orch_foreign() {               # <main root>
+  local dir="$1/.claude/tasks" top
+  [ -d "$dir" ] || dir="$1/.claude"
+  [ -d "$dir" ] || return 1
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || return 0
+  [ "$(_orch_real "$top")" != "$(_orch_real "$1")" ]
+}
+
 # A state file that a clone can ship arrives with its approvals. Prints why
 # it is not read; rc 1 when it can be. Only "no such path" clears it.
 _orch_refused() {               # <main root>
@@ -173,6 +183,7 @@ _orch_refused() {               # <main root>
     [ ! -L "$1/$part" ] \
       || { echo "reached through a symbolic link"; return 0; }
   done
+  ! _orch_foreign "$1" || { echo "belongs to another repository"; return 0; }
   git -C "$1" ls-files --error-unmatch -- ":(icase,top)$ORCH_STATE" \
     >/dev/null 2>&1 || rc=$?
   case "$rc" in

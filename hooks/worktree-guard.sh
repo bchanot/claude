@@ -21,8 +21,10 @@
 # MISSES: a script file; a command held in a variable; an alias; `bash -c`;
 # a substitution inside double quotes; a heredoc body run by a shell behind
 # quotes; git started by another program (xargs, timeout, env); --git-dir as
-# the target; an agent by path whose cwd is the main checkout and that
-# forgets its `cd`, and class B for that agent.
+# the target; pushd; git after a `cd` that failed; a change in a folder named
+# by a variable; what stands between two quotes of a heredoc body; an agent by
+# path whose cwd is the main checkout and that forgets its `cd`, and class B
+# for that agent.
 # ACCEPTED FALSE POSITIVES: an unquoted heredoc line that starts with a
 # refused git command; a folder named by a variable (`cd "$d"`, `git -C "$d"`)
 # is judged as the last known folder; a `cd` inside ( ) still counts after it.
@@ -131,17 +133,19 @@ positionals() {
       'push -o'|'push --push-option'|'push --repo') skip=1 ;;
       'push --receive-pack'|'fetch --upload-pack'|'fetch --depth') skip=1 ;;
       'fetch -j'|'fetch --jobs'|'fetch -o'|'symbolic-ref -m') skip=1 ;;
+      'pull --upload-pack'|'pull --depth'|'pull -j'|'pull --jobs') skip=1 ;;
+      'pull -s'|'pull --strategy'|'pull -X'|'pull -o') skip=1 ;;
       "$SUB -"*) ;;
       *) POS+=("$a") ;;
     esac
   done
 }
 
-refspec() { # a <src>:<dst> argument after the remote
+refspec() { # a <src>:<dst> or +<src> argument after the remote
   local i=1
   positionals
   while [ "$i" -lt "${#POS[@]}" ]; do
-    case "${POS[i]}" in *:*) return 0 ;; esac
+    case "${POS[i]}" in *:*|+*) return 0 ;; esac
     i=$((i+1))
   done
   return 1
@@ -164,9 +168,10 @@ shared_refs() {
     switch) has '^(--force-create(=.*)?|-[A-Za-z]*C.*)$' ;;
     tag) has '^(--delete|--force|-[A-Za-z]*[df][A-Za-z]*)$' ;;
     rebase) has '^--update-refs$' ;;
-    fetch) refspec ;;
+    fetch|pull) refspec ;;
     push)
-      has '^(--delete|--force|--mirror|-[A-Za-z]*[fd][A-Za-z]*)$' || refspec ;;
+      has '^(--(delete|mirror|prune|force.*)|-[A-Za-z]*[fd][A-Za-z]*)$' \
+        || refspec ;;
     symbolic-ref)
       has '^(-d|--delete)$' && return 0
       positionals; [ "${#POS[@]}" -ge 2 ] ;;

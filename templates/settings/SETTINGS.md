@@ -158,9 +158,12 @@ lftp`) is not matched by a static rule. No hook scans the whole command:
 the planned one (BLK-022) was dropped for static deny and ask rules.
 `hooks/push-guard.sh` scans the command text for `git push` only, in
 manual-push mode (see below), `hooks/extract-guard.sh` for an extraction
-into a system directory only, quoted remote scripts included, and
+into a system directory only, quoted remote scripts included,
 `hooks/poll-guard.sh` (Bash and Monitor) for an until/while + `sleep` poll
-loop with no time bound, or `pgrep`/`pkill -f` in a loop or a Monitor command.
+loop with no time bound, or `pgrep`/`pkill -f` in a loop or a Monitor command,
+and `hooks/worktree-guard.sh` (Bash and Monitor) for a sub-agent's git call on
+state its neighbours share, only while `/orchestrate` holds the repository.
+Its header lists what it misses.
 
 Push discipline lives in `lib/gitflow.sh`: `start` pushes the branch,
 `finish` pushes each merge target, and the post-commit / post-merge hooks
