@@ -224,9 +224,13 @@ _orch_gaps_branch() {
   IFS=$'\t' read -r -a a <<<"$1"
   tip="$(_orch_tip "${a[3]}")"
   if [ -z "$tip" ]; then
-    case "${a[1]}" in running|review|fixing|paused|ready|blocked)
-      _orch_gap NO_BRANCH "${a[0]}" "no local branch ${a[3]}" ;;
+    case "${a[1]}" in
+      running|review|fixing|paused|ready|blocked) ;;
+      # it may wait before it starts: a start or a commit says it had
+      waiting-user) [ "${a[4]}${a[5]}" != -- ] || return 0 ;;
+      *) return 0 ;;
     esac
+    _orch_gap NO_BRANCH "${a[0]}" "no local branch ${a[3]}"
     return 0
   fi
   case "${a[1]}" in
@@ -268,13 +272,23 @@ agent works there: ask the harness"
     "no live agent lock ($lock): ask the harness before reassigning"
 }
 
-# A detached or switched worktree takes the agent's next commit elsewhere.
+# What a worktree holds past the branch reaches no merge, in any open state.
+# While an agent works, a detached or switched one also takes its next commit
+# elsewhere.
 _orch_gaps_off() {              # <row> <worktree>
-  local a on
+  local a on tip head
   IFS=$'\t' read -r -a a <<<"$1"
-  case "${a[1]}" in running|fixing|paused) ;; *) return 0 ;; esac
-  [ -n "$(_orch_tip "${a[3]}")" ] || return 0
+  case "${a[1]}" in integrated|dropped) return 0 ;; esac
+  tip="$(_orch_tip "${a[3]}")"
+  [ -n "$tip" ] || return 0
   on="$(git -C "$2" symbolic-ref -q --short HEAD || echo detached)"
+  head="$(git -C "$2" rev-parse -q --verify HEAD)"
+  if [ -n "$head" ] && ! git merge-base --is-ancestor "$head" "$tip"; then
+    _orch_gap OFF_BRANCH "${a[0]}" "its worktree is on $on at\
+ $(_orch_short "$head"), which ${a[3]} does not contain"
+    return 0
+  fi
+  case "${a[1]}" in running|fixing|paused) ;; *) return 0 ;; esac
   [ "$on" = "${a[3]}" ] || _orch_gap OFF_BRANCH "${a[0]}" \
     "its worktree is on $on, not ${a[3]}"
 }

@@ -1,6 +1,7 @@
 # Integrate
 
-Only lots in state `ready` on which `orchestration.sh check` is silent. A part
+Only lots in state `ready` on which `orchestration.sh check` is silent, or says
+`BASE_MOVED` alone: step 2 tells whether that overlap conflicts. A part
 is never integrated alone: its parent is. During a series no agent is
 dispatched and no gate runs: the main checkout changes branch.
 
@@ -21,18 +22,20 @@ dispatched and no gate runs: the main checkout changes branch.
    data. Two lots that pass alone and fail together: name the pair, state
    `fixing` for the one whose contract is broken, reassemble without it.
 4. **Ask once**: the table, what the assembly ran and its result, the exact
-   list of branches to merge, each commit message, and what `develop` is now
-   (rollback point). The go covers this list only. Each `finish` still prompts.
-5. **Merge**, by you, one lot at a time, in the main checkout: commit
-   `.claude/tasks` if it changed (`~/.claude/lib/memory-commit.sh`), free the
-   branch with `git -C <worktree> switch --detach`, then one command, so that a
+   list of branches to merge, each commit message, the `Advisor:` line of each
+   ship-feature lot, and what `develop` is now (rollback point). The go covers this list only. Each `finish` still prompts.
+5. **Merge**, by you, one lot at a time, in the main checkout. First, in the
+   state file, `next: merge series <branches>, develop was <sha>, assembled
+   <sha>`: a session that dies on the way is then understood; the line goes when
+   step 6 is proven. Then commit `.claude/tasks` if it changed
+   (`~/.claude/lib/memory-commit.sh`), free the branch with `git -C <worktree> switch --detach`, then one command, so that a
    refusal leaves the checkout on develop:
    `git checkout -q <branch> && bash ~/.claude/lib/gitflow.sh finish`.
    | It ends with | Do |
    |---|---|
    | merged | state `integrated`, next lot |
    | refused by the user | the series stops; `git -C <worktree> switch <branch>`; the lot stays `ready` |
-   | failed, no merge open | `git checkout develop`, show the message, the series stops |
+   | failed, no merge open | `git checkout develop`, `git -C <worktree> switch <branch>`, show the message, the series stops |
    | conflict, merge open | the series stops, show the files, abort nothing: the user decides |
 
    The lots already merged stay merged and are recorded so. A worktree is

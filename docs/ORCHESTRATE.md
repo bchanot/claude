@@ -41,8 +41,8 @@ ou écrit l'état partagé, il ne fait partie d'aucune orchestration.
 | Workflow | Ce qu'il fait | Écrit | Place | Pourquoi |
 |---|---|---|---|---|
 | init-project | crée un projet, de l'interview au MVP | code, Git, mémoire | parent d'un relais | crée le dépôt ; partage possible après la validation du 7 |
-| guardrails | audit des garde-fous, correctifs acceptés | code, Git, rapport | sur demande, un à la fois | balaie tout le projet, accord avant correctif et commit |
-| a11y | base d'accessibilité, correctifs acceptés | code, Git, rapport | sur demande, un à la fois | idem |
+| guardrails | audit des garde-fous, correctifs acceptés | code, Git, rapport | avant ou après, seul | balaie et corrige tout le projet dans le dossier principal |
+| a11y | base d'accessibilité, correctifs acceptés | code, Git, rapport | avant ou après, seul | idem |
 | tour | nettoyage, sécurité, TODO, doc, jusqu'à passe propre | code, Git, rapport | avant ou après, seul | tout le dépôt, commits sur `chore/tour-*` jamais fusionnés |
 | audit-delta | audit de ce qui a changé, correctifs approuvés | code non commité, rapport, état | avant ou après, seul | porte sur tout le delta, marqueur partagé |
 | code-clean | code mort et normes, sur portée approuvée | code non commité | avant ou après, seul | tout le dépôt |

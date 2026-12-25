@@ -99,10 +99,10 @@ their source. Speak the user's language.
 | feature that needs a design | `ship-feature` |
 
 The workflow's own scope rules have the last word and may change it on the way.
-On the user's word only, one at a time: `guardrails`, `a11y`. Never a lot: a
-production hotfix off main (alone, first), `init-project` before its second
-gate, and everything that touches the whole repository, its memory or its
-releases. Those run before or after, by themselves.
+Never a lot: a production hotfix off main (alone, first), `init-project` before
+its second gate, `guardrails` and `a11y` (they scan and fix the whole project in
+the main checkout), and everything that touches the whole repository, its memory
+or its releases. Those run before or after, by themselves.
 
 **Load** the workflow with the Skill tool, once per workflow, with the lot's
 request as argument. It is that lot's run: its advisor calls, caps and gates
@@ -204,7 +204,9 @@ tip, is `ready`: `orch check` says what is missing.
 On the user's word only ("parallélise ce plan"), after the plan gate of
 ship-feature (STEP 3) or init-project (STEP 7). The run becomes a lot P, whose
 earlier steps are `done` with their own proofs, never replayed. Only its
-implement step is shared out.
+implement step is shared out. A spec or a plan it left uncommitted under
+`docs/superpowers/` moves to `.claude/tasks/plans/`: the main checkout is clean
+again.
 
 1. Groups of tasks that share no file. One part per group: a lot whose workflow
    cell is `P/<step>`, branch `feature/<name>-<part>`, all with the same START,
@@ -237,7 +239,8 @@ always show the status.
 ## review
 
 Run again, on the lot's tip, the gate steps of its workflow (`lot-brief.md` §
-Gates). Everything green and `orch check` silent on the lot → `ready`. A
+Gates). Everything green and `orch check` silent on the lot (`BASE_MOVED` alone
+is information, the assembly decides) → `ready`. A
 critical finding stops that lot and those that depend on it, nothing else. A
 security finding goes to the user.
 

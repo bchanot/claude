@@ -9,8 +9,13 @@ would stay there.
    stop: say which one, offer `status` only. Never start a second one.
 2. `orchestration.sh check`. The main checkout first:
    - `IN_OPERATION MAIN`: a merge is open → show it, abort nothing.
-   - `MAIN … on <branch>`: a session died in the middle of a merge series → `git
-     checkout develop`, then look at what is merged.
+   - `next: merge series …` in the state file: a session died in the middle of
+     one. On a branch of that series with no changed file → `git checkout
+     develop`. Compare develop with the recorded commit, mark what is merged
+     `integrated`, then `integrate.md` from step 6 for those; the others need a
+     new go.
+   - `MAIN … on <branch>` in any other case: the user works there → show it, move
+     nothing, ask.
    - `MAIN … changed file(s)`: the user's own work → show the files, touch
      nothing, ask before a merge series.
 3. `git fetch -q origin` when there is a remote, `check` again, `worktrees`.

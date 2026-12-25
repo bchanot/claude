@@ -183,6 +183,60 @@ deny "$A" "cd ../b && git add x"
 deny "$A" "cd \"$M\" && git checkout wb"
 deny "$A/sub" "git -C $M add x"
 
+# ── A: what a prune, an upstream or an object rewrite takes from others ──
+denyl "$A" <<'EOF'
+git fetch --prune
+git fetch -p
+git fetch -qp origin
+git fetch --prune-tags origin
+git fetch -P origin
+git pull --prune
+git pull -p origin wa
+git remote update --prune
+git remote update -p
+git remote -v update -p origin
+git remote set-branches origin wa
+git branch --unset-upstream wb
+git branch -u origin/wa wb
+git branch -uorigin/wa wb
+git branch --set-upstream-to origin/wa wb
+git branch --set-upstream-to=origin/wa wb
+git replace HEAD HEAD~1
+git replace -d HEAD
+git repack -ad
+git maintenance run
+git maintenance start
+git notes add -m x
+git notes append -m x
+git notes copy HEAD~1 HEAD
+git notes edit
+git notes merge other
+git notes remove HEAD
+git notes prune
+git notes --ref x add -m y
+EOF
+deny "$M" "git -C $A branch -u origin/wa wb"
+allowl "$A" <<'EOF'
+git pull --rebase
+git pull -Xpatience origin wa
+git fetch
+git fetch origin wb
+git push -u origin wa
+git remote update
+git branch -u origin/wa
+git branch -u origin/wa wa
+git branch --set-upstream-to origin/wa
+git branch --set-upstream-to=origin/wa wa
+git branch --unset-upstream
+git branch --unset-upstream wa
+git replace -l
+git replace --list
+git notes
+git notes list
+git notes show HEAD
+git notes --ref x list
+EOF
+
 # ── the neighbours that must pass, from the agent's own worktree ──
 allowl "$A" <<'EOF'
 git status

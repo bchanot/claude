@@ -108,6 +108,17 @@ has brief-no-merge "$B" \
 has brief-no-force "$B" 'branch deletion, forced operation or --no-verify.'
 has brief-no-config "$B" 'No `git config`, not even to read it.'
 has brief-git-here "$B" 'git aimed at <ROOT> is refused'
+has sweeps-alone "$M" \
+  '`guardrails` and `a11y` (they scan and fix the whole project'
+has parts-clean-main "$M" 'the main checkout is clean again.'
+has series-recorded "$R/integrate.md" \
+  '`next: merge series <branches>, develop was <sha>'
+has failed-back-on-branch "$R/integrate.md" \
+  '`git checkout develop`, `git -C <worktree> switch <branch>`'
+has overlap-assembly "$R/integrate.md" 'or says `BASE_MOVED` alone'
+has resume-series "$R/resume.md" 'then `integrate.md` from step 6 for those'
+has resume-user-branch "$R/resume.md" \
+  'the user works there → show it, move nothing'
 has parts-merge-subshell "$M" '`( cd <worktree> && git merge --no-ff -q <part>'
 has parts-worktrees-first "$M" 'their worktrees go first'
 has classic-frees-branch "$M" 'free each branch, which its worktree still holds'

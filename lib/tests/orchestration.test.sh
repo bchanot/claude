@@ -604,6 +604,14 @@ parts running dropped; note "$d" 'L1 two/2: done x'; run "$d" check
 lacks stale-part-dropped "STALE_PART"
 parts running integrated; run "$d" check; lacks part-no-pending "PENDING L2"
 
+# ── check: a waiting-user lot and its branch ──────────────────────────────
+state "$d"; row "$d" L1 waiting-user feature/gone "$base"
+run "$d" check; want no-branch-waiting-started 2 "NO_BRANCH L1"
+state "$d"; row "$d" L1 waiting-user feature/gone - "$base"
+run "$d" check; want no-branch-waiting-committed 2 "NO_BRANCH L1"
+state "$d"; row "$d" L1 waiting-user feature/gone -
+run "$d" check; lacks no-branch-waiting-never "NO_BRANCH"
+
 # ── check: preparing, off branch, main checkout ───────────────────────────
 state "$d"; row "$d" L1 preparing feature/none -
 run "$d" check; lacks preparing-known "BAD_STATE"
@@ -621,6 +629,36 @@ for s in running fixing paused; do
 done
 state "$d"; WT="$w" row "$d" L1 review feature/g "$base"
 run "$d" check; lacks off-branch-review "OFF_BRANCH"
+# nothing past the branch: the detach before a merge stays silent
+off() {
+  state "$d"; WT="$w" row "$d" L1 "$1" feature/g "$base"; run "$d" check
+}
+for s in ready waiting-user blocked; do
+  off "$s"; lacks "off-branch-bare-$s" "OFF_BRANCH"
+done
+git -C "$w" switch -q --detach "$base"
+off ready; lacks off-branch-behind "OFF_BRANCH"
+git -C "$w" switch -q -c spare feature/g
+off ready; lacks off-branch-other-bare "OFF_BRANCH"
+off running; want off-branch-other-running 2 \
+  "OFF_BRANCH L1 its worktree is on spare, not feature/g"
+git -C "$w" switch -q --detach feature/g
+echo past > "$w/past.txt"; save "$w"
+past="$(git -C "$w" rev-parse --short HEAD)"
+held="at $past, which feature/g does not contain"
+for s in available waiting-lot waiting-user preparing running review \
+  fixing paused ready blocked; do
+  off "$s"; want "off-branch-held-$s" 2 \
+    "OFF_BRANCH L1 its worktree is on detached $held"
+  check "off-branch-once-$s" \
+    "$([ "$(grep -c '^OFF_BRANCH L1 ' <<<"$out")" = 1 ] && echo 1)"
+done
+for s in integrated dropped; do
+  off "$s"; lacks "off-branch-held-$s" "OFF_BRANCH"
+done
+git -C "$w" switch -q -C spare
+off ready; want off-branch-held-named 2 \
+  "OFF_BRANCH L1 its worktree is on spare $held"
 git -C "$w" switch -q feature/g
 state "$d"; WT="$w" row "$d" L1 running feature/g "$base"
 run "$d" check; lacks on-branch "OFF_BRANCH"

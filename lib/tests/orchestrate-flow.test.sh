@@ -204,14 +204,20 @@ chk "a worktree with unsaved work is kept, and still held" \
 mkrepo declined
 start="$(tip develop)"; lot 1 cart "$start"; work 1 src/cart.txt cart
 W1="$R/.claude/worktrees/agent-1"
-git -C "$W1" switch -q --detach      # the branch freed, then the user says no
-git -C "$W1" switch -q feature/cart
 state "L1|ready|-|feature/cart|$start|$(tip feature/cart)|1"
-chk "declined: main on develop, lot worktree back on its branch" \
-  '[ "$(git branch --show-current)" = develop ] &&
-   [ "$(git -C "$W1" branch --show-current)" = feature/cart ]'
+kept="$(tip develop) $(git -C "$R.git" rev-parse develop)"
+git -C "$W1" switch -q --detach      # the branch freed, then the user says no
 chk "declined: check has no MAIN and no OFF_BRANCH gap" \
   '! gaps | grep -qE "MAIN:|OFF_BRANCH:"'
+echo late > "$W1/src/late.txt"
+git -C "$W1" add src/late.txt; git -C "$W1" commit -q -m late
+chk "declined: a commit on the detached HEAD is named" \
+  'case " $(gaps)" in *" OFF_BRANCH:L1 "*) ;; *) false ;; esac'
+git -C "$W1" switch -q feature/cart
+chk "declined: back on its branch, no OFF_BRANCH left" \
+  '! gaps | grep -q "OFF_BRANCH:"'
+chk "declined: develop never moved, here and on origin" \
+  '[ "$(tip develop) $(git -C "$R.git" rev-parse develop)" = "$kept" ]'
 
 # ── a finish that conflicts ───────────────────────────────────────────────
 mkrepo clash

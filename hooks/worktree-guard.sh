@@ -10,12 +10,13 @@
 #      is not left by a dead session: it names this host (or none) and a
 #      numeric pid `ps` no longer finds. Any doubt keeps the guard active.
 # Refused: A. a change of shared state (stash, worktree, refs, config,
-# remotes, gc), wherever the agent stands; B. from a worktree only, a change
-# of the work tree or history of another checkout of the same repository.
+# remotes, notes, objects, another branch's upstream), wherever the agent
+# stands; B. from a worktree only, a change of the work tree or history of
+# another checkout of the same repository.
 #
 # Deny form: JSON on stdout, exit 0. Writes nothing, never prints the command
-# back, reads nothing but git rev-parse, existence tests, the pid and host
-# lines of the claim record, ps and uname. jq, awk or git
+# back, reads nothing but git rev-parse and symbolic-ref, existence tests,
+# the pid and host lines of the claim record, ps and uname. jq, awk or git
 # missing, or an internal failure: one stderr warning, allow.
 # Text matching, no shell parser: cd and -C arguments are kept, other quoted
 # strings holding a space or a separator are blanked, the text is cut at
@@ -27,7 +28,8 @@
 # the target; pushd; git after a `cd` that failed; a change in a folder named
 # by a variable; what stands between two quotes of a heredoc body; an agent by
 # path whose cwd is the main checkout and that forgets its `cd`, and class B
-# for that agent.
+# for that agent; a git command given to `git submodule foreach`;
+# `--autostash`; `git switch` to a branch of another lot no worktree holds.
 # ACCEPTED FALSE POSITIVES: an unquoted heredoc line that starts with a
 # refused git command; a folder named by a variable (`cd "$d"`, `git -C "$d"`)
 # is judged as the last known folder; a `cd` inside ( ) still counts after it.
@@ -133,6 +135,8 @@ positionals() {
     case "$SUB $a" in
       'config -f'|'config --file'|'config --blob'|'config --type') skip=1 ;;
       'config --default'|'config --comment'|'config --value') skip=1 ;;
+      'branch -u'|'branch -qu'|'branch --set-upstream-to') skip=1 ;;
+      'notes --ref') skip=1 ;;
       'push -o'|'push --push-option'|'push --repo') skip=1 ;;
       'push --receive-pack'|'fetch --upload-pack'|'fetch --depth') skip=1 ;;
       'fetch -j'|'fetch --jobs'|'fetch -o'|'symbolic-ref -m') skip=1 ;;
@@ -163,15 +167,31 @@ config_reads() {
   [ "${#POS[@]}" -eq 1 ] && [[ ${POS[0]} == *.* ]]
 }
 
-shared_refs() {
+# the upstream option with a branch name other than the folder's own
+upstream_elsewhere() { # upstream_elsewhere <folder>
+  local on p
+  has '^(--unset-upstream|--set-upstream-to(=.*)?|-[qv]*u.*)$' || return 1
+  positionals
+  on=$(git -C "$1" symbolic-ref -q --short HEAD 2>/dev/null)
+  for p in ${POS[@]+"${POS[@]}"}; do
+    [ "$p" = "$on" ] || return 0
+  done
+  return 1
+}
+
+# -p and -P, alone or in a cluster; not inside the value of -X, -s, -o, -S, -j
+PRUNE='^(--prune(-tags)?|-[^-XsoSj]*[pP][A-Za-z]*)$'
+
+shared_refs() { # shared_refs <folder>
   case "$SUB" in
     branch)
-      has '^(--(delete|force|move|copy)|-[A-Za-z]*[dDfmMcC][A-Za-z]*)$' ;;
+      has '^(--(delete|force|move|copy)|-[A-Za-z]*[dDfmMcC][A-Za-z]*)$' \
+        || upstream_elsewhere "$1" ;;
     checkout) has '^-[A-Za-z]*B' ;;
     switch) has '^(--force-create(=.*)?|-[A-Za-z]*C.*)$' ;;
     tag) has '^(--delete|--force|-[A-Za-z]*[df][A-Za-z]*)$' ;;
     rebase) has '^--update-refs$' ;;
-    fetch|pull) refspec ;;
+    fetch|pull) has "$PRUNE" || refspec ;;
     push)
       has '^(--(delete|mirror|prune|force.*)|-[A-Za-z]*[fd][A-Za-z]*)$' \
         || refspec ;;
@@ -182,23 +202,37 @@ shared_refs() {
   esac
 }
 
+remote_shared() {
+  positionals
+  case "${POS[0]-}" in
+    add|remove|rm|rename|set-url|set-head|set-branches|prune) return 0 ;;
+    update) has '^(--prune|-[A-Za-z]*p[A-Za-z]*)$' ;;
+    *) return 1 ;;
+  esac
+}
+
+notes_shared() {
+  positionals
+  case "${POS[0]-}" in
+    add|append|copy|edit|merge|remove|prune) return 0 ;;
+  esac
+  return 1
+}
+
 # class A: the call changes state every worktree sees
-shared() {
+shared() { # shared <folder>
   local first=${ARGS[0]-}
   has '^--ignore-other-worktrees$' && return 0
   case "$SUB" in
-    update-ref|gc|prune|pack-refs) return 0 ;;
+    update-ref|gc|prune|pack-refs|repack|maintenance) return 0 ;;
     stash) case "$first" in list|show|create) return 1 ;; esac ;;
     worktree) [ "$first" != list ] ;;
     reflog) [ "$first" = expire ] || [ "$first" = delete ] ;;
     config) ! config_reads ;;
-    remote)
-      positionals
-      case "${POS[0]-}" in
-        add|remove|rm|rename|set-url|set-head|prune) return 0 ;;
-      esac
-      return 1 ;;
-    *) shared_refs ;;
+    remote) remote_shared ;;
+    notes) notes_shared ;;
+    replace) ! has '^(-l|--list)$' ;;
+    *) shared_refs "$1" ;;
   esac
 }
 
@@ -298,7 +332,7 @@ git_call() { # git_call <index of the first word after git>
   SUB=${W[i]-}
   [ -n "$SUB" ] || return 0
   set_args $((i+1))
-  if shared && at_stake_shared "$dir"; then
+  if shared "$dir" && at_stake_shared "$dir"; then
     deny "refs, stash, config and worktrees are shared with the agents \
 working beside you"
   fi

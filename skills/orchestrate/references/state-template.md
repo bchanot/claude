@@ -44,7 +44,7 @@ Copy from here:
 | lot | workflow | goal | state | after | branch | start | commit | worktree | agent | checks | next |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | L1 | feat | <goal> | available | - | feature/<slug> | - | - | - | - | - | dispatch |
-| L2 | bugfix | <goal> | waiting-lot | L1 | feature/<slug> | - | - | - | - | - | after L1 is merged |
+| L2 | bugfix | <goal> | waiting-lot | L1 | bugfix/<slug> | - | - | - | - | - | after L1 is merged |
 
 ## STEPS
 - L1 feat/0: done rule <n>, PROCEED
