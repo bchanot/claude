@@ -68,7 +68,9 @@ their source. Speak the user's language.
    executes code runs in a worktree, never there: some tools would also collect
    the tests of every worktree under it. Your own shell never leaves the main
    checkout: `( cd <worktree> && … )` in parentheses, or `git -C <worktree>`. A
-   bare `cd` into a worktree moves the whole session there.
+   bare `cd` into a worktree moves the whole session there. It happened
+   (`preflight` warns): go on with absolute paths, nothing is lost; only the
+   merge series needs a session opened at the root, say so with the go.
 7. **A refusal is a result.** A refused command makes its lot `blocked`. Show
    the user the exact command and the rule or the reason given. Nobody runs it
    in another form, you included. The user's approval, given here, covers that

@@ -1,7 +1,9 @@
 # Resume
 
 Git is the truth, the state file is a memory, an agent's last words are a
-claim. A lot that was `running` is never assumed finished.
+claim. A lot that was `running` is never assumed finished. Look into a worktree
+with `git -C <worktree> …` and the Read tool, never with a `cd`: the session
+would stay there.
 
 1. `orchestration.sh preflight`, then `claim`. Held by another live session →
    stop: say which one, offer `status` only. Never start a second one.
