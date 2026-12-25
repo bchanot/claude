@@ -133,7 +133,7 @@ Si je modifie demain /ship-feature ou /bugfix, je souhaite que
 maintenir une seconde copie de leur fonctionnement.
 
 ============================================================
-4. COMPATIBILITÉ AVEC LES LIMITES DE CLAUDE CODE
+4. `lib/floor-guard.sh`: no false DELETED_TEST when the base moved ahead of a branch with one merge base; with several, the findings are those of develop's version, false alarms included; a test really deleted on the branch, or lost while merging the base into it, is reported in every history. A failed or cut read is never `clean`, no temporary file is left.
 ============================================================
 
 Je comprends que certains workflows nécessitent la conversation
@@ -410,6 +410,8 @@ CHANGED: criterion 11, commit ad54280, 2026-12-24 / was: "... the matrix is in t
 Q: What does message 8 add? / A: criteria 15 to 19 below, FILE SCOPE extended to lib/contract-interview.md and its suite. [gated 2026-12-25]
 Q: floor-guard fix after two automatic refusals to the executor? / A: the user allows lib/floor-guard.sh and its suite to be changed in the isolated worktree, with the test that creates and drops 1000 empty files in a throwaway repository; detection rules unchanged; no temporary file left, errors included. [gated 2026-12-25]
 Q: floor-guard reports a SUPPRESS on this very contract? / A: it is the sentence of message 8 § 2 copied word for word, prose that names the directive and silences nothing; REQUEST is immutable. [orchestrator, internal]
+CHANGED: criterion 4, 2026-12-25 / was: "COMPATIBILITÉ AVEC LES LIMITES DE CLAUDE CODE" / why: three reviews in a row found the special treatment of several merge bases hiding real findings; that rare history now behaves exactly as on develop, a false alarm instead of a silence / accepted by: nobody yet
+CHANGED: criterion 9, 2026-12-25 / was: "Classic use: skills feat, bugfix and hotfix are byte-identical to develop; ship-feature and init-project only gain the relay paragraph; the agents only gain text inactive without `LOT:` or `AT:`, plus the stash-free negative control of bugfixer." / why: message 8 § 1 asks for changed criteria to be traced and shown before a contract is called met; that text of the verifier is active in classic runs too / accepted by: nobody yet
 
 ## ACCEPTANCE CRITERIA
 1. `gitflow.sh start <type> <name> [--at <commit>]` works inside a linked worktree, never moves the base, refuses a dirty tree; in the main checkout it behaves as before; no pre-existing gitflow test is edited.
@@ -438,7 +440,7 @@ Q: floor-guard reports a SUPPRESS on this very contract? / A: it is the sentence
    CHECK: make test suite=lib/tests/worktree-guard.test.sh 2>&1 | tail -1
    EXPECT: all suites green
    EVIDENCE: MET exit=0 marker-found :: all suites green
-9. Classic use: skills feat, bugfix and hotfix are byte-identical to develop; ship-feature and init-project only gain the relay paragraph; the agents only gain text inactive without `LOT:` or `AT:`, plus the stash-free negative control of bugfixer.
+9. Classic use: skills feat, bugfix and hotfix are byte-identical to develop; ship-feature and init-project only gain the relay paragraph; the agents only gain text inactive without `LOT:` or `AT:`, plus the stash-free negative control of bugfixer, and the changed-criteria check of the verifier (criterion 17).
    CHECK: for s in feat bugfix hotfix; do git diff --quiet 3bfbc08 -- skills/$s || exit 1; done; for s in ship-feature init-project; do git diff --numstat 3bfbc08 -- skills/$s/SKILL.md | awk '{ if ($2 > 0 || $1 > 12) exit 1 }' && grep -q '/orchestrate' skills/$s/SKILL.md || exit 1; done; echo C9-OK
    EXPECT: C9-OK
    EVIDENCE: MET exit=0 marker-found :: C9-OK
