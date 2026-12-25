@@ -138,7 +138,14 @@ d="$(mk_repo vendor)"; git -C "$d" branch alphalink/latest
 run "$d" preflight; want stop-vendor 2 "STOP model"
 
 d="$(mk_repo linked)"; w="$(lot_tree "$d" feature/x)"
-run "$w" preflight; want stop-linked 2 "STOP worktree"
+run "$w" preflight; want warn-linked 0 "WARN worktree: called from a linked\
+ worktree: absolute paths under $d only, and no merge series from here"
+lacks warn-linked-no-stop "STOP "
+ln -s "$d" "$WORK/linked-link"
+run "$WORK/linked-link/.claude/worktrees/x" preflight
+want warn-linked-real-root 0 "paths under $d only"
+git -C "$d" checkout -q -b feature/off
+run "$w" preflight; want linked-other-stop 2 "STOP main"
 
 d="$(mk_repo offdev)"; git -C "$d" checkout -q -b feature/y
 run "$d" preflight; want stop-main-branch 2 "STOP main"
@@ -644,6 +651,35 @@ mkdir -p "$WORK/stub3"
 chmod +x "$WORK/stub3/git"
 out="$(cd "$d" && PATH="$WORK/stub3:$PATH" bash "$LIB" check 2>&1)"; rc=$?
 want tracking-unreadable 4 "cannot be read"
+
+# ── the verbs from a linked worktree ──────────────────────────────────────
+d="$(mk_repo from)"; base="$(sha "$d" develop)"
+w="$(lot_tree "$d" feature/one)"; w2="$(lot_tree "$d" feature/two)"
+state "$d"; WT="$w" row "$d" L1 running feature/one "$base"
+WT="$w2" row "$d" L2 ready feature/two "$base" "$base"
+echo dirty > "$w/a.txt"
+# both <check name> <args>...: same output and rc from main and from a tree
+both() {
+  local name="$1" main_out main_rc; shift
+  run "$d" "$@"; main_out="$out"; main_rc=$rc
+  run "$w" "$@"
+  check "$name" "$([ -n "$out" ] && [ "$rc $out" = "$main_rc $main_out" ] \
+    && echo 1)"
+}
+both linked-check check
+both linked-worktrees worktrees
+both linked-steps steps two
+l="$(lock_file "$d")"
+CLAUDE_PID=$$ run "$w" claim; want linked-claim 0 claimed
+check linked-claim-lock "$([ -f "$l" ] && echo 1)"
+CLAUDE_PID=$$ run "$d" claim; want linked-claim-same-lock 0 renewed
+CLAUDE_PID=$$ run "$w" unclaim; want linked-unclaim 0 released
+check linked-unclaim-gone "$([ ! -e "$l" ] && echo 1)"
+run "$w" snapshot "$w" L1
+want linked-snapshot 0 "$d/.git/claude-orchestration/L1-"
+run "$w" hold "$w2" L2; want linked-hold 0 "held: $w2"
+check linked-hold-seen "$(git -C "$d" worktree list --porcelain \
+  | grep -qx 'locked orchestrate L2' && echo 1)"
 
 # ── a state folder that belongs to another repository ─────────────────────
 # owned <dir>: a repository of its own, holding a committed state file

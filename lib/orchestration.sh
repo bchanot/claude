@@ -770,7 +770,9 @@ _orch_pre_branches() {          # <main root>
 _orch_pre_git() {               # <main root>
   local op
   if _gitflow_in_linked_worktree; then
-    _orch_say STOP worktree "called from a linked worktree"
+    # every verb reads the main checkout; only the merge series needs to be there
+    _orch_say WARN worktree "called from a linked worktree: absolute paths \
+under $(_orch_real "$1") only, and no merge series from here"
   else
     _orch_say OK worktree "called from the main checkout"
   fi
