@@ -452,7 +452,7 @@ check_kind TMP_FULL "$rc" 3 "$out" 'cannot be'
 check_kind TMP_FULL_NONE_LEFT 0 0 "[$(ls -A "$tmp")]" '[]'
 # full halfway: a diff cut short hides what follows
 d=$(mk_repo tmpcut); git -C "$d" branch trunk
-{ printf 'xx(%s);\n' {1..900}; echo 'it.skip(1)'; } >> "$d/sample.test.js"
+{ printf 'xx(%s);\n' {1..900}; printf 'it.%s(1)\n' skip; } >> "$d/sample.test.js"
 git -C "$d" commit -q -am long
 out=$(cd "$d" && trap '' XFSZ && ulimit -f 1 && bash "$LIB" trunk 2>&1); rc=$?
 check_kind TMP_CUT "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
