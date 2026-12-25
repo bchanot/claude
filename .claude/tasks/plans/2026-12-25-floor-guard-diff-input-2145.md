@@ -62,6 +62,7 @@ Must flip, red on the script of the run base, green on the new one:
 - `CR_PLUS_PLUS`: `++i;\r<skipped test>`; `PLUS_PLUS`: a line starting with
   `++` that holds the skipped test itself; `MINUS_MINUS`: removed assertion
   lines starting with `--` count in ASSERT_DROP.
+- `CR_THRESHOLD`: `x: 1,\rlines: 60,` replacing `lines: 80,`.
 - `SNIPPET_CONTROL`: an escape character, a NUL, a U+009B in a reported line
   come out as text.
 - `BINARY_REBUILT`: a binary under a test path that holds assertion words, now
@@ -74,7 +75,10 @@ gains one plain assertion); `CRLF_WAIVED` (waiver at the end of a CRLF line);
 `KNOWN_GAP_ENCODING` (`working-tree-encoding=UTF-16LE` on an ASCII test file:
 still clean today and after, a labelled hole, see the limits);
 `KEEP_CR_TS_EXPECT`; `KEEP_TAB` (a tab inside a snippet stays a tab);
-`BINARY_CLEAN` (image-like file under a test path, added then changed).
+`BINARY_CLEAN` (image-like file under a test path, added then changed);
+`KEEP_CR_THRESHOLD`, `KEEP_CR_ASSERT`, `KEEP_CR_ASSERT_WAIVER`,
+`KEEP_PLUS_THRESHOLD`, `KEEP_PLUS_ASSERT` (a later piece or a `++` line
+offsets no weakening and waives none).
 
 A case found in the wrong family moves, it is never bent. Proof of red: an
 oracle script puts the run base's `lib/floor-guard.sh` and the new suite in a
@@ -100,7 +104,10 @@ the set of FAIL names with the must-flip list.
 3. `parse_diff`: an added or removed line is cut at `\r` (`split('\r')`, never
    `splitlines()`, which cuts at a form feed, U+0085 and others) into pieces
    that share its line number. U+2028 and U+2029 are not cut (user decision
-   2026-12-25): the current script matches across them.
+   2026-12-25): the current script matches across them. THRESHOLD_DOWN and
+   ASSERT_DROP compare a whole file, so they are judged on two readings (text
+   before the first `\r` without the `++` / `--` lines, then every piece) and
+   a weakening seen by either is reported, the first one's finding winning.
 4. `parse_diff`: the tests `not raw.startswith('+++')` and `'---'` go. Headers
    are already recognized by the two branches above, before the first hunk
    only. Without this a line `++i;\r…` still hides all that follows. Its own
@@ -165,7 +172,8 @@ change.
   and new one. The two unbounded expressions are older; a run that lasts is no
   silent pass. Recorded, no threshold.
 
-RESULTS, script of 61f1160 (sha256 3949d850…):
+RESULTS, replay done on 61f1160 and again on 5e66b4c (sha256 20deed3b…), same
+figures:
 
 - 8040 commits of 12 repositories replayed, 1668 findings before and after.
   5 commits differ, by the line number only: the old script lost count after a
@@ -190,6 +198,9 @@ exemption by size or by NUL.
   assertion word, which counts only under a test path when the file changes).
   It has no line to waive: the contract authorizes it, like any other
   finding. No exemption by extension or by NUL: a new place to hide.
+- The old script also took a piece after a `\r` that starts with `+`, `-`, `@@`
+  or `diff --git` for a line of the diff: that is the second defect itself. A
+  finding that existed only through such a forged line is not kept.
 - A text file marked `-diff` on purpose (generated bundle) is now read, as it
   would be without the mark.
 - A changed file above about 1 GB: git refuses, rc 3 instead of a verdict.
