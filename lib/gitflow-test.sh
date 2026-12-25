@@ -1210,7 +1210,7 @@ wt_mark() { git -C "$WT" rev-parse --path-format=absolute --git-path "$1"; }
 wtrepo wr1; wt_new
 chk "T46a clean and pushed → removed, unlisted, branch kept" \
     'wt_gone && ! git worktree list | grep -qF "$WT" && git rev-parse --verify -q "refs/heads/$WB" >/dev/null'
-wt_new; mkdir "$WT/node_modules"; echo m > "$WT/node_modules/m"; echo c > "$WT/a.pyc"; echo t > "$WT/x.tsbuildinfo"
+wt_new; mkdir -p "$WT/node_modules/pkg"; echo m > "$WT/node_modules/pkg/index.js"; echo c > "$WT/a.pyc"; echo t > "$WT/x.tsbuildinfo"
 chk "T46b rebuildable ignored entries only → removed" 'wt_gone'
 
 echo "T47 — worktree-remove: locks"
@@ -1275,7 +1275,7 @@ wt_new; echo s > "$WT/build/.env"; echo d > "$WT/dist/data.db"
 chk "T49h files beside a tracked one under build/ and dist/: kept" 'wt_kept "build/.env" "dist/data.db"'
 wt_new; echo s > "$WT/.env"; echo u > "$WT/u"
 chk "T49i two reasons → two lines" 'wt_kept "u" ".env" && [ "$(grep -c "^gitflow: KEPT " "$WORK/wr.out")" -eq 2 ]'
-wt_new; mkdir "$WT/build/node_modules"; echo m > "$WT/build/node_modules/m"
+wt_new; mkdir -p "$WT/build/node_modules/pkg"; echo m > "$WT/build/node_modules/pkg/index.js"
 chk "T49j a nested collapsed node_modules/ → removed" 'wt_gone'
 
 echo "T50 — worktree-remove: detached HEAD"
@@ -1354,18 +1354,141 @@ echo "T56 — worktree-remove: the rebuildable folders that go are named"
 wtrepo wr5; wt_new
 chk "T56a no ignored folder → nothing said" \
     'wt_gone && ! grep -q "removed with it" "$WORK/wr.out"'
-wt_new; mkdir "$WT/node_modules"; echo hunter3 > "$WT/node_modules/secretname"
+wt_new; mkdir -p "$WT/node_modules/pkg"; echo hunter3 > "$WT/node_modules/pkg/secretname"
 echo c > "$WT/a.pyc"
 chk "T56b one folder: named, not its content, not a lone file" \
     'wt_gone && grep -qx "gitflow: removed with it (rebuildable): node_modules/" "$WORK/wr.out" && ! grep -qE "hunter3|secretname|a\.pyc" "$WORK/wr.out"'
 wt_new
-for f in node_modules build/.cache build/.next build/coverage build/target \
-         build/venv dist/.turbo; do mkdir "$WT/$f"; echo x > "$WT/$f/x"; done
+for f in node_modules/pkg/index.js build/.cache/x build/.next/x build/coverage/lcov.info \
+         build/target/x.o build/venv/pyvenv.cfg dist/.turbo/x; do
+  mkdir -p "$(dirname "$WT/$f")"; echo x > "$WT/$f"; done
 chk "T56c every one is named, none only counted" \
     'wt_gone && grep -qx "gitflow: removed with it (rebuildable): build/.cache/, build/.next/, build/coverage/, build/target/, build/venv/, dist/.turbo/, node_modules/" "$WORK/wr.out"'
-wt_new; mkdir "$WT/node_modules"; echo m > "$WT/node_modules/m"; echo u > "$WT/u"
+wt_new; mkdir -p "$WT/node_modules/pkg"; echo m > "$WT/node_modules/pkg/index.js"; echo u > "$WT/u"
 chk "T56d kept worktree → nothing announced as removed" \
     'wt_kept "untracked" && ! grep -q "removed with it" "$WORK/wr.out"'
+
+echo "T57 — worktree-remove: a build folder is looked into before it goes"
+# bdrepo: wtrepo whose build folders hold nothing tracked (git lists them
+# whole), plus a committed README.md and a tracked file under `-d/`.
+bdrepo() { wtrepo "$1"; cd "$wr" || exit 1
+           printf '%s\n' coverage/ .next/ .cache/ target/ venv/ .venv/ .output/ \
+             .astro/ .turbo/ >> .gitignore
+           git rm -q build/keep dist/keep; echo readme-text > README.md
+           mkdir ./-d; echo k > ./-d/keep; git add .gitignore README.md ./-d/keep
+           git commit -q -m build; git push -q origin develop 2>/dev/null; }
+# wt_put <path>... → a new worktree holding these files, content `x`.
+wt_put() { local f; wt_new; for f in "$@"; do wt_add "$f" x; done; }
+wt_add() { mkdir -p -- "$(dirname -- "$WT/$1")"; printf '%s\n' "$2" > "$WT/$1"; }
+# wt_doubt <path>... → kept, each path named as perhaps not rebuildable.
+wt_doubt() { local p; wt_kept "perhaps not rebuildable" || return 1
+             for p in "$@"; do
+               grep -qxF -- "gitflow: KEPT $WT: perhaps not rebuildable: $p" \
+                 "$WORK/wr.out" || return 1
+             done; }
+# one <path> → that file alone keeps the worktree and is still there.
+one() { wt_put "$1"; wt_doubt "$1" && [ -f "$WT/$1" ]; }
+bdrepo bd1
+for f in build/.env dist/data.sqlite3 build/notes.md build/script.py \
+         dist/credentials.json dist/config.local.js "build/Rapport été.docx" \
+         coverage/export.csv .next/standalone/.env .cache/x.key dist/.ENV \
+         dist/secrets .output/deploy.yaml .astro/dump.sql .turbo/id_rsa \
+         -d/build/.env build/-n.db "build/a\"b 'c.md"; do
+  chk "T57a $f → kept, named" 'one "$f"'
+done
+wt_put target/debug/app target/CACHEDIR.TAG target/notes.md
+chmod +x "$WT/target/debug/app"
+chk "T57b target/ with CACHEDIR.TAG: any product goes" 'wt_gone'
+wt_put target/debug/app target/CACHEDIR.TAG target/private.db
+chk "T57c the same with a database → kept" 'wt_doubt target/private.db'
+wt_put dist/tool; chmod +x "$WT/dist/tool"
+chk "T57d an executable without extension goes" 'wt_gone'
+wt_put dist/tool dist/id_rsa; chmod +x "$WT/dist/tool" "$WT/dist/id_rsa"
+chk "T57e an executable key stays doubtful" \
+    'wt_doubt dist/id_rsa && ! grep -q "dist/tool" "$WORK/wr.out"'
+wt_put node_modules/pkg/.env.example node_modules/pkg/test/key.pem \
+       node_modules/.package-lock.json node_modules/.yarn-integrity \
+       node_modules/.yarn-state.yml node_modules/.modules.yaml \
+       node_modules/.pnpm-workspace-state.json \
+       node_modules/.pnpm-workspace-state-v1.json
+chk "T57f packages and their manager's files go" 'wt_gone'
+chk "T57g a plain file directly in node_modules/" 'one node_modules/notes.txt'
+wt_put node_modules/pkg/.git/HEAD node_modules/@s/p/.git/HEAD
+chk "T57h a clone inside node_modules/" \
+    'wt_doubt node_modules/pkg/.git node_modules/@s/p/.git'
+wt_put .cache/repo/.git/HEAD
+chk "T57i a clone inside a cache" 'wt_doubt .cache/repo/.git'
+wt_put venv/lib/a.py
+chk "T57j venv/ without pyvenv.cfg" 'wt_doubt venv/'
+wt_put venv/pyvenv.cfg venv/.env
+chk "T57k venv/ with a .env beside pyvenv.cfg" 'wt_doubt venv/.env'
+wt_put .venv/pyvenv.cfg .venv/data/x
+chk "T57l .venv/ with a folder of its own" 'wt_doubt .venv/data/'
+wt_put venv/pyvenv.cfg venv/bin/python venv/lib/site/.env venv/include/a.h \
+       venv/share/x venv/.gitignore venv/.lock venv/CACHEDIR.TAG
+ln -s lib "$WT/venv/lib64"
+chk "T57m an ordinary venv goes" 'wt_gone'
+wt_put dist/index.html dist/assets/app-3f2a.js dist/assets/app.css \
+       dist/logo.png dist/manifest.json dist/robots.txt dist/types.d.ts \
+       dist/app.js.LICENSE.txt dist/libx.so.1.2 dist/LICENSE \
+       build/node_modules/pkg/.env build/env/pyvenv.cfg build/env/.env \
+       .next/cache/blob __pycache__/a.pyc
+chk "T57n an ordinary web build goes" 'wt_gone'
+wt_new; wt_add dist/README.md readme-text
+chk "T57o a copy of a committed file goes" 'wt_gone'
+chk "T57p the same name, another content → kept" 'one dist/README.md'
+wt_put build/real.js; echo outside > "$WORK/outside.db"
+ln -s "$WORK/outside.db" "$WT/build/data.db"; ln -s "$wr" "$WT/build/main"
+chk "T57q symbolic links: only the link goes" \
+    'wt_gone && [ "$(cat "$WORK/outside.db")" = outside ] && [ -f "$wr/a" ]'
+wt_put build/$'x\n.js'
+chk "T57r a newline in a name → more doubt" 'wt_doubt build/'
+if [ "$(id -u)" -ne 0 ]; then
+  wt_put build/sub/a.js; chmod 000 "$WT/build/sub"
+  chk "T57s an unreadable folder → kept" 'wt_doubt build/'
+  chmod 755 "$WT/build/sub"
+fi
+wt_new; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  wt_add "dist/n$i.csv" "hunter$i-content"; done
+(cd "$WT" && cksum dist/*) > "$WORK/sum"
+chk "T57t 12 doubtful files: 10 named, 2 counted" \
+    'wt_kept "perhaps not rebuildable: 2 more" && [ "$(grep -c "rebuildable: dist/n" "$WORK/wr.out")" -eq 10 ]'
+chk "T57u names only; every file byte for byte" \
+    '! grep -q content "$WORK/wr.out" && [ "$(cd "$WT" && cksum dist/*)" = "$(cat "$WORK/sum")" ]'
+wt_put build/.env; wt_add .env s
+chk "T57v its counter is apart from the ignored files" \
+    'wt_kept "ignored, not rebuildable: .env" "perhaps not rebuildable: build/.env"'
+# listed <path>... → in a cache, where only the name counts, each one is named.
+listed() { wt_put "$@"; wt_doubt "$@"; }
+chk "T57y names of configurations and secrets, in any folder" \
+    'listed .cache/.env.prod .cache/a.env .cache/.npmrc .cache/.netrc .cache/.pgpass .cache/.htpasswd .cache/id_ed25519.pub .cache/id_ecdsa .cache/Secrets.YML .cache/credentials'
+chk "T57z names of databases, documents and archives" \
+    'listed .cache/x.sqlite-wal .cache/a.db-journal .cache/c.local.js .cache/s.tar.xz .cache/p.PDF .cache/k.kdbx .cache/service-account.json .cache/d.bak .cache/n.ipynb .cache/password.txt'
+wt_put .cache/secret.js .cache/password.py .cache/blob .cache/env.d/a .cache/a.log
+chk "T57za an ordinary cache goes" 'wt_gone'
+wt_put build/config.json dist/app.settings.json
+chk "T57zd a configuration in an output folder" \
+    'wt_doubt build/config.json dist/app.settings.json'
+wt_put .next/tsconfig.json .astro/settings.json
+chk "T57ze the same names in a framework's cache go" 'wt_gone'
+wt_put node_modules/.git/HEAD
+chk "T57zf node_modules/ that is itself a clone" 'wt_doubt node_modules/.git'
+wt_put dist/Makefile dist/_headers dist/.nojekyll dist/CMakeCache.txt \
+       dist/llms.txt dist/a.LICENSE.txt dist/a.tsbuildinfo coverage/lcov.info
+chk "T57zb files a build is known to write go" 'wt_gone'
+wt_put build/a.js; chmod 000 "$WT/build"
+if [ "$(id -u)" -ne 0 ]; then
+  chk "T57zc an unreadable build folder → kept" 'wt_doubt build/'
+fi
+chmod 755 "$WT/build"
+# copies <n> → a worktree holding <n> copies of README.md under dist/
+copies() { local i=0; wt_new; mkdir "$WT/dist"
+           while [ "$i" -lt "$1" ]; do i=$((i+1)); cp "$WT/README.md" "$WT/dist/r$i.md"; done; }
+copies 200
+chk "T57w 200 copies are all cleared" 'wt_gone'
+copies 201
+chk "T57x beyond 200 a file stays doubtful" \
+    'wt_kept && [ "$(grep -c "perhaps not rebuildable" "$WORK/wr.out")" -eq 1 ]'
 
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
