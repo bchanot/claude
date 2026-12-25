@@ -48,7 +48,8 @@ GITFLOW_WT_PERSONAL+='|backup|orig|rej|swp|local|ini|conf|toml|yml|yaml|doc'
 GITFLOW_WT_PERSONAL+='|docx|xls|xlsx|ppt|pptx|odt|ods|odp|csv|tsv|pdf|eml|psd'
 GITFLOW_WT_PERSONAL+='|jpg|jpeg|heic|mp3|mp4|mov|zip|7z|rar|tar|tgz|patch|diff'
 GITFLOW_WT_PERSONAL+='|ipynb)$'
-# The same for these words, with a data extension or none:
+# The same for these words, with a data extension or none. In a cargo target,
+# where a crate's name holds them too, with a data extension only:
 GITFLOW_WT_SECRET='credential|secret|password|passwd|service[-_]?account'
 GITFLOW_WT_SECRET+='|adminsdk|token|api[-_]?key|private[-_]?key'
 GITFLOW_WT_DATA_EXT='\.(json|yml|yaml|toml|ini|txt|conf|cfg|xml)$'
@@ -68,7 +69,8 @@ GITFLOW_WT_PRODUCT+='|llms\.txt|link\.txt|pom\.properties)$'
 # json and xml are also what people export: only these names are a build's.
 GITFLOW_WT_PRODUCT+='|manifest.*\.json$|^(coverage|pagefind).*\.json$'
 GITFLOW_WT_PRODUCT+='|^(stats|compile_commands|_payload|nitro|latest'
-GITFLOW_WT_PRODUCT+='|search-index|[0-9a-fA-F-]+)\.json$'
+# (the last one is a hash, which holds a letter: a date is not one)
+GITFLOW_WT_PRODUCT+='|search-index|[0-9a-fA-F-]*[a-fA-F][0-9a-fA-F-]*)\.json$'
 GITFLOW_WT_PRODUCT+='|^(sitemap|coverage|cobertura|junit|TEST-).*\.xml$'
 GITFLOW_WT_PRODUCT+='|^(rss|atom|feed|clover|browserconfig)\.xml$'
 # Hook set. Every writer, emitter, reconciler and drift check reads this list
@@ -834,8 +836,8 @@ _gitflow_wt_doubts_venv() {       # <dir>
   return "$rc"
 }
 
-# <dir> → its executables without extension that are no `#!` script. Past 2000
-# they are not read, and so stay doubts.
+# <dir> → its executables without extension that start like a binary, ELF or
+# Mach-O. Past 2000 they are not read, and so stay doubts.
 _gitflow_wt_binaries() {          # <dir>
   local out p head n=0 LC_ALL=C
   out="$(find "$1" -type d -name node_modules -prune -o \
@@ -845,15 +847,21 @@ _gitflow_wt_binaries() {          # <dir>
     [ "$n" -le 2000 ] || break
     [ -r "$p" ] || continue
     head=""
-    IFS= read -r -n 2 head <"$p"
-    [ "$head" = '#!' ] || printf '%s\n' "$p"
+    IFS= read -r -d '' -n 4 head <"$p"   # a NUL or the end cuts it short
+    case "$head" in
+      $'\x7fELF'|$'\xca\xfe\xba\xbe') ;;
+      $'\xcf\xfa\xed\xfe'|$'\xce\xfa\xed\xfe') ;;
+      $'\xfe\xed\xfa\xcf'|$'\xfe\xed\xfa\xce') ;;
+      *) continue ;;
+    esac
+    printf '%s\n' "$p"
   done <<<"$out"
 }
 
 # Three lists, `//` between them: what says which kind a folder is, the binaries
-# (asked for with <strict> 1), then every file and `.git`. A nested
+# (asked for with <binaries> 1), then every file and `.git`. A nested
 # node_modules is named, never entered.
-_gitflow_wt_tree_lists() {        # <dir> <strict>
+_gitflow_wt_tree_lists() {        # <dir> <binaries>
   local rc=0
   find "$1" -type d -name node_modules -print -prune \
     -o -type d -name CMakeFiles -print \
@@ -870,10 +878,14 @@ _gitflow_wt_tree_lists() {        # <dir> <strict>
 # awk: mark() learns the kind of a folder from the first list; rule() says how a
 # path is judged: d directly in a cargo target, s below it, p personal names
 # only (cargo's intermediates, CMakeFiles), o any other, "" not judged here (a
-# venv, a bare clone, the scratch cargo gives the tests).
+# venv, a bare clone). known() and placed() say what is a product by its place.
 GITFLOW_WT_AWK_PATHS='
   function base(p) { sub(/.*\//, "", p); return p }
   function parent(p) { sub(/\/[^\/]*$/, "", p); return p }
+  function under(f, name) {
+    while (f != d) { f = parent(f); if (base(f) == name) return 1 }
+    return 0
+  }
   function mark(f,   n, h, w) {
     n = base(f); h = parent(f)
     if (n == "node_modules") nested[f] = 1
@@ -889,7 +901,6 @@ GITFLOW_WT_AWK_PATHS='
       if (f in venv || f in bare) return ""
       if (f in cargo) {
         if (c == "") return "d"
-        if (c == "tmp") return ""
         return mid || cm ? "p" : "s"
       }
       c = base(f)
@@ -898,7 +909,7 @@ GITFLOW_WT_AWK_PATHS='
     }
     return cm ? "p" : "o"
   }
-  # what cargo, cmake and a python build write where the names would be doubted
+  # what builds and caches write where the names would be doubted
   function known(f, r,   n, h) {
     n = base(f); h = parent(f)
     if (r == "d") return n ~ /^(CACHEDIR\.TAG|\.cargo-lock)$/ \
@@ -907,11 +918,25 @@ GITFLOW_WT_AWK_PATHS='
     if (h in cmake && n ~ /^(CTestTestfile|cmake_install)\.cmake$/) return 1
     if (h in cmake && n ~ /^(install_manifest\.txt|\.ninja_(deps|log))$/)
       return 1
+    if (n ~ /^[0-9a-f]+\.tar\.zst$/) return under(f, ".turbo")
+    if (n ~ /^cache\.(.*\.)?db$/) return under(f, ".mypy_cache")
     return sub(/\.tar\.gz$/, "", f) && f in wheel
+  }
+  # a product by its place: only "no build writes this" is lifted, a personal
+  # or secret name still counts
+  function placed(f,   n, h) {
+    n = base(f); h = parent(f)
+    if (n == "version.json" && base(h) == "_app") return 1
+    if (n == "package.json" && h ~ /\/\.output\/server$/) return 1
+    if (n == "DartConfiguration.tcl" && h in cmake) return 1
+    if (n ~ /\.pf_[^.]*$/ && under(f, "pagefind")) return 1
+    for (; h != d; h = parent(h))
+      if (h ~ /\/Testing\/Temporary$/ && parent(parent(h)) in cmake) return 1
+    return 0
   }
 '
 
-# The lists → `<rule> <path>` for what the judge takes, `r <binary>`,
+# The lists → `<rule> <path>` for what the judge takes, `r <product>`,
 # `N <node_modules>` and `V <venv>` to judge by their own rule, `X <name>`.
 _gitflow_wt_zones() {             # <dir>
   d="$1" LC_ALL=C awk "$GITFLOW_WT_AWK_PATHS"'
@@ -923,7 +948,9 @@ _gitflow_wt_zones() {             # <dir>
     { r = rule($0)
       if (r == "") next
       if (tolower(base($0)) == ".git") print "X " $0
-      else if (!known($0, r)) print r " " $0 }
+      else if (!known($0, r)) {
+        if (placed($0)) print "r " $0
+        print r " " $0 } }
     END {
       for (f in nested) if (rule(f) != "") print "N " f
       for (f in venv) if (rule(f) != "") print "V " f
@@ -941,13 +968,15 @@ _gitflow_wt_judge() {             # <strict>
       b = tolower(n); s = b; sub(/^\./, "", s)
       if (b ~ ENVIRON["personal"]) return 1
       if (r == "p") return 0
-      if (b ~ ENVIRON["secret"] && (s !~ /\./ || s ~ ENVIRON["data"])) return 1
+      if (b ~ ENVIRON["secret"] \
+          && (s ~ ENVIRON["data"] || (s !~ /\./ && !(r == "s" && p in made))))
+        return 1
       if (r != "o" || ENVIRON["strict"] != 1) return 0
       if (n == "browserconfig.xml") return 0
       if (b ~ ENVIRON["config"] && s ~ ENVIRON["data"]) return 1
-      return n !~ ENVIRON["product"] && !(p in run)
+      return n !~ ENVIRON["product"] && !(p in made)
     }
-    /^r / { run[substr($0, 3)] = 1; next }
+    /^r / { made[substr($0, 3)] = 1; next }
     !/^[dspo] / { print; next }
     { r = substr($0, 1, 1); p = substr($0, 3); n = p; sub(/.*\//, "", n)
       if (r == "d" || doubtful(n, r, p)) print "F " p }'
@@ -956,13 +985,13 @@ _gitflow_wt_judge() {             # <strict>
 # Any other folder. strict=1, an output folder that is not cargo's: a file no
 # build is known to produce is a doubt.
 _gitflow_wt_doubts_tree() {       # <dir>
-  local strict=0 found line rc=0
-  case "${1##*/}" in dist|build|.output|coverage|target) strict=1 ;; esac
+  local strict=0 bins=0 found line rc=0
+  case "${1##*/}" in dist|build|.output|coverage|target) strict=1 bins=1 ;; esac
   if [ "${1##*/}" = target ] \
      && { [ -f "$1/CACHEDIR.TAG" ] || [ -f "$1/.rustc_info.json" ]; }; then
     strict=0
   fi
-  found="$(_gitflow_wt_tree_lists "$1" "$strict" 2>/dev/null \
+  found="$(_gitflow_wt_tree_lists "$1" "$bins" 2>/dev/null \
     | _gitflow_wt_zones "$1" | _gitflow_wt_judge "$strict")" || rc=1
   while IFS= read -r line; do
     case "$line" in
@@ -1057,6 +1086,15 @@ _gitflow_wt_unsaved() {           # <path>: everything only this folder holds
   _gitflow_wt_ignored "$1"
 }
 
+# A folder its owner cannot write: git deletes the rest, then fails on it.
+_gitflow_wt_readonly() {          # <path>
+  local out p
+  out="$(cd "$1" && find . -type d ! -perm -u+w -print 2>/dev/null)" \
+    || echo "the folders could not all be checked for write permission"
+  while IFS= read -r p; do printf '%s\n' "${p#./}"; done <<<"$out" \
+    | _gitflow_wt_first10 "read-only folder, git could not remove it"
+}
+
 # Commits of a detached HEAD that no ref holds, the assembled ones aside.
 _gitflow_wt_detached() {
   local out n
@@ -1145,7 +1183,8 @@ gitflow_worktree_remove() {
   local top reasons line
   top="$(_gitflow_wt_resolve "${1:-}")" || return 2
   reasons="$(_gitflow_wt_lock_reason "$top"; _gitflow_wt_operation "$top"
-             _gitflow_wt_unsaved "$top"; _gitflow_wt_unpushed "$top")"
+             _gitflow_wt_unsaved "$top"; _gitflow_wt_readonly "$top"
+             _gitflow_wt_unpushed "$top")"
   if [ -z "$reasons" ]; then
     _gitflow_wt_note_rebuildable "$top"
     _gitflow_wt_release "$top"; return $?

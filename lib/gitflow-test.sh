@@ -1373,13 +1373,16 @@ echo "T57 — worktree-remove: a build folder is looked into before it goes"
 # whole), plus a committed README.md and a tracked file under `-d/`.
 bdrepo() { wtrepo "$1"; cd "$wr" || exit 1
            printf '%s\n' coverage/ .next/ .cache/ target/ venv/ .venv/ .output/ \
-             .astro/ .turbo/ data/ >> .gitignore
+             .astro/ .turbo/ data/ .mypy_cache/ >> .gitignore
            git rm -q build/keep dist/keep; echo readme-text > README.md
            mkdir ./-d; echo k > ./-d/keep; git add .gitignore README.md ./-d/keep
            git commit -q -m build; git push -q origin develop 2>/dev/null; }
 # wt_put <path>... → a new worktree holding these files, content `x`.
 wt_put() { local f; wt_new; for f in "$@"; do wt_add "$f" x; done; }
 wt_add() { mkdir -p -- "$(dirname -- "$WT/$1")"; printf '%s\n' "$2" > "$WT/$1"; }
+# wt_bin <path> [bytes] → an executable holding these bytes, else an ELF's.
+wt_bin() { local elf='\0177ELF'; wt_add "$1" x
+           printf '%b' "${2-$elf}" > "$WT/$1"; chmod +x "$WT/$1"; }
 # wt_doubt <path>... → kept, each path named as perhaps not rebuildable.
 wt_doubt() { local p; wt_kept "perhaps not rebuildable" || return 1
              for p in "$@"; do
@@ -1401,9 +1404,9 @@ chmod +x "$WT/target/debug/app"
 chk "T57b a loose file directly in cargo's target/" 'wt_doubt target/notes.md'
 wt_put target/debug/app target/CACHEDIR.TAG target/private.db
 chk "T57c the same with a database → kept" 'wt_doubt target/private.db'
-wt_put dist/tool; chmod +x "$WT/dist/tool"
+wt_new; wt_bin dist/tool
 chk "T57d an executable without extension goes" 'wt_gone'
-wt_put dist/tool dist/id_rsa; chmod +x "$WT/dist/tool" "$WT/dist/id_rsa"
+wt_put dist/id_rsa; wt_bin dist/tool; chmod +x "$WT/dist/id_rsa"
 chk "T57e an executable key stays doubtful" \
     'wt_doubt dist/id_rsa && ! grep -q "dist/tool" "$WORK/wr.out"'
 wt_put node_modules/pkg/.env.example node_modules/pkg/test/key.pem \
@@ -1542,8 +1545,13 @@ if [ "$(id -u)" -ne 0 ]; then
   chmod 755 "$WT/data"
 fi
 
+# this grep fails only as the blank-line filter once used here: every other
+# call passes, so nothing else keeps the worktree.
+stub grep "case \"\$*\" in '-v ^\$') exit 1 ;; esac
+exec $(command -v grep) \"\$@\""
+stub awk 'exit 1'
 for t in grep awk; do
-  stub "$t" 'exit 1'; wt_new; git -C "$WT" switch -q --detach
+  wt_new; git -C "$WT" switch -q --detach
   echo own > "$WT/own"; git -C "$WT" add own; git -C "$WT" commit -q -m own
   chk "T58l $t fails: a commit no branch holds is not lost" \
       'PATH="$WORK/stub-$t:$PATH" gitflow_worktree_remove "$WT" > "$WORK/wr.out" 2>&1; [ $? -eq 5 ] && command grep -q "commit(s) no branch holds" "$WORK/wr.out" && [ -f "$WT/own" ]'
@@ -1577,9 +1585,12 @@ cargo_put() { local d=target/debug f=target/debug/.fingerprint/password-hash-1a2
   wt_put target/.rustc_info.json "$f/lib-password_hash" \
     "$f/lib-password_hash.json" "$d/deps/libpassword_hash-1.rlib" \
     "$d/build/x/out/gen.rs" "$d/incremental/secret-1/q.bin" \
-    "$d/.cargo-lock" target/tmp/test.db "$@"; }
+    "$d/.cargo-lock" target/tmp/run/out.bin "$@"; }
+cargo_put target/tmp/test.db
+chk "T59j a database in cargo's tmp/ → kept, it alone" \
+    'one_doubt && wt_doubt target/tmp/test.db'
 cargo_put
-chk "T59j a cargo target with no CACHEDIR.TAG goes" 'wt_gone'
+chk "T59q a cargo target with no CACHEDIR.TAG goes" 'wt_gone'
 cargo_put target/notes.md
 chk "T59k a note directly in it" 'wt_doubt target/notes.md'
 cargo_put target/debug/prod.db
@@ -1631,7 +1642,7 @@ wt_put dist/tool; printf '\177ELF\0\0\n' > "$WT/dist/tool"
 chmod +x "$WT/dist/tool"
 chk "T60l a binary without extension goes" 'wt_gone'
 wt_new; mkdir "$WT/dist"; i=0
-while [ "$i" -lt 2001 ]; do i=$((i+1)); echo b > "$WT/dist/t$i"; done
+while [ "$i" -lt 2001 ]; do i=$((i+1)); printf '\177ELF' > "$WT/dist/t$i"; done
 chmod +x "$WT"/dist/t*
 chk "T60m past 2000 an executable is not read, and stays" 'one_doubt'
 cm=build/CMakeFiles
@@ -1650,6 +1661,96 @@ chk "T60o a database under CMakeFiles/" 'wt_doubt "$cm/x.db"'
 wt_put build/.ninja_log build/CMakeConfigureLog.yaml
 chk "T60p the same names away from CMakeFiles/" \
     'wt_doubt build/.ninja_log build/CMakeConfigureLog.yaml'
+
+echo "T61 — worktree-remove: cargo's tmp/, secret words in a cargo target"
+cargo_put target/tmp/api-token.json
+chk "T61a a secret's name in cargo's tmp/" \
+    'wt_doubt target/tmp/api-token.json'
+cargo_put target/tmp/clone/.git/HEAD
+chk "T61b a clone in cargo's tmp/" 'wt_doubt target/tmp/clone/.git'
+cargo_put target/debug/app
+for f in debug/token-cli release/password-manager debug/examples/secret_box; do
+  wt_bin "target/$f"
+done
+chk "T61c a crate named after a secret: its binaries go" 'wt_gone'
+cargo_put target/debug/secrets target/tmp/api_key
+chmod +x "$WT/target/tmp/api_key"
+chk "T61f such a name that is no binary stays" \
+    'wt_doubt target/debug/secrets target/tmp/api_key'
+cargo_put target/debug/apikey.cfg target/release/password.txt
+chk "T61d the same words with a data extension stay" \
+    'wt_doubt target/debug/apikey.cfg target/release/password.txt'
+chk "T61e no extension outside a cargo target stays" \
+    'listed dist/password-manager .cache/token'
+
+echo "T62 — worktree-remove: an executable without extension is a binary"
+for s in '\0177ELF' '\0317\0372\0355\0376' '\0316\0372\0355\0376' \
+         '\0376\0355\0372\0317' '\0376\0355\0372\0316' \
+         '\0312\0376\0272\0276'; do
+  wt_new; wt_bin dist/tool "$s"
+  chk "T62a signature $s → goes" 'wt_gone'
+done
+for s in 'SQLite format 3' '' '\0177EL' '\0\0177ELF' '\n\0177ELF' \
+         '\0312\0376'; do
+  wt_new; wt_bin dist/blob "$s"
+  chk "T62b starts '$s' → kept" 'wt_doubt dist/blob && [ -f "$WT/dist/blob" ]'
+done
+
+echo "T63 — worktree-remove: a hexadecimal json name holds a letter"
+chk "T63a digits only → kept" \
+    'listed dist/2026-12-25.json build/20261225.json .output/1-2.json'
+wt_put dist/3f2a9c1e.json build/DEADBEEF.json .output/0a.json
+chk "T63b a hash goes" 'wt_gone'
+
+echo "T64 — worktree-remove: products known by where they sit"
+cmk=build/CMakeFiles/x tmp=build/Testing/Temporary
+for f in .output/server/package.json dist/_app/version.json \
+         .output/public/_app/version.json build/DartConfiguration.tcl \
+         $tmp/LastTest.log $tmp/Sub/CTestCostData.txt \
+         .turbo/cache/1a2b3c4d5e6f7a8b.tar.zst .mypy_cache/3.12/cache.db \
+         .mypy_cache/3.12/cache.0.db dist/pagefind/fragment/en_1a.pf_fragment \
+         dist/pagefind/pagefind.en_1a.pf_meta \
+         dist/pagefind/index/en_1a.pf_index; do
+  wt_put "$cmk" "$f"
+  chk "T64a $f goes" 'wt_gone'
+done
+chk "T64b the same names elsewhere → kept" \
+    'listed dist/server/package.json .output/package.json dist/version.json \
+       dist/_app/x/version.json build/DartConfiguration.tcl $tmp/LastTest.log \
+       dist/en_1a.pf_meta'
+chk "T64c other archives and databases stay" \
+    'listed .cache/1a2b.tar.zst .turbo/cache/backup.tar.zst .cache/cache.db \
+       .mypy_cache/mine.db .mypy_cache/mycache.db'
+wt_put "$cmk" $tmp/x.db $tmp/.env $tmp/api-token.json
+chk "T64d personal and secret names still count in Testing/Temporary" \
+    'wt_doubt $tmp/x.db $tmp/.env $tmp/api-token.json'
+wt_put "$cmk" build/Testing/Last.log build/Temporary/a.log
+chk "T64e only what is below Testing/Temporary" \
+    'wt_doubt build/Testing/Last.log build/Temporary/a.log'
+
+echo "T65 — worktree-remove: a folder git could not empty keeps the worktree"
+# ro_kept <text> → kept for a read-only folder, <text> ending its line.
+ro_kept() { wt_kept "read-only folder, git could not remove it: $1"; }
+if [ "$(id -u)" -ne 0 ]; then
+  for d in . -d dist/sub node_modules/pkg; do
+    wt_put dist/a.js dist/sub/b.js node_modules/pkg/i.js
+    chmod 555 "$WT/$d"
+    chk "T65a $d read-only → kept, named, nothing deleted" \
+        'ro_kept "$d" && [ -f "$WT/a" ] && [ -f "$WT/dist/a.js" ]'
+    chmod 755 "$WT/$d"
+  done
+  chk "T65b writable again → goes" 'wt_gone'
+  wt_new; for i in 1 2 3 4 5 6 7 8 9 10 11 12; do wt_add "dist/d$i/a.js" x
+    chmod 555 "$WT/dist/d$i"; done
+  chk "T65c 12 read-only folders: 10 named, 2 counted" \
+      'ro_kept "2 more" \
+         && [ "$(grep -c "remove it: dist/d" "$WORK/wr.out")" -eq 10 ]'
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do chmod 755 "$WT/dist/d$i"; done
+fi
+stub find 'exit 1'; wt_new
+chk "T65d find fails on a clean worktree → kept" \
+    'PATH="$WORK/stub-find:$PATH" \
+       wt_kept "could not all be checked for write permission"'
 
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
