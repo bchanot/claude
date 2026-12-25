@@ -396,6 +396,44 @@ La première intégration interactive réelle sera réalisée sous ma supervisio
 
 Aucune modification de main et aucun déploiement.
 
+### Message 10 (2026-12-25, criteria 4 and 9 accepted, go for the end of the procedure)
+
+Oui, je valide les deux reformulations des critères 4 et 9.
+
+Pour le critère 4, conserve les règles de détection existantes
+et inscris au backlog les fausses alertes restantes dans
+les situations avec plusieurs ancêtres communs.
+
+Pour le critère 9, je valide également l'application du
+contrôle des critères modifiés aux workflows classiques.
+
+Tu peux maintenant terminer la procédure annoncée :
+
+- Vérification finale de conformité.
+- Vérification que les autres sessions sont au repos.
+- Préservation de mes modifications personnelles.
+- Fusion dans develop selon la procédure Gitflow.
+- Restauration et vérification de mes réglages personnels.
+- Contrôles après fusion.
+
+Vérifie également après activation :
+
+- Que /orchestrate est effectivement accessible.
+- Que le routage naturel reconnaît les demandes de travail
+  parallèle.
+- Que les workflows classiques restent utilisables
+  indépendamment.
+- Que les hooks et protections sont correctement chargés.
+- Que le routage de modèles et d'efforts existant est
+  toujours actif.
+- Que mes réglages d'autocompaction sont conservés.
+
+Je confirmerai le finish à l'écran.
+
+Aucune modification de main, aucun déploiement.
+
+(message 9, 2026-12-25: go for lib/floor-guard.sh and its suite, see CLARIFICATIONS)
+
 ## CLARIFICATIONS
 Q: Which design? / A: the plan shown before message 6 (plan-for-review.md): the main loop runs each workflow from its live SKILL.md, native isolation kept, the executor commits on its lot's branch before the gates, "Commit now?" asked after the gates as "keep this fix?", a failed hotfix is a dropped lot, registry writes and doc sync centralised after the merge, finish through the tested assembly. [gated 2026-12-24]
 Q: Autonomy? / A: defects inside the scope are fixed without asking; a large behaviour change of a classic workflow or a weaker protection is asked first. No merge, no publication, no deployment. [gated 2026-12-24]
@@ -410,8 +448,8 @@ CHANGED: criterion 11, commit ad54280, 2026-12-24 / was: "... the matrix is in t
 Q: What does message 8 add? / A: criteria 15 to 19 below, FILE SCOPE extended to lib/contract-interview.md and its suite. [gated 2026-12-25]
 Q: floor-guard fix after two automatic refusals to the executor? / A: the user allows lib/floor-guard.sh and its suite to be changed in the isolated worktree, with the test that creates and drops 1000 empty files in a throwaway repository; detection rules unchanged; no temporary file left, errors included. [gated 2026-12-25]
 Q: floor-guard reports a SUPPRESS on this very contract? / A: it is the sentence of message 8 § 2 copied word for word, prose that names the directive and silences nothing; REQUEST is immutable. [orchestrator, internal]
-CHANGED: criterion 4, 2026-12-25 / was: "`lib/floor-guard.sh`: no false DELETED_TEST when the base moved ahead; a test really deleted on the branch, or lost while merging the base into it, is reported in every history, two merge bases included." / why: three reviews in a row found the special treatment of several merge bases hiding real findings; that rare history now behaves exactly as on develop, a false alarm instead of a silence / accepted by: nobody yet
-CHANGED: criterion 9, 2026-12-25 / was: "Classic use: skills feat, bugfix and hotfix are byte-identical to develop; ship-feature and init-project only gain the relay paragraph; the agents only gain text inactive without `LOT:` or `AT:`, plus the stash-free negative control of bugfixer." / why: message 8 § 1 asks for changed criteria to be traced and shown before a contract is called met; that text of the verifier is active in classic runs too / accepted by: nobody yet
+CHANGED: criterion 4, 2026-12-25 / was: "`lib/floor-guard.sh`: no false DELETED_TEST when the base moved ahead; a test really deleted on the branch, or lost while merging the base into it, is reported in every history, two merge bases included." / why: three reviews in a row found the special treatment of several merge bases hiding real findings; that rare history now behaves exactly as on develop, a false alarm instead of a silence / accepted by the user 2026-12-25, message 10, detection rules kept, remaining false alarms in TODO.md [gated]
+CHANGED: criterion 9, 2026-12-25 / was: "Classic use: skills feat, bugfix and hotfix are byte-identical to develop; ship-feature and init-project only gain the relay paragraph; the agents only gain text inactive without `LOT:` or `AT:`, plus the stash-free negative control of bugfixer." / why: message 8 § 1 asks for changed criteria to be traced and shown before a contract is called met; that text of the verifier is active in classic runs too / accepted by the user 2026-12-25, message 10, in classic workflows too [gated]
 
 ## ACCEPTANCE CRITERIA
 1. `gitflow.sh start <type> <name> [--at <commit>]` works inside a linked worktree, never moves the base, refuses a dirty tree; in the main checkout it behaves as before; no pre-existing gitflow test is edited.
