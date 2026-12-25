@@ -508,6 +508,39 @@ git -C "$d" add -A; git -C "$d" commit -q -m head
 printf '%s\n' "$SKIPPED" >> "$d/head.test.js"
 shaped CR_HEADING "$d" head.test.js:4
 
+# replaced <name> <file> <from> <to> → repo whose lines from..to are now stdin
+replaced() {
+  local d; d=$(mk_repo "$1")
+  { head -n "$(($3 - 1))" "$d/$2"; cat; tail -n "+$(($4 + 1))" "$d/$2"; } \
+    > "$d/whole"
+  mv "$d/whole" "$d/$2"
+  echo "$d"
+}
+d=$(printf '    x: 1,\rlines: 60,\n' | replaced crlower vitest.config.ts 3 3)
+ran CR_THRESHOLD "$d" 2 'FLOOR THRESHOLD_DOWN vitest.config.ts:3 lines: 60,'
+
+# ── nor does it offset what a whole-file verdict already caught ────────────
+d=$(printf '    lines: 60, // x\r// lines: 90\n' \
+  | replaced crkeep vitest.config.ts 3 3)
+ran KEEP_CR_THRESHOLD "$d" 2 \
+  'FLOOR THRESHOLD_DOWN vitest.config.ts:3 lines: 60, // x'
+d=$(printf '// assert\r// assert\r// assert\n' \
+  | replaced crassert sample.test.js 1 3)
+ran KEEP_CR_ASSERT "$d" 2 \
+  'FLOOR ASSERT_DROP sample.test.js:1 assertion lines 3 -> 1'
+d=$(printf 'run();\r// floor-guard: allow y\n' \
+  | replaced crallow sample.test.js 1 3)
+ran KEEP_CR_ASSERT_WAIVER "$d" 2 \
+  'FLOOR ASSERT_DROP sample.test.js:1 assertion lines 3 -> 0'
+d=$(printf '    lines: 60,\n/*\n++ lines: 90\n*/\n' \
+  | replaced pluskeep vitest.config.ts 3 3)
+ran KEEP_PLUS_THRESHOLD "$d" 2 \
+  'FLOOR THRESHOLD_DOWN vitest.config.ts:3 lines: 60,'
+d=$(printf '++ assert\n' \
+  | replaced plusassert sample.test.js 3 3)
+ran KEEP_PLUS_ASSERT "$d" 2 \
+  'FLOOR ASSERT_DROP sample.test.js:3 assertion lines 1 -> 0'
+
 # ── a line opening with ++ or -- is content, not a file header ─────────────
 d=$(printf '++i;\r%s\n' "$SKIPPED" | wrote crplusplus sample.test.js)
 shaped CR_PLUS_PLUS "$d"

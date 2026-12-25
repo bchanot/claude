@@ -230,11 +230,6 @@ def _new_file_entry():
             'first_new': None}
 
 
-# a carriage return ends a line for the language, not for git
-def pieces(lineno, text):
-    return [(lineno, piece) for piece in text.split('\r')]
-
-
 def parse_diff(lines):   # yields per-file entries (adds/dels + paths)
     cur = None
     old_no = new_no = 0
@@ -254,9 +249,9 @@ def parse_diff(lines):   # yields per-file entries (adds/dels + paths)
                 if cur['first_new'] is None:
                     cur['first_new'] = new_no
         elif raw.startswith('+'):
-            cur['adds'] += pieces(new_no, raw[1:]); new_no += 1
+            cur['adds'].append((new_no, raw[1:])); new_no += 1
         elif raw.startswith('-'):
-            cur['dels'] += pieces(old_no, raw[1:]); old_no += 1
+            cur['dels'].append((old_no, raw[1:])); old_no += 1
     if cur:
         yield cur
 
@@ -305,15 +300,32 @@ def _is_assertion(text):
     return any(p in text for p in ASSERT_SUBSTRINGS)
 
 
+# a carriage return ends a line for the language, not for git
+def pieces(lines):
+    return [(n, piece) for n, text in lines for piece in text.split('\r')]
+
+
+# a whole-file verdict also reads each line cut short, ++ and -- left out:
+# else a later piece or such a line offsets a weakening the guard caught
+def plain_lines(lines, marker):
+    return [(n, t.split('\r')[0]) for n, t in lines if not t.startswith(marker)]
+
+
+def readings(entry):   # → (adds, dels) of the plain reading, then of the full
+    yield plain_lines(entry['adds'], '++'), plain_lines(entry['dels'], '--')
+    yield pieces(entry['adds']), pieces(entry['dels'])
+
+
 def assert_drop_finding(path, entry):
-    added = sum(1 for _, t in entry['adds'] if _is_assertion(t))
-    removed = sum(1 for _, t in entry['dels'] if _is_assertion(t))
-    if removed <= added:
-        return None
-    lineno = entry['adds'][0][0] if entry['adds'] else (entry['first_new'] or 1)
-    waived = any(is_waived(t) for _, t in entry['adds'])
-    snippet = 'assertion lines %d -> %d' % (removed, added)
-    return ('ASSERT_DROP', path, lineno, snippet, waived)
+    for adds, dels in readings(entry):
+        added = sum(1 for _, t in adds if _is_assertion(t))
+        removed = sum(1 for _, t in dels if _is_assertion(t))
+        if removed > added:
+            lineno = adds[0][0] if adds else (entry['first_new'] or 1)
+            waived = any(is_waived(t) for _, t in adds)
+            snippet = 'assertion lines %d -> %d' % (removed, added)
+            return ('ASSERT_DROP', path, lineno, snippet, waived)
+    return None
 
 
 def extract_kv(lines):   # → {key: (lineno, value, raw text)} last-wins
@@ -325,15 +337,20 @@ def extract_kv(lines):   # → {key: (lineno, value, raw text)} last-wins
     return kv
 
 
+def lowered_keys(adds, dels):   # → {key: (lineno, raw text)}
+    old = extract_kv(dels)
+    return {key: (lineno, text)
+            for key, (lineno, value, text) in extract_kv(adds).items()
+            if key in old and value < old[key][1]}
+
+
 def threshold_down_findings(path, entry):
-    removed_kv = extract_kv(entry['dels'])
-    added_kv = extract_kv(entry['adds'])
-    out = []
-    for key, (lineno, new_val, text) in added_kv.items():
-        old = removed_kv.get(key)
-        if old and new_val < old[1]:
-            out.append(('THRESHOLD_DOWN', path, lineno, text, is_waived(text)))
-    return out
+    found = {}
+    for adds, dels in readings(entry):
+        for key, hit in lowered_keys(adds, dels).items():
+            found.setdefault(key, hit)   # the plain reading's comes first
+    return [('THRESHOLD_DOWN', path, lineno, text, is_waived(text))
+            for lineno, text in found.values()]
 
 
 def deleted_finding(path):
@@ -356,7 +373,7 @@ def classify_file(entry, deleted_paths):
     if gone and test_file:
         return [deleted_finding(path)]
     findings = []
-    for lineno, text in entry['adds']:
+    for lineno, text in pieces(entry['adds']):
         findings += line_findings(path, lineno, text, test_file)
     if test_file:
         dropped = assert_drop_finding(path, entry)
