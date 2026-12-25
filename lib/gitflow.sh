@@ -1100,23 +1100,66 @@ _gitflow_wt_readonly() {          # <path>
     | _gitflow_wt_first10 "read-only folder, git could not remove it"
 }
 
-# Commits of a detached HEAD that no ref holds, the assembled ones aside.
+# <path> <rev>... → how many commits reachable from the revisions no branch,
+# remote branch or tag holds, the assembled ones aside. rc 1 git failed.
+_gitflow_wt_orphans() {
+  local top="$1" out
+  shift
+  out="$(git -C "$top" log --no-show-signature --format=%ce "$@" \
+           --not --branches --remotes --tags --)" || return 1
+  printf '%s\n' "$out" | ours="$GITFLOW_ASSEMBLE_EMAIL" awk '
+    $0 != "" && $0 != ENVIRON["ours"] { n++ } END { print n + 0 }'
+  return 0                        # an awk that failed reads as unknown
+}
+
+# Commits of a detached HEAD that no ref holds.
 _gitflow_wt_detached() {
-  local out n
-  out="$(git -C "$1" log --no-show-signature --format=%ce HEAD \
-           --not --branches --remotes --tags --)" \
-    || { echo "git log failed"; return 0; }
-  n="$(printf '%s\n' "$out" | ours="$GITFLOW_ASSEMBLE_EMAIL" awk '
-         $0 != "" && $0 != ENVIRON["ours"] { n++ } END { print n + 0 }')"
+  local n
+  n="$(_gitflow_wt_orphans "$1" HEAD)" || { echo "git log failed"; return 0; }
   [ "$n" = 0 ] || echo "detached HEAD, ${n:-unknown} commit(s) no branch holds"
 }
 
-# _gitflow_wt_unpushed <path> → detached: commits no ref holds. On a branch,
-# push on and origin there: commits origin does not have.
+# <path> → the revisions only the folder may remember, one per line: its HEAD
+# log without what a branch log has (that log outlives the folder), and its
+# private refs. rc 1 git failed.
+_gitflow_wt_memory() {
+  local seen kept
+  seen="$(git -C "$1" log -g --no-show-signature --format=%H HEAD --)" \
+    || return 1
+  kept="$(git -C "$1" log -g --no-show-signature --format=%H --branches --)" \
+    || return 1
+  printf '%s\n//\n%s\n' "$kept" "$seen" | awk '
+    $0 == "//" { body = 1; next }
+    !body { held[$0] = 1; next }
+    $0 != "" && !($0 in held) { held[$0] = 1; print }' || return 1
+  git -C "$1" for-each-ref --format='%(objectname)' refs/worktree/
+}
+
+# <path> [^HEAD] → those commits, which go with the folder. ^HEAD: what the
+# detached HEAD holds has its own sentence.
+_gitflow_wt_remembered() {
+  local list rev n
+  local -a revs=()
+  list="$(_gitflow_wt_memory "$1")" || { echo "git log failed"; return 0; }
+  while IFS= read -r rev; do
+    [ -z "$rev" ] || revs+=("$rev")
+  done <<<"$list"
+  # without a revision `git log` reads HEAD
+  [ "${#revs[@]}" -gt 0 ] || return 0
+  n="$(_gitflow_wt_orphans "$1" ${2:+"$2"} "${revs[@]}")" \
+    || { echo "git log failed"; return 0; }
+  [ "$n" = 0 ] || echo "${n:-unknown} commit(s) only this worktree remembers" \
+                       "(git -C $1 reflog)"
+}
+
+# _gitflow_wt_unpushed <path> → commits that only the folder remembers, and
+# detached: commits no ref holds. On a branch, push on and origin there:
+# commits origin does not have.
 _gitflow_wt_unpushed() {
   local br n
-  br="$(git -C "$1" symbolic-ref -q --short HEAD)" \
-    || { _gitflow_wt_detached "$1"; return 0; }
+  br="$(git -C "$1" symbolic-ref -q --short HEAD)" || {
+    _gitflow_wt_detached "$1"; _gitflow_wt_remembered "$1" '^HEAD'; return 0; }
+  _gitflow_wt_remembered "$1"
   (cd "$1" && _gitflow_push_off) && return 0
   git -C "$1" remote get-url origin >/dev/null 2>&1 || return 0
   n="$(git -C "$1" rev-list --count HEAD --not --remotes=origin --)" \

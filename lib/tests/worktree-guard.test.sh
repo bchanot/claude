@@ -352,6 +352,13 @@ for c in 'git status 2>&1' 'git log &>/dev/null' '2>&1 git diff'; do
   allow "$A" "$c"
 done
 allow "$A" 'git log 2>/dev/null'
+# an escaped < or > is a character: the & after it ends the command
+deny "$A" 'echo a\>& git stash'
+deny "$A" 'git log --format=%an\<%ae\>& git stash'
+allow "$A" 'git log --format="<%ae>" 2>&1'
+# a redirection glued to a cd path does not hide the change of folder
+deny "$A" 'cd ../../..>&2 && git add x'
+deny "$A" 'cd ../../..>/dev/null && git add x'
 # ── history rewritten for every branch ──
 deny "$A" 'git filter-branch --all'
 deny "$A" 'git -C . filter-branch -f HEAD'

@@ -20,17 +20,17 @@
 # missing, or an internal failure: one stderr warning, allow.
 # Text matching, no shell parser: cd and -C arguments are kept, other quoted
 # strings holding a space or a separator are blanked, the text is cut at
-# ; & | ( ) backquote and newline.
+# ; & | ( ) backquote and newline, an & of a redirection aside.
 #
 # MISSES, those known: a script file; a command held in a variable; an alias;
-# `bash -c`; a substitution inside double quotes; a heredoc body run by a
-# shell behind quotes; git started by another program (xargs, timeout, env); --git-dir as
-# the target; pushd; git after a `cd` that failed; a change in a folder named
-# by a variable; what stands between two quotes of a heredoc body; an agent by
-# path whose cwd is the main checkout and that forgets its `cd`, and class B
-# for that agent; a git command given to `git submodule foreach`;
-# `--autostash`; `git switch` to a branch of another lot no worktree holds;
-# a prune asked by the configuration (`fetch.prune`, `-c fetch.prune=true`);
+# `bash -c`; a substitution inside double quotes; a heredoc body run by a shell
+# behind quotes; git started by another program (xargs, timeout, env);
+# --git-dir as the target; pushd; git after a `cd` that failed; a change in a
+# folder named by a variable; what stands between two quotes of a heredoc body;
+# an agent by path whose cwd is the main checkout and that forgets its `cd`,
+# and class B for that agent; a git command given to `git submodule foreach`;
+# `--autostash`; `git switch` to a branch of another lot no worktree holds; a
+# prune asked by the configuration (`fetch.prune`, `-c fetch.prune=true`);
 # `bisect`, `read-tree` and `submodule update` aimed at another checkout;
 # `submodule init`, `sparse-checkout` and `branch --edit-description`, which
 # write the shared configuration.
@@ -70,13 +70,15 @@ END {
     c = substr(s, i, 1)
     if (c == "\\") {
       c = substr(s, ++i, 1)
+      esc = i                       # an escaped < or > redirects nothing
       if (c != "\n") { word = word c; have = 1 }
     } else if (c == "'" || c == "\"") quoted()
     else if (c == "#" && !have) {
       while (i < n && substr(s, i + 1, 1) != "\n") i++
     } else if (c == " " || c == "\t") endword()
     else if (c == "&" && (substr(s, i + 1, 1) == ">" \
-             || (i > 1 && substr(s, i - 1, 1) ~ /[<>]/))) continue
+             || (i > 1 && i - 1 != esc \
+                 && substr(s, i - 1, 1) ~ /[<>]/))) continue
     else if (index(";&|()`\n", c)) endline()
     else { word = word c; have = 1 }
   }
@@ -355,7 +357,7 @@ working beside you"
 }
 
 segment() {
-  local i=0
+  local i=0 to
   while :; do
     case "${W[i]-}" in
       '>'|'>>'|'<'|[0-9]'>'|[0-9]'>>') i=$((i+2)); continue ;;
@@ -368,7 +370,8 @@ segment() {
     cd)
       i=$((i+1))
       while [[ ${W[i]-} == -[PL-]* ]]; do i=$((i+1)); done
-      CUR=$(join "$CUR" "${W[i]-}") ;;
+      to=${W[i]-}
+      CUR=$(join "$CUR" "${to%%[<>]*}") ;; # a redirection glued to the path
     git|*/git) git_call $((i+1)) ;;
   esac
 }

@@ -1298,6 +1298,54 @@ git config --unset gitflow.autopush
 wt_new; echo n > "$WT/n"; git -C "$WT" add n; git -C "$WT" commit -q -m unpushed; git remote remove origin
 chk "T51c no origin → removed, branch keeps the commit" 'wt_gone && [ "$(git log -1 --format=%s "$WB")" = unpushed ]'
 
+echo "T66 — worktree-remove: commits only the folder remembers"
+# wt_detour <msg>... → commits on a detached HEAD, then back on the branch.
+wt_detour() { local m; git -C "$WT" switch -q --detach
+              for m in "$@"; do git -C "$WT" commit -q --allow-empty -m "$m"; done
+              left="$(git -C "$WT" rev-parse HEAD)"; git -C "$WT" switch -q "$WB"; }
+# kept_memory <n> → kept, <n> commits named as remembered by the folder only.
+kept_memory() { wt_kept "$1 commit(s) only this worktree remembers (git -C " \
+                  "wrmem-wt $wrn reflog)"; }
+wtrepo wrmem; wt_new; wt_detour left
+chk "T66a commit left by a switch → kept, counted, folder there" 'kept_memory 1'
+git branch keep "$left"
+chk "T66b the same commit put on a branch → removed" 'wt_gone'
+wt_new; echo x > "$WT/x"; git -C "$WT" add x; git -C "$WT" commit -q -m x
+git -C "$WT" commit -q --amend -m amended
+git -C "$WT" commit -q --allow-empty -m y; git -C "$WT" reset -q --hard HEAD~1
+git -C "$WT" push -q origin "$WB" 2>/dev/null
+chk "T66c amended and reset on the branch → removed, no alarm" 'wt_gone'
+wt_new; cd "$wr" || exit 1; git checkout -q -b feature/asm2 develop
+echo s2 > s2; git add s2; git commit -q -m s2; git checkout -q develop
+asm="$(gitflow_assemble feature/asm2 2>/dev/null)"
+git -C "$WT" switch -q --detach "$asm"; git -C "$WT" switch -q "$WB"
+chk "T66d an assembled commit left by a switch → removed" \
+    '[ -n "$asm" ] && wt_gone'
+wt_new
+git -C "$WT" update-ref refs/worktree/x \
+  "$(git -C "$WT" commit-tree -p HEAD -m private 'HEAD^{tree}')"
+chk "T66e commit held only by refs/worktree/ → kept" 'kept_memory 1'
+wt_new; wt_detour one; wt_detour two
+chk "T66f two detours → 2" 'kept_memory 2'
+wt_new; wt_detour old1 old2; git -C "$WT" switch -q --detach
+git -C "$WT" commit -q --allow-empty -m own
+chk "T66g detached on its own commit, older detour → both, told apart" \
+    'wt_kept "detached HEAD, 1 commit(s) no branch holds" && kept_memory 2'
+# a repository that keeps no log: nothing to remember, nothing invented
+git config core.logAllRefUpdates false
+wt_new; chk "T66h1 no log kept, nothing left → removed" 'wt_gone'
+wt_new; git -C "$WT" switch -q --detach
+git -C "$WT" commit -q --allow-empty -m nolog
+chk "T66h2 no log kept, detached commit → the detached sentence alone" \
+    '! [ -e "$(wt_mark logs/HEAD)" ] \
+       && wt_kept "detached HEAD, 1 commit(s) no branch holds" \
+       && [ "$(grep -c KEPT "$WORK/wr.out")" -eq 1 ]'
+git config --unset core.logAllRefUpdates
+wt_new; wt_detour left; git config gitflow.autopush false
+chk "T66i manual push mode, a commit left → kept" 'kept_memory 1'
+git config --unset gitflow.autopush; git remote remove origin
+chk "T66j no origin, a commit left → kept" 'kept_memory 1'
+
 echo "T52 — worktree-remove: bad arguments → rc 2, nothing removed"
 wtrepo wr3; wt_new; mkdir "$WT/dir" "$WORK/plain"
 rc2() { wt_rm "$1"; [ "$wr_rc" -eq 2 ] && [ -n "$wr_err" ] && [ -d "$WT" ]; }
