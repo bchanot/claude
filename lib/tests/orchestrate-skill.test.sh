@@ -107,6 +107,7 @@ has brief-no-merge "$B" \
   'No merge (except the one this brief orders), rebase, stash, push by hand,'
 has brief-no-force "$B" 'branch deletion, forced operation or --no-verify.'
 has brief-no-config "$B" 'No `git config`, not even to read it.'
+has brief-git-here "$B" 'git aimed at <ROOT> is refused'
 has start-subshell "$B" '`( cd <it> && <command> )`'
 has shell-stays "$S/SKILL.md" "Your own shell never leaves the main checkout"
 has brief-data "$B" 'No real data, production service, secret'

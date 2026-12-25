@@ -39,6 +39,8 @@ Rules:
 - No merge (except the one this brief orders), rebase, stash, push by hand,
   branch deletion, forced operation or --no-verify. No `git config`, not even
   to read it. Write only inside your worktree, on your branch.
+- Run git in your own worktree: every branch and commit is visible there
+  (`git show <commit>:<path>`), and git aimed at <ROOT> is refused.
 - No real data, production service, secret, or container, volume or port of
   another lot. No deployment, no publication.
 - No destructive tool (recursive delete, mirror, sync with delete, docker
@@ -124,6 +126,8 @@ it.
 ```
 AT: <full commit id>
 DIFF: develop...<full commit id>
+Run git in your own worktree, every commit is visible there: git aimed at the
+main checkout or at another worktree is refused.
 Dependencies are not installed here: GATE 0 ran the suites, read its EVIDENCE.
 ```
 
