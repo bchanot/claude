@@ -458,15 +458,15 @@ Q: floor-guard fix after two automatic refusals to the executor? / A: the user a
 15. A step added later to a lot workflow is due with no edit, whatever the usual form of its heading (dash, dot, other level, id used twice, inserted with a renumbering), and so is a gate added to the workflow or to `lib/verify-secure-loop.md`: `check` refuses the `ready` lot and names what lacks its proof, on copies of the real workflows. [gated 2026-12-25]
    CHECK: make test suite=lib/tests/orchestrate-steps.test.sh && echo C15-OK
    EXPECT: C15-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: == lib/tests/orchestrate-steps.test.sh PASS rc feat PASS rc bugfix PASS rc hotfix PASS rc ship-feature PASS rc init-project PASS every row e…
 16. `worktree-remove` looks into the folders named like a build output: a file that may be personal, a configuration, a database, a secret or unique work, and that is not a copy of a committed file, keeps the worktree and is named; an ordinary build output, dependency folder or cache still goes. [gated 2026-12-25]
    CHECK: make test suite=lib/gitflow-test.sh && echo C16-OK
    EXPECT: C16-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: == lib/gitflow-test.sh T1 — pure predicates ok type feature ok type hotfix ok type main ok type other ok protected main ok protected develop…
 17. A criterion whose meaning changes after it was written leaves a `CHANGED` entry (old text, why, who accepted it) in the contract; the verifier does not return CONFORME while such a change is not accepted by the user. [gated 2026-12-25]
    CHECK: make test suite=lib/tests/contract-verifier.test.sh && echo C17-OK
    EXPECT: C17-OK
-   EVIDENCE: pending
+   EVIDENCE: MET exit=0 marker-found :: == lib/tests/contract-verifier.test.sh ── contract-interview.md locks ── PASS lib exists PASS verbatim request immutable PASS contracts dir …
 18. The ceilings stay 4 executors, 8 agents, 1 heavy suite; the skill sizes the run on resources, dependencies and cost, and favours speed on an explicit parallel request without adding an agent no workflow asks for. [gated 2026-12-25]
 19. With no orchestration, a classic workflow runs from end to end with this branch's agents, hooks and libraries, seen in a fresh session on a throwaway repository. [gated 2026-12-25]
 
