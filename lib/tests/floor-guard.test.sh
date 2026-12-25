@@ -518,6 +518,10 @@ replaced() {
 }
 d=$(printf '    x: 1,\rlines: 60,\n' | replaced crlower vitest.config.ts 3 3)
 ran CR_THRESHOLD "$d" 2 'FLOOR THRESHOLD_DOWN vitest.config.ts:3 lines: 60,'
+d=$(printf '    lines: 79, // floor-guard: allow x\rlines: 10,\n' \
+  | replaced crwaived vitest.config.ts 3 3)
+ran CR_WAIVED_THRESHOLD "$d" 2 \
+  'FLOOR THRESHOLD_DOWN vitest.config.ts:3 lines: 10,'
 
 # ── nor does it offset what a whole-file verdict already caught ────────────
 d=$(printf '    lines: 60, // x\r// lines: 90\n' \

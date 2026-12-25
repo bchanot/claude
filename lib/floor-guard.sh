@@ -348,7 +348,10 @@ def threshold_down_findings(path, entry):
     found = {}
     for adds, dels in readings(entry):
         for key, hit in lowered_keys(adds, dels).items():
-            found.setdefault(key, hit)   # the plain reading's comes first
+            # the plain reading's comes first, but a waived one hides no other
+            kept = found.setdefault(key, hit)
+            if is_waived(kept[1]) and not is_waived(hit[1]):
+                found[key] = hit
     return [('THRESHOLD_DOWN', path, lineno, text, is_waived(text))
             for lineno, text in found.values()]
 
