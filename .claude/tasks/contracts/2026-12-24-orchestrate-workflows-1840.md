@@ -133,7 +133,7 @@ Si je modifie demain /ship-feature ou /bugfix, je souhaite que
 maintenir une seconde copie de leur fonctionnement.
 
 ============================================================
-4. `lib/floor-guard.sh`: no false DELETED_TEST when the base moved ahead of a branch with one merge base; with several, the findings are those of develop's version, false alarms included; a test really deleted on the branch, or lost while merging the base into it, is reported in every history. A failed or cut read is never `clean`, no temporary file is left.
+4. COMPATIBILITÉ AVEC LES LIMITES DE CLAUDE CODE
 ============================================================
 
 Je comprends que certains workflows nécessitent la conversation
@@ -410,7 +410,7 @@ CHANGED: criterion 11, commit ad54280, 2026-12-24 / was: "... the matrix is in t
 Q: What does message 8 add? / A: criteria 15 to 19 below, FILE SCOPE extended to lib/contract-interview.md and its suite. [gated 2026-12-25]
 Q: floor-guard fix after two automatic refusals to the executor? / A: the user allows lib/floor-guard.sh and its suite to be changed in the isolated worktree, with the test that creates and drops 1000 empty files in a throwaway repository; detection rules unchanged; no temporary file left, errors included. [gated 2026-12-25]
 Q: floor-guard reports a SUPPRESS on this very contract? / A: it is the sentence of message 8 § 2 copied word for word, prose that names the directive and silences nothing; REQUEST is immutable. [orchestrator, internal]
-CHANGED: criterion 4, 2026-12-25 / was: "COMPATIBILITÉ AVEC LES LIMITES DE CLAUDE CODE" / why: three reviews in a row found the special treatment of several merge bases hiding real findings; that rare history now behaves exactly as on develop, a false alarm instead of a silence / accepted by: nobody yet
+CHANGED: criterion 4, 2026-12-25 / was: "`lib/floor-guard.sh`: no false DELETED_TEST when the base moved ahead; a test really deleted on the branch, or lost while merging the base into it, is reported in every history, two merge bases included." / why: three reviews in a row found the special treatment of several merge bases hiding real findings; that rare history now behaves exactly as on develop, a false alarm instead of a silence / accepted by: nobody yet
 CHANGED: criterion 9, 2026-12-25 / was: "Classic use: skills feat, bugfix and hotfix are byte-identical to develop; ship-feature and init-project only gain the relay paragraph; the agents only gain text inactive without `LOT:` or `AT:`, plus the stash-free negative control of bugfixer." / why: message 8 § 1 asks for changed criteria to be traced and shown before a contract is called met; that text of the verifier is active in classic runs too / accepted by: nobody yet
 
 ## ACCEPTANCE CRITERIA
@@ -420,7 +420,7 @@ CHANGED: criterion 9, 2026-12-25 / was: "Classic use: skills feat, bugfix and ho
    EVIDENCE: MET exit=0 marker-found :: all suites green
 2. `gitflow.sh worktree-remove <path>` loses nothing: it refuses the main worktree, a live or foreign lock, an operation in progress, modified or untracked files, ignored files outside the rebuildable list (first ten named, the others counted), unheld or unpushed commits; the exceptions are those of the CLARIFICATIONS. Never --force, never a branch deletion; the rebuildable folders it drops are named.
 3. `gitflow.sh assemble <branch>...` prints the commit the ordered real `finish` runs would produce on develop, same tree and same conflicts, and changes no ref, worktree, index or remote.
-4. `lib/floor-guard.sh`: no false DELETED_TEST when the base moved ahead; a test really deleted on the branch, or lost while merging the base into it, is reported in every history, two merge bases included.
+4. `lib/floor-guard.sh`: no false DELETED_TEST when the base moved ahead of a branch with one merge base; with several, the findings are those of develop's version, false alarms included; a test really deleted on the branch, or lost while merging the base into it, is reported in every history. A failed or cut read is never `clean`, no temporary file is left.
    CHECK: make test suite=lib/tests/floor-guard.test.sh 2>&1 | tail -1
    EXPECT: all suites green
    EVIDENCE: MET exit=0 marker-found :: all suites green
