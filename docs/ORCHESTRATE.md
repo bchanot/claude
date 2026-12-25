@@ -32,7 +32,8 @@ En lot, la reprise repart de la première étape sans preuve dans le registre de
 La matrice vivante s'affiche avec `bash ~/.claude/lib/orchestration.sh steps` (un seul :
 `… steps feat`), depuis les titres en vigueur et `skills/orchestrate/references/steps.md`.
 Une étape ajoutée demain y figure sans rien modifier ici, et `check` réclame sa preuve. Elle est
-marquée conservée, ou `moved` quand elle prend le numéro d'une ligne du tableau.
+conservée, sauf si son titre est exactement l'un de ceux du tableau ; si elle prend le numéro d'une
+ligne ou commence comme son titre, elle est marquée `moved` et sa preuve reste due avant la fusion.
 
 ## Les autres workflows
 
@@ -87,8 +88,9 @@ branche, puis les contrôles, la revue et la fusion se font une fois pour l'ense
   compilation (`build/`, `dist/`, `node_modules/`…) sont fouillés : un fichier qui peut être
   personnel, une configuration, une base, un secret ou un travail unique garde le worktree, et il
   est nommé. Reste invisible : un fichier posé à la main sous un nom de produit de compilation
-  courant (`dist/export.json`, `build/photo.png`), sous un nom anodin dans un cache
+  courant (`dist/index.html`, `build/photo.png`), sous un nom anodin dans un cache
   (`.cache/notes.md`), ou à l'intérieur d'un paquet de `node_modules/`.
+- Un `target/tmp/` Rust qui contient des bases de données de test garde le worktree.
 - `git` 2.41 ou plus récent.
 - Les forks vendor ne sont pas pris en charge.
 - Le registre des étapes prouve qu'une étape a laissé une preuve, jamais sa qualité.
@@ -101,7 +103,8 @@ branche, puis les contrôles, la revue et la fusion se font une fois pour l'ense
 - Tout `GATE <n>` écrit compte, même dans une remarque ou un bloc de code. Un contrôle
   conditionnel qui ne s'applique pas n'a pas d'échappatoire : seul `ok` compte, `<nom>:skipped`
   laisse le lot non prêt.
-- Un bloc de code jamais refermé dans un workflow donne `NO_WORKFLOW`.
+- Un bloc de code jamais refermé dans un workflow, ou qui contient un titre `STEP`, donne
+  `NO_WORKFLOW`.
 - Le garde Git des sous-agents lit le texte des commandes : il arrête les accidents, il ne prouve
   rien. Ses angles morts connus sont en tête de `hooks/worktree-guard.sh`, sans être exhaustifs.
 - `floor-guard.sh`, historique à plusieurs ancêtres communs : fausse alerte possible quand

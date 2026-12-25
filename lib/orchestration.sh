@@ -38,16 +38,22 @@ _orch_skills() { echo "${ORCH_SKILLS:-$_ORCH_DIR/../skills}"; }
 # _orch_headings <SKILL.md> → id, tab, title of each step heading outside
 # fences. A repeated id is numbered: one ledger line never settles two steps.
 # A fence closes on its own character, at least as many, with nothing after.
-# rc 4 when one is left open: the steps behind it would go unseen.
+# rc 4 when one is left open, holds a step heading, or meets a marker that
+# could have closed it but names a language: a later block's closing line ends
+# a forgotten one, and the steps between would go unseen.
 _orch_headings() {
   awk '
     { mark = $0; sub(/^[ \t]+/, "", mark); sub(/[ \t\r]+$/, "", mark)
-      n = match(mark, /^(````*|~~~~*)/) ? RLENGTH : 0 }
+      n = match(mark, /^(````*|~~~~*)/) ? RLENGTH : 0
+      head = ($0 ~ /^(##|###|####)[ \t]+[Ss][Tt][Ee][Pp][ \t]/) }
     open != "" {
-      if (n == length(mark) && index(mark, open) == 1) open = ""
+      if (head) lost = 1
+      if (index(mark, open) == 1) {
+        if (n == length(mark)) open = ""
+        else if (substr(mark, n + 1) ~ /^[ \t]*[A-Za-z]/) lost = 1 }
       next }
     n { open = substr(mark, 1, n); next }
-    !/^(##|###|####)[ \t]+[Ss][Tt][Ee][Pp][ \t]/ { next }
+    !head { next }
     { rest = $0; sub(/\r$/, "", rest); gsub(/\t/, " ", rest)
       sub(/^#+ +[^ ]+ +/, "", rest); id = "?"
       if (match(rest, /^[A-Za-z0-9]+([.-][A-Za-z0-9]+)*/)) {
@@ -58,13 +64,14 @@ _orch_headings() {
       sub(/ +$/, "", rest)
       if (seen[id]++) id = id "#" seen[id]
       print id "\t" rest }
-    END { if (open != "") exit 4 }
+    END { if (open != "" || lost) exit 4 }
   ' "$1"
 }
 
-# _orch_treated <workflow> <table>, headings on stdin. A row belongs to a
-# title, whatever the number: the longest row text that starts the title, up to
-# a word end, gives the treatment. `moved`: the id is in a row, no title is.
+# _orch_treated <workflow> <table>, headings on stdin. A row holds a whole
+# title and applies to the one step with exactly that title, whatever its
+# number; two steps with that title: to none. Without a row, a step is `moved`
+# when its id is in one or its title starts like one, else `kept`.
 _orch_treated() {
   W="$1" awk '
     FILENAME == ARGV[1] {
@@ -72,20 +79,23 @@ _orch_treated() {
         gsub(/^[ \t]+|[ \t]+$/, "", c[2]); gsub(/ /, "", c[3])
         key = c[2]; sub(/[ \t].*/, "", key); used[key] = 1
         text = substr(c[2], length(key) + 1); sub(/^[ \t]+/, "", text)
-        if (index(key, ENVIRON["W"] "/") == 1 && text != "") how[text] = c[3] }
+        if (index(key, ENVIRON["W"] "/") == 1 && text != "")
+          how[text] = c[3] }
       next }
-    { split($0, h, "\t"); key = ENVIRON["W"] "/" h[1]; best = ""
-      for (text in how)
-        if (length(text) > length(best) && index(h[2], text) == 1 &&
-            substr(h[2], length(text) + 1, 1) !~ /[A-Za-z0-9_-]/) best = text
-      as = (key in used) ? "moved" : "kept"
-      if (best != "") as = how[best]
-      print key "\t" h[2] "\t" as }
+    { split($0, h, "\t"); id[++n] = ENVIRON["W"] "/" h[1]; title[n] = h[2]
+      times[h[2]]++ }
+    END {
+      for (i = 1; i <= n; i++) {
+        t = title[i]; as = (id[i] in used) ? "moved" : "kept"
+        for (text in how) if (index(t, text) == 1) as = "moved"
+        if (t in how && times[t] == 1) as = how[t]
+        print id[i] "\t" t "\t" as } }
   ' "$2" -
 }
 
 # _orch_steps_of <workflow> → "workflow/id", title, treatment; tab separated.
-# rc 3 no such skill, rc 4 no step heading, rc 5 a code block never closed.
+# rc 3 no such skill, rc 4 no step heading, rc 5 a code block not closed or
+# holding a step heading.
 _orch_steps_of() {
   local skills heads table rc=0
   skills="$(_orch_skills)"
@@ -110,7 +120,8 @@ orch_steps() {                  # [<workflow>]
   case "$rc" in
     3) echo "orchestration: unknown workflow: $1" >&2 ;;
     4) echo "orchestration: no STEP heading in workflow $1" >&2 ;;
-    5) echo "orchestration: a code block is never closed in workflow $1" >&2
+    5) echo "orchestration: a code block is not closed, or holds a STEP" \
+         "heading, in workflow $1" >&2
        rc=4 ;;
   esac
   return "$rc"

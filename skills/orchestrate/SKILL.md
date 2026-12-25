@@ -128,7 +128,8 @@ row there needs a look.
 After an edit of a workflow, a step that only changed number or title gets a
 new ledger line with its old proof when its text asks for nothing more;
 otherwise it is run. A step that now comes after the merge is `central` and
-needs a row in `steps.md`: `orch check` accepts no `central` line without one.
+needs a row in `steps.md` with its whole title: `orch check` accepts a
+`central` line only for a step whose exact title has a `central` row.
 
 ## Size it
 
