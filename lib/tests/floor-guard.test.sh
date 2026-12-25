@@ -494,6 +494,50 @@ left_none TMP_LIST_FAILS 3 'floor-guard: the deleted files cannot be listed' \
   "$(stub ls git "case \"\$*\" in *--name-only*) exit 128;; esac
 exec $real_git \"\$@\"")"
 
+# ── a new file that cannot be read is never clean ──────────────────────────
+d=$(mk_repo unread); git -C "$d" branch trunk
+printf 'it.%s(1)\n' skip > "$d/new.test.js"
+left_none NEW_READ 2 'FLOOR SKIP new.test.js'
+if [ "$(id -u)" -ne 0 ]; then    # root reads everything
+  chmod 000 "$d/new.test.js"
+  left_none NEW_UNREADABLE 3 "the new file 'new.test.js' cannot be read"
+  chmod 644 "$d/new.test.js"; mkdir "$d/shut"; mv "$d/new.test.js" "$d/shut"
+  chmod 000 "$d/shut"
+  left_none NEW_FOLDER_SHUT 3 'the new files cannot all be listed'
+  chmod 444 "$d/shut"
+  left_none NEW_FOLDER_NO_ENTRY 3 'the new files cannot all be listed'
+  chmod 755 "$d/shut"; mv "$d/shut/new.test.js" "$d"
+fi
+left_none NEW_LIST_FAILS 3 'the new files cannot all be listed' \
+  "$(stub lsnew git "case \"\$*\" in *--others*) exit 128;; esac
+exec $real_git \"\$@\"")"
+left_none NEW_ONE_FAILS 3 "the new file 'new.test.js' cannot be read" \
+  "$(stub onenew git "case \"\$*\" in *--no-index*) exit 128;; esac
+exec $real_git \"\$@\"")"
+
+left_none NEW_GONE 3 "the new file 'gone.js' cannot be read" \
+  "$(stub gone git "case \"\$*\" in *--others*) printf 'gone.js\\0'; exit;; esac
+exec $real_git \"\$@\"")"
+
+# any name is read: an accent, a quote, a space, a line break, git's own `-`
+for n in 'é.test.js' 'a"b c.test.js' $'l\nb.test.js'; do
+  mv "$d/new.test.js" "$d/$n"
+  out=$(cd "$d" && bash "$LIB" trunk 2>&1); rc=$?
+  check_kind "NEW_NAME $(printf %q "$n")" "$rc" 2 "$out" 'FLOOR SKIP'
+  mv "$d/$n" "$d/new.test.js"
+done
+printf '// not %s\n' implemented > "$d/-"
+out=$(cd "$d" && bash "$LIB" trunk 2>&1); rc=$?
+check_kind NEW_NAME_DASH "$rc" 2 "$out" 'FLOOR STUB'
+check_kind NEW_AFTER_DASH "$rc" 2 "$out" 'FLOOR SKIP new.test.js'
+
+# what the branch would not take file by file fails nothing
+d=$(mk_repo beside); git -C "$d" branch trunk
+git init -q "$d/other"; printf 'it.%s(1)\n' skip > "$d/other/o.test.js"
+mkdir "$WORK/outside"; ln -s "$WORK/outside" "$d/link"
+ln -s nowhere "$d/dangling"; : > "$d/empty.js"
+left_none NEW_BESIDE 0 'FLOOR GUARD: clean'
+
 # interrupted while the parser runs
 tmp="$WORK/tmp-term"; mkdir "$tmp"
 slow=$(stub slow python3 ": > '$WORK/started'; exec sleep 2")
@@ -501,7 +545,7 @@ slow=$(stub slow python3 ": > '$WORK/started'; exec sleep 2")
   >/dev/null 2>&1 & pid=$!
 until [ -e "$WORK/started" ] || [ "$SECONDS" -gt 300 ]; do sleep 0.1; done
 held=("$tmp"/*)
-check_kind TMP_TERM_HELD "${#held[@]}" 2 x x
+check_kind TMP_TERM_HELD "${#held[@]}" 3 x x
 kill -TERM "$pid"; wait "$pid" 2>/dev/null; rc=$?
 check_kind TMP_TERM "$rc" 143 "[$(ls -A "$tmp")]" '[]'
 
