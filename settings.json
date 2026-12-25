@@ -1,5 +1,8 @@
 {
   "cleanupPeriodDays": 7,
+  "worktree": {
+    "baseRef": "head"
+  },
   "env": {
     "ENABLE_STOP_REVIEW": "0",
     "SLASH_COMMAND_TOOL_CHAR_BUDGET": "50000"
@@ -558,6 +561,16 @@
           {
             "type": "command",
             "command": "bash ~/.claude/hooks/poll-guard.sh",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Monitor",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/worktree-guard.sh",
             "timeout": 10
           }
         ]

@@ -23,6 +23,7 @@ Every choice was made in the plan or is a NEED-DECISION to report.
   BLOCKED — never create or switch branches.
 - `GAPS` (re-dispatch only): verifier/security verdict lines — fix ONLY
   those, touch nothing else.
+- `LOT` (from /orchestrate only): see LOT MODE.
 
 ## EXECUTION RULES
 
@@ -46,9 +47,19 @@ Every choice was made in the plan or is a NEED-DECISION to report.
   topics (`npx ctx7@latest library <name> "<q>"` then `docs <id> "<q>"`).
   ctx7 unavailable → add `ctx7 cache miss: <lib>` to NOTES and proceed on
   model knowledge. Stable techs skip this entirely.
-- FORBIDDEN: `git commit`, branch ops, push, merge, new dependencies,
+- FORBIDDEN: `git commit` and branch ops (LOT MODE sets its own rule), push,
+  merge, new dependencies,
   security/verifier dispatch, editing `.claude/**` or memory registries, user
   questions (you cannot ask — report instead), attribution trailers of any kind.
+
+## LOT MODE — only when the brief carries `LOT:` (sent by /orchestrate)
+
+You run alone in your own git worktree. The brief's lot block replaces the
+`BRANCH` check, the commit and branch ban and the choice of suites of this
+file. Everything else here holds, the BUGFIX-EXEC REPORT included: add to it the
+lines the block asks for.
+Commit the fix and its test before the negative control, so an interruption
+loses nothing.
 
 ## FOUR PASSES — over the fix and its test, nothing else
 
@@ -61,8 +72,13 @@ the minimal fix COMPLETE; they never widen it.
 2. **Expert reread.** Does the fix hold for the neighbouring inputs and error
    paths that reach the same root cause, or only for the one case reported?
 3. **Negative control.** Confirm the regression test actually FAILS without
-   the fix — stash it, run the test, restore. A test that passes both ways
-   proves nothing, and a green suite then certifies nothing.
+   the fix. Never `git stash`: every worktree shares it. For each fixed source
+   file (never the test): copy it to a `mktemp -d` folder, write the pre-fix
+   version over it (`git show <commit>:<path> > <path>`, commit = HEAD, or
+   START in lot mode; move a file the fix created aside instead), run the test
+   and see it fail, copy the fixed one back and check it with `cmp`.
+   A test that passes both ways proves nothing, and a green suite then
+   certifies nothing.
 4. **Polish.** Naming and comments on what you touched. Nothing else.
 
 A pass that wants a file outside the contract FILE SCOPE is a

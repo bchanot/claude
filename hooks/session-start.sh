@@ -435,6 +435,24 @@ _memory_digest() {  # <project-root>
   [ $((${#blk[@]} + ${#cnt[@]} + ${#todo[@]} + ${#jr[@]})) -gt 0 ] || return 0
   _digest_assemble
 }
+# ── orchestration line ──
+# On every source, resume included: a crashed session reopened that way is
+# the main case, and it gets no digest. The state file sits in the main
+# worktree, whichever worktree this session stands in.
+_orchestration_line() {
+  local common root lib
+  common=$(git rev-parse --path-format=absolute --git-common-dir \
+    2>/dev/null) || return 0
+  root=$(dirname "$common")
+  [ -f "$root/.claude/tasks/orchestration.md" ] || return 0
+  # A foreign repository gets no line, as it gets no digest.
+  [ "$(git config --get gitflow.protect 2>/dev/null)" = false ] && return 0
+  lib="$(dirname "${BASH_SOURCE[0]}")/../lib/orchestration.sh"
+  [ -f "$lib" ] || return 0
+  "${_SS_TMO[@]}" bash "$lib" banner "$root" 2>/dev/null
+  return 0
+}
+_orchestration_line
 if [ "$_ss_digest" = 1 ]; then
   # phase 4d: the weekly /memory-feedback reminder, bounded, never fatal
   _ss_mf="$(dirname "${BASH_SOURCE[0]}")/../lib/memory-feedback-remind.sh"

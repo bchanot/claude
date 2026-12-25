@@ -6,6 +6,9 @@
 # rc 0 = clean       no floor finding in the diff
 #    2 = <n> finding(s), <m> waived
 #    3 = usage error  (missing <base-ref>, or it does not resolve to a commit)
+#        or no result (a pathspec git refuses, no temporary file, a file, a
+#        folder, a diff or a list that cannot be read or written): never read
+#        it as clean
 #
 # WHY (BDR-100 class): "no weakened check in this diff" is exactly the kind
 # of judgment an LLM verifier can miss, or be talked past one line at a time
@@ -20,9 +23,16 @@
 # staged-diff assumption, wired into agents/verifier.md STEP 3 rather than a
 # pre-commit hook.
 #
-# Scope: `git diff <base-ref>` — working tree included (uncommitted changes
-# count) — restricted to <pathspec> when given. Every ADDED line is
-# classified into one of six kinds (full pattern tables below):
+# Scope: `git diff <merge-base of base-ref and HEAD>` — working tree included
+# (uncommitted changes count) — restricted to <pathspec> when given. The
+# merge-base, because a test added on a base that moved ahead is not a test
+# this branch deleted. A test lost while merging the base into the branch is
+# still seen: the merge-base is then the base's tip. No common commit, or
+# several merge bases (any single one may predate a dropped test) →
+# <base-ref> itself, every file included: nothing is lost, but a test added
+# or renamed on the base since then reads as DELETED_TEST, a false alarm.
+# Every ADDED line is classified into one of six kinds
+# (full pattern tables below):
 #   SUPPRESS       a checker-silencing comment added, any file
 #   SKIP           a test disabled or isolated, test files only
 #   DELETED_TEST   a whole test file removed
@@ -47,15 +57,41 @@ if [ $# -gt 0 ]; then
   shift
   PATHSPEC=("$@")
 fi
-git rev-parse --verify -q "${BASE_REF}^{commit}" >/dev/null 2>&1 || _usage
+BASE_SHA="$(git rev-parse --verify -q "${BASE_REF}^{commit}" 2>/dev/null)" \
+  || _usage
+BASES="$(git merge-base --all "$BASE_SHA" HEAD 2>/dev/null)"
+BASE="$BASE_SHA"
+case "$BASES" in
+  *$'\n'*) echo "floor-guard: several merge bases with $BASE_REF," \
+             "comparing from its tip" >&2 ;;
+  ?*) BASE="$BASES" ;;
+esac
+if [ "$BASE" != "$BASE_SHA" ]; then
+  echo "floor-guard: $BASE_REF moved ahead, comparing from" \
+    "$(git rev-parse --short "$BASE")" >&2
+fi
 
-TMPDIFF="$(mktemp)" || { echo "floor-guard: mktemp failed" >&2; exit 3; }
-trap 'rm -f "$TMPDIFF"' EXIT
+_fail() { echo "floor-guard: $1" >&2; exit 3; }
 
-git diff --unified=0 "$BASE_REF" -- "${PATHSPEC[@]}" > "$TMPDIFF" 2>/dev/null
-FLOOR_DELETED_FILES="$(git diff --diff-filter=D --name-only \
-  "$BASE_REF" -- "${PATHSPEC[@]}" 2>/dev/null)"
-export FLOOR_DELETED_FILES
+# The names go through a file: a long list fits no environment.
+TMPDIFF=""; TMPDEL=""; TMPNEW=""
+trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPDEL:+"$TMPDEL"} \
+  ${TMPNEW:+"$TMPNEW"}' EXIT
+# a signal waits for the running command, a mktemp then has given its name
+trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+TMPDIFF="$(mktemp)" || _fail "mktemp failed"
+TMPDEL="$(mktemp)" || _fail "mktemp failed"
+TMPNEW="$(mktemp)" || _fail "mktemp failed"
+
+# quotePath off: accents stay as written
+_diff() {   # <git diff argument>...
+  git -c core.quotePath=false diff "$@" "$BASE" \
+    -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null
+}
+_diff --unified=0 > "$TMPDIFF" \
+  || _fail "the diff cannot be read (pathspec outside the repository?)"
+_diff --diff-filter=D --name-only -z > "$TMPDEL" \
+  || _fail "the deleted files cannot be listed"
 
 # "working tree included" means brand-new, still-untracked files too: plain
 # `git diff <ref>` never shows them (git only diffs what it already tracks),
@@ -63,12 +99,35 @@ export FLOOR_DELETED_FILES
 # to every kind below. --no-index against /dev/null emits the same unified
 # format as the tracked diff above (diff --git / +++ b/path / @@ hunks),
 # so the parser needs no separate code path for it.
-while IFS= read -r f; do
-  [ -n "$f" ] || continue
-  git diff --no-index --unified=0 -- /dev/null "$f" >> "$TMPDIFF" 2>/dev/null
-done < <(git ls-files --others --exclude-standard -- "${PATHSPEC[@]}" 2>/dev/null)
+# Git answers 0 for a folder it could not open: only this warning tells. Its
+# others (a linked .gitignore it does not follow) list more files, not fewer.
+WARNED="$(LC_ALL=C git ls-files -z --others --exclude-standard \
+  -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>&1 > "$TMPNEW")" \
+  || _fail "the new files cannot all be listed"
+case "$WARNED" in *'could not open directory'*)
+  _fail "the new files cannot all be listed: ${WARNED//$'\n'/ }" ;;
+esac
 
-python3 - "$TMPDIFF" <<'PY'
+_new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
+  [ -e "$1" ] || [ -L "$1" ] || return 2
+  git -c core.quotePath=false diff --no-index --unified=0 -- /dev/null "$1" \
+    2>/dev/null </dev/null
+  [ $? -le 1 ]
+}
+while IFS= read -r -d '' f; do
+  # another repository, a link to a folder or a pipe: no file of this branch
+  case "$f" in */) continue ;; -) f=./- ;; esac
+  [ -L "$f" ] && [ -e "$f" ] && [ ! -f "$f" ] && continue
+  _new_diff "$f" | cat 2>/dev/null >> "$TMPDIFF"
+  case "${PIPESTATUS[*]}" in
+    '0 0') ;;
+    *' 0') _fail "the new file $(printf %q "$f") cannot be read" ;;
+    *) _fail "the diff cannot be written" ;;
+  esac
+done < "$TMPNEW"
+
+# -I: a module of the scanned repository is never imported
+python3 -I - "$TMPDIFF" "$TMPDEL" <<'PY'
 import fnmatch
 import os
 import re
@@ -134,7 +193,16 @@ def is_waived(text):
     return bool(WAIVER_RE.search(text))
 
 
+# Git still C-quotes a name holding a quote, a backslash or a control character
+def unquote(name):
+    if len(name) < 2 or name[0] != '"' or name[-1] != '"':
+        return name
+    return re.sub(r'\\(["\\])', r'\1', name[1:-1])
+
+
 def strip_prefix(raw):
+    # a header path holding a space ends with a tab
+    raw = unquote(raw.rstrip('\t'))
     if raw == '/dev/null':
         return raw
     return raw[2:] if raw[:2] in ('a/', 'b/') else raw
@@ -153,9 +221,9 @@ def parse_diff(lines):   # → list of per-file entries (adds/dels + paths)
     for raw in lines:
         if raw.startswith('diff --git '):
             cur = _new_file_entry(files)
-        elif raw.startswith('--- '):
+        elif raw.startswith('--- ') and cur['first_new'] is None:
             cur['old_path'] = strip_prefix(raw[4:])
-        elif raw.startswith('+++ '):
+        elif raw.startswith('+++ ') and cur['first_new'] is None:
             cur['new_path'] = strip_prefix(raw[4:])
         elif raw.startswith('@@ '):
             m = HUNK_RE.match(raw)
@@ -245,13 +313,25 @@ def threshold_down_findings(path, entry):
     return out
 
 
+def deleted_finding(path):
+    return ('DELETED_TEST', path, 1, path, False)
+
+
+# an empty deleted file has no --- / +++ line: only the list names it
+def unseen_deletions(deleted_paths, findings):
+    seen = {f[1] for f in findings if f[0] == 'DELETED_TEST'}
+    return [deleted_finding(p) for p in deleted_paths - seen
+            if is_test_file(p)]
+
+
 def classify_file(entry, deleted_paths):
     path = effective_path(entry)
     if path is None:
         return []   # pure rename/mode-change: no --- / +++ header, no content diff
     test_file = is_test_file(path)
-    if path in deleted_paths and test_file:
-        return [('DELETED_TEST', path, 1, path, False)]
+    gone = entry['new_path'] == '/dev/null' or path in deleted_paths
+    if gone and test_file:
+        return [deleted_finding(path)]
     findings = []
     for lineno, text in entry['adds']:
         findings += line_findings(path, lineno, text, test_file)
@@ -264,9 +344,17 @@ def classify_file(entry, deleted_paths):
     return findings
 
 
+# a control character as unquote leaves it in a header path
+def shown(raw):
+    names = {'\a': 'a', '\b': 'b', '\t': 't', '\n': 'n', '\v': 'v',
+             '\f': 'f', '\r': 'r'}
+    return re.sub('[\x01-\x1f\x7f]',
+                  lambda m: '\\' + (names.get(m[0]) or '%03o' % ord(m[0])), raw)
+
+
 def load_deleted_paths():
-    raw = os.environ.get('FLOOR_DELETED_FILES', '')
-    return {p for p in raw.splitlines() if p}
+    with open(sys.argv[2], errors='replace', newline='') as fh:
+        return {shown(p) for p in fh.read().split('\0') if p}
 
 
 def snippet_of(text):
@@ -295,6 +383,7 @@ def main():
     findings = []
     for entry in parse_diff(lines):
         findings += classify_file(entry, deleted)
+    findings += unseen_deletions(deleted, findings)
     return emit(findings)
 
 

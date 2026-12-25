@@ -64,6 +64,12 @@ check E2-keeps-src      "$(find . "${FEXCL[@]}" -name 'a.png' | grep -c '/src/')
 check E3-excludes-nodem "$(find . "${FEXCL[@]}" -name '*.png' | grep -c 'node_modules')" 0
 # public/ survives: the audit's own resource checks live there
 check E4-keeps-public   "$(find . "${FEXCL[@]}" -name 'favicon.ico' | wc -l | tr -d ' ')" 1
+# a git worktree nested in the project is a second copy of every asset; the
+# same audit run from inside that worktree still sees its sources
+WT="$W/.claude/worktrees/agent-x"; mkdir -p "$WT/src"; : > "$WT/src/a.png"
+check E5-excludes-nested-worktree "$(find . "${FEXCL[@]}" -name 'a.png' | grep -c 'agent-x')" 0
+cd "$WT" || exit 1
+check E6-sees-sources-from-inside "$(find . "${FEXCL[@]}" -name 'a.png' | wc -l | tr -d ' ')" 1
 cd / || exit 1
 
 # --- usage ---

@@ -23,7 +23,9 @@ Not a collection of prompts — an operating layer on top of Claude Code:
   `git push`), `main`/`develop` undeletable by a reference-transaction hook (`alphalink/latest`/`upstream/latest` in a vendor fork, whose patch commits get their trailers from a commit-msg hook),
   package and archive extraction into system directories refused by a
   PreToolUse hook (here or on a VM over ssh), unbounded poll loops and
-  `pgrep -f` waits refused by another, deny-first permission rules,
+  `pgrep -f` waits refused by another, a sub-agent's change to the Git state
+  its neighbours share refused by a third while a session holds an
+  `/orchestrate` run, deny-first permission rules,
   secrets kept in `~/.claude/.env` and never in config files.
 - **Templates and memory** seed every project with persistent registries
   (decisions, learnings, blockers, journal, evals) — what a session
@@ -119,7 +121,7 @@ session opened before the `advisorModel` setting may never list the tool: type
 `/advisor` in that session, or relaunch it. The main loop writes no
 code outside a skill run (the router's guard redirects it to a skill); the fresh
 gates run as dispatched agents on the `audit` row. The Fable/Opus model floor is
-enforced by a blocking gate (`lib/model-gate.md`) at the entry of the 17
+enforced by a blocking gate (`lib/model-gate.md`) at the entry of the 18
 reflection skills (the orchestrators, `/analyze`, `/guardrails` and `/a11y`):
 the skill calls the model-router `route` tool and its answer, which names the
 model id the main loop runs on, is the witness. A non-Fable/Opus id or the mod
@@ -297,6 +299,7 @@ a different package, ships its own conflicting `graphify` bin) — see
 | `/ship-feature` | Ship a feature end-to-end with validation gates (full orchestrator) |
 | `/onboard` | Onboard an existing project: CLAUDE.md, settings, .claudeignore, path rules, archetype audits, report and a sequenced TODO backlog. `/onboard split` moves the path-bound sections of an existing CLAUDE.md into `.claude/rules/` (loaded on Read of a matching file) |
 | `/feat` | Small feature implementation (1-5 files, lightweight) |
+| `/orchestrate` | Several independent pieces of work on one project in parallel: each lot is a full `/hotfix`, `/bugfix`, `/feat` or `/ship-feature` run on its own branch and worktree, resumable, tested together, merged on your go |
 | `/bugfix` | Structured bug fix with root cause investigation |
 | `/hotfix` | Quick fix for superficial bugs (typos, CSS, config — max 2 files) |
 | `/analyze` | Deep factual analysis of code before any modification |
@@ -372,7 +375,8 @@ cd my-existing-project/
 # → STEP 2b: adversarial plan-challenge (3 lenses, report-only; a `[deferred]` point stops once: keep / cut / reopen)
 # → STEP 3: validation gate — user approval required
 # → STEP 4: implement (TDD)
-# → STEP 5: verify + secure (fresh verifier and security-auditor gates; first pass sent with the STEP 6 review)
+# → STEP 5: verify + secure (fresh verifier and security-auditor gates; first pass sent with the STEP 6 review;
+#   a criterion changed on the way needs your acceptance before the verifier says CONFORME)
 # → STEP 6-7: review → capitalize (memory)
 # → STEP 8: doc sync (public docs, committed before finish)
 # → STEP 9: finish, `gitflow finish` into develop on your explicit go
@@ -601,6 +605,7 @@ make new-skill name=myskill # scaffold agent + skill files
 ## Going further
 
 [`USAGE.md`](./USAGE.md) — workflows and skill decision tree ·
+[`docs/ORCHESTRATE.md`](./docs/ORCHESTRATE.md): which workflows can run in parallel ·
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) — layout and principles ·
 [`CHANGELOG.md`](./CHANGELOG.md) — version history ·
 [`MIGRATION.md`](./MIGRATION.md): upgrade guides ·

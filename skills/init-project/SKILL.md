@@ -235,6 +235,11 @@ Invoke `subagent-driven-development` (vendored superpowers skill) for the per-ta
 `gitflow finish` (STEP 11). When SDD's flow reaches "Use
 finishing-a-development-branch", stop and return.
 
+Only when the user asks to parallelise this plan: instead of the branch above,
+load `/orchestrate` (its § Parts) with the contract and the approved plan. It
+shares out this step between worktrees and comes back here for STEP 8b. Never
+when this run is itself one of its parts.
+
 **Model routing (BDR-066):** every subagent dispatched under SDD — per-task
 implementers AND its reviewers — MUST carry `model: "sonnet"` and
 `effort="medium"` (the `implement` level; a main route never reaches a child) in the Agent

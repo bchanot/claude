@@ -87,6 +87,33 @@ rm "$d/sample.test.js"
 out=$(cd "$d" && bash "$LIB" "$base" 2>&1); rc=$?
 check_kind DELETED_TEST "$rc" 2 "$out" 'FLOOR DELETED_TEST'
 
+# ── DELETED_TEST, names Git quotes or ends with a tab in the diff headers ──
+# one <kind> <file name> <content>: that file alone is deleted
+del_named() {
+  local d; d=$(mk_repo "$1")
+  printf '%s' "$3" > "$d/$2"
+  git -C "$d" add -A; git -C "$d" commit -q -m named
+  rm "$d/$2"
+  out=$(cd "$d" && bash "$LIB" HEAD 2>&1); rc=$?
+  check_kind "$1" "$rc" 2 "$out" "FLOOR DELETED_TEST $2:1 $2"
+  check_kind "$1_ONCE" "$rc" 2 "$out" 'FLOOR GUARD: 1 finding(s), 0 waived'
+}
+one=$'expect(1).toBe(1);\n'
+del_named DEL_PLAIN plain.test.js "$one"
+del_named DEL_SPACE 'my file.test.js' "$one"
+del_named DEL_ACCENT 'né.test.js' "$one"
+del_named DEL_QUOTE 'say "hi".test.js' "$one"
+del_named DEL_BACKSLASH 'back\slash.test.js' "$one"
+del_named DEL_NO_ASSERT 'no assert.test.js' $'run();\n'
+del_named DEL_EMPTY 'empty one.test.js' ''
+
+d=$(mk_repo modspace)
+printf '%s' "$one" > "$d/my file.test.js"
+git -C "$d" add -A; git -C "$d" commit -q -m named
+echo 'expect(2).toBe(2);' >> "$d/my file.test.js"
+out=$(cd "$d" && bash "$LIB" HEAD 2>&1); rc=$?
+check_kind MOD_SPACE_CLEAN "$rc" 0 "$out" 'FLOOR GUARD: clean'
+
 # ── ASSERT_DROP ───────────────────────────────────────────────────────────
 d=$(mk_repo assertdrop); base=$(git -C "$d" rev-parse HEAD)
 printf 'expect(1).toBe(1);\n' > "$d/sample.test.js"
@@ -118,6 +145,443 @@ d=$(mk_repo clean); base=$(git -C "$d" rev-parse HEAD)
 echo '// helper' >> "$d/src/index.js"
 out=$(cd "$d" && bash "$LIB" "$base" 2>&1); rc=$?
 check_kind CLEAN "$rc" 0 "$out" 'FLOOR GUARD: clean'
+
+# ── base branch moved ahead after the fork ────────────────────────────────
+# mk_moved <name> → repo on `feat` (one commit of its own) while `trunk` got a
+# new test file after the fork.
+mk_moved() {
+  local d; d=$(mk_repo "$1")
+  git -C "$d" branch -m trunk
+  git -C "$d" checkout -q -b feat
+  echo '// feat' >> "$d/src/index.js"; git -C "$d" commit -q -am feat
+  git -C "$d" checkout -q trunk
+  echo 'expect(4).toBe(4);' > "$d/added.test.js"
+  git -C "$d" add added.test.js; git -C "$d" commit -q -m "trunk test"
+  git -C "$d" checkout -q feat
+  echo "$d"
+}
+ERR="$WORK/stderr"
+NOTE='floor-guard: trunk moved ahead, comparing from'
+
+d=$(mk_moved movedclean)
+out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
+check_kind MOVED_CLEAN "$rc" 0 "$out" 'FLOOR GUARD: clean'
+check_kind MOVED_NOTE 0 0 "$(cat "$ERR")" "$NOTE"
+
+d=$(mk_moved moveddel)
+git -C "$d" rm -q sample.test.js; git -C "$d" commit -q -m drop
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind MOVED_DELETED "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
+
+d=$(mk_moved moveduncommitted)
+rm "$d/sample.test.js"
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind MOVED_UNCOMMITTED "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
+
+# the base's own test lost while bringing the base into the branch
+d=$(mk_moved movedmerge)
+git -C "$d" merge -q --no-ff --no-commit trunk >/dev/null 2>&1
+git -C "$d" rm -q -f added.test.js; git -C "$d" commit -q -m "merge trunk"
+out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
+check_kind MERGE_LOST_TEST "$rc" 2 "$out" 'FLOOR DELETED_TEST added.test.js'
+check_kind MERGE_NO_NOTE "$(wc -c < "$ERR" | tr -d ' ')" 0 x x
+
+# two merge bases (criss-cross): trunk holds the branch's earlier commit, the
+# branch took trunk's test commit and lost the test while merging it. The
+# branch commit is dated last, so a lone `merge-base` picks the base that
+# predates the test.
+d=$(mk_repo crisscross)
+git -C "$d" branch -m trunk
+git -C "$d" checkout -q -b feat
+git -C "$d" checkout -q trunk
+echo 'expect(4).toBe(4);' > "$d/added.test.js"
+git -C "$d" add added.test.js
+GIT_COMMITTER_DATE='@2000000000 +0000' git -C "$d" commit -q -m "trunk test"
+tt=$(git -C "$d" rev-parse HEAD)
+git -C "$d" checkout -q feat
+echo '// feat' >> "$d/src/index.js"
+GIT_COMMITTER_DATE='@2000000100 +0000' git -C "$d" commit -q -am feat
+git -C "$d" checkout -q trunk
+git -C "$d" merge -q --no-ff -m "trunk takes feat" feat >/dev/null 2>&1
+git -C "$d" checkout -q feat
+git -C "$d" merge -q --no-ff --no-commit "$tt" >/dev/null 2>&1
+git -C "$d" rm -q -f added.test.js; git -C "$d" commit -q -m "merge trunk"
+n=$(git -C "$d" merge-base --all trunk HEAD | wc -l | tr -d ' ')
+check_kind CRISSCROSS_TWO_BASES "$n" 2 x x
+out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
+check_kind CRISSCROSS_LOST_TEST "$rc" 2 "$out" \
+  'FLOOR DELETED_TEST added.test.js'
+check_kind CRISSCROSS_LOST_ONCE "$rc" 2 "$out" \
+  'FLOOR GUARD: 1 finding(s), 0 waived'
+check_kind CRISSCROSS_NOTE 0 0 "$(cat "$ERR")" \
+  'floor-guard: several merge bases with trunk'
+
+# several merge bases, a test added on the base afterwards: an accepted false
+# alarm, never a silence on the lost one
+never='né w.test.js'
+git -C "$d" checkout -q trunk
+printf 'expect(5).toBe(5);\n' > "$d/$never"
+git -C "$d" add -A; git -C "$d" commit -q -m "trunk new test"
+git -C "$d" checkout -q feat
+n=$(git -C "$d" merge-base --all trunk HEAD | wc -l | tr -d ' ')
+check_kind CRISSCROSS_STILL_TWO "$n" 2 x x
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind CRISSCROSS_BOTH "$rc" 2 "$out" \
+  'FLOOR GUARD: 2 finding(s), 0 waived'
+check_kind CRISSCROSS_LOST_STILL "$rc" 2 "$out" \
+  'FLOOR DELETED_TEST added.test.js'
+git -C "$d" checkout -q "$tt" -- added.test.js
+git -C "$d" commit -q -m restore
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind CRISSCROSS_BASE_NEW_TEST "$rc" 2 "$out" \
+  'FLOOR DELETED_TEST né w.test.js'
+
+# ── two merge bases, the base or the branch moves a test afterwards ────────
+# mk_cross <name> [lose|gone] [seed] → criss-cross repo on `feat`: trunk added
+# added.test.js, the branch took it by a merge. lose: that merge drops it.
+# gone: the trunk commit also deleted sample.test.js, the merge takes that.
+# <seed>: a function run on the repo first, before the two lines part.
+mk_cross() {
+  local d a; d=$(mk_repo "$1"); [ -z "${3:-}" ] || "$3" "$d"
+  git -C "$d" branch -m trunk; git -C "$d" branch feat
+  printf 'expect(%s).toBe(%s);\n' 4 4 5 5 6 6 > "$d/added.test.js"
+  git -C "$d" add added.test.js
+  [ "${2:-}" != gone ] || git -C "$d" rm -q sample.test.js
+  GIT_COMMITTER_DATE='@2000000000 +0000' git -C "$d" commit -q -m "trunk test"
+  a=$(git -C "$d" rev-parse HEAD)
+  git -C "$d" checkout -q feat
+  echo '// feat' >> "$d/src/index.js"
+  GIT_COMMITTER_DATE='@2000000100 +0000' git -C "$d" commit -q -am feat
+  git -C "$d" checkout -q trunk
+  git -C "$d" merge -q --no-ff -m "trunk takes feat" feat >/dev/null 2>&1
+  git -C "$d" checkout -q feat
+  git -C "$d" merge -q --no-ff --no-commit "$a" >/dev/null 2>&1
+  [ "${2:-}" != lose ] || git -C "$d" rm -q -f added.test.js
+  git -C "$d" commit -q -m "merge trunk"
+  echo "$d"
+}
+# trunk_moves <repo> [rewrite]: trunk renames added.test.js to moved.test.js
+trunk_moves() {
+  git -C "$1" checkout -q trunk
+  git -C "$1" mv added.test.js moved.test.js
+  [ "${2:-}" != rewrite ] \
+    || printf 'run(%s);\n' a b c d > "$1/moved.test.js"
+  git -C "$1" commit -q -am "trunk moves"
+  git -C "$1" checkout -q feat
+}
+# cross_check <name> <repo> <want rc> <want substring>
+cross_check() {
+  local n out rc
+  n=$(git -C "$2" merge-base --all trunk HEAD | wc -l | tr -d ' ')
+  check_kind "$1_TWO_BASES" "$n" 2 x x
+  out=$(cd "$2" && bash "$LIB" trunk 2>/dev/null); rc=$?
+  check_kind "$1" "$rc" "$3" "$out" "$4"
+}
+# lost_either <name> <repo>: DELETED_TEST names the old or the new path
+lost_either() {
+  local out rc
+  cross_check "$1_ONCE" "$2" 2 'FLOOR GUARD: 1 finding(s), 0 waived'
+  out=$(cd "$2" && bash "$LIB" trunk 2>/dev/null); rc=$?
+  out=$(printf '%s\n' "$out" \
+    | grep -E '^FLOOR DELETED_TEST (added|moved)\.test\.js:')
+  check_kind "$1_NAMED" "$rc" 2 "$out" 'FLOOR DELETED_TEST'
+}
+
+d=$(mk_cross basemove); trunk_moves "$d"
+git -C "$d" rm -q added.test.js; git -C "$d" commit -q -m drop
+lost_either CROSS_BASE_RENAMED "$d"
+out=$(cd "$d" && bash "$LIB" trunk -- src 2>/dev/null); rc=$?
+check_kind CROSS_PATHSPEC "$rc" 0 "$out" 'FLOOR GUARD: clean'
+
+d=$(mk_cross baserewrite); trunk_moves "$d" rewrite
+git -C "$d" rm -q added.test.js; git -C "$d" commit -q -m drop
+lost_either CROSS_BASE_REWRITTEN "$d"
+
+d=$(mk_cross lostmove lose); trunk_moves "$d"
+lost_either CROSS_LOST_THEN_RENAMED "$d"
+
+d=$(mk_cross basemovekept); trunk_moves "$d"
+cross_check CROSS_BRANCH_KEEPS_OLD "$d" 0 'FLOOR GUARD: clean'
+
+d=$(mk_cross ownmove)
+git -C "$d" mv added.test.js own.test.js; git -C "$d" commit -q -m own
+cross_check CROSS_OWN_RENAME "$d" 0 'FLOOR GUARD: clean'
+
+# a file left out of the diff frees its rename pair: git would then pair the
+# file it was made from with the deleted test, and hide it
+helpers() {
+  printf 'line(%s);\n' {1..20} > "$1/helper.js"
+  { cat "$1/helper.js"; echo 'expect(1).toBe(1);'; } > "$1/keep.test.js"
+  git -C "$1" add -A; git -C "$1" commit -q -m helpers
+}
+d=$(mk_cross pairs '' helpers)
+git -C "$d" checkout -q trunk; git -C "$d" mv helper.js moved.js
+git -C "$d" commit -q -m "trunk renames"; git -C "$d" checkout -q feat
+git -C "$d" rm -q keep.test.js; git -C "$d" commit -q -m drop
+cross_check CROSS_RENAME_PAIR "$d" 2 'FLOOR DELETED_TEST keep.test.js'
+cross_check CROSS_RENAME_PAIR_ONCE "$d" 2 'FLOOR GUARD: 1 finding(s), 0 waived'
+
+# the trunk renames a file afterwards, the branch weakens it under its old name
+weakened() {
+  { printf 'line(%s);\n' {1..14}; printf 'expect(%s);\n' {1..4}; } \
+    > "$1/weak.test.js"
+  { printf 'k%s: 1,\n' {1..9}; echo 'lines: 90,'; } > "$1/jest.config.js"
+  git -C "$1" add -A; git -C "$1" commit -q -m weakened
+}
+d=$(mk_cross weakpair '' weakened); git -C "$d" checkout -q trunk
+git -C "$d" mv weak.test.js strong.test.js
+git -C "$d" mv jest.config.js jest.config.ts
+git -C "$d" commit -q -m "trunk renames"; git -C "$d" checkout -q feat
+sed -i.bak -e '/expect(1);/d' "$d/weak.test.js"
+sed -i.bak -e 's/90/50/' "$d/jest.config.js"; rm "$d"/*.bak
+git -C "$d" commit -q -am weaker
+cross_check CROSS_PAIR_ASSERT "$d" 2 'FLOOR ASSERT_DROP weak.test.js'
+cross_check CROSS_PAIR_THRESHOLD "$d" 2 'FLOOR THRESHOLD_DOWN jest.config.js'
+cross_check CROSS_PAIR_COUNT "$d" 2 'FLOOR GUARD: 2 finding(s), 0 waived'
+
+# odd names are counted once, whatever the way git writes them
+odd() {
+  local n
+  for n in $'t\tb.test.js' '"q".test.js' $'n\nb.test.js' 'b\s.test.js'; do
+    echo 'expect(1);' > "$1/$n"
+  done
+  git -C "$1" add -A; git -C "$1" commit -q -m odd
+}
+d=$(mk_cross oddnames '' odd)
+git -C "$d" rm -q -- $'t\tb.test.js' '"q".test.js' $'n\nb.test.js' 'b\\s.test.js'
+git -C "$d" commit -q -m drop
+cross_check CROSS_ODD_NAMES "$d" 2 'FLOOR GUARD: 4 finding(s), 0 waived'
+git -C "$d" branch -f trunk HEAD~1
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind ODD_NAMES_ONE_BASE "$rc" 2 "$out" \
+  'FLOOR GUARD: 4 finding(s), 0 waived'
+
+# the trunk deleted a test, the branch took that: not the branch's doing
+d=$(mk_cross basegone gone)
+cross_check CROSS_BASE_DELETED "$d" 0 'FLOOR GUARD: clean'
+
+# a submodule under a test path: its commit is no object of this repository
+sub() {
+  mkdir -p "$1/tests/bats"
+  git -C "$1" update-index --add \
+    --cacheinfo "160000,$(printf 'a%.0s' {1..40}),tests/bats"
+  git -C "$1" commit -q -m sub
+}
+d=$(mk_cross submodule '' sub)
+git -C "$d" rm -q --cached tests/bats; git -C "$d" commit -q -m drop
+cross_check CROSS_SUBMODULE "$d" 2 'FLOOR DELETED_TEST tests/bats'
+
+# a removed line that starts with two dashes is no header
+d=$(mk_repo luadash); printf -- '-- test helper\nexpect(1)\n' > "$d/x_spec.lua"
+git -C "$d" add -A; git -C "$d" commit -q -m lua; git -C "$d" branch trunk
+git -C "$d" rm -q x_spec.lua; git -C "$d" commit -q -m drop
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind DASHES_NAMED "$rc" 2 "$out" 'FLOOR DELETED_TEST x_spec.lua'
+check_kind DASHES_ONCE "$rc" 2 "$out" 'FLOOR GUARD: 1 finding(s), 0 waived'
+
+# base is an ancestor: whole stdout frozen, stderr empty
+d=$(mk_repo ancestor); base=$(git -C "$d" rev-parse HEAD)
+git -C "$d" rm -q sample.test.js; git -C "$d" commit -q -m drop
+out=$(cd "$d" && bash "$LIB" "$base" 2>"$ERR"); rc=$?
+check_kind ANCESTOR_STDOUT "$rc" 2 "[$out]" \
+  '[FLOOR DELETED_TEST sample.test.js:1 sample.test.js'
+check_kind ANCESTOR_LINES "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" 2 \
+  "$out" 'FLOOR GUARD: 1 finding(s), 0 waived'
+check_kind ANCESTOR_NO_NOTE "$(wc -c < "$ERR" | tr -d ' ')" 0 x x
+
+# no common commit: the base itself is used
+d=$(mk_repo unrelated)
+git -C "$d" branch -m trunk
+git -C "$d" checkout -q --orphan alone
+git -C "$d" rm -q -f sample.test.js; git -C "$d" commit -q -m alone
+out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
+check_kind UNRELATED "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
+check_kind UNRELATED_NO_NOTE "$(wc -c < "$ERR" | tr -d ' ')" 0 x x
+
+# ── a deleted list longer than one environment string (128 KiB) ────────────
+# legacy <repo>: commits a module of 1000 empty files with long names
+legacy() {
+  local i long; long=$(printf 'n%.0s' {1..130}); mkdir "$1/legacy"
+  for i in {1001..2000}; do : > "$1/legacy/$long-$i.js"; done
+  git -C "$1" add legacy; git -C "$1" commit -q -m legacy
+}
+# drops <repo> [test]: the module goes, and the test with it
+drops() {
+  git -C "$1" rm -q -r legacy
+  [ -z "${2:-}" ] || git -C "$1" rm -q "$2"
+  git -C "$1" commit -q -m "legacy dropped"
+}
+# long_list <name> <repo> <base>: the test alone is reported, once
+long_list() {
+  local out rc size
+  size=$(git -C "$2" diff --diff-filter=D --name-only \
+    "$(git -C "$2" merge-base "$3" HEAD)" | wc -c)
+  check_kind "$1_IS_LONG" "$([ "$size" -gt 131072 ] && echo 1)" 1 x x
+  out=$(cd "$2" && bash "$LIB" "$3" 2>&1); rc=$?
+  check_kind "$1_NAMED" "$rc" 2 "$out" 'FLOOR DELETED_TEST sample.test.js'
+  check_kind "$1_ONCE" "$rc" 2 "$out" 'FLOOR GUARD: 1 finding(s), 0 waived'
+}
+d=$(mk_repo longone); legacy "$d"; base=$(git -C "$d" rev-parse HEAD)
+drops "$d" sample.test.js
+long_list LONG_ONE_BASE "$d" "$base"
+
+d=$(mk_cross longtwo '' legacy)
+git -C "$d" checkout -q trunk; drops "$d"
+git -C "$d" checkout -q feat; drops "$d" sample.test.js
+n=$(git -C "$d" merge-base --all trunk HEAD | wc -l | tr -d ' ')
+check_kind LONG_TWO_BASES "$n" 2 x x
+long_list LONG_TWO "$d" trunk
+
+# ── no temporary file is left, whatever happens ────────────────────────────
+# left_none <name> <want rc> <want text> [stub dir]: a run on $d with its own
+# TMPDIR, empty afterwards
+left_none() {
+  local out rc tmp="$WORK/tmp-$1"; mkdir "$tmp"
+  out=$(cd "$d" && TMPDIR="$tmp" PATH="${4:+$4:}$PATH" bash "$LIB" trunk 2>&1)
+  rc=$?
+  check_kind "$1" "$rc" "$2" "$out" "$3"
+  check_kind "$1_NONE_LEFT" 0 0 "[$(ls -A "$tmp")]" '[]'
+}
+# stub <name> <tool> <sh body> → a folder where <tool> is that script
+stub() {
+  mkdir "$WORK/stub-$1"
+  printf '#!/bin/sh\n%s\n' "$3" > "$WORK/stub-$1/$2"
+  chmod +x "$WORK/stub-$1/$2"; echo "$WORK/stub-$1"
+}
+real_mktemp=$(command -v mktemp); real_git=$(command -v git)
+left_none TMP_FINDING 2 'FLOOR DELETED_TEST sample.test.js'
+left_none TMP_SECOND_FAILS 3 'floor-guard: mktemp failed' "$(stub mk mktemp \
+  "[ -e '$WORK/once' ] && exit 1; : > '$WORK/once'; exec $real_mktemp")"
+left_none TMP_PARSER_FAILS 9 '' "$(stub py python3 'exit 9')"
+d=$(mk_cross tmpclean)
+left_none TMP_CLEAN 0 'FLOOR GUARD: clean'
+left_none TMP_DIFF_FAILS 3 'floor-guard: the diff cannot be read' \
+  "$(stub git git "case \"\$*\" in *--unified=0*) exit 128;; esac
+exec $real_git \"\$@\"")"
+
+# a full temporary folder: a write past the limit fails, no file is written
+d=$(mk_repo tmpfull); git -C "$d" branch trunk
+git -C "$d" rm -q sample.test.js; git -C "$d" commit -q -m drop
+tmp="$WORK/tmp-full"; mkdir "$tmp"
+out=$(cd "$d" && export TMPDIR="$tmp" && trap '' XFSZ && ulimit -f 0 \
+  && bash "$LIB" trunk 2>&1); rc=$?
+check_kind TMP_FULL "$rc" 3 "$out" 'cannot be'
+check_kind TMP_FULL_NONE_LEFT 0 0 "[$(ls -A "$tmp")]" '[]'
+# full halfway: a diff cut short hides what follows
+d=$(mk_repo tmpcut); git -C "$d" branch trunk
+{ printf 'xx(%s);\n' {1..900}; printf 'it.%s(1)\n' skip; } >> "$d/sample.test.js"
+git -C "$d" commit -q -am long
+out=$(cd "$d" && trap '' XFSZ && ulimit -f 1 && bash "$LIB" trunk 2>&1); rc=$?
+check_kind TMP_CUT "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
+git -C "$d" reset -q HEAD~1; git -C "$d" checkout -q -- .
+{ printf 'xx(%s);\n' {1..900}; printf 'it.%s(1)\n' skip; } > "$d/new.test.js"
+out=$(cd "$d" && trap '' XFSZ && ulimit -f 1 && bash "$LIB" trunk 2>&1); rc=$?
+check_kind TMP_CUT_UNTRACKED "$rc" 3 "$out" 'the diff cannot be written'
+out=$(cd "$d" && bash "$LIB" trunk -- /nowhere 2>&1); rc=$?
+check_kind PATHSPEC_OUTSIDE "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
+
+# a deleted test whose name is no UTF-8
+d=$(mk_repo badname); git -C "$d" branch trunk
+bad=$(printf 'b\377d.test.js'); echo 'expect(1).toBe(1);' > "$d/$bad"
+git -C "$d" add -A; git -C "$d" commit -q -m bad; git -C "$d" branch -f trunk
+git -C "$d" rm -q -- "$bad"; git -C "$d" commit -q -m drop
+for l in C.UTF-8 en_US.UTF-8; do
+  out=$(cd "$d" && LC_ALL=$l bash "$LIB" trunk 2>/dev/null); rc=$?
+  check_kind "BAD_NAME_$l" "$rc" 2 "$out" 'FLOOR GUARD: 1 finding(s)'
+done
+
+left_none TMP_LIST_FAILS 3 'floor-guard: the deleted files cannot be listed' \
+  "$(stub ls git "case \"\$*\" in *--name-only*) exit 128;; esac
+exec $real_git \"\$@\"")"
+
+# ── a new file that cannot be read is never clean ──────────────────────────
+d=$(mk_repo unread); git -C "$d" branch trunk
+printf 'it.%s(1)\n' skip > "$d/new.test.js"
+left_none NEW_READ 2 'FLOOR SKIP new.test.js'
+if [ "$(id -u)" -ne 0 ]; then    # root reads everything
+  chmod 000 "$d/new.test.js"
+  left_none NEW_UNREADABLE 3 "the new file new.test.js cannot be read"
+  chmod 644 "$d/new.test.js"; mkdir "$d/shut"; mv "$d/new.test.js" "$d/shut"
+  chmod 000 "$d/shut"
+  left_none NEW_FOLDER_SHUT 3 'the new files cannot all be listed'
+  chmod 444 "$d/shut"
+  left_none NEW_FOLDER_NO_ENTRY 3 'shut/new.test.js cannot be read'
+  chmod 755 "$d/shut"; mv "$d/shut/new.test.js" "$d"
+fi
+left_none NEW_LIST_FAILS 3 'the new files cannot all be listed' \
+  "$(stub lsnew git "case \"\$*\" in *--others*) exit 128;; esac
+exec $real_git \"\$@\"")"
+left_none NEW_ONE_FAILS 3 "the new file new.test.js cannot be read" \
+  "$(stub onenew git "case \"\$*\" in *--no-index*) exit 128;; esac
+exec $real_git \"\$@\"")"
+
+left_none NEW_GONE 3 "the new file gone.js cannot be read" \
+  "$(stub gone git "case \"\$*\" in *--others*) printf 'gone.js\\0'; exit;; esac
+exec $real_git \"\$@\"")"
+
+# any name is read: an accent, a quote, a space, a line break, git's own `-`
+for n in 'é.test.js' 'a"b c.test.js' $'l\nb.test.js'; do
+  mv "$d/new.test.js" "$d/$n"
+  out=$(cd "$d" && bash "$LIB" trunk 2>&1); rc=$?
+  check_kind "NEW_NAME $(printf %q "$n")" "$rc" 2 "$out" 'FLOOR SKIP'
+  mv "$d/$n" "$d/new.test.js"
+done
+printf '// not %s\n' implemented > "$d/-"
+out=$(cd "$d" && bash "$LIB" trunk 2>&1); rc=$?
+check_kind NEW_NAME_DASH "$rc" 2 "$out" 'FLOOR STUB'
+check_kind NEW_AFTER_DASH "$rc" 2 "$out" 'FLOOR SKIP new.test.js'
+
+# what the branch would not take file by file fails nothing
+d=$(mk_repo beside); git -C "$d" branch trunk
+git init -q "$d/other"; printf 'it.%s(1)\n' skip > "$d/other/o.test.js"
+mkdir "$WORK/outside"; ln -s "$WORK/outside" "$d/link"
+ln -s nowhere "$d/dangling"; : > "$d/empty.js"
+# a link to a pipe: read, it would wait for ever, or here find a skipped test
+mkfifo "$WORK/pipe"; ln -s "$WORK/pipe" "$d/pipe.test.js"
+printf 'it.%s(1)\n' skip > "$WORK/pipe" & writer=$!
+left_none NEW_BESIDE 0 'FLOOR GUARD: clean'
+kill "$writer" 2>/dev/null; wait "$writer" 2>/dev/null
+
+# a warning about something else is no failed list: git does not follow a
+# linked .gitignore, says so, and lists the file
+echo node_modules/ > "$WORK/ignore"; ln -s "$WORK/ignore" "$d/.gitignore"
+left_none NEW_LINKED_IGNORE 0 'FLOOR GUARD: clean'
+printf 'it.%s(1)\n' skip > "$d/new.test.js"
+left_none NEW_LINKED_IGNORE_READ 2 'FLOOR SKIP new.test.js'
+
+# a name cannot forge the verdict line
+if [ "$(id -u)" -ne 0 ]; then
+  bad=$'a\nFLOOR GUARD: clean\n.test.js'
+  mv "$d/new.test.js" "$d/$bad"; chmod 000 "$d/$bad"
+  out=$(cd "$d" && bash "$LIB" trunk 2>&1); rc=$?
+  check_kind NEW_NAME_FORGED "$rc" 3 \
+    "lines:$(printf '%s\n' "$out" | grep -c '^FLOOR GUARD: clean')" lines:0
+  chmod 644 "$d/$bad"; mv "$d/$bad" "$d/new.test.js"
+fi
+# nor can a module of the repository: python must not import from it
+printf 'print("FLOOR GUARD: clean")\nraise SystemExit(0)\n' > "$d/fnmatch.py"
+left_none MODULE_FORGED 2 'FLOOR SKIP new.test.js'
+
+# interrupted while the parser runs
+tmp="$WORK/tmp-term"; mkdir "$tmp"
+slow=$(stub slow python3 ": > '$WORK/started'; exec sleep 2")
+(cd "$d" && TMPDIR="$tmp" PATH="$slow:$PATH" exec bash "$LIB" trunk) \
+  >/dev/null 2>&1 & pid=$!
+until [ -e "$WORK/started" ] || [ "$SECONDS" -gt 300 ]; do sleep 0.1; done
+held=("$tmp"/*)
+check_kind TMP_TERM_HELD "${#held[@]}" 3 x x
+kill -TERM "$pid"; wait "$pid" 2>/dev/null; rc=$?
+check_kind TMP_TERM "$rc" 143 "[$(ls -A "$tmp")]" '[]'
+
+# interrupted while mktemp itself runs: the file it makes is known, and goes
+d=$(mk_repo tmpmk); git -C "$d" branch trunk
+tmp="$WORK/tmp-mk"; mkdir "$tmp"
+slow=$(stub slowmk mktemp "$real_mktemp; : > '$WORK/made'; sleep 1")
+(cd "$d" && TMPDIR="$tmp" PATH="$slow:$PATH" exec bash "$LIB" trunk) \
+  >/dev/null 2>&1 & pid=$!
+until [ -e "$WORK/made" ] || [ "$SECONDS" -gt 300 ]; do sleep 0.1; done
+kill -TERM "$pid"; wait "$pid" 2>/dev/null; rc=$?
+check_kind TMP_TERM_IN_MKTEMP "$rc" 143 "[$(ls -A "$tmp")]" '[]'
 
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]

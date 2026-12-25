@@ -1745,3 +1745,15 @@ Residuals: redacted words visible in /proc argv to local users (accepted, README
   - closed-world builtin allowlist: measured ~70/131 would pass; profile functions invisible; user declined.
 - why: false allow on this hook costs far more than refusals; literal path already passes.
 - plan trail: .claude/tasks/plans/2026-12-21-extract-guard-vars-2336.md (marked rejected).
+
+## BDR-168 — /orchestrate is a level above the workflows: live SKILL.md per lot, one local state file, tested assembly before merge [accepted] (2026-12-25)
+- **Decision**: `/orchestrate` = level ABOVE workflows, never copy of them. Lot = one run of `/hotfix`, `/bugfix`, `/feat`, `/ship-feature` from live `SKILL.md`, all steps kept, own branch + native worktree (`.claude/worktrees/`). Only differences written once: `skills/orchestrate/references/steps.md` (`once`, `central`, `adapted`). Main loop = only orchestrator; executor commits on its lot branch before gates; gates judge exact commit (`AT:`). Registries, TODO, docs written after merge. One local state file `.claude/tasks/orchestration.md`, never committed. `gitflow.sh assemble` builds tested commit; `finish` only on user go, per branch.
+- **Why**: user 2026-12-24/25: keep every interview, challenge, contract, gate, review; classic use unchanged; workflow edits followed with no orchestrator edit. New step or `GATE <n>` due by default (`check` refuses `ready` lot).
+- **Rejected**: own gate/method tables in orchestrator (drift from workflows); nested orchestrator agents (no user channel, depth); automatic backup commits (hooks push them); worktrees outside project.
+- **Limits**: ceilings 4 executors / 8 agents / 1 heavy suite; 2-3 small tasks cheaper in series; `docs/ORCHESTRATE.md` § Limites. First interactive merge run = user present.
+
+## BDR-169 — worktree-guard: shared Git state refused to sub-agents only while an orchestration is held [accepted] (2026-12-25)
+- **Decision**: `hooks/worktree-guard.sh` (PreToolUse `Bash|Monitor`) denies to SUB-AGENT under `.claude/worktrees/` the git calls changing what worktrees share (stash, refs, worktree admin, config, remotes, notes, object clean-up) or another checkout. Active only while live session holds orchestration claim. Main conversation, classic runs, dead claim: silent.
+- **Why**: worktrees share stash, refs, config; one agent could take or erase another's work. User validated guard + documented limits 2026-12-25.
+- **Rejected**: always-on guard (changes classic workflows); claim "no agent can": text matcher stops accidents, proves nothing. Criterion 8 reworded, user accepted.
+- **Limits**: misses listed in hook header, not exhaustive (`bash -c`, aliases, variables, `--git-dir`, `fetch.prune`). Never fired in a real run yet.
