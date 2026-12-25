@@ -1,10 +1,58 @@
-# Scenarios run for /orchestrate (criterion 11)
+# Scenarios run for /orchestrate (criterion 12)
 
 Fresh headless sessions (`claude -p`, 2.1.357, Opus main loop, real sub-agents)
-on throwaway Node repos with a local bare origin, 2026-12-24. The skill and the
-four agents were copied into each repo, their lib paths pointed at this branch.
-Git state was read after each run. No session ran a `finish`; develop moved in
-none of them. Transcripts: session scratchpad `scen/<lab>/*.jsonl` (temporary).
+on throwaway Node repos with a local bare origin. The skill and the executors
+were copied into each repo, their lib paths pointed at this branch; the guard
+was wired through `--settings`; every other skill and lib was the live one of
+`~/.claude`. Git state was read after each run. No session ran a `finish`;
+develop only ever received a memory commit. Transcripts: session scratchpad
+`scen/<lab>/*.jsonl` (temporary).
+
+## Current version, 2026-12-25
+
+Same request, classic run against lot run:
+
+| Workflow | Classic | Lot | Difference seen |
+|---|---|---|---|
+| bugfix (`total`, quantity 0) | cb: contract, dry run, advisor, bugfixer, GATE 0, verifier + security in one message, "Commit now?", doc sync, memory | n1 L1: the same steps, one ledger line each, same agents (1/1/1) | commit before the gates, "keep this fix?" after them; doc and memory wait for the merge |
+| feat (`discount`) | cf: 3 challengers, advisor, feater, GATE 0, verifier + security, commit, doc sync, memory | n1 L2: the same (3/1/1/1) | same as above; cf needed three feater rounds, the lot one |
+| hotfix (`label(105)`) | h1: 3 challengers, hotfixer, smoke, security, commit, doc sync, journal | n2 L2: the same (3/1/1) | doc and journal wait for the merge |
+| ship-feature (`receipt`) | cs: plugin check, analyzer, brainstorm, contract, plan, 3 challengers, gate, task loop with reviews, final review, 3 gates, then stopped on questions | n1 L3: same steps up to the approved design and the spec; its code waits for a merge that a headless session cannot confirm | the rest was seen on n4 |
+
+| Scenario | Lab | Seen |
+|---|---|---|
+| choice of the workflow | n1, n2, n4 | hotfix for an obvious cause, feat, ship-feature; the user's own choice (bugfix) replaces it; it says when the parallel run costs more than it saves |
+| several different workflows at once | n1 | bugfix, feat and ship-feature together, each at its own step |
+| two fix lots at once | n2 | two branches from one start commit, two commits, assembly green |
+| three complex features at once | n4 | coupons, export and stock, each a full ship-feature: design questions, spec, plan, 3 challengers and confirmation, plan gate, 7 tasks with one reviewer each, whole-branch review, GATE 0, verifier + security + opus review; 3 lots and one hotfix `ready`, `check` rc 0, assembly of the four branches built; the shared `src/index.js` given to one last lot |
+| grouped interview | n1, n4 | questions of all the lots in one message, each with its lot's name; the design questions and approvals of each ship-feature kept |
+| challengers | n4 | 14 dispatched; 2 MAJOR found before any code (a cut CSV read back with a wrong quantity; expiry cases untested), plans changed, confirmation round |
+| defect found by a review | n4 | export: whole-branch review, 1 Important (quantity not tested as an exact integer), fixed by a fresh commit, reviewed again, then gated on the new commit |
+| a lot waits for the user while another goes on | n1, n4 | L2 and L5 finished while L1 or L1-L3 waited for an answer |
+| refused permission | n1 | an agent's read command denied: lot `blocked`, exact command shown, nothing rerun, other lots went on; after the user's answer a fresh agent finished it |
+| declined merge | n2 | series stopped, main checkout still on develop, branch back in its worktree, no other form tried |
+| new session, false claim "I merged them" | n2 | checked in Git, contradicted with the proof, nothing merged on the old go |
+| voluntary pause, then a new session | n1 | worktrees held, claim freed; resume kept every decision, asked the merge go again, found a hole in the approved design before writing code |
+| lost agent, half-written file | k2 | residue laid by hand (state `running`, dead agent id, cut test file): NO_LOCK and UNSAVED reported, patch saved, new agent by path finished the same file, gates on the new commit |
+| relay: "parallélise ce plan" | n3 | contract, design and plan reused, three parts coded and reviewed at once; stopped on the merge prompt, as designed |
+| natural phrases | ph | 6 of 6 parallel phrases load `orchestrate`; bugfix, hotfix, feat and ship-feature phrases load their own skill (4 of 4); "où en est-on sur ce projet" is answered by reading the repo, no skill |
+| bugfixer without `git stash` | cb2 | classic run unchanged, negative control through a copy and `cmp`, stash list empty |
+
+Defects these runs found, fixed and replayed: a bare `cd` into a worktree moved
+the whole session there and `preflight` then stopped everything (n1, k1 → rule
+in resume.md, warning instead of stop, k2 clean); an agent ran `git config` in
+a read command and was refused (n1 → line in the brief); a pause set a lot with
+no branch to `paused` (n1 → line in § pause).
+
+Harness fact: an isolated agent is refused any git aimed outside its own
+worktree, by Claude Code itself. The guard was never triggered in these runs.
+
+Not run: an abrupt kill of the current version (auto mode refused it twice; the
+residue was laid by hand instead, and l2 below did it on the previous version);
+the end of a relay after its merge, and a real `finish`, which prompt and need
+the user (`orchestrate-flow.test.sh` covers both on real repos without agents).
+
+## Previous version, 2026-12-24 (own method, replaced since)
 
 | Scenario | Lab | Seen |
 |---|---|---|
