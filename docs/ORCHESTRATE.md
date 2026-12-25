@@ -93,8 +93,8 @@ branche, puis les contrôles, la revue et la fusion se font une fois pour l'ense
 - Un `target/` Rust qui contient autre chose que des produits de compilation (bases de test dans
   `target/tmp/`, notes, caches d'outils) garde le worktree.
 - Les symboles de débogage macOS (`*.dSYM`) hors d'un `target/` cargo gardent le worktree.
-- Un commit réécrit dans un lot (`--amend`, `rebase` avec fusion de commits), quand la branche a
-  déjà été fusionnée puis supprimée, garde le worktree : lui seul se souvient de l'ancienne version.
+- Un commit réécrit dans un lot garde le worktree quand lui seul se souvient de l'ancienne
+  version : `--amend` puis branche supprimée, ou `rebase` avec fusion de commits.
 - `git` 2.41 ou plus récent.
 - Les forks vendor ne sont pas pris en charge.
 - Le registre des étapes prouve qu'une étape a laissé une preuve, jamais sa qualité.

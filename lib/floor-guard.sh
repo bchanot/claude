@@ -99,10 +99,14 @@ _diff --diff-filter=D --name-only -z > "$TMPDEL" \
 # to every kind below. --no-index against /dev/null emits the same unified
 # format as the tracked diff above (diff --git / +++ b/path / @@ hunks),
 # so the parser needs no separate code path for it.
-# Git answers 0 for a folder it could not open: only its warning tells.
-WARNED="$(git ls-files -z --others --exclude-standard \
-  -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>&1 > "$TMPNEW")" && [ -z "$WARNED" ] \
-  || _fail "the new files cannot all be listed${WARNED:+: $WARNED}"
+# Git answers 0 for a folder it could not open: only this warning tells. Its
+# others (a linked .gitignore it does not follow) list more files, not fewer.
+WARNED="$(LC_ALL=C git ls-files -z --others --exclude-standard \
+  -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>&1 > "$TMPNEW")" \
+  || _fail "the new files cannot all be listed"
+case "$WARNED" in *'could not open directory'*)
+  _fail "the new files cannot all be listed: ${WARNED//$'\n'/ }" ;;
+esac
 
 _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
   [ -e "$1" ] || [ -L "$1" ] || return 2
@@ -111,18 +115,19 @@ _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
   [ $? -le 1 ]
 }
 while IFS= read -r -d '' f; do
-  # another repository, a link to a folder: git takes neither file by file
+  # another repository, a link to a folder or a pipe: no file of this branch
   case "$f" in */) continue ;; -) f=./- ;; esac
-  [ -L "$f" ] && [ -d "$f" ] && continue
+  [ -L "$f" ] && [ -e "$f" ] && [ ! -f "$f" ] && continue
   _new_diff "$f" | cat 2>/dev/null >> "$TMPDIFF"
   case "${PIPESTATUS[*]}" in
     '0 0') ;;
-    *' 0') _fail "the new file '$f' cannot be read" ;;
+    *' 0') _fail "the new file $(printf %q "$f") cannot be read" ;;
     *) _fail "the diff cannot be written" ;;
   esac
 done < "$TMPNEW"
 
-python3 - "$TMPDIFF" "$TMPDEL" <<'PY'
+# -I: a module of the scanned repository is never imported
+python3 -I - "$TMPDIFF" "$TMPDEL" <<'PY'
 import fnmatch
 import os
 import re

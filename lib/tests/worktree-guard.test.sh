@@ -359,6 +359,32 @@ allow "$A" 'git log --format="<%ae>" 2>&1'
 # a redirection glued to a cd path does not hide the change of folder
 deny "$A" 'cd ../../..>&2 && git add x'
 deny "$A" 'cd ../../..>/dev/null && git add x'
+# every form of the operator, glued or not, leaves the words around it whole
+denyl "$A" <<'EOF'
+git -C ../../..>/dev/null stash
+git>/dev/null stash
+cd 2>/dev/null ../../..&&git stash
+cd >/dev/null ../../.. && git add x
+git -C ../../..>/dev/null add x
+>|/dev/null git stash
+10>/dev/null git stash
+<> /dev/null git stash
+{fd}>/dev/null git stash
+git stash>&2
+git stash 2>&1|cat
+EOF
+mkdir -p "$A/x>y"
+deny "$A" 'cd "x>y" && git stash'
+deny "$A" 'cd x\>y && git stash'
+allowl "$A" <<'EOF'
+git log >out 2>&1
+git diff >&2
+git log --format="%an>x" 2>&1
+git config user.name 0<& 3
+git show HEAD:a <&3
+echo a >& git stash
+EOF
+
 # ── history rewritten for every branch ──
 deny "$A" 'git filter-branch --all'
 deny "$A" 'git -C . filter-branch -f HEAD'

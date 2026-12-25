@@ -1301,11 +1301,14 @@ chk "T51c no origin → removed, branch keeps the commit" 'wt_gone && [ "$(git l
 echo "T66 — worktree-remove: commits only the folder remembers"
 # wt_detour <msg>... → commits on a detached HEAD, then back on the branch.
 wt_detour() { local m; git -C "$WT" switch -q --detach
-              for m in "$@"; do git -C "$WT" commit -q --allow-empty -m "$m"; done
-              left="$(git -C "$WT" rev-parse HEAD)"; git -C "$WT" switch -q "$WB"; }
+              for m in "$@"; do
+                git -C "$WT" commit -q --allow-empty -m "$m"
+              done
+              left="$(git -C "$WT" rev-parse HEAD)"
+              git -C "$WT" switch -q "$WB"; }
 # kept_memory <n> → kept, <n> commits named as remembered by the folder only.
 kept_memory() { wt_kept "$1 commit(s) only this worktree remembers (git -C " \
-                  "wrmem-wt $wrn reflog)"; }
+                  "${WT##*/} reflog)"; }
 wtrepo wrmem; wt_new; wt_detour left
 chk "T66a commit left by a switch → kept, counted, folder there" 'kept_memory 1'
 git branch keep "$left"
@@ -1341,10 +1344,50 @@ chk "T66h2 no log kept, detached commit → the detached sentence alone" \
        && wt_kept "detached HEAD, 1 commit(s) no branch holds" \
        && [ "$(grep -c KEPT "$WORK/wr.out")" -eq 1 ]'
 git config --unset core.logAllRefUpdates
-wt_new; wt_detour left; git config gitflow.autopush false
+# its own message: in the same second, `left` is the commit `keep` holds
+wt_new; wt_detour manual; git config gitflow.autopush false
 chk "T66i manual push mode, a commit left → kept" 'kept_memory 1'
 git config --unset gitflow.autopush; git remote remove origin
 chk "T66j no origin, a commit left → kept" 'kept_memory 1'
+# git takes an empty committer email: such a commit counts like another
+wtrepo wrmem2; wt_new; git -C "$WT" switch -q --detach
+GIT_COMMITTER_EMAIL='' git -C "$WT" commit -q --allow-empty -m nomail
+chk "T66k1 detached on a commit without committer email → kept" \
+    'wt_kept "detached HEAD, 1 commit(s) no branch holds"'
+git -C "$WT" switch -q "$WB"
+chk "T66k2 the same commit left by a switch → kept" 'kept_memory 1'
+if [ "$(id -u)" -ne 0 ]; then
+  wt_new; wt_detour left; headlog="$(wt_mark logs/HEAD)"; chmod 000 "$headlog"
+  chk "T66l HEAD log that cannot be read → kept, said" \
+      'wt_kept "the log of its HEAD cannot be read"'
+  chmod 644 "$headlog"
+fi
+# wt_rebase <msg> → develop moves, the branch of $WT is rebased on it.
+wt_rebase() { git commit -q --allow-empty -m "$1"
+              git -C "$WT" rebase -q develop >/dev/null 2>&1; }
+wt_new; for f in r1 r2; do
+  echo "$f" > "$WT/$f"; git -C "$WT" add "$f"; git -C "$WT" commit -q -m "$f"
+done
+wt_rebase moved1; wt_rebase moved2; git config gitflow.autopush false
+chk "T66m branch rebased twice, branch alive → removed" 'wt_gone'
+git config --unset gitflow.autopush
+wt_new; git -C "$WT" switch -q --orphan lone
+chk "T66n branch without a commit → kept, said, no fatal line" \
+    'wt_kept "HEAD has no commit yet, what its log remembers cannot be" \
+       && ! grep -q fatal "$WORK/wr.out"'
+wt_new
+git -C "$WT" update-ref refs/bisect/x \
+  "$(git -C "$WT" commit-tree -p HEAD -m bisected 'HEAD^{tree}')"
+chk "T66o commit held only by refs/bisect/ → kept" 'kept_memory 1'
+if [ "$(id -u)" -ne 0 ]; then
+  wt_new; stuck="$(git -C "$WT" rev-parse --absolute-git-dir)/stuck"
+  mkdir "$stuck"; : > "$stuck/f"; chmod 500 "$stuck"; wt_rm "$WT"
+  chk "T66p git fails on its records, folder gone → rc 1, not 'kept'" \
+      '[ "$wr_rc" -eq 1 ] && [ ! -e "$WT" ] \
+         && grep -qF "then failed on its own records" "$WORK/wr.out" \
+         && ! grep -q kept "$WORK/wr.out"'
+  chmod 755 "$stuck"
+fi
 
 echo "T52 — worktree-remove: bad arguments → rc 2, nothing removed"
 wtrepo wr3; wt_new; mkdir "$WT/dir" "$WORK/plain"

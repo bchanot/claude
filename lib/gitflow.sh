@@ -1100,53 +1100,60 @@ _gitflow_wt_readonly() {          # <path>
     | _gitflow_wt_first10 "read-only folder, git could not remove it"
 }
 
-# <path> <rev>... → how many commits reachable from the revisions no branch,
-# remote branch or tag holds, the assembled ones aside. rc 1 git failed.
+# <path>, revisions on stdin (^sha excludes) → how many commits reachable from
+# them no branch, remote branch or tag holds, the assembled ones aside. The x
+# keeps a commit with an empty committer email a line. rc 1 git failed.
 _gitflow_wt_orphans() {
-  local top="$1" out
-  shift
-  out="$(git -C "$top" log --no-show-signature --format=%ce "$@" \
-           --not --branches --remotes --tags --)" || return 1
+  local out
+  out="$(git -C "$1" log --no-show-signature --format='x%ce' --stdin \
+           --not --branches --remotes --tags)" || return 1
   printf '%s\n' "$out" | ours="$GITFLOW_ASSEMBLE_EMAIL" awk '
-    $0 != "" && $0 != ENVIRON["ours"] { n++ } END { print n + 0 }'
+    $0 != "" && $0 != "x" ENVIRON["ours"] { n++ } END { print n + 0 }'
   return 0                        # an awk that failed reads as unknown
 }
 
 # Commits of a detached HEAD that no ref holds.
 _gitflow_wt_detached() {
   local n
-  n="$(_gitflow_wt_orphans "$1" HEAD)" || { echo "git log failed"; return 0; }
+  n="$(_gitflow_wt_orphans "$1" <<<HEAD)" \
+    || { echo "git log failed"; return 0; }
   [ "$n" = 0 ] || echo "detached HEAD, ${n:-unknown} commit(s) no branch holds"
 }
 
 # <path> → the revisions only the folder may remember, one per line: its HEAD
-# log without what a branch log has (that log outlives the folder), and its
-# private refs. rc 1 git failed.
+# log and its private refs; then, excluded, all a branch log reaches (that log
+# outlives the folder). rc 1 git failed.
 _gitflow_wt_memory() {
-  local seen kept
-  seen="$(git -C "$1" log -g --no-show-signature --format=%H HEAD --)" \
+  local kept
+  git -C "$1" log -g --no-show-signature --format=%H HEAD -- || return 1
+  git -C "$1" for-each-ref --format='%(objectname)' \
+    refs/worktree/ refs/bisect/ refs/rewritten/ || return 1
+  kept="$(git -C "$1" log -g --no-show-signature --format=^%H --branches --)" \
     || return 1
-  kept="$(git -C "$1" log -g --no-show-signature --format=%H --branches --)" \
-    || return 1
-  printf '%s\n//\n%s\n' "$kept" "$seen" | awk '
-    $0 == "//" { body = 1; next }
-    !body { held[$0] = 1; next }
-    $0 != "" && !($0 in held) { held[$0] = 1; print }' || return 1
-  git -C "$1" for-each-ref --format='%(objectname)' refs/worktree/
+  [ -z "$kept" ] || printf '%s\n' "$kept"
+}
+
+# <path> → rc 1 when a log of its HEAD is there and cannot be read: git then
+# answers rc 0 and nothing, which would read as "nothing to remember".
+_gitflow_wt_headlog() {
+  local gd
+  gd="$(git -C "$1" rev-parse --path-format=absolute --git-dir)" || return 1
+  [ -e "$gd/logs" ] || return 0
+  [ -d "$gd/logs" ] && [ -x "$gd/logs" ] && [ -r "$gd/logs" ] || return 1
+  [ -e "$gd/logs/HEAD" ] || return 0
+  [ -f "$gd/logs/HEAD" ] && [ -r "$gd/logs/HEAD" ]
 }
 
 # <path> [^HEAD] → those commits, which go with the folder. ^HEAD: what the
 # detached HEAD holds has its own sentence.
 _gitflow_wt_remembered() {
-  local list rev n
-  local -a revs=()
+  local list n
+  _gitflow_wt_headlog "$1" \
+    || { echo "the log of its HEAD cannot be read"; return 0; }
   list="$(_gitflow_wt_memory "$1")" || { echo "git log failed"; return 0; }
-  while IFS= read -r rev; do
-    [ -z "$rev" ] || revs+=("$rev")
-  done <<<"$list"
-  # without a revision `git log` reads HEAD
-  [ "${#revs[@]}" -gt 0 ] || return 0
-  n="$(_gitflow_wt_orphans "$1" ${2:+"$2"} "${revs[@]}")" \
+  # nothing to start from: `git log` must not be left to pick HEAD
+  grep -q '^[^^]' <<<"$list" || return 0
+  n="$(printf '%s\n' "$list" ${2:+"$2"} | _gitflow_wt_orphans "$1")" \
     || { echo "git log failed"; return 0; }
   [ "$n" = 0 ] || echo "${n:-unknown} commit(s) only this worktree remembers" \
                        "(git -C $1 reflog)"
@@ -1157,6 +1164,9 @@ _gitflow_wt_remembered() {
 # commits origin does not have.
 _gitflow_wt_unpushed() {
   local br n
+  git -C "$1" rev-parse -q --verify HEAD >/dev/null || {
+    echo "HEAD has no commit yet, what its log remembers cannot be checked"
+    return 0; }
   br="$(git -C "$1" symbolic-ref -q --short HEAD)" || {
     _gitflow_wt_detached "$1"; _gitflow_wt_remembered "$1" '^HEAD'; return 0; }
   _gitflow_wt_remembered "$1"
@@ -1207,7 +1217,8 @@ list' still shows it, its folder was removed by hand)"; return 2; }
 }
 
 # _gitflow_wt_release <root> → unlock a stale or `orchestrate ` lock, remove
-# without --force; a refusal of git puts the lock back. rc 1 git refused.
+# without --force; a refusal of git puts the lock back. git may fail after the
+# folder is gone: that is not "kept". rc 1 in both cases.
 _gitflow_wt_release() {
   local why="" file
   case "$(_gitflow_wt_lock "$1")" in
@@ -1217,8 +1228,13 @@ _gitflow_wt_release() {
       git worktree unlock "$1" || return 1 ;;
   esac
   git worktree remove "$1" && return 0
-  [ -z "$why" ] || git worktree lock --reason "$why" "$1"
-  echo "gitflow: git refused to remove $1 — kept" >&2
+  if [ -e "$1" ]; then
+    [ -z "$why" ] || git worktree lock --reason "$why" "$1"
+    echo "gitflow: git refused to remove $1 — kept" >&2
+  else
+    echo "gitflow: git removed $1, then failed on its own records" \
+         "(git worktree prune)" >&2
+  fi
   return 1
 }
 

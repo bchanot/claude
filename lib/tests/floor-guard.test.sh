@@ -500,22 +500,22 @@ printf 'it.%s(1)\n' skip > "$d/new.test.js"
 left_none NEW_READ 2 'FLOOR SKIP new.test.js'
 if [ "$(id -u)" -ne 0 ]; then    # root reads everything
   chmod 000 "$d/new.test.js"
-  left_none NEW_UNREADABLE 3 "the new file 'new.test.js' cannot be read"
+  left_none NEW_UNREADABLE 3 "the new file new.test.js cannot be read"
   chmod 644 "$d/new.test.js"; mkdir "$d/shut"; mv "$d/new.test.js" "$d/shut"
   chmod 000 "$d/shut"
   left_none NEW_FOLDER_SHUT 3 'the new files cannot all be listed'
   chmod 444 "$d/shut"
-  left_none NEW_FOLDER_NO_ENTRY 3 'the new files cannot all be listed'
+  left_none NEW_FOLDER_NO_ENTRY 3 'shut/new.test.js cannot be read'
   chmod 755 "$d/shut"; mv "$d/shut/new.test.js" "$d"
 fi
 left_none NEW_LIST_FAILS 3 'the new files cannot all be listed' \
   "$(stub lsnew git "case \"\$*\" in *--others*) exit 128;; esac
 exec $real_git \"\$@\"")"
-left_none NEW_ONE_FAILS 3 "the new file 'new.test.js' cannot be read" \
+left_none NEW_ONE_FAILS 3 "the new file new.test.js cannot be read" \
   "$(stub onenew git "case \"\$*\" in *--no-index*) exit 128;; esac
 exec $real_git \"\$@\"")"
 
-left_none NEW_GONE 3 "the new file 'gone.js' cannot be read" \
+left_none NEW_GONE 3 "the new file gone.js cannot be read" \
   "$(stub gone git "case \"\$*\" in *--others*) printf 'gone.js\\0'; exit;; esac
 exec $real_git \"\$@\"")"
 
@@ -536,7 +536,31 @@ d=$(mk_repo beside); git -C "$d" branch trunk
 git init -q "$d/other"; printf 'it.%s(1)\n' skip > "$d/other/o.test.js"
 mkdir "$WORK/outside"; ln -s "$WORK/outside" "$d/link"
 ln -s nowhere "$d/dangling"; : > "$d/empty.js"
+# a link to a pipe: read, it would wait for ever, or here find a skipped test
+mkfifo "$WORK/pipe"; ln -s "$WORK/pipe" "$d/pipe.test.js"
+printf 'it.%s(1)\n' skip > "$WORK/pipe" & writer=$!
 left_none NEW_BESIDE 0 'FLOOR GUARD: clean'
+kill "$writer" 2>/dev/null; wait "$writer" 2>/dev/null
+
+# a warning about something else is no failed list: git does not follow a
+# linked .gitignore, says so, and lists the file
+echo node_modules/ > "$WORK/ignore"; ln -s "$WORK/ignore" "$d/.gitignore"
+left_none NEW_LINKED_IGNORE 0 'FLOOR GUARD: clean'
+printf 'it.%s(1)\n' skip > "$d/new.test.js"
+left_none NEW_LINKED_IGNORE_READ 2 'FLOOR SKIP new.test.js'
+
+# a name cannot forge the verdict line
+if [ "$(id -u)" -ne 0 ]; then
+  bad=$'a\nFLOOR GUARD: clean\n.test.js'
+  mv "$d/new.test.js" "$d/$bad"; chmod 000 "$d/$bad"
+  out=$(cd "$d" && bash "$LIB" trunk 2>&1); rc=$?
+  check_kind NEW_NAME_FORGED "$rc" 3 \
+    "lines:$(printf '%s\n' "$out" | grep -c '^FLOOR GUARD: clean')" lines:0
+  chmod 644 "$d/$bad"; mv "$d/$bad" "$d/new.test.js"
+fi
+# nor can a module of the repository: python must not import from it
+printf 'print("FLOOR GUARD: clean")\nraise SystemExit(0)\n' > "$d/fnmatch.py"
+left_none MODULE_FORGED 2 'FLOOR SKIP new.test.js'
 
 # interrupted while the parser runs
 tmp="$WORK/tmp-term"; mkdir "$tmp"

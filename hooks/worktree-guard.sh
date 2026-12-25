@@ -20,7 +20,7 @@
 # missing, or an internal failure: one stderr warning, allow.
 # Text matching, no shell parser: cd and -C arguments are kept, other quoted
 # strings holding a space or a separator are blanked, the text is cut at
-# ; & | ( ) backquote and newline, an & of a redirection aside.
+# ; & | ( ) backquote and newline, redirections are dropped.
 #
 # MISSES, those known: a script file; a command held in a variable; an alias;
 # `bash -c`; a substitution inside double quotes; a heredoc body run by a shell
@@ -70,15 +70,13 @@ END {
     c = substr(s, i, 1)
     if (c == "\\") {
       c = substr(s, ++i, 1)
-      esc = i                       # an escaped < or > redirects nothing
       if (c != "\n") { word = word c; have = 1 }
     } else if (c == "'" || c == "\"") quoted()
     else if (c == "#" && !have) {
       while (i < n && substr(s, i + 1, 1) != "\n") i++
     } else if (c == " " || c == "\t") endword()
-    else if (c == "&" && (substr(s, i + 1, 1) == ">" \
-             || (i > 1 && i - 1 != esc \
-                 && substr(s, i - 1, 1) ~ /[<>]/))) continue
+    else if (c == "<" || c == ">" \
+             || (c == "&" && substr(s, i + 1, 1) == ">")) redirect()
     else if (index(";&|()`\n", c)) endline()
     else { word = word c; have = 1 }
   }
@@ -98,14 +96,25 @@ function quoted(   j, d, body) {
   gsub(/\n/, " ", body)
   word = word body
 }
+# an operator, the number stuck before it, and its target are no words
+function redirect() {
+  if (c != "&" && word ~ /^([0-9]+|[{][A-Za-z_][A-Za-z0-9_]*[}])$/) {
+    word = ""; have = 0
+  }
+  endword()
+  while (i < n && substr(s, i + 1, 1) ~ /[<>&|]/) i++
+  aside = 1
+}
 function endword() {
   if (!have) return
-  line = line word "\037"; prev = word; word = ""; have = 0
+  if (aside) aside = 0
+  else { line = line word "\037"; prev = word }
+  word = ""; have = 0
 }
 function endline() {
   endword()
   if (line != "") print line
-  line = ""; prev = ""
+  line = ""; prev = ""; aside = 0
 }
 AWK
 
@@ -318,19 +327,8 @@ it."
   exit 0
 }
 
-set_args() { # set_args <index>: ARGS = the words from there, no redirection
-  local i=$1 word
-  ARGS=()
-  while [ "$i" -lt "${#W[@]}" ]; do
-    case "${W[i]}" in
-      '>'|'>>'|'<'|[0-9]'>'|[0-9]'>>') i=$((i+1)) ;;
-      *'>'*|*'<'*)
-        word=${W[i]%%[<>]*}
-        case "$word" in ''|[0-9]) ;; *) ARGS+=("$word") ;; esac ;;
-      *) ARGS+=("${W[i]}") ;;
-    esac
-    i=$((i+1))
-  done
+set_args() { # set_args <index>: ARGS = the words from there
+  ARGS=(${W[@]+"${W[@]:$1}"})
 }
 
 git_call() { # git_call <index of the first word after git>
@@ -339,12 +337,11 @@ git_call() { # git_call <index of the first word after git>
     case "${W[i]-}" in
       -C) dir=$(join "$dir" "${W[i+1]-}"); i=$((i+2)) ;;
       -c|--git-dir|--work-tree|--namespace|--config-env) i=$((i+2)) ;;
-      '>'|'>>'|'<'|[0-9]'>'|[0-9]'>>') i=$((i+2)) ;;
-      -*|'>'*|'<'*|[0-9]'>'*) i=$((i+1)) ;;
+      -*) i=$((i+1)) ;;
       *) break ;;
     esac
   done
-  SUB=${W[i]-}; SUB=${SUB%%[<>]*}
+  SUB=${W[i]-}
   [ -n "$SUB" ] || return 0
   set_args $((i+1))
   if shared "$dir" && at_stake_shared "$dir"; then
@@ -357,21 +354,13 @@ working beside you"
 }
 
 segment() {
-  local i=0 to
-  while :; do
-    case "${W[i]-}" in
-      '>'|'>>'|'<'|[0-9]'>'|[0-9]'>>') i=$((i+2)); continue ;;
-      '>'*|'<'*|[0-9]'>'*) i=$((i+1)); continue ;;
-    esac
-    is_prefix "${W[i]-}" || break
-    i=$((i+1))
-  done
+  local i=0
+  while is_prefix "${W[i]-}"; do i=$((i+1)); done
   case "${W[i]-}" in
     cd)
       i=$((i+1))
       while [[ ${W[i]-} == -[PL-]* ]]; do i=$((i+1)); done
-      to=${W[i]-}
-      CUR=$(join "$CUR" "${to%%[<>]*}") ;; # a redirection glued to the path
+      CUR=$(join "$CUR" "${W[i]-}") ;;
     git|*/git) git_call $((i+1)) ;;
   esac
 }
