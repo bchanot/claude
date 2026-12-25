@@ -49,7 +49,7 @@ GITFLOW_WT_PERSONAL+='|docx|xls|xlsx|ppt|pptx|odt|ods|odp|csv|tsv|pdf|eml|psd'
 GITFLOW_WT_PERSONAL+='|jpg|jpeg|heic|mp3|mp4|mov|zip|7z|rar|tar|tgz|patch|diff'
 GITFLOW_WT_PERSONAL+='|ipynb)$'
 # The same for these words, with a data extension or none. In a cargo target,
-# where a crate's name holds them too, with a data extension only:
+# where a crate's name holds them too, a real binary is let through:
 GITFLOW_WT_SECRET='credential|secret|password|passwd|service[-_]?account'
 GITFLOW_WT_SECRET+='|adminsdk|token|api[-_]?key|private[-_]?key'
 GITFLOW_WT_DATA_EXT='\.(json|yml|yaml|toml|ini|txt|conf|cfg|xml)$'
@@ -901,7 +901,7 @@ GITFLOW_WT_AWK_PATHS='
       if (f in venv || f in bare) return ""
       if (f in cargo) {
         if (c == "") return "d"
-        return mid || cm ? "p" : "s"
+        return (mid && c != "tmp") || cm ? "p" : "s"
       }
       c = base(f)
       if (c == "CMakeFiles") cm = 1
@@ -918,8 +918,8 @@ GITFLOW_WT_AWK_PATHS='
     if (h in cmake && n ~ /^(CTestTestfile|cmake_install)\.cmake$/) return 1
     if (h in cmake && n ~ /^(install_manifest\.txt|\.ninja_(deps|log))$/)
       return 1
-    if (n ~ /^[0-9a-f]+\.tar\.zst$/) return under(f, ".turbo")
-    if (n ~ /^cache\.(.*\.)?db$/) return under(f, ".mypy_cache")
+    if (n ~ /^[0-9a-f]*[a-f][0-9a-f]*\.tar\.zst$/) return under(f, ".turbo")
+    if (n ~ /^cache\.([0-9]+\.)?db$/) return under(f, ".mypy_cache")
     return sub(/\.tar\.gz$/, "", f) && f in wheel
   }
   # a product by its place: only "no build writes this" is lifted, a personal

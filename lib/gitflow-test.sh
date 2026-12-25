@@ -1680,6 +1680,9 @@ chk "T61f such a name that is no binary stays" \
 cargo_put target/debug/apikey.cfg target/release/password.txt
 chk "T61d the same words with a data extension stay" \
     'wt_doubt target/debug/apikey.cfg target/release/password.txt'
+cargo_put target/tmp/run/build/api-token.json
+chk "T61g a folder named build/ in cargo's tmp/ is no intermediate" \
+    'wt_doubt target/tmp/run/build/api-token.json'
 chk "T61e no extension outside a cargo target stays" \
     'listed dist/password-manager .cache/token'
 
@@ -1720,6 +1723,7 @@ chk "T64b the same names elsewhere → kept" \
        dist/en_1a.pf_meta'
 chk "T64c other archives and databases stay" \
     'listed .cache/1a2b.tar.zst .turbo/cache/backup.tar.zst .cache/cache.db \
+       .turbo/cache/20261224.tar.zst .mypy_cache/cache.backup.db \
        .mypy_cache/mine.db .mypy_cache/mycache.db'
 wt_put "$cmk" $tmp/x.db $tmp/.env $tmp/api-token.json
 chk "T64d personal and secret names still count in Testing/Temporary" \
