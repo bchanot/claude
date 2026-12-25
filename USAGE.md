@@ -413,7 +413,8 @@ Ajouter un archétype : créer `~/.claude/lib/project-archetypes/<name>.md` (voi
 
 Dans tous les workflows à contrat (`/feat`, `/bugfix`, `/ship-feature`…), un critère d'acceptation
 modifié en cours de route laisse une trace dans le contrat, et le vérificateur ne conclut pas
-`CONFORME` tant que tu n'as pas accepté la modification.
+`CONFORME` tant que tu n'as pas accepté la modification. `/hotfix` garde la trace, mais n'appelle
+pas de vérificateur.
 
 **Choisir entre /ship-feature et /feat :**
 
