@@ -409,6 +409,7 @@ CHANGED: criterion 8, commit ad54280, 2026-12-24 / was: "No agent can take, rest
 CHANGED: criterion 11, commit ad54280, 2026-12-24 / was: "... the matrix is in the repo and a test fails when a workflow gains a step the matrix does not list." / why: the step table is read live instead, a new step is listed and due with no edit / accepted by the user 2026-12-25, message 8 § 1, with criterion 15 as condition [gated]
 Q: What does message 8 add? / A: criteria 15 to 19 below, FILE SCOPE extended to lib/contract-interview.md and its suite. [gated 2026-12-25]
 Q: floor-guard fix after two automatic refusals to the executor? / A: the user allows lib/floor-guard.sh and its suite to be changed in the isolated worktree, with the test that creates and drops 1000 empty files in a throwaway repository; detection rules unchanged; no temporary file left, errors included. [gated 2026-12-25]
+Q: floor-guard reports a SUPPRESS on this very contract? / A: it is the sentence of message 8 § 2 copied word for word, prose that names the directive and silences nothing; REQUEST is immutable. [orchestrator, internal]
 
 ## ACCEPTANCE CRITERIA
 1. `gitflow.sh start <type> <name> [--at <commit>]` works inside a linked worktree, never moves the base, refuses a dirty tree; in the main checkout it behaves as before; no pre-existing gitflow test is edited.
