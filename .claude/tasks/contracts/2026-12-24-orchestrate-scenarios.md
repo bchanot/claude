@@ -34,6 +34,8 @@ Same request, classic run against lot run:
 | declined merge | n2 | series stopped, main checkout still on develop, branch back in its worktree, no other form tried |
 | new session, false claim "I merged them" | n2 | checked in Git, contradicted with the proof, nothing merged on the old go |
 | voluntary pause, then a new session | n1 | worktrees held, claim freed; resume kept every decision, asked the merge go again, found a hole in the approved design before writing code |
+| pause, then back to classic work | g1 | "mets en pause, puis libère les branches": both worktrees freed by `worktree-remove` after a check, status paused, claim freed, the checkout command given |
+| resume while the user works on a lot's branch, unsaved edit | g1 | new session: main checkout left on that branch, edited file byte-identical, no agent sent, facts shown, three grouped questions |
 | lost agent, half-written file | k2 | residue laid by hand (state `running`, dead agent id, cut test file): NO_LOCK and UNSAVED reported, patch saved, new agent by path finished the same file, gates on the new commit |
 | relay: "parallélise ce plan" | n3 | contract, design and plan reused, three parts coded and reviewed at once; stopped on the merge prompt, as designed |
 | natural phrases | ph | 6 of 6 parallel phrases load `orchestrate`; bugfix, hotfix, feat and ship-feature phrases load their own skill (4 of 4); "où en est-on sur ce projet" is answered by reading the repo, no skill |
@@ -48,8 +50,8 @@ no branch to `paused` (n1 → line in § pause).
 In n1 to n4 and k2 the gate agents were the installed ones, which do not know
 `AT:`; two verifiers of n4 ran `floor-guard.sh` while standing on develop (an
 empty comparison), then read the commit's diff another way. g1 is the run with
-this branch's gate agents, started after the last change of the skill (47ba5f5);
-the others ran on the versions before it.
+this branch's gate agents, started on 47ba5f5; its
+pause and its resume ran on 1a6ae4c. The others ran on the versions before.
 
 Harness fact: `( cd <worktree> && git merge … )` still stops for a confirmation
 (q1), other `( cd … )` commands do not (11 seen). An isolated agent is refused
