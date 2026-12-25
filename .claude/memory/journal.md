@@ -866,3 +866,6 @@ rules:
 ## 2026-12-22
 - bugfix/extract-guard-msg 9de69e5..: run 3 var resolution dropped after 3 designs FATAL (copies into /usr via . ./.env, export $(..)); shipped kind-2 wording only (7fac9fc), CHANGELOG 3d15479; plan marked rejected, recount ~2026-12-29 in TODO
 - chore/audit-5-6-followup: prompt audit vs Opus 5.6 (5 small edits, none 5.6-specific), /memory-feedback 57 % post-fix, advisor absent in sub-agents = CLI older than 2.1.354, reconcile 5 TODO lines. Effort pins unchanged, re-measure ~2026-12-29.
+
+## 2026-12-25
+- feature/orchestrate 7423243..6197241 merged into develop (user go on screen): /orchestrate above workflows (BDR-168), worktree-guard hook, gitflow worktree-remove + assemble, floor-guard unreadable file rc 3. Post-merge: 113 suites green + memory-feedback green once bun on PATH, 6/6 plain phrases route right in fresh sessions, deny/ask unchanged. Next: first supervised run on Routine; 2 floor-guard MEDIUM wait user go.
