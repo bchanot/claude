@@ -216,8 +216,8 @@ check_kind CRISSCROSS_LOST_ONCE "$rc" 2 "$out" \
 check_kind CRISSCROSS_NOTE 0 0 "$(cat "$ERR")" \
   'floor-guard: several merge bases with trunk'
 
-# several merge bases, a test added on the base afterwards: no base holds it,
-# the branch never had it
+# several merge bases, a test added on the base afterwards: an accepted false
+# alarm, never a silence on the lost one
 never='né w.test.js'
 git -C "$d" checkout -q trunk
 printf 'expect(5).toBe(5);\n' > "$d/$never"
@@ -226,14 +226,15 @@ git -C "$d" checkout -q feat
 n=$(git -C "$d" merge-base --all trunk HEAD | wc -l | tr -d ' ')
 check_kind CRISSCROSS_STILL_TWO "$n" 2 x x
 out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
-check_kind CRISSCROSS_ONLY_LOST "$rc" 2 "$out" \
-  'FLOOR GUARD: 1 finding(s), 0 waived'
+check_kind CRISSCROSS_BOTH "$rc" 2 "$out" \
+  'FLOOR GUARD: 2 finding(s), 0 waived'
 check_kind CRISSCROSS_LOST_STILL "$rc" 2 "$out" \
   'FLOOR DELETED_TEST added.test.js'
 git -C "$d" checkout -q "$tt" -- added.test.js
 git -C "$d" commit -q -m restore
 out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
-check_kind CRISSCROSS_BASE_NEW_TEST "$rc" 0 "$out" 'FLOOR GUARD: clean'
+check_kind CRISSCROSS_BASE_NEW_TEST "$rc" 2 "$out" \
+  'FLOOR DELETED_TEST né w.test.js'
 
 # ── two merge bases, the base or the branch moves a test afterwards ────────
 # mk_cross <name> [lose|gone] [seed] → criss-cross repo on `feat`: trunk added
@@ -355,10 +356,28 @@ out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
 check_kind ODD_NAMES_ONE_BASE "$rc" 2 "$out" \
   'FLOOR GUARD: 4 finding(s), 0 waived'
 
-# accepted false alarm: the trunk deleted it, the branch took the deletion
+# the trunk deleted a test, the branch took that: not the branch's doing
 d=$(mk_cross basegone gone)
-cross_check CROSS_BASE_DELETED_ALARM "$d" 2 \
-  'FLOOR DELETED_TEST sample.test.js'
+cross_check CROSS_BASE_DELETED "$d" 0 'FLOOR GUARD: clean'
+
+# a submodule under a test path: its commit is no object of this repository
+sub() {
+  mkdir -p "$1/tests/bats"
+  git -C "$1" update-index --add \
+    --cacheinfo "160000,$(printf 'a%.0s' {1..40}),tests/bats"
+  git -C "$1" commit -q -m sub
+}
+d=$(mk_cross submodule '' sub)
+git -C "$d" rm -q --cached tests/bats; git -C "$d" commit -q -m drop
+cross_check CROSS_SUBMODULE "$d" 2 'FLOOR DELETED_TEST tests/bats'
+
+# a removed line that starts with two dashes is no header
+d=$(mk_repo luadash); printf -- '-- test helper\nexpect(1)\n' > "$d/x_spec.lua"
+git -C "$d" add -A; git -C "$d" commit -q -m lua; git -C "$d" branch trunk
+git -C "$d" rm -q x_spec.lua; git -C "$d" commit -q -m drop
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind DASHES_NAMED "$rc" 2 "$out" 'FLOOR DELETED_TEST x_spec.lua'
+check_kind DASHES_ONCE "$rc" 2 "$out" 'FLOOR GUARD: 1 finding(s), 0 waived'
 
 # base is an ancestor: whole stdout frozen, stderr empty
 d=$(mk_repo ancestor); base=$(git -C "$d" rev-parse HEAD)
@@ -434,9 +453,7 @@ left_none TMP_FINDING 2 'FLOOR DELETED_TEST sample.test.js'
 left_none TMP_SECOND_FAILS 3 'floor-guard: mktemp failed' "$(stub mk mktemp \
   "[ -e '$WORK/once' ] && exit 1; : > '$WORK/once'; exec $real_mktemp")"
 left_none TMP_PARSER_FAILS 9 '' "$(stub py python3 'exit 9')"
-d=$(mk_cross tmpexcl); git -C "$d" checkout -q trunk
-echo 'expect(7).toBe(7);' > "$d/new.test.js"; git -C "$d" add new.test.js
-git -C "$d" commit -q -m new; git -C "$d" checkout -q feat
+d=$(mk_cross tmpclean)
 left_none TMP_CLEAN 0 'FLOOR GUARD: clean'
 left_none TMP_DIFF_FAILS 3 'floor-guard: the diff cannot be read' \
   "$(stub git git "case \"\$*\" in *--unified=0*) exit 128;; esac
@@ -456,6 +473,10 @@ d=$(mk_repo tmpcut); git -C "$d" branch trunk
 git -C "$d" commit -q -am long
 out=$(cd "$d" && trap '' XFSZ && ulimit -f 1 && bash "$LIB" trunk 2>&1); rc=$?
 check_kind TMP_CUT "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
+git -C "$d" reset -q HEAD~1; git -C "$d" checkout -q -- .
+{ printf 'xx(%s);\n' {1..900}; printf 'it.%s(1)\n' skip; } > "$d/new.test.js"
+out=$(cd "$d" && trap '' XFSZ && ulimit -f 1 && bash "$LIB" trunk 2>&1); rc=$?
+check_kind TMP_CUT_UNTRACKED "$rc" 3 "$out" 'the diff cannot be written'
 out=$(cd "$d" && bash "$LIB" trunk -- /nowhere 2>&1); rc=$?
 check_kind PATHSPEC_OUTSIDE "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
 
@@ -468,6 +489,10 @@ for l in C.UTF-8 en_US.UTF-8; do
   out=$(cd "$d" && LC_ALL=$l bash "$LIB" trunk 2>/dev/null); rc=$?
   check_kind "BAD_NAME_$l" "$rc" 2 "$out" 'FLOOR GUARD: 1 finding(s)'
 done
+
+left_none TMP_LIST_FAILS 3 'floor-guard: the deleted files cannot be listed' \
+  "$(stub ls git "case \"\$*\" in *--name-only*) exit 128;; esac
+exec $real_git \"\$@\"")"
 
 # interrupted while the parser runs
 tmp="$WORK/tmp-term"; mkdir "$tmp"

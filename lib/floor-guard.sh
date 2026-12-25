@@ -28,12 +28,8 @@
 # this branch deleted. A test lost while merging the base into the branch is
 # still seen: the merge-base is then the base's tip. No common commit, or
 # several merge bases (any single one may predate a dropped test) →
-# <base-ref> itself. With several, a file the diff deletes that NO merge base
-# holds was added on the base and never taken: that deletion is not reported;
-# and a test file that some merge base holds, that the work tree lacks and
-# that <base-ref> no longer has under that name is DELETED_TEST too. That
-# last rule can raise a false alarm: the base deleted or renamed the test and
-# the branch took it, or the branch renamed it as well.
+# <base-ref> itself, every file included: nothing is lost, but a test added
+# or renamed on the base since then reads as DELETED_TEST, a false alarm.
 # Every ADDED line is classified into one of six kinds
 # (full pattern tables below):
 #   SUPPRESS       a checker-silencing comment added, any file
@@ -74,13 +70,6 @@ if [ "$BASE" != "$BASE_SHA" ]; then
     "$(git rev-parse --short "$BASE")" >&2
 fi
 
-_never_held() {   # <root-relative path>: no merge base has it
-  local mb
-  for mb in $BASES; do
-    ! git cat-file -e "$mb:$1" 2>/dev/null || return 1
-  done
-}
-
 _fail() { echo "floor-guard: $1" >&2; exit 3; }
 
 # The names go through a file: a long list fits no environment.
@@ -91,46 +80,15 @@ trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 TMPDIFF="$(mktemp)" || _fail "mktemp failed"
 TMPDEL="$(mktemp)" || _fail "mktemp failed"
 
-# Every file is compared, the never held ones too: leaving one out would change
-# the renames git finds, and hide what the branch did to its pair. The parser
-# drops only their deletion. quotePath off: accents stay as written.
+# quotePath off: accents stay as written
 _diff() {   # <git diff argument>...
-  git -c core.quotePath=false diff "$@" \
+  git -c core.quotePath=false diff "$@" "$BASE" \
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null
 }
-_diff --unified=0 "$BASE" > "$TMPDIFF" \
+_diff --unified=0 > "$TMPDIFF" \
   || _fail "the diff cannot be read (pathspec outside the repository?)"
-
-# deleted since the base's tip, and held by no merge base
-_added_on_base() {
-  local f
-  while IFS= read -r -d '' f; do
-    ! _never_held "$f" || printf '%s\0' "$f" || return 1
-  done < <(_diff --no-renames --diff-filter=D --name-only -z "$BASE")
-}
-
-# held by a merge base, lacked by the work tree, gone from the base's tip too:
-# the diff from the tip cannot show these
-_lost_off_tip() {
-  local mb f
-  for mb in $BASES; do
-    while IFS= read -r -d '' f; do
-      git cat-file -e "$BASE_SHA:$f" 2>/dev/null \
-        || printf '%s\0' "$f" || return 1
-    done < <(_diff --no-renames --diff-filter=D --name-only -z "$mb")
-  done
-}
-
-# the deleted names, an empty one, then those whose deletion is not the
-# branch's; each ends with a NUL
-_names() {
-  _diff --diff-filter=D --name-only -z "$BASE"
-  case "$BASES" in
-    *$'\n'*) _lost_off_tip && printf '\0' && _added_on_base ;;
-    *) printf '\0' ;;
-  esac
-}
-_names 2>/dev/null > "$TMPDEL" || _fail "the list cannot be written"
+_diff --diff-filter=D --name-only -z > "$TMPDEL" \
+  || _fail "the deleted files cannot be listed"
 
 # "working tree included" means brand-new, still-untracked files too: plain
 # `git diff <ref>` never shows them (git only diffs what it already tracks),
@@ -140,9 +98,12 @@ _names 2>/dev/null > "$TMPDEL" || _fail "the list cannot be written"
 # so the parser needs no separate code path for it.
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  git -c core.quotePath=false diff --no-index --unified=0 \
-    -- /dev/null "$f" >> "$TMPDIFF" 2>/dev/null
-done < <(git ls-files --others --exclude-standard -- "${PATHSPEC[@]}" 2>/dev/null)
+  # its rc says "they differ" and "cannot write" alike: cat tells
+  { git -c core.quotePath=false diff --no-index --unified=0 \
+      -- /dev/null "$f" || :; } 2>/dev/null | cat 2>/dev/null >> "$TMPDIFF" \
+    || _fail "the diff cannot be written"
+done < <(git ls-files --others --exclude-standard \
+  -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null)
 
 python3 - "$TMPDIFF" "$TMPDEL" <<'PY'
 import fnmatch
@@ -238,9 +199,9 @@ def parse_diff(lines):   # → list of per-file entries (adds/dels + paths)
     for raw in lines:
         if raw.startswith('diff --git '):
             cur = _new_file_entry(files)
-        elif raw.startswith('--- '):
+        elif raw.startswith('--- ') and cur['first_new'] is None:
             cur['old_path'] = strip_prefix(raw[4:])
-        elif raw.startswith('+++ '):
+        elif raw.startswith('+++ ') and cur['first_new'] is None:
             cur['new_path'] = strip_prefix(raw[4:])
         elif raw.startswith('@@ '):
             m = HUNK_RE.match(raw)
@@ -341,14 +302,14 @@ def unseen_deletions(deleted_paths, findings):
             if is_test_file(p)]
 
 
-def classify_file(entry, deleted_paths, not_ours):
+def classify_file(entry, deleted_paths):
     path = effective_path(entry)
     if path is None:
         return []   # pure rename/mode-change: no --- / +++ header, no content diff
     test_file = is_test_file(path)
     gone = entry['new_path'] == '/dev/null' or path in deleted_paths
     if gone and test_file:
-        return [] if path in not_ours else [deleted_finding(path)]
+        return [deleted_finding(path)]
     findings = []
     for lineno, text in entry['adds']:
         findings += line_findings(path, lineno, text, test_file)
@@ -369,12 +330,9 @@ def shown(raw):
                   lambda m: '\\' + (names.get(m[0]) or '%03o' % ord(m[0])), raw)
 
 
-def load_names():   # → (deleted, those whose deletion is not the branch's)
+def load_deleted_paths():
     with open(sys.argv[2], errors='replace', newline='') as fh:
-        names = [shown(n) for n in fh.read().split('\0')]
-    mark = names.index('')
-    not_ours = set(names[mark:]) - {''}
-    return set(names[:mark]) - not_ours, not_ours
+        return {shown(p) for p in fh.read().split('\0') if p}
 
 
 def snippet_of(text):
@@ -399,10 +357,10 @@ def emit(findings):
 def main():
     with open(sys.argv[1], 'r', errors='replace') as fh:
         lines = fh.read().split('\n')
-    deleted, not_ours = load_names()
+    deleted = load_deleted_paths()
     findings = []
     for entry in parse_diff(lines):
-        findings += classify_file(entry, deleted, not_ours)
+        findings += classify_file(entry, deleted)
     findings += unseen_deletions(deleted, findings)
     return emit(findings)
 
