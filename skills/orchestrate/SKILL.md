@@ -248,8 +248,9 @@ No new dispatch. Let each running agent reach its next commit, or stop it on
 the user's word. Then `orch check`; a worktree with unsaved files →
 `orch snapshot <worktree> <lot>`; each stopped worktree →
 `orch hold <worktree> <lot>`, which keeps the harness from sweeping it. The
-stopped lots become `paused`, their ledger line stays `open`. Status `paused`,
-`next:` filled, `orch unclaim`.
+lots whose agent was stopped become `paused`, their ledger line stays `open`;
+every other lot keeps its state. Status `paused`, `next:` filled,
+`orch unclaim`.
 
 ## resume
 
