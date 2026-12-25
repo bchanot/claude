@@ -51,7 +51,7 @@ return is treated, backlog line. [gated 2026-12-25]
    plan lists as must flip and on no other case.
    CHECK: bash .claude/tasks/contracts/2026-12-25-floor-guard-red.sh
    EXPECT: RED-FIRST-OK
-   EVIDENCE: MET exit=0 marker-found :: red on the run base: 29 cases RED-FIRST-OK
+   EVIDENCE: MET exit=0 marker-found :: red on the run base: 30 cases RED-FIRST-OK
 2. The same suite is green on the corrected script.
    CHECK: make test suite=lib/tests/floor-guard.test.sh
    EXPECT: all suites green
