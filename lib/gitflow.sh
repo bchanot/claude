@@ -38,30 +38,39 @@ GITFLOW_ASSEMBLE_EMAIL="gitflow-assemble@localhost"
 
 # worktree-remove, inside a folder named like a build output (awk EREs).
 # A name that may be personal, a configuration, a database or a secret, matched
-# in lower case:
-GITFLOW_WT_PERSONAL='^\.env($|\.)|\.env$|^\.(npmrc|netrc|pgpass|htpasswd)$'
-GITFLOW_WT_PERSONAL+='|^id_(rsa|ed25519|ecdsa)|\.(sqlite|local\.|tar\.)'
-GITFLOW_WT_PERSONAL+='|\.(pem|key|p12|pfx|jks|keystore|kdbx|gpg|db|db3|db-wal'
-GITFLOW_WT_PERSONAL+='|db-journal|mdb|sql|dump|rdb|bak|backup|orig|rej|swp|local'
-GITFLOW_WT_PERSONAL+='|ini|conf|toml|yml|yaml|doc|docx|xls|xlsx|ppt|pptx|odt'
-GITFLOW_WT_PERSONAL+='|ods|odp|csv|tsv|pdf|eml|psd|jpg|jpeg|heic|mp3|mp4|mov'
-GITFLOW_WT_PERSONAL+='|zip|7z|rar|tar|tgz|patch|diff|ipynb)$'
+# in lower case, any compression extension removed:
+GITFLOW_WT_PERSONAL='^\.env($|[._-]|rc$)|\.env$'
+GITFLOW_WT_PERSONAL+='|^\.(npmrc|netrc|pgpass|htpasswd)$'
+GITFLOW_WT_PERSONAL+='|^id_(rsa|dsa|ed25519|ecdsa)|\.(sqlite|local\.|tar\.)'
+GITFLOW_WT_PERSONAL+='|\.tfstate($|\.)|\.(pem|key|p8|ppk|p12|pfx|jks|keystore'
+GITFLOW_WT_PERSONAL+='|kdbx|gpg|db|db3|db-wal|db-journal|mdb|sql|dump|rdb|bak'
+GITFLOW_WT_PERSONAL+='|backup|orig|rej|swp|local|ini|conf|toml|yml|yaml|doc'
+GITFLOW_WT_PERSONAL+='|docx|xls|xlsx|ppt|pptx|odt|ods|odp|csv|tsv|pdf|eml|psd'
+GITFLOW_WT_PERSONAL+='|jpg|jpeg|heic|mp3|mp4|mov|zip|7z|rar|tar|tgz|patch|diff'
+GITFLOW_WT_PERSONAL+='|ipynb)$'
 # The same for these words, with a data extension or none:
-GITFLOW_WT_SECRET='credential|secret|password|service-account'
+GITFLOW_WT_SECRET='credential|secret|password|passwd|service[-_]?account'
+GITFLOW_WT_SECRET+='|adminsdk|token|api[-_]?key|private[-_]?key'
 GITFLOW_WT_DATA_EXT='\.(json|yml|yaml|toml|ini|txt|conf|cfg|xml)$'
 # These too, but in an output folder only: frameworks write their own
 # tsconfig.json or settings.json in their caches.
 GITFLOW_WT_CONFIG='config|settings'
 # What a build is known to produce:
-GITFLOW_WT_PRODUCT='\.(js|mjs|cjs|css|map|html|htm|json|xml|svg|png|gif|webp'
-GITFLOW_WT_PRODUCT+='|avif|ico|woff|woff2|ttf|otf|eot|wasm|webmanifest|br|gz'
-GITFLOW_WT_PRODUCT+='|d\.ts|d\.mts|d\.cts|tsbuildinfo|info|o|a|so|dylib|dll'
-GITFLOW_WT_PRODUCT+='|exe|lib|obj|d|rlib|rmeta|class|jar|war|lst|properties|pyc'
-GITFLOW_WT_PRODUCT+='|whl|cmake|make|ninja|gcda|gcno)$|\.LICENSE\.txt$|\.so\.'
+GITFLOW_WT_PRODUCT='\.(js|mjs|cjs|css|map|html|htm|svg|png|gif|webp|avif|ico'
+GITFLOW_WT_PRODUCT+='|woff|woff2|ttf|otf|eot|wasm|webmanifest|d\.ts|d\.mts'
+GITFLOW_WT_PRODUCT+='|d\.cts|tsbuildinfo|info|o|a|so|dylib|dll|exe|lib|obj|d'
+GITFLOW_WT_PRODUCT+='|rlib|rmeta|class|jar|war|lst|pyc|whl|cmake|make|ninja'
+GITFLOW_WT_PRODUCT+='|gcda|gcno)$|\.LICENSE\.txt$|\.so\.'
 GITFLOW_WT_PRODUCT+='|^(LICENSE|NOTICE|CNAME|BUILD_ID|Makefile|_headers'
 GITFLOW_WT_PRODUCT+='|_redirects|\.nojekyll|\.gitignore|\.gitkeep'
-GITFLOW_WT_PRODUCT+='|CMakeCache\.txt|robots\.txt|humans\.txt|llms\.txt'
-GITFLOW_WT_PRODUCT+='|link\.txt)$'
+GITFLOW_WT_PRODUCT+='|CACHEDIR\.TAG|CMakeCache\.txt|robots\.txt|humans\.txt'
+GITFLOW_WT_PRODUCT+='|llms\.txt|link\.txt|pom\.properties)$'
+# json and xml are also what people export: only these names are a build's.
+GITFLOW_WT_PRODUCT+='|manifest.*\.json$|^(coverage|pagefind).*\.json$'
+GITFLOW_WT_PRODUCT+='|^(stats|compile_commands|_payload|nitro|latest'
+GITFLOW_WT_PRODUCT+='|search-index|[0-9a-fA-F-]+)\.json$'
+GITFLOW_WT_PRODUCT+='|^(sitemap|coverage|cobertura|junit|TEST-).*\.xml$'
+GITFLOW_WT_PRODUCT+='|^(rss|atom|feed|clover|browserconfig)\.xml$'
 # Hook set. Every writer, emitter, reconciler and drift check reads this list
 # (doctor.sh and the tests through `gitflow.sh hooks`), so a hook added here
 # reaches every repo with no second edit.
@@ -646,7 +655,8 @@ gitflow_finish() {
 # ── worktree-remove (free a linked worktree only when nothing can be lost) ───
 # Each _gitflow_wt_* predicate takes the worktree root, works from any cwd of
 # the repo, and prints its reason text (one per line) or nothing. A git command
-# that fails is a reason: what cannot be read is kept.
+# that fails is a reason: what cannot be read is kept. The look into the build
+# folders must also prove it ran to its end.
 
 # Ticks since boot at which <pid> started (field 22 of /proc/<pid>/stat), or
 # nothing. Field 2 may hold spaces and parentheses: parse after the last `)`.
@@ -729,7 +739,9 @@ _gitflow_wt_changed() {           # <path>: modified, untracked, hidden entries
            --ignore-submodules=none)" || { echo "git status failed"; return 0; }
   printf '%s\n' "$out" | _gitflow_wt_name_list "modified or untracked file(s)"
   out="$(git -C "$1" ls-files -v)" || { echo "git ls-files failed"; return 0; }
-  printf '%s\n' "$out" | sed -n 's/^[[:lower:]S] //p' | _gitflow_wt_name_list \
+  out="$(printf '%s\n' "$out" | sed -n 's/^[[:lower:]S] //p')" \
+    || { echo "the hidden files could not be listed"; return 0; }
+  printf '%s\n' "$out" | _gitflow_wt_name_list \
     "file(s) hidden by assume-unchanged or skip-worktree"
 }
 
@@ -751,9 +763,13 @@ _gitflow_wt_rebuildable() {
   esac
 }
 
+# rc 1 when git failed or said anything: it warns of a folder it cannot open,
+# and goes on.
 _gitflow_wt_ignored_list() {      # <path> [flag]: ignored, folders collapsed
-  git -C "$1" -c core.quotePath=false ls-files --others --ignored \
-    --exclude-standard --directory ${2:+"$2"}
+  local err rc
+  { err="$(git -C "$1" -c core.quotePath=false ls-files --others --ignored \
+      --exclude-standard --directory ${2:+"$2"} 2>&1 >&3 3>&-)"; rc=$?; } 3>&1
+  [ "$rc" -eq 0 ] && [ -z "$err" ]
 }
 
 # Folders only, names only: what a removal takes away without keeping it.
@@ -782,14 +798,14 @@ _gitflow_wt_first10() {
 
 # The _gitflow_wt_doubts* functions print the doubts of one looked-into folder
 # <dir> (./path): `F <file>` a copy of a committed file may clear, `X <name>`
-# nothing clears. A find that fails, or a line a newline in a name has cut
-# off, makes the folder itself a doubt.
+# nothing clears. rc 1 when they did not see all of it. A line a newline in a
+# name has cut off makes the folder itself a doubt.
 
-# node_modules: packages are not judged; the manager's own files are known.
+# node_modules: packages are not judged; the manager's own files are known, and
+# a clone at any depth may hold work.
 _gitflow_wt_doubts_deps() {       # <dir>
-  { find "$1/." ! -name . -prune -type f -print || echo '?'
-    echo //
-    find "$1" -name '.[Gg][Ii][Tt]' ! -type l -print -prune || echo '?'
+  { find "$1/." ! -name . -prune -type f -print && echo // \
+      && find "$1" -name '.[Gg][Ii][Tt]' ! -type l -print -prune
   } 2>/dev/null | d="$1" LC_ALL=C awk '
     BEGIN { d = ENVIRON["d"]; split(".package-lock.json .yarn-integrity " \
       ".yarn-state.yml .modules.yaml .pnpm-workspace-state.json " \
@@ -797,102 +813,211 @@ _gitflow_wt_doubts_deps() {       # <dir>
     $0 == "//" { git = 1; next }
     { sub(/\/\.\//, "/") }
     index($0, d "/") != 1 { if (!cut++) print "X " d "/"; next }
-    { r = substr($0, length(d) + 2); depth = split(r, part, "/") }
-    git { if (depth <= 3) print "X " $0; next }
-    !(r in own) { print "X " $0 }'
+    git { print "X " $0; next }
+    !(substr($0, length(d) + 2) in own) { print "X " $0 }'
 }
 
-# A virtual environment holds what `venv` puts there, nothing else.
+# A virtual environment holds what `venv` puts there, nothing else. The slash
+# is a variable: bash 3.2 keeps the backslash of an escaped replacement.
 _gitflow_wt_doubts_venv() {       # <dir>
-  local out p
-  [ -f "$1/pyvenv.cfg" ] || { echo "X $1/"; return 0; }
-  out="$(find "$1/." ! -name . -prune ! -type l -print 2>/dev/null)" \
-    || echo "X $1/"
+  local out p rc=0 slash=/
+  out="$(find "$1/." ! -name . -prune ! -type l -print 2>/dev/null)" || rc=1
   while IFS= read -r p; do
-    p="${p/\/.\//\/}"
+    p="${p/\/.\//$slash}"
     case "$p" in ""|"$1"/*) ;; *) echo "X $1/"; continue ;; esac
     case "${p##*/}" in
       ""|bin|include|Include|lib|Lib|lib64|Scripts|share|etc|man) ;;
       pyvenv.cfg|.gitignore|.lock|CACHEDIR.TAG) ;;
       *) [ ! -d "$p" ] || p="$p/"; echo "X $p" ;;
     esac
+  done <<<"$out" || rc=1
+  return "$rc"
+}
+
+# <dir> → its executables without extension that are no `#!` script. Past 2000
+# they are not read, and so stay doubts.
+_gitflow_wt_binaries() {          # <dir>
+  local out p head n=0 LC_ALL=C
+  out="$(find "$1" -type d -name node_modules -prune -o \
+           -type f ! -name '*.*' -perm -u+x -print)" || return 1
+  while IFS= read -r p; do
+    n=$((n + 1))
+    [ "$n" -le 2000 ] || break
+    [ -r "$p" ] || continue
+    head=""
+    IFS= read -r -n 2 head <"$p"
+    [ "$head" = '#!' ] || printf '%s\n' "$p"
   done <<<"$out"
 }
 
-# Three lists, `//` between them: the pyvenv.cfg files, the executables without
-# extension, then every file and `.git`, nested node_modules left out.
-_gitflow_wt_tree_lists() {        # <dir>
-  find "$1" -type f -name pyvenv.cfg -print || echo '?'
+# Three lists, `//` between them: what says which kind a folder is, the binaries
+# (asked for with <strict> 1), then every file and `.git`. A nested
+# node_modules is named, never entered.
+_gitflow_wt_tree_lists() {        # <dir> <strict>
+  local rc=0
+  find "$1" -type d -name node_modules -print -prune \
+    -o -type d -name CMakeFiles -print \
+    -o -type f \( -name pyvenv.cfg -o -name CACHEDIR.TAG -o -name HEAD \
+                  -o -name .rustc_info.json -o -name '*.whl' \) -print || rc=1
   echo //
-  find "$1" -type f ! -name '*.*' -perm -u+x -print || echo '?'
+  [ "$2" -eq 0 ] || _gitflow_wt_binaries "$1" || rc=1
   echo //
   find "$1" -type d -name node_modules -prune -o \
-    -name '.[Gg][Ii][Tt]' ! -type l -print -prune -o -type f -print \
-    || echo '?'
+    -name '.[Gg][Ii][Tt]' ! -type l -print -prune -o -type f -print || rc=1
+  return "$rc"
 }
 
-# Any other folder. strict=1: a file no build is known to produce is a doubt.
-_gitflow_wt_doubts_tree() {       # <dir>
-  local strict=0
-  case "${1##*/}" in
-    dist|build|.output|coverage|target)
-      [ -f "$1/CACHEDIR.TAG" ] || strict=1 ;;
-  esac
-  _gitflow_wt_tree_lists "$1" 2>/dev/null | d="$1" strict="$strict" \
-    personal="$GITFLOW_WT_PERSONAL" secret="$GITFLOW_WT_SECRET" \
-    data="$GITFLOW_WT_DATA_EXT" product="$GITFLOW_WT_PRODUCT" \
-    config="$GITFLOW_WT_CONFIG" LC_ALL=C awk '
-    function doubtful(n, b, s) {
-      b = tolower(n); s = b; sub(/^\./, "", s)
-      if (b ~ ENVIRON["personal"]) return 1
-      if (b ~ ENVIRON["secret"] && (s !~ /\./ || s ~ ENVIRON["data"])) return 1
-      if (ENVIRON["strict"] != 1) return 0
-      if (b ~ ENVIRON["config"] && s ~ ENVIRON["data"]) return 1
-      return n !~ ENVIRON["product"] && !($0 in run)
+# awk: mark() learns the kind of a folder from the first list; rule() says how a
+# path is judged: d directly in a cargo target, s below it, p personal names
+# only (cargo's intermediates, CMakeFiles), o any other, "" not judged here (a
+# venv, a bare clone, the scratch cargo gives the tests).
+GITFLOW_WT_AWK_PATHS='
+  function base(p) { sub(/.*\//, "", p); return p }
+  function parent(p) { sub(/\/[^\/]*$/, "", p); return p }
+  function mark(f,   n, h, w) {
+    n = base(f); h = parent(f)
+    if (n == "node_modules") nested[f] = 1
+    else if (n == "CMakeFiles") cmake[h] = 1
+    else if (n == "pyvenv.cfg") { if (h != d) venv[h] = 1 }
+    else if (n == "HEAD") { if (h ~ /[^\/]\.git$/) bare[h] = 1 }
+    else if (n ~ /\.whl$/) { split(n, w, "-"); wheel[h "/" w[1] "-" w[2]] = 1 }
+    else if (base(h) == "target") cargo[h] = 1
+  }
+  function rule(f,   c, mid, cm) {
+    while (f != d) {
+      f = parent(f)
+      if (f in venv || f in bare) return ""
+      if (f in cargo) {
+        if (c == "") return "d"
+        if (c == "tmp") return ""
+        return mid || cm ? "p" : "s"
+      }
+      c = base(f)
+      if (c == "CMakeFiles") cm = 1
+      if (c ~ /^(\.fingerprint|deps|build|incremental)$/) mid = 1
     }
+    return cm ? "p" : "o"
+  }
+  # what cargo, cmake and a python build write where the names would be doubted
+  function known(f, r,   n, h) {
+    n = base(f); h = parent(f)
+    if (r == "d") return n ~ /^(CACHEDIR\.TAG|\.cargo-lock)$/ \
+      || n ~ /^\.(rustc_info|rustdoc_fingerprint|future-incompat-report)\.json$/
+    if (n == "CMakeConfigureLog.yaml") return f ~ /\/CMakeFiles\//
+    if (h in cmake && n ~ /^(CTestTestfile|cmake_install)\.cmake$/) return 1
+    if (h in cmake && n ~ /^(install_manifest\.txt|\.ninja_(deps|log))$/)
+      return 1
+    return sub(/\.tar\.gz$/, "", f) && f in wheel
+  }
+'
+
+# The lists → `<rule> <path>` for what the judge takes, `r <binary>`,
+# `N <node_modules>` and `V <venv>` to judge by their own rule, `X <name>`.
+_gitflow_wt_zones() {             # <dir>
+  d="$1" LC_ALL=C awk "$GITFLOW_WT_AWK_PATHS"'
     BEGIN { d = ENVIRON["d"] }
     $0 == "//" { list++; next }
     index($0, d "/") != 1 { if (!cut++) print "X " d "/"; next }
-    list == 0 { sub(/\/[^\/]*$/, ""); if ($0 != d) venv[$0] = 1; next }
-    list == 1 { run[$0] = 1; next }
-    { up = $0
-      while (sub(/\/[^\/]*$/, "", up) && up != d) if (up in venv) next
-      n = $0; sub(/.*\//, "", n)
-      if (tolower(n) == ".git") print "X " $0
-      else if (doubtful(n)) print "F " $0 }'
+    list == 0 { mark($0); next }
+    list == 1 { print "r " $0; next }
+    { r = rule($0)
+      if (r == "") next
+      if (tolower(base($0)) == ".git") print "X " $0
+      else if (!known($0, r)) print r " " $0 }
+    END {
+      for (f in nested) if (rule(f) != "") print "N " f
+      for (f in venv) if (rule(f) != "") print "V " f
+      for (f in bare) if (rule(f) != "") print "X " f "/" }'
+}
+
+# The `<rule> <path>` lines on stdin → `F` doubts, by the name; the `N`, `V`
+# and `X` lines pass.
+_gitflow_wt_judge() {             # <strict>
+  strict="$1" personal="$GITFLOW_WT_PERSONAL" secret="$GITFLOW_WT_SECRET" \
+    data="$GITFLOW_WT_DATA_EXT" product="$GITFLOW_WT_PRODUCT" \
+    config="$GITFLOW_WT_CONFIG" LC_ALL=C awk '
+    function doubtful(n, r, p,   b, s) {
+      while (tolower(n) ~ /\.(gz|br|zst|xz|bz2|lz4)$/) sub(/\.[^.]*$/, "", n)
+      b = tolower(n); s = b; sub(/^\./, "", s)
+      if (b ~ ENVIRON["personal"]) return 1
+      if (r == "p") return 0
+      if (b ~ ENVIRON["secret"] && (s !~ /\./ || s ~ ENVIRON["data"])) return 1
+      if (r != "o" || ENVIRON["strict"] != 1) return 0
+      if (n == "browserconfig.xml") return 0
+      if (b ~ ENVIRON["config"] && s ~ ENVIRON["data"]) return 1
+      return n !~ ENVIRON["product"] && !(p in run)
+    }
+    /^r / { run[substr($0, 3)] = 1; next }
+    !/^[dspo] / { print; next }
+    { r = substr($0, 1, 1); p = substr($0, 3); n = p; sub(/.*\//, "", n)
+      if (r == "d" || doubtful(n, r, p)) print "F " p }'
+}
+
+# Any other folder. strict=1, an output folder that is not cargo's: a file no
+# build is known to produce is a doubt.
+_gitflow_wt_doubts_tree() {       # <dir>
+  local strict=0 found line rc=0
+  case "${1##*/}" in dist|build|.output|coverage|target) strict=1 ;; esac
+  if [ "${1##*/}" = target ] \
+     && { [ -f "$1/CACHEDIR.TAG" ] || [ -f "$1/.rustc_info.json" ]; }; then
+    strict=0
+  fi
+  found="$(_gitflow_wt_tree_lists "$1" "$strict" 2>/dev/null \
+    | _gitflow_wt_zones "$1" | _gitflow_wt_judge "$strict")" || rc=1
+  while IFS= read -r line; do
+    case "$line" in
+      "N "*) _gitflow_wt_doubts_deps "${line#N }" \
+               || { echo "X ${line#N }/"; rc=1; } ;;
+      "V "*) _gitflow_wt_doubts_venv "${line#V }" \
+               || { echo "X ${line#V }/"; rc=1; } ;;
+      ?*) printf '%s\n' "$line" ;;
+    esac
+  done <<<"$found" || rc=1
+  return "$rc"
 }
 
 _gitflow_wt_doubts() {            # <dir>
-  case "${1##*/}" in
-    node_modules) _gitflow_wt_doubts_deps "$1" ;;
-    venv|.venv) _gitflow_wt_doubts_venv "$1" ;;
-    *) _gitflow_wt_doubts_tree "$1" ;;
-  esac
+  if [ "${1##*/}" = node_modules ]; then
+    _gitflow_wt_doubts_deps "$1"
+  elif [ -f "$1/pyvenv.cfg" ]; then
+    _gitflow_wt_doubts_venv "$1"
+  else
+    case "${1##*/}" in
+      venv|.venv) echo "X $1/" ;;
+      *) _gitflow_wt_doubts_tree "$1" ;;
+    esac
+  fi
 }
 
 # <root>, the ignored entries on stdin → the doubts of each looked-into folder.
+# rc 1 when one was not seen whole; it is named.
 _gitflow_wt_suspects() {
-  local e
+  local e rc=0
   while IFS= read -r e; do
     case "$e" in */) ;; *) continue ;; esac
     _gitflow_wt_rebuildable "$e" || continue
-    (cd "$1" && _gitflow_wt_doubts "./${e%/}") || echo "X ./$e"
+    (cd "$1" && _gitflow_wt_doubts "./${e%/}") || { echo "X ./$e"; rc=1; }
   done
+  return "$rc"
 }
 
 # <root>, doubts on stdin → their names, without the `F` files whose content
-# HEAD holds. At most 200 files are hashed, the rest stay doubts.
+# HEAD holds. At most 2000 files are hashed, the rest stay doubts. rc 1 when a
+# stage failed.
 _gitflow_wt_uncommitted() {
   local all files
-  all="$(cat)"
+  all="$(cat)" || return 1
   [ -n "$all" ] || return 0
-  files="$(printf '%s\n' "$all" | sed -n 's/^F //p' | awk 'NR <= 200')"
-  { git -C "$1" ls-tree -r HEAD | awk '{ print "H " $3 }'
+  files="$(printf '%s\n' "$all" | sed -n 's/^F //p' | awk 'NR <= 2000')" \
+    || return 1
+  ( rc=0
+    git -C "$1" ls-tree -r HEAD | awk '{ print "H " $3 }' || rc=1
     [ -z "$files" ] || printf '%s\n' "$files" \
-      | git -C "$1" hash-object --no-filters --stdin-paths | sed 's/^/I /'
+      | git -C "$1" hash-object --no-filters --stdin-paths | sed 's/^/I /' \
+      || rc=1
     echo //
-    printf '%s\n' "$all"
-  } 2>/dev/null | awk '
+    printf '%s\n' "$all" && exit "$rc"
+  ) 2>/dev/null | LC_ALL=C awk '
     $0 == "//" { body = 1; next }
     !body { if ($1 == "H") head[$2] = 1; else id[++n] = $2; next }
     { name = substr($0, 3) }
@@ -900,19 +1025,31 @@ _gitflow_wt_uncommitted() {
     { sub(/^\.\//, "", name); print name }'
 }
 
+# <root> <ignored entries> → the doubtful names, then `//done` only when every
+# stage ran to its end: an empty list alone proves nothing.
+_gitflow_wt_inspect() {
+  (set -o pipefail
+   _gitflow_wt_suspects "$1" <<<"$2" | _gitflow_wt_uncommitted "$1") \
+    && echo //done
+}
+
 _gitflow_wt_ignored() {           # <path>: names only, first 10 of each kind
-  local out all e
-  if ! out="$(_gitflow_wt_ignored_list "$1" --no-empty-directory)" \
-     || ! all="$(_gitflow_wt_ignored_list "$1")"; then
-    echo "git ls-files failed"; return 0
-  fi
+  local out all e seen bad=0
+  out="$(_gitflow_wt_ignored_list "$1" --no-empty-directory)" || bad=1
+  all="$(_gitflow_wt_ignored_list "$1")" || bad=1
+  [ "$bad" -eq 0 ] || echo "git could not read every ignored folder"
   while IFS= read -r e; do
     _gitflow_wt_rebuildable "$e" || printf '%s\n' "$e"
   done <<<"$out" | _gitflow_wt_first10 "ignored, not rebuildable"
   # to git, a folder holding only a `.git` or an unreadable one is empty:
   # what is looked into comes from the list that keeps those.
-  _gitflow_wt_suspects "$1" <<<"$all" | _gitflow_wt_uncommitted "$1" \
-    | _gitflow_wt_first10 "perhaps not rebuildable"
+  seen="$(_gitflow_wt_inspect "$1" "$all")"
+  case "$seen" in
+    *//done) seen="${seen%//done}" ;;
+    *) echo "perhaps not rebuildable: the build folders could not be" \
+            "looked into" ;;
+  esac
+  printf '%s\n' "$seen" | _gitflow_wt_first10 "perhaps not rebuildable"
 }
 
 _gitflow_wt_unsaved() {           # <path>: everything only this folder holds
@@ -926,9 +1063,9 @@ _gitflow_wt_detached() {
   out="$(git -C "$1" log --no-show-signature --format=%ce HEAD \
            --not --branches --remotes --tags --)" \
     || { echo "git log failed"; return 0; }
-  n="$(printf '%s\n' "$out" | grep -v '^$' \
-         | grep -cvxF "$GITFLOW_ASSEMBLE_EMAIL")"
-  [ "$n" -eq 0 ] || echo "detached HEAD, $n commit(s) no branch holds"
+  n="$(printf '%s\n' "$out" | ours="$GITFLOW_ASSEMBLE_EMAIL" awk '
+         $0 != "" && $0 != ENVIRON["ours"] { n++ } END { print n + 0 }')"
+  [ "$n" = 0 ] || echo "detached HEAD, ${n:-unknown} commit(s) no branch holds"
 }
 
 # _gitflow_wt_unpushed <path> → detached: commits no ref holds. On a branch,

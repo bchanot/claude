@@ -1373,7 +1373,7 @@ echo "T57 — worktree-remove: a build folder is looked into before it goes"
 # whole), plus a committed README.md and a tracked file under `-d/`.
 bdrepo() { wtrepo "$1"; cd "$wr" || exit 1
            printf '%s\n' coverage/ .next/ .cache/ target/ venv/ .venv/ .output/ \
-             .astro/ .turbo/ >> .gitignore
+             .astro/ .turbo/ data/ >> .gitignore
            git rm -q build/keep dist/keep; echo readme-text > README.md
            mkdir ./-d; echo k > ./-d/keep; git add .gitignore README.md ./-d/keep
            git commit -q -m build; git push -q origin develop 2>/dev/null; }
@@ -1398,7 +1398,7 @@ for f in build/.env dist/data.sqlite3 build/notes.md build/script.py \
 done
 wt_put target/debug/app target/CACHEDIR.TAG target/notes.md
 chmod +x "$WT/target/debug/app"
-chk "T57b target/ with CACHEDIR.TAG: any product goes" 'wt_gone'
+chk "T57b a loose file directly in cargo's target/" 'wt_doubt target/notes.md'
 wt_put target/debug/app target/CACHEDIR.TAG target/private.db
 chk "T57c the same with a database → kept" 'wt_doubt target/private.db'
 wt_put dist/tool; chmod +x "$WT/dist/tool"
@@ -1431,8 +1431,8 @@ chk "T57m an ordinary venv goes" 'wt_gone'
 wt_put dist/index.html dist/assets/app-3f2a.js dist/assets/app.css \
        dist/logo.png dist/manifest.json dist/robots.txt dist/types.d.ts \
        dist/app.js.LICENSE.txt dist/libx.so.1.2 dist/LICENSE \
-       build/node_modules/pkg/.env build/env/pyvenv.cfg build/env/.env \
-       .next/cache/blob __pycache__/a.pyc
+       build/node_modules/pkg/.env build/env/pyvenv.cfg \
+       build/env/lib/site/.env .next/cache/blob __pycache__/a.pyc
 chk "T57n an ordinary web build goes" 'wt_gone'
 wt_new; wt_add dist/README.md readme-text
 chk "T57o a copy of a committed file goes" 'wt_gone'
@@ -1483,12 +1483,173 @@ fi
 chmod 755 "$WT/build"
 # copies <n> → a worktree holding <n> copies of README.md under dist/
 copies() { local i=0; wt_new; mkdir "$WT/dist"
-           while [ "$i" -lt "$1" ]; do i=$((i+1)); cp "$WT/README.md" "$WT/dist/r$i.md"; done; }
-copies 200
-chk "T57w 200 copies are all cleared" 'wt_gone'
-copies 201
-chk "T57x beyond 200 a file stays doubtful" \
-    'wt_kept && [ "$(grep -c "perhaps not rebuildable" "$WORK/wr.out")" -eq 1 ]'
+           while [ "$i" -lt "$1" ]; do i=$((i+1))
+             printf 'readme-text\n' > "$WT/dist/r$i.md"; done; }
+# one_doubt → kept, a single file named.
+one_doubt() { wt_kept "perhaps not rebuildable" \
+  && [ "$(grep -c "perhaps not rebuildable" "$WORK/wr.out")" -eq 1 ]; }
+copies 2000
+chk "T57w 2000 copies are all cleared" 'wt_gone'
+copies 2001
+chk "T57x beyond 2000 a file stays doubtful" 'one_doubt'
+
+echo "T58 — worktree-remove: an inspection that did not finish keeps all"
+# stub <tool> <sh body> → a stand-in for <tool>.
+stub() { mkdir -p "$WORK/stub-$1"
+         printf '#!/bin/sh\n%s\n' "$2" > "$WORK/stub-$1/$1"
+         chmod +x "$WORK/stub-$1/$1"; }
+# stubbed <tool> [text] → removal with that stand-in first in PATH: kept, the
+# text in the output, build/.env still there.
+stubbed() { local PATH="$WORK/stub-$1:$PATH"
+            wt_kept "${2:-$unseen}" && [ -f "$WT/build/.env" ]; }
+# git_stub <pattern> <command> → a git that runs <command> on such a call.
+git_stub() { stub git "case \"\$*\" in *\"$1\"*) $2;; esac
+exec $realgit \"\$@\""; }
+unseen="perhaps not rebuildable: the build folders could not be looked into"
+unread_kept() { wt_kept "git could not read every ignored folder"; }
+realgit="$(command -v git)"
+stub awk 'exit 1'; wt_put build/.env
+chk "T58a awk fails" 'stubbed awk'
+stub awk 'cat >/dev/null; kill -9 $$'; wt_put build/.env
+chk "T58b awk is killed" 'stubbed awk'
+stub awk "case \"\$*\" in *'body = 1'*) exit 2;; esac
+exec $(command -v awk) \"\$@\""
+wt_put build/.env
+chk "T58c awk fails on its last call only" 'stubbed awk'
+stub find 'exit 1'; wt_put build/.env
+chk "T58d find fails" 'stubbed find'
+stub sed 'exit 1'; wt_put build/.env
+chk "T58e sed fails" 'stubbed sed'
+wt_new; git -C "$WT" update-index --assume-unchanged a; echo mine > "$WT/a"
+chk "T58f sed fails: a hidden change is not lost" \
+    'PATH="$WORK/stub-sed:$PATH" wt_kept "hidden files could not be listed" && [ "$(cat "$WT/a")" = mine ]'
+git_stub hash-object 'exit 1'; wt_put build/.env
+cp "$WT/README.md" "$WT/build/README.md"
+chk "T58g git hash-object fails" 'stubbed git'
+git_stub ls-tree 'exit 1'; wt_put build/.env
+chk "T58h git ls-tree fails" 'stubbed git'
+git_stub "ls-files --others" 'exit 1'; wt_put build/.env
+chk "T58i the ignored listing fails" \
+    'PATH="$WORK/stub-git:$PATH" unread_kept && [ -f "$WT/build/.env" ]'
+git_stub "ls-files --others" "echo 'warning: could not open directory' >&2"
+wt_new
+chk "T58j git warns and goes on" \
+    'PATH="$WORK/stub-git:$PATH" unread_kept'
+if [ "$(id -u)" -ne 0 ]; then
+  wt_put data/x.db build/a.js dist/b.js; chmod 000 "$WT/data"
+  chk "T58k an unreadable ignored folder: kept, nothing deleted" \
+      'unread_kept && [ -f "$WT/build/a.js" ] && [ -f "$WT/dist/b.js" ] && [ -f "$WT/a" ] && [ -f "$WT/README.md" ]'
+  chmod 755 "$WT/data"
+fi
+
+for t in grep awk; do
+  stub "$t" 'exit 1'; wt_new; git -C "$WT" switch -q --detach
+  echo own > "$WT/own"; git -C "$WT" add own; git -C "$WT" commit -q -m own
+  chk "T58l $t fails: a commit no branch holds is not lost" \
+      'PATH="$WORK/stub-$t:$PATH" gitflow_worktree_remove "$WT" > "$WORK/wr.out" 2>&1; [ $? -eq 5 ] && command grep -q "commit(s) no branch holds" "$WORK/wr.out" && [ -f "$WT/own" ]'
+done
+
+echo "T59 — worktree-remove: node_modules, venvs and cargo, wherever they sit"
+wt_put build/env/pyvenv.cfg build/env/.env
+chk "T59a a .env in a venv under build/" 'wt_doubt build/env/.env'
+wt_put build/t/py/pyvenv.cfg build/t/py/bin/python build/t/py/lib/a/.env
+chk "T59b an ordinary venv under build/ goes" 'wt_gone'
+wt_put .cache/x/pyvenv.cfg .cache/x/data/y
+chk "T59c a venv in a cache, a folder of its own" 'wt_doubt .cache/x/data/'
+wt_put dist/pyvenv.cfg dist/notes.txt
+chk "T59d a top folder that is a venv" 'wt_doubt dist/notes.txt'
+chk "T59e a loose file in node_modules under build/" \
+    'one build/node_modules/notes.db'
+wt_put build/node_modules/pkg/.git/HEAD
+chk "T59f a clone in node_modules under build/" \
+    'wt_doubt build/node_modules/pkg/.git'
+wt_put node_modules/a/b/c/d/.git/HEAD
+chk "T59g a clone deep inside node_modules/" \
+    'wt_doubt node_modules/a/b/c/d/.git'
+wt_put build/node_modules/.package-lock.json build/node_modules/@s/p/key.pem \
+       build/node_modules/a/node_modules/x.db
+chk "T59h packages under build/ go" 'wt_gone'
+wt_put venv/pyvenv.cfg venv/bin/python
+chk "T59i a venv goes with the quoting of bash 4.2" \
+    'BASH_COMPAT=42 bash "$HERE/gitflow.sh" worktree-remove "$WT" >"$WORK/wr.out" 2>&1 && [ ! -e "$WT" ]'
+# cargo_put <path>... → a cargo target as a build leaves it, plus these.
+cargo_put() { local d=target/debug f=target/debug/.fingerprint/password-hash-1a2b
+  wt_put target/.rustc_info.json "$f/lib-password_hash" \
+    "$f/lib-password_hash.json" "$d/deps/libpassword_hash-1.rlib" \
+    "$d/build/x/out/gen.rs" "$d/incremental/secret-1/q.bin" \
+    "$d/.cargo-lock" target/tmp/test.db "$@"; }
+cargo_put
+chk "T59j a cargo target with no CACHEDIR.TAG goes" 'wt_gone'
+cargo_put target/notes.md
+chk "T59k a note directly in it" 'wt_doubt target/notes.md'
+cargo_put target/debug/prod.db
+chk "T59l a database below it" 'wt_doubt target/debug/prod.db'
+cargo_put target/debug/api-token.json
+chk "T59m a secret's name below it" 'wt_doubt target/debug/api-token.json'
+wt_put build/target/.rustc_info.json build/target/debug/deps/x.rlib \
+       build/target/debug/build/x/out/gen.rs
+chk "T59n a cargo target under build/ goes" 'wt_gone'
+wt_put build/CACHEDIR.TAG build/notes.md
+chk "T59o CACHEDIR.TAG outside target/ relaxes nothing" \
+    'wt_doubt build/notes.md'
+chk "T59p a target/ with no tag is judged as output" 'one target/gen.rs'
+
+echo "T60 — worktree-remove: names"
+chk "T60a more personal names" \
+    'listed .cache/.envrc .next/.env-prod .cache/.env_local .cache/id_dsa .cache/a.p8 .cache/a.ppk .cache/a.tfstate .cache/a.tfstate.1'
+wt_put .cache/repo.git/HEAD .cache/repo.git/config
+chk "T60b a bare clone" 'wt_doubt .cache/repo.git/'
+chk "T60c more words for a secret" \
+    'listed .cache/passwd .cache/serviceAccountKey.json .cache/app-firebase-adminsdk-x1.json .cache/service_account.json .cache/token.json .cache/private-key.json .cache/apikey.txt .cache/api_key'
+chk "T60d compressed personal files" \
+    'listed dist/backup.sql.gz .cache/backup.sql.zst dist/prod.dump.bz2 dist/clients.csv.gz dist/clients.csv.xz dist/a.db.br.gz .cache/x.pem.lz4 .cache/s.tar.gz'
+wt_put dist/app.js.gz dist/app.css.br dist/app.js.zst dist/index.html.xz \
+       dist/logo.svg.gz.br .next/cache/webpack/a.pack.gz
+chk "T60e compressed products go" 'wt_gone'
+chk "T60f an archive alone" 'one dist/pkg-0.1.tar.gz'
+wt_put dist/pkg-0.1.tar.gz dist/pkg-0.1-py3-none-any.whl
+chk "T60g the same beside its wheel goes" 'wt_gone'
+wt_put dist/pkg-0.2.tar.gz dist/pkg-0.1-py3-none-any.whl
+chk "T60h beside the wheel of another version" \
+    'wt_doubt dist/pkg-0.2.tar.gz'
+chk "T60i json, xml, properties of no known name" \
+    'listed dist/export.json dist/dump.xml build/app.properties'
+wt_put dist/.vite/manifest.json dist/assets-manifest.json dist/stats.json \
+  coverage/coverage-final.json build/compile_commands.json \
+  .output/public/_payload.json .output/nitro.json dist/latest.json \
+  dist/search-index.json dist/pagefind-entry.json dist/3f2a-9c1e.json \
+  dist/sitemap-0.xml dist/rss.xml dist/atom.xml dist/feed.xml \
+  coverage/coverage.xml coverage/clover.xml coverage/cobertura-coverage.xml \
+  build/junit.xml build/TEST-a.B.xml dist/browserconfig.xml \
+  build/pom.properties
+chk "T60j json and xml a build is known to write go" 'wt_gone'
+wt_put build/backup-db; printf '#!/bin/sh\n' > "$WT/build/backup-db"
+chmod +x "$WT/build/backup-db"
+chk "T60k an executable script without extension" \
+    'wt_doubt build/backup-db'
+wt_put dist/tool; printf '\177ELF\0\0\n' > "$WT/dist/tool"
+chmod +x "$WT/dist/tool"
+chk "T60l a binary without extension goes" 'wt_gone'
+wt_new; mkdir "$WT/dist"; i=0
+while [ "$i" -lt 2001 ]; do i=$((i+1)); echo b > "$WT/dist/t$i"; done
+chmod +x "$WT"/dist/t*
+chk "T60m past 2000 an executable is not read, and stays" 'one_doubt'
+cm=build/CMakeFiles
+wt_put build/CMakeCache.txt build/Makefile build/cmake_install.cmake \
+  build/CTestTestfile.cmake build/install_manifest.txt build/.ninja_deps \
+  build/.ninja_log build/compile_commands.json build/app.dir/a.o \
+  "$cm/CMakeConfigureLog.yaml" "$cm/TargetDirectories.txt" \
+  "$cm/cmake.check_cache" "$cm/progress.marks" "$cm/Makefile2" \
+  "$cm/3.28.3/CMakeDetermineCompilerABI_C.bin" \
+  "$cm/3.28.3/CompilerIdC/CMakeCCompilerId.c" \
+  "$cm/app.dir/compiler_depend.ts" "$cm/app.dir/compiler_depend.internal" \
+  "$cm/app.dir/password.c.o.d"
+chk "T60n a cmake build goes" 'wt_gone'
+wt_put "$cm/x.db"
+chk "T60o a database under CMakeFiles/" 'wt_doubt "$cm/x.db"'
+wt_put build/.ninja_log build/CMakeConfigureLog.yaml
+chk "T60p the same names away from CMakeFiles/" \
+    'wt_doubt build/.ninja_log build/CMakeConfigureLog.yaml'
 
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
