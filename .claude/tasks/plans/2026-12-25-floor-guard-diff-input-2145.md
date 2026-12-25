@@ -175,18 +175,18 @@ change.
   silent pass. Recorded, no threshold.
 
 RESULTS, replay done on 61f1160 and again on 79afdf6 (sha256 df0158bf…), same
-figures:
+findings; timings of the last script:
 
 - 8040 commits of 12 repositories replayed, 1668 findings before and after.
   5 commits differ, by the line number only: the old script lost count after a
   dropped `++` line. Over their 49 findings the right line is given 49 times,
   27 before.
-- Whole history: slowest 6.2 s (3.5 s before), its memory 55 MB (434 MB).
-- 20 000 files, 50 MB program replaced: alone 2.8 s and 238 MB (1.3 s, 133 MB);
-  8 worktrees at once 4.2 s in all, summed peaks 1.9 GB, temporary folder
-  566 MB at most, nothing left.
+- Whole history: slowest 6.4 s and 83 MB (3.5 s and 434 MB before).
+- 20 000 files, 50 MB program replaced, before → after: alone 1.3 s, 133 MB →
+  2.3 s, 276 MB; 8 worktrees at once 1.9 s, 1.1 GB summed, no temporary file
+  → 4.6 s, 2.2 GB, 566 MB of temporary files, none left.
 - Hostile line: 200 KB of `catch (` 1.6 s, before and after, four times more
-  at each doubling.
+  at each doubling. The key-value one now runs twice per line.
 
 A missed threshold, a lost finding or a new false alarm stops the run and
 comes back to the main loop. For memory alone the remedy is known: count the
