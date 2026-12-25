@@ -92,11 +92,11 @@ state() {
   } > "$1/.claude/tasks/orchestration.md"
 }
 # row <repo> <lot> <state> <branch> <start|-> [commit] ; $WT = worktree cell,
-# $WF = workflow cell, $CK = checks cell
+# $WF = workflow cell, $CK = checks cell, $AG = agent cell
 row() {
-  printf '| %s | %s | g | %s | - | %s | %s | %s | %s | - | %s | - |\n' \
-    "$2" "${WF:-tiny}" "$3" "$4" "$5" "${6:--}" "${WT:--}" "${CK:--}" \
-    >> "$1/.claude/tasks/orchestration.md"
+  printf '| %s | %s | g | %s | - | %s | %s | %s | %s | %s | %s | - |\n' \
+    "$2" "${WF:-tiny}" "$3" "$4" "$5" "${6:--}" "${WT:--}" "${AG:--}" \
+    "${CK:--}" >> "$1/.claude/tasks/orchestration.md"
 }
 # note <repo> <ledger line>... ; after the last row
 note() {
@@ -605,10 +605,15 @@ lacks stale-part-dropped "STALE_PART"
 parts running integrated; run "$d" check; lacks part-no-pending "PENDING L2"
 
 # ── check: a waiting-user lot and its branch ──────────────────────────────
+# start is taken before any dispatch: it says nothing about a branch
 state "$d"; row "$d" L1 waiting-user feature/gone "$base"
-run "$d" check; want no-branch-waiting-started 2 "NO_BRANCH L1"
+run "$d" check; lacks no-branch-waiting-started "NO_BRANCH"
 state "$d"; row "$d" L1 waiting-user feature/gone - "$base"
 run "$d" check; want no-branch-waiting-committed 2 "NO_BRANCH L1"
+state "$d"; AG=a1b2c3 row "$d" L1 waiting-user feature/gone -
+run "$d" check; want no-branch-waiting-agent 2 "NO_BRANCH L1"
+state "$d"; WT=/nowhere/wt row "$d" L1 waiting-user feature/gone -
+run "$d" check; want no-branch-waiting-worktree 2 "NO_BRANCH L1"
 state "$d"; row "$d" L1 waiting-user feature/gone -
 run "$d" check; lacks no-branch-waiting-never "NO_BRANCH"
 

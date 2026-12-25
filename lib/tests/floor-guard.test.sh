@@ -211,6 +211,8 @@ check_kind CRISSCROSS_TWO_BASES "$n" 2 x x
 out=$(cd "$d" && bash "$LIB" trunk 2>"$ERR"); rc=$?
 check_kind CRISSCROSS_LOST_TEST "$rc" 2 "$out" \
   'FLOOR DELETED_TEST added.test.js'
+check_kind CRISSCROSS_LOST_ONCE "$rc" 2 "$out" \
+  'FLOOR GUARD: 1 finding(s), 0 waived'
 check_kind CRISSCROSS_NOTE 0 0 "$(cat "$ERR")" \
   'floor-guard: several merge bases with trunk'
 
@@ -232,6 +234,81 @@ git -C "$d" checkout -q "$tt" -- added.test.js
 git -C "$d" commit -q -m restore
 out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
 check_kind CRISSCROSS_BASE_NEW_TEST "$rc" 0 "$out" 'FLOOR GUARD: clean'
+
+# ── two merge bases, the base or the branch moves a test afterwards ────────
+# mk_cross <name> [lose|gone] → criss-cross repo on `feat`: trunk added
+# added.test.js, the branch took it by a merge. lose: that merge drops it.
+# gone: the trunk commit also deleted sample.test.js, the merge takes that.
+mk_cross() {
+  local d a; d=$(mk_repo "$1")
+  git -C "$d" branch -m trunk; git -C "$d" branch feat
+  printf 'expect(%s).toBe(%s);\n' 4 4 5 5 6 6 > "$d/added.test.js"
+  git -C "$d" add added.test.js
+  [ "${2:-}" != gone ] || git -C "$d" rm -q sample.test.js
+  GIT_COMMITTER_DATE='@2000000000 +0000' git -C "$d" commit -q -m "trunk test"
+  a=$(git -C "$d" rev-parse HEAD)
+  git -C "$d" checkout -q feat
+  echo '// feat' >> "$d/src/index.js"
+  GIT_COMMITTER_DATE='@2000000100 +0000' git -C "$d" commit -q -am feat
+  git -C "$d" checkout -q trunk
+  git -C "$d" merge -q --no-ff -m "trunk takes feat" feat >/dev/null 2>&1
+  git -C "$d" checkout -q feat
+  git -C "$d" merge -q --no-ff --no-commit "$a" >/dev/null 2>&1
+  [ "${2:-}" != lose ] || git -C "$d" rm -q -f added.test.js
+  git -C "$d" commit -q -m "merge trunk"
+  echo "$d"
+}
+# trunk_moves <repo> [rewrite]: trunk renames added.test.js to moved.test.js
+trunk_moves() {
+  git -C "$1" checkout -q trunk
+  git -C "$1" mv added.test.js moved.test.js
+  [ "${2:-}" != rewrite ] \
+    || printf 'run(%s);\n' a b c d > "$1/moved.test.js"
+  git -C "$1" commit -q -am "trunk moves"
+  git -C "$1" checkout -q feat
+}
+# cross_check <name> <repo> <want rc> <want substring>
+cross_check() {
+  local n out rc
+  n=$(git -C "$2" merge-base --all trunk HEAD | wc -l | tr -d ' ')
+  check_kind "$1_TWO_BASES" "$n" 2 x x
+  out=$(cd "$2" && bash "$LIB" trunk 2>/dev/null); rc=$?
+  check_kind "$1" "$rc" "$3" "$out" "$4"
+}
+# lost_either <name> <repo>: DELETED_TEST names the old or the new path
+lost_either() {
+  local out rc
+  cross_check "$1_ONCE" "$2" 2 'FLOOR GUARD: 1 finding(s), 0 waived'
+  out=$(cd "$2" && bash "$LIB" trunk 2>/dev/null); rc=$?
+  out=$(printf '%s\n' "$out" \
+    | grep -E '^FLOOR DELETED_TEST (added|moved)\.test\.js:')
+  check_kind "$1_NAMED" "$rc" 2 "$out" 'FLOOR DELETED_TEST'
+}
+
+d=$(mk_cross basemove); trunk_moves "$d"
+git -C "$d" rm -q added.test.js; git -C "$d" commit -q -m drop
+lost_either CROSS_BASE_RENAMED "$d"
+out=$(cd "$d" && bash "$LIB" trunk -- src 2>/dev/null); rc=$?
+check_kind CROSS_PATHSPEC "$rc" 0 "$out" 'FLOOR GUARD: clean'
+
+d=$(mk_cross baserewrite); trunk_moves "$d" rewrite
+git -C "$d" rm -q added.test.js; git -C "$d" commit -q -m drop
+lost_either CROSS_BASE_REWRITTEN "$d"
+
+d=$(mk_cross lostmove lose); trunk_moves "$d"
+lost_either CROSS_LOST_THEN_RENAMED "$d"
+
+d=$(mk_cross basemovekept); trunk_moves "$d"
+cross_check CROSS_BRANCH_KEEPS_OLD "$d" 0 'FLOOR GUARD: clean'
+
+d=$(mk_cross ownmove)
+git -C "$d" mv added.test.js own.test.js; git -C "$d" commit -q -m own
+cross_check CROSS_OWN_RENAME "$d" 0 'FLOOR GUARD: clean'
+
+# accepted false alarm: the trunk deleted it, the branch took the deletion
+d=$(mk_cross basegone gone)
+cross_check CROSS_BASE_DELETED_ALARM "$d" 2 \
+  'FLOOR DELETED_TEST sample.test.js'
 
 # base is an ancestor: whole stdout frozen, stderr empty
 d=$(mk_repo ancestor); base=$(git -C "$d" rev-parse HEAD)

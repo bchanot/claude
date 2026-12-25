@@ -27,7 +27,11 @@
 # still seen: the merge-base is then the base's tip. No common commit, or
 # several merge bases (any single one may predate a dropped test) →
 # <base-ref> itself. With several, a file the diff deletes that NO merge base
-# holds was added on the base and never taken: it is left out of the diff.
+# holds was added on the base and never taken: it is left out of the diff;
+# and a test file that some merge base holds, that the work tree lacks and
+# that <base-ref> no longer has under that name is DELETED_TEST too. That
+# last rule can raise a false alarm: the base deleted or renamed the test and
+# the branch took it, or the branch renamed it as well.
 # Every ADDED line is classified into one of six kinds
 # (full pattern tables below):
 #   SUPPRESS       a checker-silencing comment added, any file
@@ -93,6 +97,21 @@ git -c core.quotePath=false diff --unified=0 "$BASE" \
   -- ${SCOPE[@]+"${SCOPE[@]}"} > "$TMPDIFF" 2>/dev/null
 FLOOR_DELETED_FILES="$(git -c core.quotePath=false diff --diff-filter=D \
   --name-only "$BASE" -- ${SCOPE[@]+"${SCOPE[@]}"} 2>/dev/null)"
+
+# held by a merge base, lacked by the work tree, gone from the base's tip too:
+# the diff from the tip cannot show these
+_lost_off_tip() {
+  local mb f
+  for mb in $BASES; do
+    while IFS= read -r -d '' f; do
+      git cat-file -e "$BASE_SHA:$f" 2>/dev/null || printf '%s\n' "$f"
+    done < <(git diff --no-renames --diff-filter=D --name-only -z \
+      "$mb" -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null)
+  done
+}
+case "$BASES" in
+  *$'\n'*) FLOOR_DELETED_FILES+=$'\n'"$(_lost_off_tip)" ;;
+esac
 export FLOOR_DELETED_FILES
 
 # "working tree included" means brand-new, still-untracked files too: plain

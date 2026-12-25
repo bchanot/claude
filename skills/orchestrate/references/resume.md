@@ -32,6 +32,7 @@ would stay there.
 | unsaved files | `orchestration.sh snapshot <worktree> <lot>` first, look at what it holds (a secret, real data → tell the user), then `orchestration.sh hold <worktree> <lot>` and an agent by path (`lot-brief.md`). Never an automatic commit. `incomplete` → the files it names exist only there |
 | clean and pushed | the worktree freed, then a fresh isolated agent on the branch |
 | merge or rebase in progress | show it to the user, abort nothing |
+| OFF_BRANCH, commits the branch does not contain | only that HEAD holds them: write its full commit id in the state file first, then `git -C <worktree> switch <branch>` and `( cd <worktree> && git merge --ff-only <id> )`, which prompts the user. Not a fast-forward → show them and ask. The lot's checks run again |
 | branch, no worktree | a fresh isolated agent on the branch |
 | STARTED: the state file is behind | record the branch and its tip, then as above |
 | no branch, commit in develop | `integrated` |

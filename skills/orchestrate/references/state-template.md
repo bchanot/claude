@@ -18,8 +18,9 @@ Rules the script relies on:
 - `workflow` is the name of the skill the lot runs, or `<lot>/<step>` for a part
   (SKILL.md § Parts).
 - a lot id uses letters, digits, `.`, `_`, `-`. `after` lists ids separated by
-  commas. `start` is the commit the branch was started from, `commit` the tip
-  the checks were run on, `worktree` an absolute path.
+  commas. `start` is the develop commit the lot is worked out on and its branch
+  starts from, `commit` the tip the checks were run on, `worktree` an absolute
+  path.
 - `checks` lists `<name>:<result>@<short commit>` for each verdict given:
   `gate0`, `verifier`, `security`, `review`, `smoke`, and `suites` or `visual`
   when run. `ok` is the only result that counts. A check that did not run is

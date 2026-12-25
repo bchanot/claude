@@ -226,8 +226,9 @@ _orch_gaps_branch() {
   if [ -z "$tip" ]; then
     case "${a[1]}" in
       running|review|fixing|paused|ready|blocked) ;;
-      # it may wait before it starts: a start or a commit says it had
-      waiting-user) [ "${a[4]}${a[5]}" != -- ] || return 0 ;;
+      # start is taken before a dispatch: only commit, worktree and agent
+      # say one happened
+      waiting-user) [ "${a[5]}${a[6]}${a[7]}" != --- ] || return 0 ;;
       *) return 0 ;;
     esac
     _orch_gap NO_BRANCH "${a[0]}" "no local branch ${a[3]}"

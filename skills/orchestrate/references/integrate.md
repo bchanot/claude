@@ -1,9 +1,10 @@
 # Integrate
 
 Only lots in state `ready` on which `orchestration.sh check` is silent, or says
-`BASE_MOVED` alone: step 2 tells whether that overlap conflicts. A part
-is never integrated alone: its parent is. During a series no agent is
-dispatched and no gate runs: the main checkout changes branch.
+`BASE_MOVED` alone: step 2 tells whether that overlap conflicts. With `CONFLICT`
+the lot first gets the fresh executor of step 2. A part is never integrated
+alone: its parent is. During a series no agent is dispatched and no gate runs:
+the main checkout changes branch.
 
 1. **Order**: a lot after the lots it depends on; then the smallest overlap
    first.
@@ -23,13 +24,15 @@ dispatched and no gate runs: the main checkout changes branch.
    `fixing` for the one whose contract is broken, reassemble without it.
 4. **Ask once**: the table, what the assembly ran and its result, the exact
    list of branches to merge, each commit message, the `Advisor:` line of each
-   ship-feature lot, and what `develop` is now (rollback point). The go covers this list only. Each `finish` still prompts.
+   lot whose workflow gives one, and what `develop` is now (rollback point). The
+   go covers this list only. Each `finish` still prompts.
 5. **Merge**, by you, one lot at a time, in the main checkout. First, in the
    state file, `next: merge series <branches>, develop was <sha>, assembled
    <sha>`: a session that dies on the way is then understood; the line goes when
-   step 6 is proven. Then commit `.claude/tasks` if it changed
-   (`~/.claude/lib/memory-commit.sh`), free the branch with `git -C <worktree> switch --detach`, then one command, so that a
-   refusal leaves the checkout on develop:
+   step 6 is proven, or at once when the series stops before any merge. Then
+   commit `.claude/tasks` if it changed (`~/.claude/lib/memory-commit.sh`), free
+   the branch with `git -C <worktree> switch --detach`, then one command, so
+   that a refusal leaves the checkout on develop:
    `git checkout -q <branch> && bash ~/.claude/lib/gitflow.sh finish`.
    | It ends with | Do |
    |---|---|

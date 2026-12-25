@@ -29,10 +29,17 @@
 # by a variable; what stands between two quotes of a heredoc body; an agent by
 # path whose cwd is the main checkout and that forgets its `cd`, and class B
 # for that agent; a git command given to `git submodule foreach`;
-# `--autostash`; `git switch` to a branch of another lot no worktree holds.
+# `--autostash`; `git switch` to a branch of another lot no worktree holds;
+# a prune asked by the configuration (`fetch.prune`, `-c fetch.prune=true`);
+# `bisect`, `read-tree` and `submodule update` aimed at another checkout;
+# `submodule init`, `sparse-checkout` and `branch --edit-description`, which
+# write the shared configuration.
 # ACCEPTED FALSE POSITIVES: an unquoted heredoc line that starts with a
 # refused git command; a folder named by a variable (`cd "$d"`, `git -C "$d"`)
-# is judged as the last known folder; a `cd` inside ( ) still counts after it.
+# is judged as the last known folder; a `cd` inside ( ) still counts after it;
+# `git branch -vu <upstream>` on the agent's own branch; a branch given by a
+# variable or a substitution with `-u`; a bare `git replace` or `git replace
+# --format`; `--help` on a refused subcommand.
 set -u
 
 warn() { echo "worktree-guard: $1, guard inactive" >&2; exit 0; }
