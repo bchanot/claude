@@ -202,8 +202,10 @@ a tool call may be swallowed. So:
   "<old text>" / why: <reason> / accepted by: <user <YYYY-MM-DD> | nobody
   yet>`. A `nobody yet` is shown to the user, old and new text side by side,
   before the contract is called met: accepted → the entry names them and gets
-  `[gated <YYYY-MM-DD>]`; refused → the old text comes back. A typo or a
-  precision that changes no verdict leaves no entry.
+  `[gated <YYYY-MM-DD>]`; refused → the old text comes back. A typo, a
+  precision that changes no verdict, or a wrong `CHECK:` repaired before the
+  first dispatch under an unchanged sentence leaves no entry. A criterion
+  removed counts as changed (proven impossible → ABANDONMENT, above).
 - **Deep re-scope** (the request itself changes): NEW contract file with
   `supersedes: <old path>` in its header — never a rewrite of the old one.
 - **Aborted run**: delete the contract file, or commit it with

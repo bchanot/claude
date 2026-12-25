@@ -45,11 +45,12 @@ Read the contract file. If it is missing, unreadable, or lacks its
 
 Criteria that moved: read the `CHANGED:` entries under `CLARIFICATIONS`, and
 when Git holds an earlier version of the contract (`git log --format=%h --
-<path>`, then `git show <oldest>:<path>`), compare the criteria with it. A
-criterion whose meaning differs and that no `CHANGED:` entry accepted by the
-user covers is `UNVERIFIABLE`, reason `criterion changed, not accepted by the
-user`, with the old text quoted: the user decides, not you. An added criterion
-marked `[gated …]` is no change.
+<path>`, then `git show <oldest>:<path>`, path from the repository root),
+compare the criteria with it. No earlier version: those entries are all there
+is to read. A criterion whose meaning differs, or that is gone, and that no
+`CHANGED:` entry accepted by the user covers is `UNVERIFIABLE`, reason
+`criterion changed, not accepted by the user`, with the old text quoted: the
+user decides, not you. An added criterion marked `[gated …]` is no change.
 
 ## STEP 2 — EVIDENCE PER CRITERION
 
@@ -119,8 +120,8 @@ plus untracked files). Run artifacts are in scope by default, whatever
 `FILE SCOPE` says: a plan file the diff ADDS under `.claude/tasks/plans/`
 or `docs/superpowers/plans/`; on an existing plan, appended
 `MINOR dropped:` lines only; the CONTRACT you were handed, whole when
-untracked or added, else only its `EVIDENCE:` lines, `- run-base:` line and
-`[gated]` entries. Any other change to a plan or a contract stays out of
+untracked or added, else only its `EVIDENCE:` lines, `- run-base:` line,
+`[gated]` entries and the criteria an accepted `CHANGED:` entry covers. Any other change to a plan or a contract stays out of
 scope. Report every other out-of-scope file.
 Disposition is NOT your call: the orchestrator treats each one as a
 gap — the dev removes it or justifies it, and an accepted justification
