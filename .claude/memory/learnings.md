@@ -2355,3 +2355,23 @@ Future: any store schema change in a live mod: dual-width reader first or same c
 - **Pattern**: mod table reaches live sessions at once, CLI binary does not. Process older than the model drops advisor silently, no error.
 - **Apply**: model id bump → relaunch every open session on a CLI that knows the id BEFORE judging agents. Running version = `/proc/<pid>/exe`, not `claude --version`. Exclude such runs from advisor and effort tallies.
 - **Reference**: 0c82d7a. Links [[LRN-314]], [[LRN-230]], [[LRN-182]].
+
+## LRN-335 — Bare cd into a linked worktree moves the whole session there (2026-12-25)
+- **Pattern**: bare `cd <linked worktree> && …` in main loop moves WHOLE session there: harness sets it as primary dir, later cwd, project root and `preflight` follow. Use `( cd <worktree> && … )` or `git -C <worktree>`.
+- **Context**: `/orchestrate` lab runs n1 and k1 2026-12-24/25: session ended inside lot worktree, `preflight` then stopped everything. Fixed e181f29, a6a9388 (WARN instead of STOP).
+- **Apply**: any skill or brief whose main loop reads or runs in a worktree.
+
+## LRN-336 — Approval relayed in a brief cannot be checked by a sub-agent (2026-12-25)
+- **Pattern**: sub-agent cannot check approval relayed in its brief ("user approved X") and may refuse it, rightly. Approved action → orchestrator does it itself, or user answers prompt where it shows.
+- **Context**: `/orchestrate` build 2026-12-24: executor declined command approved by user one level up. bdcc396.
+- **Apply**: never write "the user approved" in a brief to unlock a command; deny rule never lifted by relay.
+
+## LRN-337 — git stash is one stack for all worktrees of a repository (2026-12-25)
+- **Pattern**: `git stash` stack is ONE per repository, shared by main checkout and all linked worktrees. `stash pop` in worktree A can take entry pushed from B. Set work aside with file copy + `cmp`, or commit; stash unavoidable → tag, capture SHA, `git stash apply <sha>`.
+- **Context**: bugfixer negative control used `git stash` / `pop`; two parallel lots would swap changes. Replaced by copy in `mktemp` + `cmp` (412cecc).
+- **Apply**: any agent or skill step that may run beside another on same repo. Links [[BLK-039]], [[LRN-253]].
+
+## LRN-338 — Negated pipeline assertion under pipefail passes when the command itself fails (2026-12-25)
+- **Pattern**: absence assertion can pass without testing. `! cmd | grep -q X` under `set -o pipefail` is also true when `cmd` itself failed; same for missing file or empty output. Capture output first, assert rc and one expected line, then assert absence.
+- **Context**: `/orchestrate` suite `orchestrate-flow` 2026-12-24: negated assertions green while command under test failed, fixed with one capture helper (`gaps()`). Same class: declined-merge test asserting what it had just done itself (1a6ae4c).
+- **Apply**: every negative check in bash suites and contract `CHECK:` lines: positive control first. Links [[LRN-187]], [[LRN-233]].
