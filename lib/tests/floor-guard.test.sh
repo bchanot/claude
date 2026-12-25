@@ -320,6 +320,41 @@ git -C "$d" rm -q keep.test.js; git -C "$d" commit -q -m drop
 cross_check CROSS_RENAME_PAIR "$d" 2 'FLOOR DELETED_TEST keep.test.js'
 cross_check CROSS_RENAME_PAIR_ONCE "$d" 2 'FLOOR GUARD: 1 finding(s), 0 waived'
 
+# the trunk renames a file afterwards, the branch weakens it under its old name
+weakened() {
+  { printf 'line(%s);\n' {1..14}; printf 'expect(%s);\n' {1..4}; } \
+    > "$1/weak.test.js"
+  { printf 'k%s: 1,\n' {1..9}; echo 'lines: 90,'; } > "$1/jest.config.js"
+  git -C "$1" add -A; git -C "$1" commit -q -m weakened
+}
+d=$(mk_cross weakpair '' weakened); git -C "$d" checkout -q trunk
+git -C "$d" mv weak.test.js strong.test.js
+git -C "$d" mv jest.config.js jest.config.ts
+git -C "$d" commit -q -m "trunk renames"; git -C "$d" checkout -q feat
+sed -i.bak -e '/expect(1);/d' "$d/weak.test.js"
+sed -i.bak -e 's/90/50/' "$d/jest.config.js"; rm "$d"/*.bak
+git -C "$d" commit -q -am weaker
+cross_check CROSS_PAIR_ASSERT "$d" 2 'FLOOR ASSERT_DROP weak.test.js'
+cross_check CROSS_PAIR_THRESHOLD "$d" 2 'FLOOR THRESHOLD_DOWN jest.config.js'
+cross_check CROSS_PAIR_COUNT "$d" 2 'FLOOR GUARD: 2 finding(s), 0 waived'
+
+# odd names are counted once, whatever the way git writes them
+odd() {
+  local n
+  for n in $'t\tb.test.js' '"q".test.js' $'n\nb.test.js' 'b\s.test.js'; do
+    echo 'expect(1);' > "$1/$n"
+  done
+  git -C "$1" add -A; git -C "$1" commit -q -m odd
+}
+d=$(mk_cross oddnames '' odd)
+git -C "$d" rm -q -- $'t\tb.test.js' '"q".test.js' $'n\nb.test.js' 'b\\s.test.js'
+git -C "$d" commit -q -m drop
+cross_check CROSS_ODD_NAMES "$d" 2 'FLOOR GUARD: 4 finding(s), 0 waived'
+git -C "$d" branch -f trunk HEAD~1
+out=$(cd "$d" && bash "$LIB" trunk 2>/dev/null); rc=$?
+check_kind ODD_NAMES_ONE_BASE "$rc" 2 "$out" \
+  'FLOOR GUARD: 4 finding(s), 0 waived'
+
 # accepted false alarm: the trunk deleted it, the branch took the deletion
 d=$(mk_cross basegone gone)
 cross_check CROSS_BASE_DELETED_ALARM "$d" 2 \
@@ -403,8 +438,8 @@ d=$(mk_cross tmpexcl); git -C "$d" checkout -q trunk
 echo 'expect(7).toBe(7);' > "$d/new.test.js"; git -C "$d" add new.test.js
 git -C "$d" commit -q -m new; git -C "$d" checkout -q feat
 left_none TMP_CLEAN 0 'FLOOR GUARD: clean'
-left_none TMP_DIFF_FAILS 3 'floor-guard: git diff failed' "$(stub git git \
-  "case \"\$*\" in *exclude,literal*) exit 126;; esac
+left_none TMP_DIFF_FAILS 3 'floor-guard: the diff cannot be read' \
+  "$(stub git git "case \"\$*\" in *--unified=0*) exit 128;; esac
 exec $real_git \"\$@\"")"
 
 # a full temporary folder: a write past the limit fails, no file is written
@@ -413,8 +448,16 @@ git -C "$d" rm -q sample.test.js; git -C "$d" commit -q -m drop
 tmp="$WORK/tmp-full"; mkdir "$tmp"
 out=$(cd "$d" && export TMPDIR="$tmp" && trap '' XFSZ && ulimit -f 0 \
   && bash "$LIB" trunk 2>&1); rc=$?
-check_kind TMP_FULL "$rc" 3 "$out" 'floor-guard: the list cannot be written'
+check_kind TMP_FULL "$rc" 3 "$out" 'cannot be'
 check_kind TMP_FULL_NONE_LEFT 0 0 "[$(ls -A "$tmp")]" '[]'
+# full halfway: a diff cut short hides what follows
+d=$(mk_repo tmpcut); git -C "$d" branch trunk
+{ printf 'xx(%s);\n' {1..900}; echo 'it.skip(1)'; } >> "$d/sample.test.js"
+git -C "$d" commit -q -am long
+out=$(cd "$d" && trap '' XFSZ && ulimit -f 1 && bash "$LIB" trunk 2>&1); rc=$?
+check_kind TMP_CUT "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
+out=$(cd "$d" && bash "$LIB" trunk -- /nowhere 2>&1); rc=$?
+check_kind PATHSPEC_OUTSIDE "$rc" 0 "$out" 'FLOOR GUARD: clean'
 
 # a deleted test whose name is no UTF-8
 d=$(mk_repo badname); git -C "$d" branch trunk

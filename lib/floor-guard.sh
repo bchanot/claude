@@ -6,8 +6,8 @@
 # rc 0 = clean       no floor finding in the diff
 #    2 = <n> finding(s), <m> waived
 #    3 = usage error  (missing <base-ref>, or it does not resolve to a commit)
-#        or no result (no temporary file, a list that cannot be written, git
-#        failing with files left out): never read it as clean
+#        or no result (no temporary file, a diff or a list that cannot be
+#        written): never read it as clean
 #
 # WHY (BDR-100 class): "no weakened check in this diff" is exactly the kind
 # of judgment an LLM verifier can miss, or be talked past one line at a time
@@ -29,7 +29,7 @@
 # still seen: the merge-base is then the base's tip. No common commit, or
 # several merge bases (any single one may predate a dropped test) →
 # <base-ref> itself. With several, a file the diff deletes that NO merge base
-# holds was added on the base and never taken: it is left out of the diff;
+# holds was added on the base and never taken: that deletion is not reported;
 # and a test file that some merge base holds, that the work tree lacks and
 # that <base-ref> no longer has under that name is DELETED_TEST too. That
 # last rule can raise a false alarm: the base deleted or renamed the test and
@@ -81,19 +81,9 @@ _never_held() {   # <root-relative path>: no merge base has it
   done
 }
 
-# what the two diffs below read: PATHSPEC, less the never held files
-SCOPE=(${PATHSPEC[@]+"${PATHSPEC[@]}"})
-case "$BASES" in
-  *$'\n'*)
-    while IFS= read -r -d '' f; do
-      ! _never_held "$f" || SCOPE+=(":(top,exclude,literal)$f")
-    done < <(git diff --no-renames --diff-filter=D --name-only -z \
-      "$BASE" -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null) ;;
-esac
-
 _fail() { echo "floor-guard: $1" >&2; exit 3; }
 
-# The deleted names go through a file: a long list fits no environment.
+# The names go through a file: a long list fits no environment.
 TMPDIFF=""; TMPDEL=""
 trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPDEL:+"$TMPDEL"}' EXIT
 # a signal waits for the running command, a mktemp then has given its name
@@ -101,26 +91,24 @@ trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 TMPDIFF="$(mktemp)" || _fail "mktemp failed"
 TMPDEL="$(mktemp)" || _fail "mktemp failed"
 
-# quotePath off: accents stay as written in the headers and in the list. With
-# files left out, a git that fails (too many of them) is no clean diff.
-_scope_diff() {   # <git diff option>...
-  git -c core.quotePath=false diff "$@" "$BASE" \
-    -- ${SCOPE[@]+"${SCOPE[@]}"} 2>/dev/null \
-    || [ "${#SCOPE[@]}" -eq "${#PATHSPEC[@]}" ] || _fail "git diff failed"
+# Every file is compared, the never held ones too: leaving one out would change
+# the renames git finds, and hide what the branch did to its pair. The parser
+# drops only their deletion. quotePath off: accents stay as written.
+_diff() {   # <git diff argument>...
+  git -c core.quotePath=false diff "$@" \
+    -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null
 }
-_scope_diff --unified=0 > "$TMPDIFF"
-DELETED="$(_scope_diff --diff-filter=D --name-only)" || exit 3
-printf '%s\n' "$DELETED" 2>/dev/null > "$TMPDEL" \
-  || _fail "the list cannot be written"
+# a pathspec git refuses holds nothing to compare; any other failure is no diff
+_diff --unified=0 "$BASE" > "$TMPDIFF" \
+  || ! git ls-files -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} >/dev/null 2>&1 \
+  || _fail "the diff cannot be read"
 
-# what git calls deleted with no file left out: leaving one out frees the file
-# it was renamed from, which git may then pair with a deleted test
-_lost_from_tip() {
+# deleted since the base's tip, and held by no merge base
+_added_on_base() {
   local f
   while IFS= read -r -d '' f; do
-    _never_held "$f" || printf '%s\n' "$f" || return 1
-  done < <(git diff --diff-filter=D --name-only -z \
-    "$BASE" -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null)
+    ! _never_held "$f" || printf '%s\0' "$f" || return 1
+  done < <(_diff --no-renames --diff-filter=D --name-only -z "$BASE")
 }
 
 # held by a merge base, lacked by the work tree, gone from the base's tip too:
@@ -130,16 +118,21 @@ _lost_off_tip() {
   for mb in $BASES; do
     while IFS= read -r -d '' f; do
       git cat-file -e "$BASE_SHA:$f" 2>/dev/null \
-        || printf '%s\n' "$f" || return 1
-    done < <(git diff --no-renames --diff-filter=D --name-only -z \
-      "$mb" -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null)
+        || printf '%s\0' "$f" || return 1
+    done < <(_diff --no-renames --diff-filter=D --name-only -z "$mb")
   done
 }
-case "$BASES" in
-  *$'\n'*)
-    { _lost_from_tip && _lost_off_tip; } 2>/dev/null >> "$TMPDEL" \
-      || _fail "the list cannot be written" ;;
-esac
+
+# the deleted names, an empty one, then those whose deletion is not the
+# branch's; each ends with a NUL
+_names() {
+  _diff --diff-filter=D --name-only -z "$BASE"
+  case "$BASES" in
+    *$'\n'*) _lost_off_tip && printf '\0' && _added_on_base ;;
+    *) printf '\0' ;;
+  esac
+}
+_names 2>/dev/null > "$TMPDEL" || _fail "the list cannot be written"
 
 # "working tree included" means brand-new, still-untracked files too: plain
 # `git diff <ref>` never shows them (git only diffs what it already tracks),
@@ -219,7 +212,7 @@ def is_waived(text):
     return bool(WAIVER_RE.search(text))
 
 
-# Git still C-quotes a name holding a quote or a backslash
+# Git still C-quotes a name holding a quote, a backslash or a control character
 def unquote(name):
     if len(name) < 2 or name[0] != '"' or name[-1] != '"':
         return name
@@ -350,14 +343,14 @@ def unseen_deletions(deleted_paths, findings):
             if is_test_file(p)]
 
 
-def classify_file(entry, deleted_paths):
+def classify_file(entry, deleted_paths, not_ours):
     path = effective_path(entry)
     if path is None:
         return []   # pure rename/mode-change: no --- / +++ header, no content diff
     test_file = is_test_file(path)
     gone = entry['new_path'] == '/dev/null' or path in deleted_paths
     if gone and test_file:
-        return [deleted_finding(path)]
+        return [] if path in not_ours else [deleted_finding(path)]
     findings = []
     for lineno, text in entry['adds']:
         findings += line_findings(path, lineno, text, test_file)
@@ -370,9 +363,20 @@ def classify_file(entry, deleted_paths):
     return findings
 
 
-def load_deleted_paths():
+# a control character as unquote leaves it in a header path
+def shown(raw):
+    names = {'\a': 'a', '\b': 'b', '\t': 't', '\n': 'n', '\v': 'v',
+             '\f': 'f', '\r': 'r'}
+    return re.sub('[\x01-\x1f\x7f]',
+                  lambda m: '\\' + (names.get(m[0]) or '%03o' % ord(m[0])), raw)
+
+
+def load_names():   # → (deleted, those whose deletion is not the branch's)
     with open(sys.argv[2], errors='replace', newline='') as fh:
-        return {unquote(p) for p in fh.read().split('\n') if p}
+        names = [shown(n) for n in fh.read().split('\0')]
+    mark = names.index('')
+    not_ours = set(names[mark:]) - {''}
+    return set(names[:mark]) - not_ours, not_ours
 
 
 def snippet_of(text):
@@ -397,10 +401,10 @@ def emit(findings):
 def main():
     with open(sys.argv[1], 'r', errors='replace') as fh:
         lines = fh.read().split('\n')
-    deleted = load_deleted_paths()
+    deleted, not_ours = load_names()
     findings = []
     for entry in parse_diff(lines):
-        findings += classify_file(entry, deleted)
+        findings += classify_file(entry, deleted, not_ours)
     findings += unseen_deletions(deleted, findings)
     return emit(findings)
 
