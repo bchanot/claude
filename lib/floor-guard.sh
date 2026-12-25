@@ -88,10 +88,11 @@ esac
 TMPDIFF="$(mktemp)" || { echo "floor-guard: mktemp failed" >&2; exit 3; }
 trap 'rm -f "$TMPDIFF"' EXIT
 
-git diff --unified=0 "$BASE" -- ${SCOPE[@]+"${SCOPE[@]}"} \
-  > "$TMPDIFF" 2>/dev/null
-FLOOR_DELETED_FILES="$(git diff --diff-filter=D --name-only \
-  "$BASE" -- ${SCOPE[@]+"${SCOPE[@]}"} 2>/dev/null)"
+# quotePath off: accents stay as written in the headers and in the list
+git -c core.quotePath=false diff --unified=0 "$BASE" \
+  -- ${SCOPE[@]+"${SCOPE[@]}"} > "$TMPDIFF" 2>/dev/null
+FLOOR_DELETED_FILES="$(git -c core.quotePath=false diff --diff-filter=D \
+  --name-only "$BASE" -- ${SCOPE[@]+"${SCOPE[@]}"} 2>/dev/null)"
 export FLOOR_DELETED_FILES
 
 # "working tree included" means brand-new, still-untracked files too: plain
@@ -102,7 +103,8 @@ export FLOOR_DELETED_FILES
 # so the parser needs no separate code path for it.
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  git diff --no-index --unified=0 -- /dev/null "$f" >> "$TMPDIFF" 2>/dev/null
+  git -c core.quotePath=false diff --no-index --unified=0 \
+    -- /dev/null "$f" >> "$TMPDIFF" 2>/dev/null
 done < <(git ls-files --others --exclude-standard -- "${PATHSPEC[@]}" 2>/dev/null)
 
 python3 - "$TMPDIFF" <<'PY'
@@ -171,7 +173,16 @@ def is_waived(text):
     return bool(WAIVER_RE.search(text))
 
 
+# Git still C-quotes a name holding a quote or a backslash
+def unquote(name):
+    if len(name) < 2 or name[0] != '"' or name[-1] != '"':
+        return name
+    return re.sub(r'\\(["\\])', r'\1', name[1:-1])
+
+
 def strip_prefix(raw):
+    # a header path holding a space ends with a tab
+    raw = unquote(raw.rstrip('\t'))
     if raw == '/dev/null':
         return raw
     return raw[2:] if raw[:2] in ('a/', 'b/') else raw
@@ -282,13 +293,25 @@ def threshold_down_findings(path, entry):
     return out
 
 
+def deleted_finding(path):
+    return ('DELETED_TEST', path, 1, path, False)
+
+
+# an empty deleted file has no --- / +++ line: only the list names it
+def unseen_deletions(deleted_paths, findings):
+    seen = {f[1] for f in findings if f[0] == 'DELETED_TEST'}
+    return [deleted_finding(p) for p in deleted_paths - seen
+            if is_test_file(p)]
+
+
 def classify_file(entry, deleted_paths):
     path = effective_path(entry)
     if path is None:
         return []   # pure rename/mode-change: no --- / +++ header, no content diff
     test_file = is_test_file(path)
-    if path in deleted_paths and test_file:
-        return [('DELETED_TEST', path, 1, path, False)]
+    gone = entry['new_path'] == '/dev/null' or path in deleted_paths
+    if gone and test_file:
+        return [deleted_finding(path)]
     findings = []
     for lineno, text in entry['adds']:
         findings += line_findings(path, lineno, text, test_file)
@@ -303,7 +326,7 @@ def classify_file(entry, deleted_paths):
 
 def load_deleted_paths():
     raw = os.environ.get('FLOOR_DELETED_FILES', '')
-    return {p for p in raw.splitlines() if p}
+    return {unquote(p) for p in raw.split('\n') if p}
 
 
 def snippet_of(text):
@@ -332,6 +355,7 @@ def main():
     findings = []
     for entry in parse_diff(lines):
         findings += classify_file(entry, deleted)
+    findings += unseen_deletions(deleted, findings)
     return emit(findings)
 
 

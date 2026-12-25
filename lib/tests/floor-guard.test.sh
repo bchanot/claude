@@ -87,6 +87,33 @@ rm "$d/sample.test.js"
 out=$(cd "$d" && bash "$LIB" "$base" 2>&1); rc=$?
 check_kind DELETED_TEST "$rc" 2 "$out" 'FLOOR DELETED_TEST'
 
+# ── DELETED_TEST, names Git quotes or ends with a tab in the diff headers ──
+# one <kind> <file name> <content>: that file alone is deleted
+del_named() {
+  local d; d=$(mk_repo "$1")
+  printf '%s' "$3" > "$d/$2"
+  git -C "$d" add -A; git -C "$d" commit -q -m named
+  rm "$d/$2"
+  out=$(cd "$d" && bash "$LIB" HEAD 2>&1); rc=$?
+  check_kind "$1" "$rc" 2 "$out" "FLOOR DELETED_TEST $2:1 $2"
+  check_kind "$1_ONCE" "$rc" 2 "$out" 'FLOOR GUARD: 1 finding(s), 0 waived'
+}
+one=$'expect(1).toBe(1);\n'
+del_named DEL_PLAIN plain.test.js "$one"
+del_named DEL_SPACE 'my file.test.js' "$one"
+del_named DEL_ACCENT 'né.test.js' "$one"
+del_named DEL_QUOTE 'say "hi".test.js' "$one"
+del_named DEL_BACKSLASH 'back\slash.test.js' "$one"
+del_named DEL_NO_ASSERT 'no assert.test.js' $'run();\n'
+del_named DEL_EMPTY 'empty one.test.js' ''
+
+d=$(mk_repo modspace)
+printf '%s' "$one" > "$d/my file.test.js"
+git -C "$d" add -A; git -C "$d" commit -q -m named
+echo 'expect(2).toBe(2);' >> "$d/my file.test.js"
+out=$(cd "$d" && bash "$LIB" HEAD 2>&1); rc=$?
+check_kind MOD_SPACE_CLEAN "$rc" 0 "$out" 'FLOOR GUARD: clean'
+
 # ── ASSERT_DROP ───────────────────────────────────────────────────────────
 d=$(mk_repo assertdrop); base=$(git -C "$d" rev-parse HEAD)
 printf 'expect(1).toBe(1);\n' > "$d/sample.test.js"
