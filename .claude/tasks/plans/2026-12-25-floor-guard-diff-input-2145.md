@@ -63,6 +63,8 @@ Must flip, red on the script of the run base, green on the new one:
   `++` that holds the skipped test itself; `MINUS_MINUS`: removed assertion
   lines starting with `--` count in ASSERT_DROP.
 - `CR_THRESHOLD`: `x: 1,\rlines: 60,` replacing `lines: 80,`.
+- `CR_WAIVED_THRESHOLD`: `lines: 79, // floor-guard: allow x\rlines: 10,`
+  replacing `lines: 80,` is FLOOR on 10: a waived hit hides no unwaived one.
 - `SNIPPET_CONTROL`: an escape character, a NUL, a U+009B in a reported line
   come out as text.
 - `BINARY_REBUILT`: a binary under a test path that holds assertion words, now
@@ -172,7 +174,7 @@ change.
   and new one. The two unbounded expressions are older; a run that lasts is no
   silent pass. Recorded, no threshold.
 
-RESULTS, replay done on 61f1160 and again on 5e66b4c (sha256 20deed3b…), same
+RESULTS, replay done on 61f1160 and again on 79afdf6 (sha256 df0158bf…), same
 figures:
 
 - 8040 commits of 12 repositories replayed, 1668 findings before and after.
