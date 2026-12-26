@@ -1,0 +1,103 @@
+diff --git a/lib/floor-guard.sh b/lib/floor-guard.sh
+index 39272d5..9e54d43 100755
+--- a/lib/floor-guard.sh
++++ b/lib/floor-guard.sh
+@@ -70,8 +70,11 @@
+ # - an encoding outside the list of text encodings (UTF-7 and ISO-2022 among
+ #   them) is read as it is: the base as stored, so old triggers may come back,
+ #   and a loss between two versions stored as odd characters is not seen
+-# - from a subfolder git gives no attribute to a new file: its text is judged,
+-#   and printed, as any other
++# - from a subfolder: new files outside it are not listed, a new file gets no
++#   attribute (its text is judged, and printed, as any other) and is taken for
++#   its namesake at the root. Run it from the root
++# - a mark moved from one test to another in the very change that puts an
++#   encoding on the file: as many marks as before
+ # - a tracked file absent from the disk is named on stderr, not judged
+ # - a line is read whole: one giant line costs its size in memory
+ # - behind a filter, a file changed on disk and not yet added is judged as the
+@@ -157,7 +160,8 @@ _own_index() {
+ _own_index || _fail "the index cannot be copied"
+ _git() {   # git without its drivers, on our copy of the index if there is one
+   if [ -n "$OWN_INDEX" ]; then local -x GIT_INDEX_FILE="$OWN_INDEX"; fi
+-  git ${DRIVERS_OFF[@]+"${DRIVERS_OFF[@]}"} "$@"
++  # a split index would leave its other half in the user's .git
++  git ${DRIVERS_OFF[@]+"${DRIVERS_OFF[@]}"} -c core.splitIndex=false "$@"
+ }
+ 
+ # it would win over --unified and shift the line numbers
+@@ -240,9 +244,8 @@ _set_apart() {
+   [ -s "$TMPHELD" ] || return 0
+   ( cd "$TOP" && git ls-files --debug -z 2>/dev/null ) \
+     | _unmoved "$TMPHELD" > "$TMPYOUNG" || return 1
+-  ( cd "$TOP" && _git -c core.splitIndex=false \
+-    update-index -z --assume-unchanged --stdin 2>/dev/null ) < "$TMPYOUNG" \
+-    || return 1
++  ( cd "$TOP" && _git update-index -z --assume-unchanged --stdin \
++    2>/dev/null ) < "$TMPYOUNG" || return 1
+ }
+ if [ "${#DRIVERS_OFF[@]}" -gt 0 ]; then
+   TMPHELD="$(mktemp)" || _fail "mktemp failed"
+@@ -266,9 +269,9 @@ OWN_INDEX=""
+ WARNED="$(LC_ALL=C git ls-files -z --others --exclude-standard \
+   -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>&1 > "$TMPNEW")" \
+   || _fail "the new files cannot all be listed"
+-case "$WARNED" in *'could not open directory'*)
+-  _fail "the new files cannot all be listed: ${WARNED//$'\n'/ }" ;;
+-esac
++WARNED="$(printf '%s\n' "$WARNED" | grep 'could not open directory')"
++[ -z "$WARNED" ] \
++  || _fail "the new files cannot all be listed: ${WARNED//$'\n'/ }"
+ 
+ _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
+   [ -e "$1" ] || [ -L "$1" ] || return 2
+@@ -993,7 +996,8 @@ def main():
+         diff, {displayed(name) for name in changes[0]})
+     found = candidates(repo, changes[1], load_new(new))
+     on_disk = disk_findings(repo, found, findings, touched)
+-    unsaved = {displayed(name) for name in load_new(held)}
++    # `-` names a file git holds, `./-` a new one
++    unsaved = {displayed(n) for n in load_names(held) + load_new(held)}
+     return emit([as_unsaved(f) if f[1] in unsaved else f for f in findings]
+                 + on_disk)
+ 
+diff --git a/lib/tests/floor-guard.test.sh b/lib/tests/floor-guard.test.sh
+index e44b8a6..1623812 100644
+--- a/lib/tests/floor-guard.test.sh
++++ b/lib/tests/floor-guard.test.sh
+@@ -965,6 +965,11 @@ echo 'run();' > "$d/n.js"; commit_all "$d"
+ touch -t 200001010000 "$d/.git/index"
+ printf '%s // floor-guard: allow x\n' "$SILENCED" > "$d/src/n.js"
+ ran UNSAVED_SAME_NAME "$d/src" 2 "FLOOR SUPPRESS n.js:1 $ON"
++# a file named like the standard input
++d=$(mk_attr dash '* filter=ptr'); pointer "$d"
++echo 'run();' > "$d/-"; commit_all "$d"
++printf '%s // floor-guard: allow x\n' "$SILENCED" > "$d/-"
++ran UNSAVED_DASH "$d" 2 "FLOOR SUPPRESS -:1 $ON"
+ # a driver that bears a word git answers for "no driver": refused
+ for word in set unset unspecified; do
+   d=$(mk_repo "word$word"); git -C "$d" config "filter.$word.clean" cat
+@@ -998,6 +1003,10 @@ git -C "$d" config core.splitIndex true; touch -t 200001010000 "$d/.git/index"
+ ran KEEP_SPLIT_INDEX "$d" 0 'FLOOR GUARD: clean'
+ check_kind KEEP_SPLIT_INDEX "$(($(find "$d/.git" -name 'sharedindex*' | wc -l)))" \
+   0 x x
++touch -t 200001020000 "$d/src/index.js"
++ran KEEP_SPLIT_INDEX "$d" 0 'FLOOR GUARD: clean'
++check_kind SPLIT_NOTHING_LEFT "$(($(find "$d/.git" -name 'sharedindex*' | wc -l)))" \
++  0 x x
+ # the files that did not move cannot be marked: nothing is judged
+ refuses=$(stub mark git "case \"\$*\" in *update-index*) exit 128;; esac
+ exec $(command -v git) \"\$@\"")
+@@ -1412,6 +1421,12 @@ if [ "$(id -u)" -ne 0 ]; then    # root reads everything
+   chmod 644 "$d/new.test.js"; mkdir "$d/shut"; mv "$d/new.test.js" "$d/shut"
+   chmod 000 "$d/shut"
+   left_none NEW_FOLDER_SHUT 3 'the new files cannot all be listed'
++  # of git's words, only the folder is told
++  echo '*.md tok!marker-4711' > "$d/.gitattributes"
++  out=$(cd "$d" && bash "$LIB" trunk -- ':(attr:!foo)' 2>&1); rc=$?
++  check_kind NEW_LIST_WORDS "$rc" 3 "$out" "could not open directory 'shut/'"
++  check_kind NEW_LIST_WORDS "$(printf '%s\n' "$out" | grep -c marker)" 0 x x
++  rm "$d/.gitattributes"
+   chmod 444 "$d/shut"
+   left_none NEW_FOLDER_NO_ENTRY 3 'shut/new.test.js cannot be read'
+   chmod 755 "$d/shut"; mv "$d/shut/new.test.js" "$d"

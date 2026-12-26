@@ -1,0 +1,33 @@
+--- a/lib/floor-guard.sh
++++ b/lib/floor-guard.sh
+@@ -134,6 +134,9 @@
+ 
+ # No filter of the project is started: every key of its drivers is emptied for
+ # the commands that read the disk. -c cuts at the first "=".
++# GIT_CONFIG names the file `git config` reads, the other commands ignore it:
++# the list would not be that of the drivers they start.
++unset GIT_CONFIG
+ DRIVERS=$'\n'; DRIVERS_OFF=(); OWN_INDEX=""
+ KEYS="$(git config --name-only --get-regexp '^filter\.' 2>/dev/null)"
+ [ $? -le 1 ] || _fail "the filters of the repository cannot be listed"
+--- a/lib/tests/floor-guard.test.sh
++++ b/lib/tests/floor-guard.test.sh
+@@ -1079,6 +1079,18 @@
+ }
+ noted clean cat
+ noted process "exec python3 -I '$WORK/process.py'"
++# GIT_CONFIG has `git config` alone read another file: it hides no driver
++d=$(mk_repo elsewhere); log="$WORK/starts-elsewhere"
++echo '*.js filter=note' > "$d/.gitattributes"; echo 'run(1);' > "$d/r.js"
++commit_all "$d"; printf '%s\n' "$SILENCED" >> "$d/r.js"
++git -C "$d" config filter.note.clean "echo >> '$log'; cat"
++git config --file "$WORK/decoy" filter.other.clean cat
++for file in /dev/null "$WORK/decoy" "$WORK/nowhere"; do
++  : > "$log"
++  out=$(cd "$d" && GIT_CONFIG="$file" bash "$LIB" HEAD 2>&1); rc=$?
++  check_kind DRIVER_GIT_CONFIG "$rc" 2 "$out" "FLOOR SUPPRESS r.js:2 $ON"
++  check_kind DRIVER_GIT_CONFIG "$(($(wc -l < "$log")))" 0 x x
++done
+ # -c cannot name such a key: refused, not started
+ d=$(mk_repo oddkey); git -C "$d" config 'filter.a=b.clean' cat
+ ran DRIVER_KEY_REFUSED "$d" 3 'cannot be turned off'
