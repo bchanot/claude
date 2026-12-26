@@ -65,9 +65,9 @@
 #   its disk holds
 # - a compiled file behind a filter can hold the text of a trigger: reported, no
 #   line is left out for a NUL byte
-# - an encoding neither Python nor the table knows: the base is read as stored,
-#   so old triggers may come back, and a loss between two versions stored as odd
-#   characters is not seen
+# - an encoding outside the list of text encodings (UTF-7 and ISO-2022 among
+#   them) is read as it is: the base as stored, so old triggers may come back,
+#   and a loss between two versions stored as odd characters is not seen
 # - a tracked file absent from the disk is named on stderr, not judged
 # - a line is read whole: one giant line costs its size in memory
 # - git diff still starts the configured driver of a modified file
@@ -127,12 +127,21 @@ DIFF_OPTS=(--text --no-ext-diff --no-textconv --no-color --no-relative
 # quotePath off: accents stay as written
 _diff() {   # <git diff argument>...
   git -c core.quotePath=false diff "${DIFF_OPTS[@]}" "$@" "$BASE" \
-    -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null
+    -- ${PATHSPEC[@]+"${PATHSPEC[@]}"}
 }
-_diff --unified=0 > "$TMPDIFF" \
+# git's own error lines in $TMPNEW, two at most, control characters removed:
+# the rest of that stream may hold the text of a file (a filter writes there)
+_git_said() {
+  local c1; c1="$(printf '\302[\200-\237]')"
+  LC_ALL=C grep -aE '^(error|fatal):' "$TMPNEW" | head -n 2 \
+    | LC_ALL=C tr -d '\000-\011\013-\037\177' | LC_ALL=C sed "s/$c1//g" \
+    | tr '\n' ' '
+}
+# $TMPNEW is free until the new files are listed
+_diff --unified=0 > "$TMPDIFF" 2> "$TMPNEW" \
   || _fail "the diff cannot be read (pathspec outside the repository,\
- or a file too large to compare?)"
-_diff --name-status -z > "$TMPLIST" \
+ or a file too large to compare?) $(_git_said)"
+_diff --name-status -z > "$TMPLIST" 2>/dev/null \
   || _fail "the deleted files cannot be listed"
 
 # "working tree included" means brand-new, still-untracked files too: plain
@@ -241,6 +250,11 @@ BOM_CODECS = {
     'UTF-16LE-BOM': (codecs.BOM_UTF16_LE, 'utf-16-le'),
     'UTF-16BE-BOM': (codecs.BOM_UTF16_BE, 'utf-16-be'),
 }
+# the only codecs a branch may name: a text encoding expands nothing
+TEXT_CODEC_RE = re.compile(
+    r'utf-(8|16|32)(-[bl]e)?|ascii|iso8859-\d+|cp125\d|koi8-[ru]|mac-roman'
+    r'|cp(437|850|852|866|932|949|950)|shift_jis|euc_(jp|kr)|gb(2312|k|18030)'
+    r'|big5')
 IDENT_RE = re.compile(r'\$Id:[^$\n]*\$')
 UNPRINTABLE_RE = re.compile(r'[^!-~]+')
 BLOCK = 1 << 20
@@ -612,20 +626,24 @@ def data_blocks(data):
         start = end
 
 
-def python_codec(encoding):   # the name Python decodes it by
-    if encoding.upper() in BOM_CODECS:
-        return 'utf-16'
-    return CODEC_ALIASES.get(encoding.upper(), encoding)
+def python_codec(encoding):   # the text codec that decodes it, or None
+    upper = encoding.upper()
+    asked = 'utf-16' if upper in BOM_CODECS else CODEC_ALIASES.get(upper, upper)
+    try:
+        name = codecs.lookup(asked).name   # a lookup decodes nothing
+    except LookupError:
+        return None
+    return name if TEXT_CODEC_RE.fullmatch(name) else None
 
 
 def encoded_back(blob, encoding):   # the file a checkout writes for a blob
-    if not encoding:
+    codec = python_codec(encoding) if encoding else None
+    if not codec:
         return blob
-    mark, codec = BOM_CODECS.get(encoding.upper(),
-                                 (b'', python_codec(encoding)))
+    mark, codec = BOM_CODECS.get(encoding.upper(), (b'', codec))
     try:
         return mark + blob.decode('utf-8').encode(codec)
-    except (LookupError, TypeError, ValueError):
+    except ValueError:
         return blob
 
 
@@ -641,7 +659,7 @@ def decoded_assertions(blocks, codec):
             lines = (rest + text).split('\n')
             rest = lines.pop()
             count += assertion_lines(lines)
-    except Exception:   # any codec name may come: read it as it is instead
+    except ValueError:   # not a text of that encoding: read it as it is
         return 0
     return count + assertion_lines([rest])
 
@@ -681,8 +699,8 @@ def summary(path, blocks):   # what a text holds that a finding needs
 def reading(path, blocks_of, encoding):   # → Summary, assertions counted
     found = summary(path, blocks_of())
     count = len(found.assertions)
-    if encoding and is_test_file(path):
-        codec = python_codec(encoding)
+    codec = python_codec(encoding) if encoding else None
+    if codec and is_test_file(path):
         count = max(count, decoded_assertions(blocks_of(), codec))
     return found._replace(assertions=count)
 
@@ -709,20 +727,22 @@ def line_key(text):   # two lines are the same when this is
 def line_forms(piece, encoding):   # a disk line, as git may store it
     yield line_key(piece)
     yield line_key(IDENT_RE.sub('$Id$', piece))
-    if encoding:
+    codec = python_codec(encoding) if encoding else None
+    if codec:
         raw = piece.encode('utf-8', 'surrogateescape')
         try:
-            yield line_key(raw.decode(python_codec(encoding)))
-        except (LookupError, TypeError, ValueError):
+            yield line_key(raw.decode(codec))
+        except ValueError:
             return
 
 
-def known_triggers(bases, reported, path):   # what is old or already said
+# reported: the findings of the diff on this file, here and below
+def known_triggers(bases, reported):   # what is old or already said
     counts = [Counter((kind, line_key(piece))
                       for kind, _, piece in base.triggers) for base in bases]
     old = counts[0] & counts[-1] if counts else Counter()
     return old + Counter((f[0], line_key(f[3])) for f in reported
-                         if f[1] == path and f[0] in LINE_KINDS)
+                         if f[0] in LINE_KINDS)
 
 
 def unmatched(triggers, known, encoding):   # membership by count
@@ -736,7 +756,8 @@ def unmatched(triggers, known, encoding):   # membership by count
 
 
 def dropped_assertions(path, disk, bases, reported):
-    said = any(f[:2] == ('ASSERT_DROP', path) for f in reported)
+    # waived too: the disk count, the higher reading, is never under the stored
+    said = any(f[0] == 'ASSERT_DROP' for f in reported)
     most = max((base.assertions for base in bases), default=0)
     if said or disk.assertions >= most:
         return []
@@ -752,21 +773,30 @@ def only_in(lines, others):   # the numbered lines the other text lacks
             yield lineno, text
 
 
+# a waived finding covers no value lower than its own
+def uncovered(found, reported):   # → the lowered keys not said yet
+    left = dict(found)
+    for said in (f for f in reported if f[0] == 'THRESHOLD_DOWN'):
+        match = KEYVAL_RE.search(said[3])
+        if match and match[1] in left:
+            value = float(KEYVAL_RE.search(left[match[1]][1])[2])
+            if not said[4] or value >= float(match[2]):
+                del left[match[1]]
+    return left
+
+
 def lowered_on_disk(path, disk, bases, reported):
-    said = [KEYVAL_RE.search(f[3]) for f in reported
-            if f[:2] == ('THRESHOLD_DOWN', path)]
     found = {}
     for base in bases:
         found.update(lowered_keys(list(only_in(disk.lines, base.lines)),
                                   list(only_in(base.lines, disk.lines))))
-    for match in filter(None, said):
-        found.pop(match.group(1), None)
+    found = uncovered(found, reported)
     return [('THRESHOLD_DOWN', path, lineno, DISK_NOTE, False)
             for lineno, _ in found.values()]
 
 
 def compared(path, disk, bases, reported, encoding):   # → disk findings
-    known = known_triggers(bases, reported, path)
+    known = known_triggers(bases, reported)
     found = [(kind, path, lineno, DISK_NOTE, False)
              for kind, lineno, _ in unmatched(disk.triggers, known, encoding)]
     found += dropped_assertions(path, disk, bases, reported)
@@ -785,8 +815,11 @@ def judge_file(repo, item, reported):
 
 
 def disk_findings(repo, found, reported, touched):
+    by_path = collections.defaultdict(list)
+    for finding in reported:
+        by_path[finding[1]].append(finding)
     return [finding for item in targets(repo, found, touched)
-            for finding in judge_file(repo, item, reported)]
+            for finding in judge_file(repo, item, by_path[item[0].path])]
 
 
 # the reading of the stored text: → (findings, paths with a line in the diff)

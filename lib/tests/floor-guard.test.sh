@@ -962,6 +962,94 @@ printf '%s marker-4711\n' "$SILENCED" > "$d/k.js"
 out=$(cd "$d" && bash "$LIB" HEAD 2>&1)
 check_kind KEEP_NO_SECRET "$(printf '%s\n' "$out" | grep -c marker-4711)" 0 x x
 
+# ── a codec is a text encoding or nothing ──────────────────────────────────
+# run a command, then say whether a process of it went past 150 MB
+cat > "$WORK/peak.py" <<'PY'
+import resource
+import subprocess
+import sys
+done = subprocess.run(sys.argv[1:])
+peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+peak //= 1024 if sys.platform == 'darwin' else 1
+print('peak low' if peak < 150000 else 'peak %d kB' % peak)
+sys.exit(done.returncode)
+PY
+# a few hundred bytes that a bz2 codec turns into 210 MB
+d=$(mk_repo bomb)
+echo '*.test.js working-tree-encoding=bz2' > "$d/.gitattributes"
+python3 -I -c 'import bz2, sys
+sys.stdout.buffer.write(bz2.compress(bytes(210 << 20)))' > "$d/bomb.test.js"
+out=$(cd "$d" && { ulimit -v 1500000 || :; } \
+  && python3 -I "$WORK/peak.py" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind KEEP_CODEC_BOMB "$rc" 0 "$out" 'FLOOR GUARD: clean'
+check_kind KEEP_CODEC_BOMB "$rc" 0 "$out" 'peak low'
+
+# UTF-7 reads +ACM- as #: decoded, a live line would pass for the old comment
+d=$(mk_repo utfseven); printf '#pytest.skip(a)\n' > "$d/u7.test.py" # floor-guard: allow flip-test fixture
+commit_all "$d"
+echo 'u7.test.py working-tree-encoding=UTF-7' > "$d/.gitattributes"
+printf '+ACM-pytest.skip(a)\nrun()\n' > "$d/u7.test.py" # floor-guard: allow flip-test fixture
+ran DISK_UTF7_COMMENT "$d" 2 "FLOOR SKIP u7.test.py:1 $ON"
+
+# ── a waived threshold covers no lower one on disk ─────────────────────────
+# waived <name> <value on disk> → repo whose driver `up` stores 10 as 70
+waived() {
+  local d; d=$(mk_repo "$1")
+  printf 'module.exports = {\n  lines: 80,\n};\n' > "$d/jest.config.js"
+  commit_all "$d"
+  echo 'jest.config.js filter=up' > "$d/.gitattributes"
+  git -C "$d" config filter.up.clean 'sed s/10/70/'
+  printf 'module.exports = {\n  lines: %s, // floor-guard: allow x\n};\n' \
+    "$2" > "$d/jest.config.js"
+  echo "$d"
+}
+d=$(waived thrwaived 10)
+ran DISK_THRESHOLD_WAIVED "$d" 2 "FLOOR THRESHOLD_DOWN jest.config.js:2 $ON"
+ran DISK_THRESHOLD_WAIVED "$d" 2 'WAIVED THRESHOLD_DOWN jest.config.js:2 '
+d=$(waived thrsame 70)
+ran KEEP_THRESHOLD_WAIVED "$d" 0 'FLOOR GUARD: clean'
+ran KEEP_THRESHOLD_WAIVED "$d" 0 'WAIVED THRESHOLD_DOWN jest.config.js:2 '
+
+# ── the findings of the diff are read once, not once a file ────────────────
+# the script's python, its disk reading stubbed, on 50 files
+cat > "$WORK/scans.py" <<'PY'
+import sys
+with open(sys.argv[1]) as fh:
+    source = fh.read().split("<<'PY'\n", 1)[1].rsplit('\nPY\n', 1)[0]
+code = {'__name__': 'guard'}
+exec(source, code)
+
+
+class Counted(list):
+    scans = 0
+
+    def __iter__(self):
+        Counted.scans += 1
+        return super().__iter__()
+
+
+if 'disk_findings' in code:
+    target = code['Target']('a.js', b'a.js', None)
+    item = (target, code['Values'](None, None, True), None)
+    code['targets'] = lambda *args: [item] * 50
+    code['regular_file'] = lambda *args: 'a.js'
+    code['reading'] = lambda *args: code['Summary']([], 0, [])
+    code['base_readings'] = lambda *args: []
+    code['disk_findings'](None, [], Counted(), set())
+print('read once' if Counted.scans <= 1 else '%d reads' % Counted.scans)
+PY
+out=$(python3 -I "$WORK/scans.py" "$LIB" 2>&1); rc=$?
+check_kind KEEP_REPORTED_INDEXED "$rc" 0 "$out" 'read once'
+
+# ── a file git diff cannot read is named ───────────────────────────────────
+if [ "$(id -u)" -ne 0 ]; then    # root reads everything
+  d=$(mk_repo shutmod); echo 'run();' >> "$d/sample.test.js"
+  chmod 000 "$d/sample.test.js"
+  ran UNREADABLE_NAMED "$d" 3 'floor-guard: the diff cannot be read'
+  ran UNREADABLE_NAMED "$d" 3 'sample.test.js'
+  chmod 644 "$d/sample.test.js"
+fi
+
 # ── binary files under a test path are read like any other ─────────────────
 d=$(printf 'expect(\000\nassert\n' | wrote binrebuilt tests.bin)
 git -C "$d" add -A; git -C "$d" commit -q -m bin
