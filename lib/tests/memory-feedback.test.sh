@@ -4,6 +4,7 @@
 # Fails when bun is absent: it never passes vacuously.
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-command -v bun >/dev/null 2>&1 || { echo "FAIL bun not on PATH"; exit 1; }
+command -v bun >/dev/null 2>&1 \
+  || { echo "FAIL bun not on PATH: make doctor"; exit 1; }
 cd "$ROOT/lib/memory-feedback" || exit 1
 bun test 2>&1

@@ -218,7 +218,7 @@ rm -f "$FB10"
 out10="$(run10)"
 [ "$out10" = "no-feedback-run" ] || msg10="${msg10:-c: got: $out10}"
 
-# (d) the tag the block computes equals labels.ts tagOf (bun only)
+# (d) the tag the block computes equals labels.ts tagOf (needs bun)
 if command -v bun >/dev/null 2>&1; then
   labels10="$HERE/../../../lib/memory-feedback/labels.ts"
   bun10="import { tagOf } from '$labels10'; "
@@ -229,7 +229,7 @@ if command -v bun >/dev/null 2>&1; then
   has9 "$out10" "noisy${TAB}LRN-905" \
     || msg10="${msg10:-d: block tag differs from tagOf ($tag10 vs $TAG10)}"
 else
-  echo "RED-10d: SKIP (bun absent, tagOf comparison not run)"
+  msg10="${msg10:-d: bun not on PATH: make doctor}"
 fi
 
 # (e) memory.sh status with "<word>, promoted to": rc 0, the word stays,

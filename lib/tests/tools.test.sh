@@ -209,6 +209,29 @@ L="$(home l9)"; mkdir -p "$L/.local"; chmod 555 "$L/.local"
 L="$WORK/l10"; exe "$L/.cargo/bin/rtk"
 check link-rtk "$(lk "$L" "$N")" "🔗 rtk linked: $L/.local/bin/rtk"
 
+# ── the installers ────────────────────────────────────────────────────────
+check link-sh-asks \
+  "$(grep -c '^bash .*/lib/tools\.sh" link ' "$ROOT/link.sh")" 1
+check no-forced-link \
+  "$(grep -c 'ln -sf.*\.local/bin' "$ROOT/install-plugins.sh")" 0
+# the bun step alone, a bun already in its folder, then one that does not run
+{
+  cat <<'EOF'
+info() { echo "$1"; }; ok() { echo "$1"; }; err() { echo "$1"; }
+EOF
+  sed -n '/# --- bun (required/,/# Bump gstack.s Playwright/p' \
+    "$ROOT/install-plugins.sh"
+} > "$WORK/bunstep.sh"
+says net curl 'echo DOWNLOAD; exit 1'
+bun_step() {
+  HOME="$1" PATH="$WORK/net:$1/.local/bin:$REAL" "$BASH" "$WORK/bunstep.sh" 2>&1
+}
+says i1/.bun/bin bun 'echo 9.9'; says i2/.bun/bin bun 'exit 1'
+check bun-not-downloaded "$(bun_step "$WORK/i1")" 'bun 9.9'
+mkdir -p "$WORK/i2/.local/bin"
+ln -s "$WORK/i2/.bun/bin/bun" "$WORK/i2/.local/bin/bun"
+check bun-broken-downloaded "$(has "$(bun_step "$WORK/i2")" DOWNLOAD)" 1
+
 # ── command line ──────────────────────────────────────────────────────────
 bash "$LIB" nope >/dev/null 2>&1; check usage "$?" 2
 
