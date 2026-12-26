@@ -14,11 +14,12 @@ la configuration de toutes les sessions ouvertes, à l'instant même. Rien n'iso
 | `skills/*/SKILL.md` | au prochain appel du skill. Un workflow en cours garde le texte déjà lu |
 | `agents/` | au prochain agent lancé. Un agent déjà lancé : non documenté |
 | `CLAUDE.global.md`, `rules/` sans `paths:` | après `/clear`, `/compact` ou une nouvelle session |
-| `mods/` | après `/reload-plugins` ou une nouvelle session, `routing.json` compris |
+| code de `mods/` | après `/reload-plugins` ou une nouvelle session |
+| `mods/model-router/routing.json` | après `/clear`, `/route reload`, `/reload-plugins` ou une nouvelle session |
 
 Source : documentation de Claude Code lue le 2026-12-26 (`settings`, `skills`, `sub-agents`,
-`prompt-caching`, `context-window`, `plugins`). La première ligne et `routing.json` viennent de l'usage,
-pas de la documentation.
+`prompt-caching`, `context-window`, `plugins`). La première ligne vient de l'usage, celle de
+`routing.json` du code du mod.
 
 Le risque principal n'est pas la panne, c'est le mélange : un workflow commencé avec l'ancien texte qui
 appelle une bibliothèque nouvelle.
