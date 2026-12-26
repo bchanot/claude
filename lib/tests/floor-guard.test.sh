@@ -983,6 +983,11 @@ printf '%s // floor-guard: allow x\n' "$SKIPPED" >> "$d/sample.test.js"
 ran KEEP_IDLE_DRIVER "$d" 0 'WAIVED SKIP sample.test.js:4 '
 printf '%s\n' "$SKIPPED" > "$d/new.test.js"
 ran KEEP_IDLE_DRIVER "$d" 2 "FLOOR SKIP new.test.js:1 $SKIPPED"
+# git complains of such a line, and quotes it
+echo '*.md tok!marker-4711' > "$d/.gitattributes"
+echo 'run();' >> "$d/src/index.js"
+out=$(cd "$d" && bash "$LIB" HEAD -- src 2>&1); rc=$?
+check_kind KEEP_ATTR_WORDS "$rc" 0 "[$out]" '[FLOOR GUARD: clean]'
 d=$(unused noindex); git clone -q -n "$d" "$WORK/bare-disk"
 git -C "$WORK/bare-disk" config filter.unused.clean cat
 ran KEEP_NO_INDEX "$WORK/bare-disk" 2 'FLOOR DELETED_TEST sample.test.js:1 '
@@ -1069,6 +1074,16 @@ noted process "exec python3 -I '$WORK/process.py'"
 d=$(mk_repo oddkey); git -C "$d" config 'filter.a=b.clean' cat
 ran DRIVER_KEY_REFUSED "$d" 3 'cannot be turned off'
 
+# nor the program that would show the files of a submodule as text
+d=$(mk_attr withsub '*.none ident'); sub=$(mk_repo withsub/sub)
+echo '*.js diff=note' > "$sub/.gitattributes"; commit_all "$sub"
+git -C "$d" add sub 2>/dev/null; git -C "$d" commit -q -m sub
+echo 'run();' >> "$sub/src/index.js"; commit_all "$sub"
+log="$WORK/starts-sub"; : > "$log"
+git -C "$sub" config diff.note.textconv "echo >> '$log'; cat"
+git -C "$d" config diff.submodule diff
+ran SUBMODULE_STARTS_NOTHING "$d" 0 'FLOOR GUARD: clean'
+check_kind SUBMODULE_STARTS_NOTHING "$(($(wc -l < "$log")))" 0 x x
 # nor on the way to an error: git diff has failed, the name of the file that
 # cannot be read is looked for, and every file is too young for the index
 if [ "$(id -u)" -ne 0 ]; then    # root reads everything
@@ -1220,6 +1235,7 @@ if [ "$(id -u)" -ne 0 ]; then    # root reads everything
   chmod 000 "$d/sample.test.js"
   ran UNREADABLE_NAMED "$d" 3 'floor-guard: the diff cannot be read'
   ran UNREADABLE_NAMED "$d" 3 'sample.test.js'
+  ran UNREADABLE_NAMED "$d/src" 3 'sample.test.js cannot be opened'
   chmod 644 "$d/sample.test.js"
 fi
 

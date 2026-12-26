@@ -7,8 +7,8 @@
 #    2 = <n> finding(s), <m> waived
 #    3 = usage error  (missing <base-ref>, or it does not resolve to a commit)
 #        or no result (a pathspec git refuses, no temporary file, a file, a
-#        folder, a diff or a list that cannot be read or written): never read
-#        it as clean
+#        folder, a diff or a list that cannot be read or written, a filter
+#        whose name cannot be turned off): never read it as clean
 #
 # WHY (BDR-100 class): "no weakened check in this diff" is exactly the kind
 # of judgment an LLM verifier can miss, or be talked past one line at a time
@@ -70,6 +70,8 @@
 # - an encoding outside the list of text encodings (UTF-7 and ISO-2022 among
 #   them) is read as it is: the base as stored, so old triggers may come back,
 #   and a loss between two versions stored as odd characters is not seen
+# - from a subfolder git gives no attribute to a new file: its text is judged,
+#   and printed, as any other
 # - a tracked file absent from the disk is named on stderr, not judged
 # - a line is read whole: one giant line costs its size in memory
 # - behind a filter, a file changed on disk and not yet added is judged as the
@@ -145,7 +147,7 @@ while IFS= read -r key; do
 done < <(printf '%s\n' "$KEYS")
 # git diff writes the dates it saw in the index: ours, never the user's
 _own_index() {
-  local index; index="$(git rev-parse --git-path index)"
+  local index; index="$(git rev-parse --git-path index 2>/dev/null)"
   [ -f "$index" ] || return 0
   cat "$index" > "$TMPNEW" && touch -r "$index" "$TMPNEW" || return 1
   case "$TMPNEW" in
@@ -164,6 +166,7 @@ unset GIT_DIFF_OPTS
 # a .gitmodules line would have the diff show instead.
 DIFF_OPTS=(--text --no-ext-diff --no-textconv --no-color --no-relative
   --find-renames --inter-hunk-context=0 --ignore-submodules=dirty
+  --submodule=short
   --src-prefix=a/ --dst-prefix=b/)
 
 # quotePath off: accents stay as written
@@ -171,17 +174,17 @@ _diff() {   # <git diff argument>...
   _git -c core.quotePath=false diff "${DIFF_OPTS[@]}" "$@" "$BASE" \
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"}
 }
-# git's words are not printed: they may quote a file. The names come from the
-# index alone, no content is read.
+# git's words are not printed, here and below: they may quote a file. The names
+# come from the index alone, no content is read.
 _shut() {   # → the tracked files that cannot be opened, two at most
-  local name found=()
+  local name found=() asked=(${PATHSPEC[@]+"${PATHSPEC[@]}"})
+  [ "${#asked[@]}" -gt 0 ] || asked=(:/)   # as git diff, from a subfolder too
   while IFS= read -r -d '' name; do
     [ -f "$TOP/$name" ] && [ ! -L "$TOP/$name" ] \
       && [ ! -r "$TOP/$name" ] || continue
     found+=("$(printf %q "$name")")
     [ "${#found[@]}" -lt 2 ] || break
-  done < <(git ls-files -z --full-name \
-    -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null)
+  done < <(git ls-files -z --full-name -- "${asked[@]}" 2>/dev/null)
   printf %s "${found[*]-}"
 }
 _diff_failed() {
@@ -194,7 +197,7 @@ _diff_failed() {
 
 _driven() {   # names on stdin → those a driver governs
   local name value
-  git check-attr -z --stdin filter \
+  git check-attr -z --stdin filter 2>/dev/null \
     | while IFS= read -r -d '' name && IFS= read -r -d '' _ \
         && IFS= read -r -d '' value; do
         case "$DRIVERS" in *$'\n'"$value"$'\n'*) printf '%s\0' "$name" ;; esac
@@ -235,10 +238,11 @@ _set_apart() {
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null \
     | ( cd "$TOP" && _driven ) > "$TMPHELD" || _diff_failed
   [ -s "$TMPHELD" ] || return 0
-  ( cd "$TOP" && git ls-files --debug -z ) | _unmoved "$TMPHELD" \
-    > "$TMPYOUNG" || return 1
+  ( cd "$TOP" && git ls-files --debug -z 2>/dev/null ) \
+    | _unmoved "$TMPHELD" > "$TMPYOUNG" || return 1
   ( cd "$TOP" && _git -c core.splitIndex=false \
-    update-index -z --assume-unchanged --stdin ) < "$TMPYOUNG" || return 1
+    update-index -z --assume-unchanged --stdin 2>/dev/null ) < "$TMPYOUNG" \
+    || return 1
 }
 if [ "${#DRIVERS_OFF[@]}" -gt 0 ]; then
   TMPHELD="$(mktemp)" || _fail "mktemp failed"
