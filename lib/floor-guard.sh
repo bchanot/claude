@@ -188,7 +188,8 @@ while IFS= read -r -d '' f; do
 done < "$TMPNEW"
 
 # -I: a module of the scanned repository is never imported
-python3 -I - "$TMPDIFF" "$TMPLIST" "$TMPNEW" "$BASE" <<'PY'
+python3 -I - "$TMPDIFF" "$TMPLIST" "$TMPNEW" "$BASE" \
+  ${PATHSPEC[@]+"${PATHSPEC[@]}"} <<'PY'
 import codecs
 import collections
 import fnmatch
@@ -610,6 +611,14 @@ def gone_names(deleted, changed):   # deleted, and the old names of renames
                       if old not in (None, name)}
 
 
+# a file the branch adds in a closed folder is in no list of the diff
+def index_names(base, pathspec):   # → the names git holds apart from the base
+    args = ['diff-index', '--cached', '--name-only', '-z', '--no-renames',
+            base, '--'] + pathspec
+    out = git_out('.', args, 'the files of the branch cannot be listed')
+    return {name for name in out.split(b'\0') if name}
+
+
 # in a folder without the right to enter, git lists its files as deleted
 def check_gone(repo, names):
     for name in sorted(names):
@@ -860,10 +869,10 @@ def stored_findings(diff, deleted):
 
 
 def main():
-    diff, listed, new, base = sys.argv[1:]
+    diff, listed, new, base, *pathspec = sys.argv[1:]
     changes = load_changes(listed)
     repo = open_repo(base)
-    check_gone(repo, gone_names(*changes))
+    check_gone(repo, gone_names(*changes) | index_names(base, pathspec))
     findings, touched = stored_findings(
         diff, {displayed(name) for name in changes[0]})
     found = candidates(repo, changes[1], load_new(new))

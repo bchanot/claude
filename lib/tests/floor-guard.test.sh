@@ -1157,6 +1157,10 @@ done
 left_none TMP_LIST_FAILS 3 'floor-guard: the deleted files cannot be listed' \
   "$(stub ls git "case \"\$*\" in *--name-status*) exit 128;; esac
 exec $real_git \"\$@\"")"
+left_none INDEX_LIST_FAILS 3 \
+  'floor-guard: the files of the branch cannot be listed' \
+  "$(stub idx git "case \"\$*\" in *--cached*) exit 128;; esac
+exec $real_git \"\$@\"")"
 
 # ── what cannot be read is named, never judged, never quoted ───────────────
 if [ "$(id -u)" -ne 0 ]; then    # root reads everything
@@ -1175,6 +1179,14 @@ if [ "$(id -u)" -ne 0 ]; then    # root reads everything
   ran CLOSED_FOLDER_RENAMED "$d" 3 \
     'floor-guard: the file src/index.js cannot be read'
   chmod 755 "$d/src"
+  # added by the branch, such a file is in no list of the diff
+  d=$(mk_repo closedadded); mkdir "$d/t"; echo 'expect(1);' > "$d/t/a.test.js"
+  commit_all "$d"; chmod 444 "$d/t"
+  since CLOSED_FOLDER_ADDED "$d" HEAD~1 3 \
+    'floor-guard: the file t/a.test.js cannot be read'
+  since CLOSED_FOLDER_ADDED "$d/src" HEAD~1 3 \
+    'floor-guard: the file t/a.test.js cannot be read' ../t
+  chmod 755 "$d/t"
   d=$(mk_repo mutegit); echo 'run();' >> "$d/sample.test.js"
   chmod 000 "$d/sample.test.js"
   mute=$(stub mute git "case \"\$*\" in *--unified=0*) exit 128;; esac
@@ -1194,6 +1206,12 @@ out=$(cd "$d" && bash "$LIB" HEAD 2>&1); rc=$?
 check_kind KEEP_DRIVER_WORDS "$rc" 3 "$out" \
   'floor-guard: the diff cannot be read'
 check_kind KEEP_DRIVER_WORDS "$(printf '%s\n' "$out" | grep -c toBe)" 0 x x
+
+# a file the branch adds, then removed from the disk only: not a word more
+d=$(mk_repo addedgone); echo 'expect(1);' > "$d/a.test.js"
+commit_all "$d"; rm "$d/a.test.js"
+out=$(cd "$d" && bash "$LIB" HEAD~1 2>&1); rc=$?
+check_kind KEEP_ADDED_GONE "$rc" 0 "[$out]" '[FLOOR GUARD: clean]'
 
 # ── a new file that cannot be read is never clean ──────────────────────────
 d=$(mk_repo unread); git -C "$d" branch trunk
