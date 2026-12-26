@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# lib/tests/gstack-playwright.test.sh — lib/gstack-playwright.sh (T1..T28)
+# lib/tests/gstack-playwright.test.sh — lib/gstack-playwright.sh (T1..T29)
 #
 # git 2.53 defaults protocol.file to "user", which blocks submodule clone
 # and fetch. The fixture git calls alone are not enough: the
@@ -346,5 +346,46 @@ $(out_has REACHED3)$t27_add" YYYY
 t28=OK
 grep -q 'playwright@latest' < <(sed 's/#.*//' "$L") && t28=BAD
 check T28-no-latest-bump "$t28" OK
+
+# ── T29 — gstack's setup calls bun, then bunx: where the caller's shell finds
+# them before and after the bump. P the PATH, H ~/.bun/bin, - nowhere ──
+mk_gstack "$tmp/g29" 1.63.0 "x"
+cat > "$tmp/t29.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+source "$L"
+gstack_pw_ostag() { :; }
+where() {
+  case "\$(command -v "\$1" || true)" in
+    "\$ON"/*) printf P ;; "\$HOME"/*) printf H ;; ?*) printf X ;;
+    *) printf - ;;
+  esac
+}
+where bun; where bunx; printf '>'
+gstack_bump_playwright_if_unsupported "$tmp/g29" >/dev/null
+where bun; where bunx
+EOF
+# cell <name> <tools on the PATH> <tools in ~/.bun/bin>: before>after
+cell() {
+  local home="$tmp/home $1" on="$tmp/path $1" t
+  mkdir -p "$home" "$on"
+  for t in $3; do
+    mkdir -p "$home/.bun/bin"; cp "$tmp/stubbin/bun" "$home/.bun/bin/$t"
+  done
+  for t in $2; do cp "$tmp/stubbin/bun" "$on/$t"; done
+  [ "$2" != link ] || ln -sf "$home/.bun/bin/bun" "$on/bun"
+  HOME="$home" ON="$on" PATH="$on:/usr/bin:/bin" "$BASH" "$tmp/t29.sh" 2>&1
+}
+check T29-both "$(cell both 'bun bunx' 'bun bunx')" 'PP>PP'
+check T29-bun-only "$(cell bun-only bun 'bun bunx')" 'P->PH'
+check T29-bun-linked "$(cell bun-linked link 'bun bunx')" 'P->PH'
+check T29-bunx-only "$(cell bunx-only bunx 'bun bunx')" '-P>HH'
+check T29-none "$(cell none '' 'bun bunx')" '-->HH'
+check T29-both-elsewhere "$(cell both-elsewhere 'bun bunx' '')" 'PP>PP'
+check T29-no-bunx "$(cell no-bunx bun '')" 'P->P-'
+check T29-no-bunx-in-home "$(cell no-bunx-in-home link bun)" 'P->P-'
+check T29-no-bun "$(cell no-bun bunx '')" '-P>-P'
+check T29-nothing "$(cell nothing '' '')" '-->--'
+
 
 printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

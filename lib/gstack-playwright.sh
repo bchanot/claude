@@ -187,6 +187,9 @@ gstack_bump_playwright_if_unsupported() {
   ostag="$(gstack_pw_ostag)"
   if ! command -v bun >/dev/null 2>&1; then
     export PATH="$HOME/.bun/bin:$PATH"
+  elif ! command -v bunx >/dev/null 2>&1; then
+    # ./setup calls bunx too; last, so the bun already found stays the one used
+    export PATH="$PATH:$HOME/.bun/bin"
   fi
   _gspw_info "checking gstack's Playwright (OS support, \
 extraction fix)..."
