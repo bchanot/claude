@@ -7,9 +7,10 @@
 #                               link      link.sh: bun and rtk in ~/.local/bin
 #
 # Called, never sourced: a fault here stops none of its readers. The diagnosis
-# runs shell builtins only: no process, no network, no --version.
+# runs no external program (subshells are forked): no network, no --version.
 # Active packs: PROFILE_PLAIN when set (the session start has it), else
-# `profile.sh current --plain`. Unknown packs count as off.
+# `profile.sh current --plain`, the one program it may start. Unknown packs
+# count as off.
 set -uo pipefail
 
 GSTACK_PACKS='pack-gstack-dev,pack-gstack-browser,pack-gstack-design'
@@ -22,7 +23,8 @@ TOOLS_TABLE=(
   'python3|core||the verification gates|your package manager'
   'node|core||npm tools, web checks|your package manager (18 or later)'
   'claude|core|.local/bin|headless checks, mods|https://code.claude.com'
-  'timeout|helper||the time bounds of checks|coreutils'
+  'timeout|helper||the time bounds of checks|coreutils (macOS: its gnubin '\
+'folder on the PATH)'
   'rtk|helper|.cargo/bin|output compression|make plugin'
   'semgrep|helper|.local/bin|half of the security gate|make plugin'
   'gitleaks|helper||the secret scan of commits|your package manager'
@@ -112,7 +114,7 @@ explain() {   # what doctor says of a row that is not ok
     where="is in ~/$DIR only, not on every PATH"
     repair="add ~/$DIR to the PATH"
     if linkable; then repair="make link"; fi
-    if linkable && [ -e "$HOME/.local/bin/$NAME" ]; then
+    if linkable && [ "$HOME/.local/bin/$NAME" -ef "$HOME/$DIR/$NAME" ]; then
       repair="add ~/.local/bin to the PATH"
     fi
   fi

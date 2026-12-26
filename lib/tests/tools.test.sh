@@ -208,6 +208,24 @@ L="$(home l9)"; mkdir -p "$L/.local"; chmod 555 "$L/.local"
   || check link-not-writable "$(has "$(lk "$L" "$N")" 'cannot create')" 1
 L="$WORK/l10"; exe "$L/.cargo/bin/rtk"
 check link-rtk "$(lk "$L" "$N")" "🔗 rtk linked: $L/.local/bin/rtk"
+# a file that is not ours and cannot run: the PATH is no repair, make link is
+L="$(home l11)"; mkdir -p "$L/.local/bin"; echo mine > "$L/.local/bin/bun"
+check foreign-says-make-link "$(line "$(tl "$L" \
+  "$(but bun):$L/.local/bin" "$GSTACK" all)" bun)" "$BUN_ROW"
+
+# ── the packs, asked to profile.sh ────────────────────────────────────────
+# PROFILE_PLAIN not set at all, as in doctor and preflight. profile.sh runs on
+# the real tools it needs; a fresh HOME and project have the gstack packs on.
+PRO="$WORK/pro"; mkdir -p "$PRO" "$WORK/hp" "$WORK/proj"
+for t in bash jq git dirname basename; do
+  ln -s "$(command -v "$t")" "$PRO/$t"
+done
+asked() {
+  ( unset PROFILE_PLAIN CLAUDE_PROFILE_SETTINGS; cd "$WORK/proj" || exit 1
+    HOME="$WORK/hp" PATH="$PRO:$(but bun)" "$BASH" "$LIB" problems 2>&1 )
+}
+check packs-asked "$(asked)" "tools: bun (missing: gstack, /memory-feedback, \
+some tests) → make doctor"
 
 # ── the installers ────────────────────────────────────────────────────────
 check link-sh-asks \
@@ -231,6 +249,8 @@ check bun-not-downloaded "$(bun_step "$WORK/i1")" 'bun 9.9'
 mkdir -p "$WORK/i2/.local/bin"
 ln -s "$WORK/i2/.bun/bin/bun" "$WORK/i2/.local/bin/bun"
 check bun-broken-downloaded "$(has "$(bun_step "$WORK/i2")" DOWNLOAD)" 1
+says i3/.local/bin bun 'echo 8.8'; says i3/.bun/bin bun 'echo 9.9'
+check bun-of-the-path-kept "$(bun_step "$WORK/i3")" 'bun 8.8'
 
 # ── command line ──────────────────────────────────────────────────────────
 bash "$LIB" nope >/dev/null 2>&1; check usage "$?" 2

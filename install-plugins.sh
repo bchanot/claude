@@ -327,9 +327,10 @@ fi
 
 if [ -d "$GSTACK_DIR" ]; then
   # --- bun (required by GStack ./setup) ---
-  # Its folder is on no PATH: look there before downloading it again. A bun that
-  # does not run is downloaded again.
-  if "$HOME/.bun/bin/bun" --version &>/dev/null; then
+  # A bun of the PATH that runs is kept. Else look in its folder, which is on no
+  # PATH, before downloading it: a bun that does not run is downloaded again.
+  if ! bun --version &>/dev/null \
+    && "$HOME/.bun/bin/bun" --version &>/dev/null; then
     export PATH="$HOME/.bun/bin:$PATH"
   fi
   if ! bun --version &>/dev/null; then
@@ -339,7 +340,7 @@ if [ -d "$GSTACK_DIR" ]; then
     curl -fsSL "https://bun.sh/install" -o "$tmpfile"
     BUN_VERSION="$BUN_VERSION" bash "$tmpfile" && rm -f "$tmpfile"
     export PATH="$HOME/.bun/bin:$PATH"
-    if command -v bun &>/dev/null; then
+    if bun --version &>/dev/null; then
       ok "bun $(bun --version)"
     else
       err "bun install failed"
@@ -416,6 +417,8 @@ else
     info "Installing RTK (latest — consider pinning in plugins.lock.json)..."
     cargo install --git https://github.com/rtk-ai/rtk
   fi
+  # A system cargo leaves this folder off the PATH; `rtk init` precedes link.sh.
+  export PATH="$PATH:$HOME/.cargo/bin"
 fi
 # Its place in ~/.local/bin is made by link.sh (Step 10).
 # Only init if not already configured (avoids overwriting custom RTK config)

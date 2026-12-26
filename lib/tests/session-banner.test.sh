@@ -138,7 +138,7 @@ check SB7-empty-list-rtk-only "$ao" rtk
 
 # SB12: the line on the tools. All of them there: not a word. Then beside a
 # tools.sh that has something to say, one that is broken, none.
-# shellcheck source=lib/tests/tools-stub.sh
+# shellcheck source=lib/tests/tools-stub.sh disable=SC1091
 . "$ROOT/lib/tests/tools-stub.sh" || exit 1
 tools_stub "$WORK/tools"
 out="$(PATH="$PATH:$WORK/tools" banner h1 pfull)"
