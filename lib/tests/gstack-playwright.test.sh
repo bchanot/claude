@@ -387,5 +387,4 @@ check T29-no-bunx-in-home "$(cell no-bunx-in-home link bun)" 'P->P-'
 check T29-no-bun "$(cell no-bun bunx '')" '-P>-P'
 check T29-nothing "$(cell nothing '' '')" '-->--'
 
-
 printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
