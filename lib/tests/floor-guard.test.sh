@@ -867,10 +867,41 @@ commit_all "$d"; printf '\000\003\r\004\n' >> "$d/logo.png"
 ran KEEP_FILTER_IMAGE "$d" 0 'FLOOR GUARD: clean'
 d=$(mk_attr ptrmove 'm*.test.js filter=ptr'); pointer "$d"
 printf 'it.skip(a)\n' > "$d/ma.test.js"; commit_all "$d" # floor-guard: allow flip-test fixture
-chmod +x "$d/ma.test.js"
-ran KEEP_FILTER_MODE "$d" 0 'FLOOR GUARD: clean'
-git -C "$d" mv ma.test.js mb.test.js
+touch -t 200001010000 "$d/.git/index"
+ran KEEP_FILTER_YOUNG "$d" 0 'FLOOR GUARD: clean'
+# git dates to the second: a move within the second of the commit is not told
+sleep 1; git -C "$d" mv ma.test.js mb.test.js
 ran KEEP_FILTER_RENAMED "$d" 0 'FLOOR GUARD: clean'
+chmod +x "$d/mb.test.js"; git -C "$d" add -A
+ran KEEP_FILTER_MODE "$d" 0 'FLOOR GUARD: clean'
+# the known false alarm: only the driver could tell that nothing changed
+touch -t 200001010000 "$d/mb.test.js"
+ran KNOWN_ALARM_FILTER_DATE "$d" 2 "FLOOR SKIP mb.test.js:1 $ON"
+# the user's own index is not marked by the run
+check_kind KEEP_OWN_INDEX "$(git -C "$d" ls-files -v | grep -c '^[a-z]')" 0 x x
+
+# an edit that keeps the length and puts the old date back: ptr stores the same
+d=$(mk_attr samedate 's*.test.js filter=ptr'); pointer "$d"
+printf 'it.each(a)\n' > "$d/s.test.js"; commit_all "$d"
+cp -p "$d/s.test.js" "$WORK/samedate.was"
+printf 'it.skip(a)\n' > "$d/s.test.js"; touch -r "$WORK/samedate.was" "$d/s.test.js" # floor-guard: allow flip-test fixture
+ran DISK_FILTER_SAME_DATE "$d" 2 "FLOOR SKIP s.test.js:1 $ON"
+# a new file announced by add -N: its text is on disk only
+d=$(mk_skip announced 'new.test.js filter=ptr' new.test.js); pointer "$d"
+git -C "$d" add -N new.test.js
+ran DISK_FILTER_ANNOUNCED "$d" 2 "FLOOR SKIP new.test.js:1 $ON"
+# in a merge that waits for its resolution, nothing is judged
+d=$(mk_attr conflict 'c.js filter=ptr'); pointer "$d"
+echo 'run(1);' > "$d/c.js"; commit_all "$d"
+blob=$(git -C "$d" rev-parse HEAD:c.js)
+printf '0 %040d	c.js
+' 0 > "$WORK/stages"
+printf "100644 $blob %s	c.js
+" 1 2 3 >> "$WORK/stages"
+git -C "$d" update-index --index-info < "$WORK/stages"
+ran DRIVER_CONFLICT "$d" 3 'cannot be set apart (a merge in progress?)'
+# an unsaved file behind a driver, outside the paths asked for
+since KEEP_FILTER_PATHSPEC "$WORK/samedate" HEAD 0 'FLOOR GUARD: clean' src
 
 # a long-running driver: it speaks git's protocol and stores what it reads
 cat > "$WORK/process.py" <<'PY'
@@ -905,22 +936,33 @@ while group():
     send()
 PY
 # no filter is started by the check: each start of the driver is noted
-# noted <clean|process> <driver end> <starts for a modified file>
+# noted <clean|process> <driver end>: committed, too young, unsaved,
+# new, announced by add -N, added
 noted() {
-  local d log="$WORK/starts-$1"
+  local d state log="$WORK/starts-$1"
   d=$(mk_repo "starts$1"); : > "$log"
-  echo 'r.js filter=note' > "$d/.gitattributes"; echo 'run(1);' > "$d/r.js"
+  echo '*.js filter=note' > "$d/.gitattributes"; echo 'run(1);' > "$d/r.js"
   touch -t 200001010000 "$d/r.js"; commit_all "$d"
   git -C "$d" config "filter.note.$1" "echo >> '$log'; $2"
-  since KEEP_FILTER_RUNS "$d" HEAD~1 0 'FLOOR GUARD: clean'
-  check_kind KEEP_FILTER_RUNS "$(($(wc -l < "$log")))" 0 x x
-  echo 'run(2);' >> "$d/r.js"
-  since KEEP_FILTER_RUNS "$d" HEAD~1 0 'FLOOR GUARD: clean'
-  check_kind KEEP_FILTER_RUNS "$(($(wc -l < "$log")))" "$3" x x
+  git -C "$d" config filter.note.required true
+  for state in saved young unsaved new announced added; do
+    case "$state" in
+      young) touch -t 200001010000 "$d/.git/index" ;;
+      unsaved) echo 'run(2);' >> "$d/r.js" ;;
+      new) echo 'run(3);' > "$d/new.js" ;;
+      announced) git -C "$d" add -N new.js; : > "$log" ;;
+      added) git -C "$d" add -A; : > "$log" ;;
+    esac
+    since DRIVER_NEVER_STARTED "$d" HEAD~1 0 'FLOOR GUARD: clean'
+    check_kind DRIVER_NEVER_STARTED "$state $(($(wc -l < "$log")))" \
+      "$state 0" x x
+  done
 }
-# the numbers are those of the script of 649301a, measured once
-noted clean cat 2
-noted process "exec python3 -I '$WORK/process.py'" 1
+noted clean cat
+noted process "exec python3 -I '$WORK/process.py'"
+# -c cannot name such a key: refused, not started
+d=$(mk_repo oddkey); git -C "$d" config 'filter.a=b.clean' cat
+ran DRIVER_KEY_REFUSED "$d" 3 'cannot be turned off'
 
 # nor on the way to an error: git diff has failed, the name of the file that
 # cannot be read is looked for, and every file is too young for the index
@@ -1026,10 +1068,13 @@ waived() {
     "$2" > "$d/jest.config.js"
   echo "$d"
 }
-d=$(waived thrwaived 10)
+# not added yet, no waiver counts: git holds none
+d=$(waived thrunsaved 70)
+ran WAIVED_UNSAVED "$d" 2 "FLOOR THRESHOLD_DOWN jest.config.js:2 $ON"
+d=$(waived thrwaived 10); git -C "$d" add -A
 ran DISK_THRESHOLD_WAIVED "$d" 2 "FLOOR THRESHOLD_DOWN jest.config.js:2 $ON"
 ran DISK_THRESHOLD_WAIVED "$d" 2 'WAIVED THRESHOLD_DOWN jest.config.js:2 '
-d=$(waived thrsame 70)
+d=$(waived thrsame 70); git -C "$d" add -A
 ran KEEP_THRESHOLD_WAIVED "$d" 0 'FLOOR GUARD: clean'
 ran KEEP_THRESHOLD_WAIVED "$d" 0 'WAIVED THRESHOLD_DOWN jest.config.js:2 '
 
@@ -1131,6 +1176,13 @@ left_none() {
 }
 real_mktemp=$(command -v mktemp); real_git=$(command -v git)
 left_none TMP_FINDING 2 'FLOOR DELETED_TEST sample.test.js'
+git -C "$d" config filter.ptr.clean cat
+left_none TMP_DRIVER 2 'FLOOR DELETED_TEST sample.test.js'
+left_none TMP_FREEZE_FAILS 3 \
+  'floor-guard: the files behind a filter cannot be set apart' \
+  "$(stub frz git "case \"\$*\" in *diff-files*) exit 128;; esac
+exec $real_git \"\$@\"")"
+git -C "$d" config --unset filter.ptr.clean
 left_none TMP_SECOND_FAILS 3 'floor-guard: mktemp failed' "$(stub mk mktemp \
   "[ -e '$WORK/once' ] && exit 1; : > '$WORK/once'; exec $real_mktemp")"
 left_none TMP_PARSER_FAILS 9 '' "$(stub py python3 'exit 9')"
@@ -1213,16 +1265,15 @@ exec $real_git \"\$@\"")
     'floor-guard: the diff cannot be read: sample.test.js cannot be opened'
   chmod 644 "$d/sample.test.js"
 fi
-# a filter writes on git's error stream, and may quote the file it was given
+# a filter that fails, and would quote its file, is not asked
 d=$(mk_attr loud '*.test.js filter=loud')
 git -C "$d" config filter.loud.clean \
   'read -r line; echo "error: $line" >&2; exit 1'
 git -C "$d" config filter.loud.required true
 echo 'run();' >> "$d/sample.test.js"
 out=$(cd "$d" && bash "$LIB" HEAD 2>&1); rc=$?
-check_kind KEEP_DRIVER_WORDS "$rc" 3 "$out" \
-  'floor-guard: the diff cannot be read'
-check_kind KEEP_DRIVER_WORDS "$(printf '%s\n' "$out" | grep -c toBe)" 0 x x
+check_kind DRIVER_NOT_ASKED "$rc" 0 "$out" 'FLOOR GUARD: clean'
+check_kind DRIVER_NOT_ASKED "$(printf '%s\n' "$out" | grep -c toBe)" 0 x x
 
 # a file the branch adds, then removed from the disk only: not a word more
 d=$(mk_repo addedgone); echo 'expect(1);' > "$d/a.test.js"
