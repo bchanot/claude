@@ -1421,6 +1421,14 @@ if [ "$(id -u)" -ne 0 ]; then    # root reads everything
   chmod 644 "$d/new.test.js"; mkdir "$d/shut"; mv "$d/new.test.js" "$d/shut"
   chmod 000 "$d/shut"
   left_none NEW_FOLDER_SHUT 3 'the new files cannot all be listed'
+  # nor does a name that is no UTF-8 hide it (macOS refuses such a name)
+  odd_shut="$d/"$(printf 'shut\351')
+  if mkdir "$odd_shut" 2>/dev/null; then
+    chmod 755 "$d/shut"; chmod 000 "$odd_shut"
+    out=$(cd "$d" && LC_ALL=C.UTF-8 bash "$LIB" trunk -- shut* 2>&1); rc=$?
+    check_kind NEW_ODD_FOLDER_SHUT "$rc" 3 "$out" 'cannot all be listed'
+    chmod 755 "$odd_shut"; chmod 000 "$d/shut"
+  fi
   # of git's words, only the folder is told
   echo '*.md tok!marker-4711' > "$d/.gitattributes"
   out=$(cd "$d" && bash "$LIB" trunk -- ':(attr:!foo)' 2>&1); rc=$?

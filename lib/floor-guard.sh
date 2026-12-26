@@ -269,9 +269,12 @@ OWN_INDEX=""
 WARNED="$(LC_ALL=C git ls-files -z --others --exclude-standard \
   -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>&1 > "$TMPNEW")" \
   || _fail "the new files cannot all be listed"
-WARNED="$(printf '%s\n' "$WARNED" | grep 'could not open directory')"
-[ -z "$WARNED" ] \
-  || _fail "the new files cannot all be listed: ${WARNED//$'\n'/ }"
+case "$WARNED" in *'could not open directory'*)
+  # for the message alone: a name may be no text for grep, the verdict stands
+  WARNED="$(printf '%s\n' "$WARNED" \
+    | LC_ALL=C grep -a 'could not open directory')"
+  _fail "the new files cannot all be listed: ${WARNED//$'\n'/ }" ;;
+esac
 
 _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
   [ -e "$1" ] || [ -L "$1" ] || return 2
