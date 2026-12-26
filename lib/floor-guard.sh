@@ -72,7 +72,8 @@
 # - a line is read whole: one giant line costs its size in memory
 # - behind a filter, a file changed on disk and not yet added is judged as the
 #   disk holds it, its driver is never started: no waiver counts there, and the
-#   lines the driver would have put back read as new. `git add` settles both.
+#   lines the driver would have put back read as new. A date alone that moved
+#   counts as a change. `git add` settles it.
 # - U+2028 / U+2029 are not cut; a UTF-16 test file git stores as such is not
 #   read as text
 # A compiled program is read too: it can raise a finding that has no line to
@@ -184,7 +185,8 @@ _driven() {   # names on stdin → those a driver governs
 }
 # <names>, the records of the index on stdin → the names whose file did not move
 # since git read it: same dates, to the last digit, and same size. No fraction
-# of a second in the record: the disk may not keep any, nothing is proven.
+# of a second in the record: the disk may not keep any, nothing is proven. The
+# others are left in <names>.
 _unmoved() {
   python3 -I -c '
 import os, re, sys
@@ -193,15 +195,17 @@ record = re.compile(rb"([^\0]+)\0  ctime: (\d+):(\d+)\n  mtime: (\d+):(\d+)\n"
                     rb".*\n.*\n  size: (\d+)\t.*\n")
 known = {m[1]: [int(n) for n in m.groups()[1:]]
          for m in record.finditer(sys.stdin.buffer.read())}
-for name in filter(None, names):
+def unmoved(name):
     try:
         seen = os.lstat(os.path.join(os.fsencode(top), name))
     except OSError:
-        continue
+        return False
     now = [*divmod(seen.st_ctime_ns, 10**9), *divmod(seen.st_mtime_ns, 10**9),
            seen.st_size & 0xffffffff]   # the index keeps 32 bits of it
-    if known.get(name) == now and (now[1] or now[3]):
-        sys.stdout.buffer.write(name + b"\0")
+    return known.get(name) == now and bool(now[1] or now[3])
+moved = open(sys.argv[1], "wb")
+for name in filter(None, names):
+    (sys.stdout.buffer if unmoved(name) else moved).write(name + b"\0")
 ' "$1" "$TOP"
 }
 # Without its driver git compares a file with another text than the one it
@@ -272,8 +276,7 @@ if [ -n "$TMPHELD" ]; then
 fi
 
 # -I: a module of the scanned repository is never imported
-python3 -I - "$TMPDIFF" "$TMPLIST" "$TMPNEW" "$TMPHELD" "$TMPYOUNG" \
-  "$BASE" \
+python3 -I - "$TMPDIFF" "$TMPLIST" "$TMPNEW" "$TMPHELD" "$BASE" \
   ${PATHSPEC[@]+"${PATHSPEC[@]}"} <<'PY'
 import codecs
 import collections
@@ -966,7 +969,7 @@ def as_unsaved(finding):
 
 
 def main():
-    diff, listed, new, held, young, base, *pathspec = sys.argv[1:]
+    diff, listed, new, held, base, *pathspec = sys.argv[1:]
     changes = load_changes(listed)
     repo = open_repo(base)
     check_gone(repo, gone_names(*changes) | index_names(base, pathspec))
@@ -975,7 +978,6 @@ def main():
     found = candidates(repo, changes[1], load_new(new))
     on_disk = disk_findings(repo, found, findings, touched)
     unsaved = {displayed(name) for name in load_new(held)}
-    unsaved -= {displayed(name) for name in load_names(young)}
     return emit([as_unsaved(f) if f[1] in unsaved else f for f in findings]
                 + on_disk)
 

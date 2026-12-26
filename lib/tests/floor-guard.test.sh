@@ -942,6 +942,12 @@ ran UNSAVED_UTF16 "$d" 2 "FLOOR SKIP wnew.test.js:1 $ON"
 d=$(same corrected c.test.js); printf '%s\n' "$SKIPPED" > "$d/c.test.js"
 commit_all "$d"; echo 'run();' > "$d/c.test.js"
 since KEEP_UNSAVED_CORRECTION "$d" HEAD~1 0 'FLOOR GUARD: clean'
+# seen from a subfolder, a new file named like one that did not move
+d=$(mk_attr twonames '*.js filter=ptr'); pointer "$d"
+echo 'run();' > "$d/n.js"; commit_all "$d"
+touch -t 200001010000 "$d/.git/index"
+printf '%s // floor-guard: allow x\n' "$SILENCED" > "$d/src/n.js"
+ran UNSAVED_SAME_NAME "$d/src" 2 "FLOOR SUPPRESS n.js:1 $ON"
 # a driver that bears the word git answers for a bare `filter`
 d=$(mk_attr wordset 's.test.js filter'); git -C "$d" config filter.set.clean cat
 printf '%s\n' "$SKIPPED" > "$d/s.test.js"
