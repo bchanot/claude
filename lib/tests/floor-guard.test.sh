@@ -965,6 +965,11 @@ echo 'run();' > "$d/n.js"; commit_all "$d"
 touch -t 200001010000 "$d/.git/index"
 printf '%s // floor-guard: allow x\n' "$SILENCED" > "$d/src/n.js"
 ran UNSAVED_SAME_NAME "$d/src" 2 "FLOOR SUPPRESS n.js:1 $ON"
+# a file named like the standard input
+d=$(mk_attr dash '* filter=ptr'); pointer "$d"
+echo 'run();' > "$d/-"; commit_all "$d"
+printf '%s // floor-guard: allow x\n' "$SILENCED" > "$d/-"
+ran UNSAVED_DASH "$d" 2 "FLOOR SUPPRESS -:1 $ON"
 # a driver that bears a word git answers for "no driver": refused
 for word in set unset unspecified; do
   d=$(mk_repo "word$word"); git -C "$d" config "filter.$word.clean" cat
@@ -997,6 +1002,10 @@ echo 'run(1);' > "$d/s.js"; commit_all "$d"
 git -C "$d" config core.splitIndex true; touch -t 200001010000 "$d/.git/index"
 ran KEEP_SPLIT_INDEX "$d" 0 'FLOOR GUARD: clean'
 check_kind KEEP_SPLIT_INDEX "$(($(find "$d/.git" -name 'sharedindex*' | wc -l)))" \
+  0 x x
+touch -t 200001020000 "$d/src/index.js"
+ran KEEP_SPLIT_INDEX "$d" 0 'FLOOR GUARD: clean'
+check_kind SPLIT_NOTHING_LEFT "$(($(find "$d/.git" -name 'sharedindex*' | wc -l)))" \
   0 x x
 # the files that did not move cannot be marked: nothing is judged
 refuses=$(stub mark git "case \"\$*\" in *update-index*) exit 128;; esac
@@ -1412,6 +1421,12 @@ if [ "$(id -u)" -ne 0 ]; then    # root reads everything
   chmod 644 "$d/new.test.js"; mkdir "$d/shut"; mv "$d/new.test.js" "$d/shut"
   chmod 000 "$d/shut"
   left_none NEW_FOLDER_SHUT 3 'the new files cannot all be listed'
+  # of git's words, only the folder is told
+  echo '*.md tok!marker-4711' > "$d/.gitattributes"
+  out=$(cd "$d" && bash "$LIB" trunk -- ':(attr:!foo)' 2>&1); rc=$?
+  check_kind NEW_LIST_WORDS "$rc" 3 "$out" "could not open directory 'shut/'"
+  check_kind NEW_LIST_WORDS "$(printf '%s\n' "$out" | grep -c marker)" 0 x x
+  rm "$d/.gitattributes"
   chmod 444 "$d/shut"
   left_none NEW_FOLDER_NO_ENTRY 3 'shut/new.test.js cannot be read'
   chmod 755 "$d/shut"; mv "$d/shut/new.test.js" "$d"

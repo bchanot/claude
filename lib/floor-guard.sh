@@ -70,8 +70,11 @@
 # - an encoding outside the list of text encodings (UTF-7 and ISO-2022 among
 #   them) is read as it is: the base as stored, so old triggers may come back,
 #   and a loss between two versions stored as odd characters is not seen
-# - from a subfolder git gives no attribute to a new file: its text is judged,
-#   and printed, as any other
+# - from a subfolder: new files outside it are not listed, a new file gets no
+#   attribute (its text is judged, and printed, as any other) and is taken for
+#   its namesake at the root. Run it from the root
+# - a mark moved from one test to another in the very change that puts an
+#   encoding on the file: as many marks as before
 # - a tracked file absent from the disk is named on stderr, not judged
 # - a line is read whole: one giant line costs its size in memory
 # - behind a filter, a file changed on disk and not yet added is judged as the
@@ -157,7 +160,8 @@ _own_index() {
 _own_index || _fail "the index cannot be copied"
 _git() {   # git without its drivers, on our copy of the index if there is one
   if [ -n "$OWN_INDEX" ]; then local -x GIT_INDEX_FILE="$OWN_INDEX"; fi
-  git ${DRIVERS_OFF[@]+"${DRIVERS_OFF[@]}"} "$@"
+  # a split index would leave its other half in the user's .git
+  git ${DRIVERS_OFF[@]+"${DRIVERS_OFF[@]}"} -c core.splitIndex=false "$@"
 }
 
 # it would win over --unified and shift the line numbers
@@ -240,9 +244,8 @@ _set_apart() {
   [ -s "$TMPHELD" ] || return 0
   ( cd "$TOP" && git ls-files --debug -z 2>/dev/null ) \
     | _unmoved "$TMPHELD" > "$TMPYOUNG" || return 1
-  ( cd "$TOP" && _git -c core.splitIndex=false \
-    update-index -z --assume-unchanged --stdin 2>/dev/null ) < "$TMPYOUNG" \
-    || return 1
+  ( cd "$TOP" && _git update-index -z --assume-unchanged --stdin \
+    2>/dev/null ) < "$TMPYOUNG" || return 1
 }
 if [ "${#DRIVERS_OFF[@]}" -gt 0 ]; then
   TMPHELD="$(mktemp)" || _fail "mktemp failed"
@@ -266,9 +269,9 @@ OWN_INDEX=""
 WARNED="$(LC_ALL=C git ls-files -z --others --exclude-standard \
   -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>&1 > "$TMPNEW")" \
   || _fail "the new files cannot all be listed"
-case "$WARNED" in *'could not open directory'*)
-  _fail "the new files cannot all be listed: ${WARNED//$'\n'/ }" ;;
-esac
+WARNED="$(printf '%s\n' "$WARNED" | grep 'could not open directory')"
+[ -z "$WARNED" ] \
+  || _fail "the new files cannot all be listed: ${WARNED//$'\n'/ }"
 
 _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
   [ -e "$1" ] || [ -L "$1" ] || return 2
@@ -993,7 +996,8 @@ def main():
         diff, {displayed(name) for name in changes[0]})
     found = candidates(repo, changes[1], load_new(new))
     on_disk = disk_findings(repo, found, findings, touched)
-    unsaved = {displayed(name) for name in load_new(held)}
+    # `-` names a file git holds, `./-` a new one
+    unsaved = {displayed(n) for n in load_names(held) + load_new(held)}
     return emit([as_unsaved(f) if f[1] in unsaved else f for f in findings]
                 + on_disk)
 
