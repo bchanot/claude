@@ -57,6 +57,8 @@
 # - behind a filter the old content is unknown: when such a file changes, its
 #   old triggers come with the new ones; dropped assertions and lowered
 #   thresholds between two versions both behind a filter are not seen
+# - an attribute in force at `git add`, then taken away, on a file that `text`,
+#   `eol` or core.autocrlf governs: git shows the text it kept, not the disk
 # - what a filter strips or ident hides is on this disk only: a fresh worktree
 #   holds none of it
 # - a branch that only adds an attribute over a file of the base, whose stored
@@ -110,10 +112,12 @@ fi
 _fail() { echo "floor-guard: $1" >&2; exit 3; }
 
 # The names go through a file: a long list fits no environment.
-TMPDIFF=""; TMPLIST=""; TMPNEW=""; TMPINDEX=""; TMPHELD=""; TMPYOUNG=""
+# TMPNEW holds our copy of the index first, then the names of the new files.
+umask 077
+TMPDIFF=""; TMPLIST=""; TMPNEW=""; TMPHELD=""; TMPYOUNG=""
 trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPLIST:+"$TMPLIST"} \
-  ${TMPNEW:+"$TMPNEW"} ${TMPHELD:+"$TMPHELD"} ${TMPYOUNG:+"$TMPYOUNG"} \
-  ${TMPINDEX:+"$TMPINDEX" "$TMPINDEX.lock"}' EXIT
+  ${TMPNEW:+"$TMPNEW" "$TMPNEW.lock"} \
+  ${TMPHELD:+"$TMPHELD"} ${TMPYOUNG:+"$TMPYOUNG"}' EXIT
 # a signal waits for the running command, a mktemp then has given its name
 trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 TMPDIFF="$(mktemp)" || _fail "mktemp failed"
@@ -132,10 +136,23 @@ while IFS= read -r key; do
   case "$key" in
     '') continue ;;
     *=*) _fail "the filter key $(printf %q "$key") cannot be turned off" ;;
+    # the words git answers for a file that no driver governs
+    filter.set.*|filter.unset.*|filter.unspecified.*)
+      _fail "the filter ${key%.*} cannot be told from no filter" ;;
   esac
   DRIVERS_OFF+=(-c "$key=")
   key="${key#filter.}"; DRIVERS="$DRIVERS${key%.*}"$'\n'
 done < <(printf '%s\n' "$KEYS")
+# git diff writes the dates it saw in the index: ours, never the user's
+_own_index() {
+  local index; index="$(git rev-parse --git-path index)"
+  [ -f "$index" ] || return 0
+  cat "$index" > "$TMPNEW" && touch -r "$index" "$TMPNEW" || return 1
+  case "$TMPNEW" in
+    /*) OWN_INDEX="$TMPNEW" ;; *) OWN_INDEX="$PWD/$TMPNEW" ;;
+  esac
+}
+_own_index || _fail "the index cannot be copied"
 _git() {   # git without its drivers, on our copy of the index if there is one
   if [ -n "$OWN_INDEX" ]; then local -x GIT_INDEX_FILE="$OWN_INDEX"; fi
   git ${DRIVERS_OFF[@]+"${DRIVERS_OFF[@]}"} "$@"
@@ -210,15 +227,10 @@ for name in filter(None, names):
 }
 # Without its driver git compares a file with another text than the one it
 # stored, and it reads again any file too young for the index. Those that did
-# not move are marked unchanged, in a copy of the index. The others stay in the
-# diff, as the disk holds them; their names are kept in TMPHELD.
+# not move are marked unchanged, in our copy of the index. The others stay in
+# the diff, as the disk holds them; their names are kept in TMPHELD.
 _set_apart() {
-  local index; index="$(git rev-parse --git-path index)"
-  [ -f "$index" ] || return 0
-  cat "$index" > "$TMPINDEX" && touch -r "$index" "$TMPINDEX" || return 1
-  case "$TMPINDEX" in
-    /*) OWN_INDEX="$TMPINDEX" ;; *) OWN_INDEX="$PWD/$TMPINDEX" ;;
-  esac
+  [ -n "$OWN_INDEX" ] || return 0
   _git diff-files --name-only -z --no-relative --ignore-submodules=all \
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null \
     | ( cd "$TOP" && _driven ) > "$TMPHELD" || _diff_failed
@@ -229,7 +241,6 @@ _set_apart() {
     update-index -z --assume-unchanged --stdin ) < "$TMPYOUNG" || return 1
 }
 if [ "${#DRIVERS_OFF[@]}" -gt 0 ]; then
-  TMPINDEX="$(mktemp)" || _fail "mktemp failed"
   TMPHELD="$(mktemp)" || _fail "mktemp failed"
   TMPYOUNG="$(mktemp)" || _fail "mktemp failed"
   _set_apart || _fail "the files behind a filter cannot be set apart"
@@ -245,6 +256,7 @@ _diff --name-status -z > "$TMPLIST" 2>/dev/null \
 # to every kind below. --no-index against /dev/null emits the same unified
 # format as the tracked diff above (diff --git / +++ b/path / @@ hunks),
 # so the parser needs no separate code path for it.
+OWN_INDEX=""
 # Git answers 0 for a folder it could not open: only this warning tells. Its
 # others (a linked .gitignore it does not follow) list more files, not fewer.
 WARNED="$(LC_ALL=C git ls-files -z --others --exclude-standard \

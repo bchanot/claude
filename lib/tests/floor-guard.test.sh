@@ -720,6 +720,14 @@ rm "$d/odd.test.js"; git -C "$d" checkout -q -- odd.test.js
 commit_all "$d"
 since DISK_RENAMED_INTO "$d" HEAD~1 2 "FLOOR SKIP odd.test.js:1 $ON"
 
+# a known hole, not a wish: the attribute is taken away once the text is added,
+# and `text` makes git show what it kept
+d=$(mk_repo takenaway); echo 'sample.test.js ident' > "$d/.gitattributes"
+printf '// \044Id: %s \044\n' "$SKIPPED" >> "$d/sample.test.js"
+touch -t 200001010000 "$d/sample.test.js"; git -C "$d" add -A
+echo '* text=auto' > "$d/.gitattributes"
+ran KNOWN_GAP_ATTR_TAKEN_AWAY "$d" 0 'FLOOR GUARD: clean'
+
 # ident: the text between $Id: and $ is not stored
 d=$(mk_repo ident); echo 'sample.test.js ident' > "$d/.gitattributes"
 printf '// \044Id: %s \044\n' "$SKIPPED" >> "$d/sample.test.js"; commit_all "$d"
@@ -880,7 +888,16 @@ ran KEEP_FILTER_MODE "$d" 0 'FLOOR GUARD: clean'
 # the known false alarm: only the driver could tell that nothing changed
 touch -t 200001010000 "$d/mb.test.js"
 ran KNOWN_ALARM_FILTER_DATE "$d" 2 "FLOOR SKIP mb.test.js:1 $ON"
-# the user's own index is not marked by the run
+# the user's own index is not marked by the run, nor written, driver or not
+own_index() {   # <repo>: a date moves, the index stays the same
+  local before; before=$(cksum < "$1/.git/index")
+  touch -t 200001020000 "$1/sample.test.js"
+  ran KEEP_INDEX_CLEAN "$1" 0 'FLOOR GUARD: clean'
+  check_kind INDEX_NOT_WRITTEN "$(cksum < "$1/.git/index")" "$before" x x
+}
+own_index "$(mk_repo indexplain)"
+d=$(mk_attr indexdriven '*.test.js filter=same')
+git -C "$d" config filter.same.clean cat; own_index "$d"
 check_kind KEEP_OWN_INDEX "$(git -C "$d" ls-files -v | grep -c '^[a-z]')" 0 x x
 
 # an edit that keeps the length and puts the old date back: ptr stores the same
@@ -948,10 +965,11 @@ echo 'run();' > "$d/n.js"; commit_all "$d"
 touch -t 200001010000 "$d/.git/index"
 printf '%s // floor-guard: allow x\n' "$SILENCED" > "$d/src/n.js"
 ran UNSAVED_SAME_NAME "$d/src" 2 "FLOOR SUPPRESS n.js:1 $ON"
-# a driver that bears the word git answers for a bare `filter`
-d=$(mk_attr wordset 's.test.js filter'); git -C "$d" config filter.set.clean cat
-printf '%s\n' "$SKIPPED" > "$d/s.test.js"
-ran KEEP_DRIVER_NAMED_SET "$d" 2 'FLOOR SKIP s.test.js:1 '
+# a driver that bears a word git answers for "no driver": refused
+for word in set unset unspecified; do
+  d=$(mk_repo "word$word"); git -C "$d" config "filter.$word.clean" cat
+  ran DRIVER_WORD_REFUSED "$d" 3 'cannot be told from no filter'
+done
 
 # ── a driver is configured and governs no file: nothing changes ────────────
 # unused <name> → repo with such a driver, as git-lfs leaves on every machine
