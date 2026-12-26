@@ -192,6 +192,15 @@ link_rtk_config() {
 }
 link_rtk_config
 
+# ── bun and rtk: ~/.local/bin/<name> -> the folder of their installer ──
+# ~/.local/bin is where Claude Code itself is installed, so on the PATH of its
+# shells. ~/.bun/bin and ~/.cargo/bin are not: hand-managed shell profiles lose
+# them (LRN-036 class), an installer that sources them sees nothing wrong, and
+# Claude's tool shell never finds the tool (BLK-016: rtk compressed 6 of 5070
+# commands over 30 days). A file that is not ours is kept.
+bash "$REPO/lib/tools.sh" link \
+  || echo "⚠️  lib/tools.sh failed: bun and rtk links not checked"
+
 if [ "$CHANGED" -eq 0 ]; then
   echo "✅ All symlinks already up to date."
 else

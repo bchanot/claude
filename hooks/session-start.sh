@@ -296,6 +296,11 @@ printf "│  🎛 %-46s│\n" "$PROFILE_ROW"
 echo "│  🩺 make doctor  full diagnostic                  │"
 echo "└───────────────────────────────────────────────────┘"
 [ -n "$EFFORT_WARN" ] && printf '%s\n' "$EFFORT_WARN"
+# External tools: one line when one that matters is missing, else nothing.
+# PROFILE_PLAIN is exported above.
+_tl_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/tools.sh"
+if [ -r "$_tl_lib" ]; then bash "$_tl_lib" start 2>/dev/null; fi
+unset _tl_lib
 # graphify usage (BDR-125 phase 1): the rules left CLAUDE.global.md, which
 # keeps the 200-file threshold and a one-line reminder; they print where a
 # graph exists.

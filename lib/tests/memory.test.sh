@@ -891,7 +891,7 @@ console.log(a.size > 0 && diff.length === 0 ? "same" : `differ ${diff}`)
 ' 2>&1)
 check T18-entriesOf-vs-index-ids "$parity" same
 else
-  echo "SKIP T18-entriesOf-vs-index-ids (bun not on PATH)"
+  check T18-entriesOf-vs-index-ids "bun not on PATH: make doctor" same
 fi
 # T19 a path that looks like an awk assignment (x=1.md) is a file, not stdin
 printf 'x\n## sneaky\n' > 'x=1.md'
