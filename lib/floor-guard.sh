@@ -130,8 +130,9 @@ _diff() {   # <git diff argument>...
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"}
 }
 # git's words are not printed: a filter writes on the same stream and may
-# quote the file. The names are looked for here, without reading a content.
-_shut() {   # → the changed files that cannot be opened, two at most
+# quote the file. The names come from the index alone: no content is read, so
+# no filter is started.
+_shut() {   # → the tracked files that cannot be opened, two at most
   local root name found=()
   root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
   while IFS= read -r -d '' name; do
@@ -139,7 +140,7 @@ _shut() {   # → the changed files that cannot be opened, two at most
       && [ ! -r "$root/$name" ] || continue
     found+=("$(printf %q "$name")")
     [ "${#found[@]}" -lt 2 ] || break
-  done < <(git diff-index --name-only -z "$BASE" \
+  done < <(git ls-files -z --full-name \
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null)
   printf %s "${found[*]-}"
 }

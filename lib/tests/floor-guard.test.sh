@@ -598,6 +598,12 @@ since() {
   out=$(cd "$2" && bash "$LIB" "$3" ${6:+-- "$6"} 2>&1); rc=$?
   check_kind "$1" "$rc" "$4" "$out" "$5"
 }
+# stub <name> <tool> <sh body> → a folder where <tool> is that script
+stub() {
+  mkdir "$WORK/stub-$1"
+  printf '#!/bin/sh\n%s\n' "$3" > "$WORK/stub-$1/$2"
+  chmod +x "$WORK/stub-$1/$2"; echo "$WORK/stub-$1"
+}
 # commit_all <repo>
 commit_all() { git -C "$1" add -A; git -C "$1" commit -q -m step; }
 # mk_attr <name> <attribute line>... → repo whose HEAD holds these attributes
@@ -916,6 +922,23 @@ noted() {
 noted clean cat 2
 noted process "exec python3 -I '$WORK/process.py'" 1
 
+# nor on the way to an error: git diff has failed, the name of the file that
+# cannot be read is looked for, and every file is too young for the index
+if [ "$(id -u)" -ne 0 ]; then    # root reads everything
+  d=$(mk_repo errorstarts); log="$WORK/starts-error"; : > "$log"
+  echo 'r.js filter=note' > "$d/.gitattributes"; echo 'run(1);' > "$d/r.js"
+  commit_all "$d"; touch -t 200001010000 "$d/.git/index"
+  git -C "$d" config filter.note.clean "echo >> '$log'; cat"
+  chmod 000 "$d/sample.test.js"
+  failing=$(stub failing git "case \"\$*\" in *--unified=0*) exit 128;; esac
+exec $(command -v git) \"\$@\"")
+  out=$(cd "$d" && PATH="$failing:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+  check_kind KEEP_ERROR_STARTS_NOTHING "$rc" 3 "$out" \
+    'floor-guard: the diff cannot be read'
+  check_kind KEEP_ERROR_STARTS_NOTHING "$(($(wc -l < "$log")))" 0 x x
+  chmod 644 "$d/sample.test.js"
+fi
+
 # stood <name> → repo with a silenced g.js under an attribute
 stood() {
   local d; d=$(mk_attr "$1" 'g.js ident')
@@ -1105,12 +1128,6 @@ left_none() {
   rc=$?
   check_kind "$1" "$rc" "$2" "$out" "$3"
   check_kind "$1_NONE_LEFT" 0 0 "[$(ls -A "$tmp")]" '[]'
-}
-# stub <name> <tool> <sh body> → a folder where <tool> is that script
-stub() {
-  mkdir "$WORK/stub-$1"
-  printf '#!/bin/sh\n%s\n' "$3" > "$WORK/stub-$1/$2"
-  chmod +x "$WORK/stub-$1/$2"; echo "$WORK/stub-$1"
 }
 real_mktemp=$(command -v mktemp); real_git=$(command -v git)
 left_none TMP_FINDING 2 'FLOOR DELETED_TEST sample.test.js'
