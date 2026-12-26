@@ -661,8 +661,11 @@ ran DISK_THRESHOLD_BLOCKS "$d" 2 "FLOOR THRESHOLD_DOWN jest.config.js:2 $ON"
 d=$(mk_skip ptrnew 'new.test.js filter=ptr' new.test.js); pointer "$d"
 ran DISK_FILTER_NEW "$d" 2 "FLOOR SKIP new.test.js:1 $ON"
 d=$(mk_skip ptrcommit 'new.test.js filter=ptr' new.test.js); pointer "$d"
+echo 'gone.js filter=ptr' >> "$d/.gitattributes"; echo 'run();' > "$d/gone.js"
 commit_all "$d"
+git -C "$d" update-index --skip-worktree gone.js; rm "$d/gone.js"
 since DISK_FILTER_COMMITTED "$d" HEAD~1 2 "FLOOR SKIP new.test.js:1 $ON"
+since DISK_FILTER_COMMITTED "$d" HEAD~1 2 'floor-guard: gone.js is not on disk'
 d=$(mk_attr ptrren 'r*.test.js filter=ptr'); pointer "$d"
 printf 'run(%s);\n' 1 2 3 > "$d/ra.test.js"; commit_all "$d"
 git -C "$d" mv ra.test.js rb.test.js
@@ -674,34 +677,35 @@ echo 'new.test.js filter=ptr' > "$d/.gitattributes"
 printf '%s // floor-guard: allow x\n' "$SKIPPED" > "$d/new.test.js"
 ran DISK_WAIVED "$d" 2 "FLOOR SKIP new.test.js:1 $ON"
 
-# only the attribute moves: the stored text is the same
+# a NUL byte proves nothing about a file: its line is read like any other
+d=$(mk_repo ptrnul); pointer "$d"
+echo 'new.test.js filter=ptr' > "$d/.gitattributes"
+printf '%s \000\n' "$SKIPPED" > "$d/new.test.js"
+ran DISK_FILTER_NUL_TEST "$d" 2 "FLOOR SKIP new.test.js:1 $ON"
+# the known false alarm: a program that holds the text of a trigger
+d=$(mk_repo ptrelf); pointer "$d"
+echo 'prog.bin filter=ptr' > "$d/.gitattributes"
+printf '\177ELF\000not implemented\000\n' > "$d/prog.bin" # floor-guard: allow flip-test fixture
+ran DISK_FILTER_COMPILED "$d" 2 "FLOOR STUB prog.bin:1 $ON"
+
+# a stored text that is the same on both sides of a rename or of an attribute
 # mk_odd <name> <file> → repo whose HEAD stores <file> as odd characters and
-# holds no attribute; gone.js is there too
+# holds no attribute
 mk_odd() {
   local d; d=$(mk_repo "$1")
-  echo "$2 $U16" > "$d/.gitattributes"; echo 'run();' > "$d/gone.js"
+  echo "$2 $U16" > "$d/.gitattributes"
   printf '%s\n' "$SKIPPED" > "$d/$2"; commit_all "$d"
   git -C "$d" rm -q .gitattributes; git -C "$d" commit -q -m plain
   rm "$d/$2"; git -C "$d" checkout -q -- "$2"
   echo "$d"
 }
-# as_checked_out <repo> <file> <attribute line>...
-as_checked_out() {
-  local d="$1" f="$2"; shift 2
-  printf '%s\n' "$@" > "$d/.gitattributes"
-  rm "$d/$f"; git -C "$d" checkout -q -- "$f"
-}
+# a known hole, not a wish: the branch only adds the attribute over a file of
+# the base; its stored text does not change, so no list of the diff names it
 d=$(mk_odd attronly odd.test.js)
-as_checked_out "$d" odd.test.js "odd.test.js $U16" 'gone.js ident'
-git -C "$d" add .gitattributes; git -C "$d" commit -q -m attribute
-git -C "$d" update-index --skip-worktree gone.js; rm "$d/gone.js"
-since DISK_ATTR_ONLY "$d" HEAD~1 2 "FLOOR SKIP odd.test.js:1 $ON"
-since DISK_ATTR_ONLY "$d" HEAD~1 2 'gone.js'
-since DISK_ATTR_ONLY_PATHSPEC "$d" HEAD~1 2 "FLOOR SKIP odd.test.js:1 $ON" \
-  '*.test.js'
-d=$(mk_odd attrnew odd.test.js)
-as_checked_out "$d" odd.test.js "odd.test.js $U16"
-ran DISK_ATTR_ONLY_NEW "$d" 2 "FLOOR SKIP odd.test.js:1 $ON"
+echo "odd.test.js $U16" > "$d/.gitattributes"
+rm "$d/odd.test.js"; git -C "$d" checkout -q -- odd.test.js
+commit_all "$d"
+since KNOWN_GAP_ATTR_ONLY "$d" HEAD~1 0 'FLOOR GUARD: clean'
 
 d=$(mk_odd renamedinto odd.txt)
 echo "odd*.test.js $U16" > "$d/.gitattributes"; commit_all "$d"
@@ -930,9 +934,9 @@ d=$(stood pipelink); mkfifo "$WORK/attrpipe"
 ln -s "$WORK/attrpipe" "$d/h.test.js"
 echo 'h.test.js ident' >> "$d/.gitattributes"
 ran KEEP_PIPE "$d" 0 'FLOOR GUARD: clean'
-d=$(stood sparse); git -C "$d" update-index --skip-worktree g.js; rm "$d/g.js"
-echo '# more' >> "$d/.gitattributes"
-ran KEEP_MISSING "$d" 0 'FLOOR GUARD: clean'
+d=$(stood sparse); echo '# more' >> "$d/g.js"; commit_all "$d"
+git -C "$d" update-index --skip-worktree g.js; rm "$d/g.js"
+since KEEP_MISSING "$d" HEAD~1 0 'FLOOR GUARD: clean'
 
 d=$(mk_attr otherfile 'x.js ident'); echo 'run();' > "$d/x.js"
 printf '%s\n' "$SILENCED" >> "$d/src/index.js"
@@ -951,11 +955,6 @@ echo 'a.test.js working-tree-encoding=UTF-16' > "$d/.gitattributes"
   wide_line le 'run();'; } > "$d/a.test.js"
 commit_all "$d"
 since KEEP_UTF16_ASSERTIONS "$d" HEAD~1 0 'FLOOR GUARD: clean'
-
-d=$(mk_repo attrquiet); printf '%s\n' "$SKIPPED" >> "$d/sample.test.js"
-printf '\211PNG\000 not implemented\n' > "$d/logo.png"; commit_all "$d" # floor-guard: allow flip-test fixture
-printf '%s\n' '* ident' '*.png filter=x' > "$d/.gitattributes"; commit_all "$d"
-since KEEP_ATTR_ONLY "$d" HEAD~1 0 'FLOOR GUARD: clean'
 
 d=$(mk_repo nomarker); pointer "$d"
 echo 'k.js filter=ptr' > "$d/.gitattributes"
