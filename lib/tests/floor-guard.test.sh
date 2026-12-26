@@ -1158,6 +1158,43 @@ left_none TMP_LIST_FAILS 3 'floor-guard: the deleted files cannot be listed' \
   "$(stub ls git "case \"\$*\" in *--name-status*) exit 128;; esac
 exec $real_git \"\$@\"")"
 
+# ── what cannot be read is named, never judged, never quoted ───────────────
+if [ "$(id -u)" -ne 0 ]; then    # root reads everything
+  # without the right to enter, git lists the files of a folder as deleted
+  d=$(mk_repo closedsrc); chmod 444 "$d/src"
+  ran CLOSED_FOLDER_SOURCE "$d" 3 \
+    'floor-guard: the file src/index.js cannot be read'
+  chmod 755 "$d/src"
+  d=$(mk_repo closedtest); mkdir "$d/t"; echo 'expect(1);' > "$d/t/a.test.js"
+  commit_all "$d"; chmod 444 "$d/t"
+  ran CLOSED_FOLDER_TEST "$d" 3 \
+    'floor-guard: the file t/a.test.js cannot be read'
+  chmod 755 "$d/t"
+  d=$(mk_repo closedmoved); cp "$d/src/index.js" "$d/moved.js"
+  git -C "$d" add moved.js; chmod 444 "$d/src"
+  ran CLOSED_FOLDER_RENAMED "$d" 3 \
+    'floor-guard: the file src/index.js cannot be read'
+  chmod 755 "$d/src"
+  d=$(mk_repo mutegit); echo 'run();' >> "$d/sample.test.js"
+  chmod 000 "$d/sample.test.js"
+  mute=$(stub mute git "case \"\$*\" in *--unified=0*) exit 128;; esac
+exec $real_git \"\$@\"")
+  out=$(cd "$d" && PATH="$mute:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+  check_kind UNREADABLE_MUTE_GIT "$rc" 3 "$out" \
+    'floor-guard: the diff cannot be read: sample.test.js cannot be opened'
+  chmod 644 "$d/sample.test.js"
+fi
+# a filter writes on git's error stream, and may quote the file it was given
+d=$(mk_attr loud '*.test.js filter=loud')
+git -C "$d" config filter.loud.clean \
+  'read -r line; echo "error: $line" >&2; exit 1'
+git -C "$d" config filter.loud.required true
+echo 'run();' >> "$d/sample.test.js"
+out=$(cd "$d" && bash "$LIB" HEAD 2>&1); rc=$?
+check_kind KEEP_DRIVER_WORDS "$rc" 3 "$out" \
+  'floor-guard: the diff cannot be read'
+check_kind KEEP_DRIVER_WORDS "$(printf '%s\n' "$out" | grep -c toBe)" 0 x x
+
 # ── a new file that cannot be read is never clean ──────────────────────────
 d=$(mk_repo unread); git -C "$d" branch trunk
 printf 'it.%s(1)\n' skip > "$d/new.test.js"

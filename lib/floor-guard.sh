@@ -129,18 +129,28 @@ _diff() {   # <git diff argument>...
   git -c core.quotePath=false diff "${DIFF_OPTS[@]}" "$@" "$BASE" \
     -- ${PATHSPEC[@]+"${PATHSPEC[@]}"}
 }
-# git's own error lines in $TMPNEW, two at most, control characters removed:
-# the rest of that stream may hold the text of a file (a filter writes there)
-_git_said() {
-  local c1; c1="$(printf '\302[\200-\237]')"
-  LC_ALL=C grep -aE '^(error|fatal):' "$TMPNEW" | head -n 2 \
-    | LC_ALL=C tr -d '\000-\011\013-\037\177' | LC_ALL=C sed "s/$c1//g" \
-    | tr '\n' ' '
+# git's words are not printed: a filter writes on the same stream and may
+# quote the file. The names are looked for here, without reading a content.
+_shut() {   # → the changed files that cannot be opened, two at most
+  local root name found=()
+  root="$(git rev-parse --show-toplevel 2>/dev/null)" || return 0
+  while IFS= read -r -d '' name; do
+    [ -f "$root/$name" ] && [ ! -L "$root/$name" ] \
+      && [ ! -r "$root/$name" ] || continue
+    found+=("$(printf %q "$name")")
+    [ "${#found[@]}" -lt 2 ] || break
+  done < <(git diff-index --name-only -z "$BASE" \
+    -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null)
+  printf %s "${found[*]-}"
 }
-# $TMPNEW is free until the new files are listed
-_diff --unified=0 > "$TMPDIFF" 2> "$TMPNEW" \
-  || _fail "the diff cannot be read (pathspec outside the repository,\
- or a file too large to compare?) $(_git_said)"
+_diff_failed() {
+  local names; names="$(_shut)"
+  [ -z "$names" ] \
+    || _fail "the diff cannot be read: $names cannot be opened"
+  _fail "the diff cannot be read (pathspec outside the repository, a file\
+ too large to compare, or a filter that fails?)"
+}
+_diff --unified=0 > "$TMPDIFF" 2>/dev/null || _diff_failed
 _diff --name-status -z > "$TMPLIST" 2>/dev/null \
   || _fail "the deleted files cannot be listed"
 
@@ -595,6 +605,22 @@ def unreadable(name):
     fail('the file %s cannot be read' % name)
 
 
+def gone_names(deleted, changed):   # deleted, and the old names of renames
+    return deleted | {old for name, old in changed.items()
+                      if old not in (None, name)}
+
+
+# in a folder without the right to enter, git lists its files as deleted
+def check_gone(repo, names):
+    for name in sorted(names):
+        try:
+            os.lstat(os.path.join(repo.root, name))
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            unreadable(displayed(name))
+
+
 def regular_file(repo, target):   # → its path, None when nothing is to read
     path = os.path.join(repo.root, target.name)
     try:
@@ -836,9 +862,10 @@ def stored_findings(diff, deleted):
 def main():
     diff, listed, new, base = sys.argv[1:]
     changes = load_changes(listed)
+    repo = open_repo(base)
+    check_gone(repo, gone_names(*changes))
     findings, touched = stored_findings(
         diff, {displayed(name) for name in changes[0]})
-    repo = open_repo(base)
     found = candidates(repo, changes[1], load_new(new))
     return emit(findings + disk_findings(repo, found, findings, touched))
 
