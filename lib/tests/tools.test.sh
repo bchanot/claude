@@ -69,7 +69,7 @@ check dangling-is-no-tool "$(has "$(tl "$H" "$D" "" start)" 'node (missing')" 1
 
 # ── the table ─────────────────────────────────────────────────────────────
 PACKS="$(sed -n "s/^GSTACK_PACKS='\(.*\)'/\1/p" "$LIB")"
-bad=""; known="$(bash "$ROOT/lib/profile.sh" current --plain)"
+bad=""; known="$(HOME="$H" bash "$ROOT/lib/profile.sh" current --plain)"
 while IFS= read -r row; do
   row="${row/\$GSTACK_PACKS/$PACKS}"
   cells="${row//[^|]/}"; [ "${#cells}" = 4 ] || bad="$bad ${row%%|*}:cells"
