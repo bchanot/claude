@@ -46,10 +46,35 @@
 # The diff is read as content: the options of DIFF_OPTS overrule the attributes
 # and settings that would take a line out of it or spoil a path or line number.
 # A carriage return inside a line starts another piece of the same line.
-# Still not seen: what git converts when it stores a file (filters,
-# working-tree-encoding), a test file stored in UTF-16, and U+2028 / U+2029,
-# which are not cut. A compiled program is read too: it can raise a finding
-# that has no line to carry a waiver.
+#
+# Under a filter, working-tree-encoding or ident attribute git may store another
+# text than the one that runs. Such a file of the diff is also read on disk,
+# beside the text it had on the base, without starting a filter; what only the
+# disk shows prints "on disk only, git stores other text", never a text of the
+# file, never WAIVED.
+#
+# Still not seen, or reported in doubt:
+# - behind a filter the old content is unknown: when such a file changes, its
+#   old triggers come with the new ones; dropped assertions and lowered
+#   thresholds between two versions both behind a filter are not seen
+# - what a filter strips or ident hides is on this disk only: a fresh worktree
+#   holds none of it
+# - a branch that only adds an attribute over a file of the base, whose stored
+#   text does not change: no list of the diff names it, it is not read
+# - a file whose stored text and attributes do not change is not read, whatever
+#   its disk holds
+# - a compiled file behind a filter can hold the text of a trigger: reported, no
+#   line is left out for a NUL byte
+# - an encoding neither Python nor the table knows: the base is read as stored,
+#   so old triggers may come back, and a loss between two versions stored as odd
+#   characters is not seen
+# - a tracked file absent from the disk is named on stderr, not judged
+# - a line is read whole: one giant line costs its size in memory
+# - git diff still starts the configured driver of a modified file
+# - U+2028 / U+2029 are not cut; a UTF-16 test file git stores as such is not
+#   read as text
+# A compiled program is read too: it can raise a finding that has no line to
+# carry a waiver.
 set -uo pipefail
 
 _usage() {
@@ -82,13 +107,13 @@ fi
 _fail() { echo "floor-guard: $1" >&2; exit 3; }
 
 # The names go through a file: a long list fits no environment.
-TMPDIFF=""; TMPDEL=""; TMPNEW=""
-trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPDEL:+"$TMPDEL"} \
+TMPDIFF=""; TMPLIST=""; TMPNEW=""
+trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPLIST:+"$TMPLIST"} \
   ${TMPNEW:+"$TMPNEW"}' EXIT
 # a signal waits for the running command, a mktemp then has given its name
 trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
 TMPDIFF="$(mktemp)" || _fail "mktemp failed"
-TMPDEL="$(mktemp)" || _fail "mktemp failed"
+TMPLIST="$(mktemp)" || _fail "mktemp failed"
 TMPNEW="$(mktemp)" || _fail "mktemp failed"
 
 # it would win over --unified and shift the line numbers
@@ -107,7 +132,7 @@ _diff() {   # <git diff argument>...
 _diff --unified=0 > "$TMPDIFF" \
   || _fail "the diff cannot be read (pathspec outside the repository,\
  or a file too large to compare?)"
-_diff --diff-filter=D --name-only -z > "$TMPDEL" \
+_diff --name-status -z > "$TMPLIST" \
   || _fail "the deleted files cannot be listed"
 
 # "working tree included" means brand-new, still-untracked files too: plain
@@ -144,10 +169,16 @@ while IFS= read -r -d '' f; do
 done < "$TMPNEW"
 
 # -I: a module of the scanned repository is never imported
-python3 -I - "$TMPDIFF" "$TMPDEL" <<'PY'
+python3 -I - "$TMPDIFF" "$TMPLIST" "$TMPNEW" "$BASE" <<'PY'
+import codecs
+import collections
 import fnmatch
+import functools
+import locale
 import os
 import re
+import stat
+import subprocess
 import sys
 
 # file classes (CLARIFICATIONS): "path contains test/spec/__tests__" is a
@@ -195,6 +226,33 @@ ASSERT_SUBSTRINGS = ('expect(', 'assert', 'should', '.toBe')
 KEYVAL_RE = re.compile(r'["\']?([A-Za-z0-9_.\-]+)["\']?\s*[:=]\s*(-?\d+(?:\.\d+)?)')
 WAIVER_RE = re.compile(r'floor-guard:\s*allow\s+(\S.*)$')
 HUNK_RE = re.compile(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@')
+
+# ── the disk, when git may store another text ──────────────────────────────
+DISK_NOTE = 'on disk only, git stores other text'
+LINE_KINDS = ('SUPPRESS', 'STUB', 'SKIP')
+FOCUS_WORDS = ('xit', 'fit', 'xdescribe', 'fdescribe')
+ATTRS = ('working-tree-encoding', 'filter', 'ident')
+NO_VALUE = ('unspecified', 'set', 'unset')
+CODEC_ALIASES = {
+    'UCS-2': 'utf-16', 'UCS-2LE': 'utf-16-le', 'UCS-2BE': 'utf-16-be',
+    'UCS-4': 'utf-32', 'UCS-4LE': 'utf-32-le', 'UCS-4BE': 'utf-32-be',
+}
+BOM_CODECS = {
+    'UTF-16LE-BOM': (codecs.BOM_UTF16_LE, 'utf-16-le'),
+    'UTF-16BE-BOM': (codecs.BOM_UTF16_BE, 'utf-16-be'),
+}
+IDENT_RE = re.compile(r'\$Id:[^$\n]*\$')
+UNPRINTABLE_RE = re.compile(r'[^!-~]+')
+BLOCK = 1 << 20
+OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+
+Repo = collections.namedtuple('Repo', 'root prefix base')
+# a file to look at: the name reported, then the names from the root
+Target = collections.namedtuple('Target', 'path name old')
+Values = collections.namedtuple('Values', 'encoding driver ident')
+NOTHING = Values(None, None, False)
+Summary = collections.namedtuple('Summary', 'triggers assertions lines')
+Counter = collections.Counter
 
 
 def is_test_file(path):
@@ -395,9 +453,36 @@ def shown(raw):
                   lambda m: '\\' + (names.get(m[0]) or '%03o' % ord(m[0])), raw)
 
 
-def load_deleted_paths():
-    with open(sys.argv[2], errors='replace', newline='') as fh:
-        return {shown(p) for p in fh.read().split('\0') if p}
+def displayed(name):   # a name as the report of the diff writes it
+    return shown(name.decode(locale.getpreferredencoding(False), 'replace'))
+
+
+def name_records(fields):   # → (status letter, old name, name)
+    for status in fields:
+        if status:
+            name = next(fields)
+            if status[:1] in (b'R', b'C'):
+                yield status[:1], name, next(fields)
+            else:
+                yield status[:1], name, name
+
+
+def load_changes(path):   # → (deleted names, {name: old name or None})
+    with open(path, 'rb') as fh:
+        fields = iter(fh.read().split(b'\0'))
+    deleted, changed = set(), {}
+    for status, old, name in name_records(fields):
+        if status == b'D':
+            deleted.add(name)
+        else:
+            changed[name] = None if status in (b'A', b'C') else old
+    return deleted, changed
+
+
+def load_new(path):   # → the new names, as they were given to the diff
+    with open(path, 'rb') as fh:
+        names = fh.read().split(b'\0')
+    return [b'./-' if name == b'-' else name for name in names if name]
 
 
 # control characters as text, the tab apart: a line never drives the terminal
@@ -421,14 +506,308 @@ def emit(findings):
     return 0
 
 
-def main():
-    deleted = load_deleted_paths()
-    findings = []
-    with open(sys.argv[1], 'r', errors='replace', newline='\n') as fh:
+def fail(why):
+    print('floor-guard: ' + why, file=sys.stderr)
+    sys.exit(3)
+
+
+def git(root, args, data=b''):
+    return subprocess.run(['git', '-C', root] + args, input=data,
+                          capture_output=True)
+
+
+def git_out(root, args, why):
+    done = git(root, args)
+    if done.returncode:
+        fail(why)
+    return done.stdout
+
+
+def open_repo(base):
+    out = git_out('.', ['rev-parse', '--show-toplevel', '--show-prefix'],
+                  'the repository cannot be located')
+    root, prefix = out.split(b'\n')[:2]
+    return Repo(root, prefix, base)
+
+
+# only the files of the diff, whatever an attribute now says of the others
+def candidates(repo, changed, new):   # → [Target]
+    found = [Target(displayed(n), n, old) for n, old in changed.items()]
+    return found + [
+        Target(displayed(n), os.path.normpath(repo.prefix + n), None)
+        for n in new]
+
+
+def in_force(seen):   # → Values
+    encoding, driver = (
+        None if seen[attr] in NO_VALUE else seen[attr]
+        for attr in ('working-tree-encoding', 'filter'))
+    return Values(encoding, driver, seen['ident'] == 'set')
+
+
+# → {name: Values}, None when git refuses (--source is git 2.40)
+def attribute_values(root, names, source=None):
+    args = ['check-attr', '-z', '--stdin']
+    args += ['--source=' + source] if source else []
+    done = git(root, args + list(ATTRS), b''.join(n + b'\0' for n in names))
+    if done.returncode:
+        return None
+    fields = done.stdout.split(b'\0')
+    raw = collections.defaultdict(dict)
+    for name, attr, value in zip(fields[0::3], fields[1::3], fields[2::3]):
+        raw[name][attr.decode()] = value.decode('utf-8', 'replace')
+    return {name: in_force(seen) for name, seen in raw.items()}
+
+
+# → [(Target, values now, values on the base or None when unknown)]
+def targets(repo, found, touched):
+    if not found:
+        return []
+    now = attribute_values(repo.root, [t.name for t in found])
+    if now is None:
+        fail('the attributes cannot be read')
+    left = [t for t in found if now[t.name] != NOTHING]
+    if not left:
+        return []
+    before = attribute_values(repo.root, [t.old for t in left if t.old],
+                              repo.base)
+    return [(t, now[t.name], None if before is None else before.get(t.old))
+            for t in left
+            if t.old is None or before is None or t.path in touched
+            or before[t.old] != now[t.name]]
+
+
+def unreadable(name):
+    fail('the file %s cannot be read' % name)
+
+
+def regular_file(repo, target):   # → its path, None when nothing is to read
+    path = os.path.join(repo.root, target.name)
+    try:
+        mode = os.lstat(path).st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        print('floor-guard: %s is not on disk, not judged' % target.path,
+              file=sys.stderr)
+        return None
+    except OSError:
+        unreadable(target.path)
+    return path if stat.S_ISREG(mode) else None
+
+
+def file_blocks(path, name):   # blocks of about 1 MiB, ending with a line
+    try:
+        with open(os.open(path, OPEN_FLAGS), 'rb') as fh:
+            for block in iter(functools.partial(fh.read, BLOCK), b''):
+                yield block + fh.readline()
+    except OSError:
+        unreadable(name)
+
+
+def data_blocks(data):
+    start = 0
+    while start < len(data):
+        end = data.find(b'\n', start + BLOCK)
+        end = len(data) if end < 0 else end + 1
+        yield data[start:end]
+        start = end
+
+
+def python_codec(encoding):   # the name Python decodes it by
+    if encoding.upper() in BOM_CODECS:
+        return 'utf-16'
+    return CODEC_ALIASES.get(encoding.upper(), encoding)
+
+
+def encoded_back(blob, encoding):   # the file a checkout writes for a blob
+    if not encoding:
+        return blob
+    mark, codec = BOM_CODECS.get(encoding.upper(),
+                                 (b'', python_codec(encoding)))
+    try:
+        return mark + blob.decode('utf-8').encode(codec)
+    except (LookupError, TypeError, ValueError):
+        return blob
+
+
+def assertion_lines(lines):
+    return sum(1 for line in lines for piece in line.split('\r')
+               if _is_assertion(piece))
+
+
+def decoded_assertions(blocks, codec):
+    count, rest = 0, ''
+    try:
+        for text in codecs.iterdecode(blocks, codec):
+            lines = (rest + text).split('\n')
+            rest = lines.pop()
+            count += assertion_lines(lines)
+    except Exception:   # any codec name may come: read it as it is instead
+        return 0
+    return count + assertion_lines([rest])
+
+
+def literals(path):   # a block without any of these holds no finding
+    texts = SUPPRESS_SUBSTRINGS + STUB_SUBSTRINGS
+    texts += (TS_EXPECT_ERROR, 'catch', 'except')
+    if is_test_file(path):
+        texts += SKIP_SUBSTRINGS + ASSERT_SUBSTRINGS + FOCUS_WORDS
+    return [text.encode() for text in texts]
+
+
+def read_block(path, block, first, found):
+    test_file, config = is_test_file(path), is_config_file(path)
+    text = block.decode('utf-8', 'surrogateescape')
+    for lineno, piece in pieces(enumerate(text.split('\n'), first)):
+        found.triggers.extend(
+            (f[0], lineno, piece)
+            for f in line_findings(path, lineno, piece, test_file))
+        if test_file and _is_assertion(piece):
+            found.assertions.append(lineno)
+        if config:
+            found.lines.append((lineno, piece))
+
+
+def summary(path, blocks):   # what a text holds that a finding needs
+    wanted, config = literals(path), is_config_file(path)
+    found, lineno = Summary([], [], []), 1
+    for block in blocks:
+        if config or any(text in block for text in wanted):
+            read_block(path, block, lineno, found)
+        lineno += block.count(b'\n')
+    return found
+
+
+# blocks_of() gives the text anew; assertions: the higher of the two readings
+def reading(path, blocks_of, encoding):   # → Summary, assertions counted
+    found = summary(path, blocks_of())
+    count = len(found.assertions)
+    if encoding and is_test_file(path):
+        codec = python_codec(encoding)
+        count = max(count, decoded_assertions(blocks_of(), codec))
+    return found._replace(assertions=count)
+
+
+# the file as it ran on the base; unknown base values: both readings
+def base_readings(repo, target, then, now):   # → [Summary]
+    if target.old is None:
+        return []
+    blob = repo.base.encode() + b':' + target.old
+    done = git(repo.root, ['cat-file', 'blob', blob])
+    if done.returncode:
+        return []
+    encodings = {None, now.encoding} if then is None else {then.encoding}
+    return [
+        reading(target.path, functools.partial(
+            data_blocks, encoded_back(done.stdout, encoding)), encoding)
+        for encoding in encodings]
+
+
+def line_key(text):   # two lines are the same when this is
+    return UNPRINTABLE_RE.sub('', text)
+
+
+def line_forms(piece, encoding):   # a disk line, as git may store it
+    yield line_key(piece)
+    yield line_key(IDENT_RE.sub('$Id$', piece))
+    if encoding:
+        raw = piece.encode('utf-8', 'surrogateescape')
+        try:
+            yield line_key(raw.decode(python_codec(encoding)))
+        except (LookupError, TypeError, ValueError):
+            return
+
+
+def known_triggers(bases, reported, path):   # what is old or already said
+    counts = [Counter((kind, line_key(piece))
+                      for kind, _, piece in base.triggers) for base in bases]
+    old = counts[0] & counts[-1] if counts else Counter()
+    return old + Counter((f[0], line_key(f[3])) for f in reported
+                         if f[1] == path and f[0] in LINE_KINDS)
+
+
+def unmatched(triggers, known, encoding):   # membership by count
+    for kind, lineno, piece in triggers:
+        for form in line_forms(piece, encoding):
+            if known[(kind, form)]:
+                known[(kind, form)] -= 1
+                break
+        else:
+            yield kind, lineno, piece
+
+
+def dropped_assertions(path, disk, bases, reported):
+    said = any(f[:2] == ('ASSERT_DROP', path) for f in reported)
+    most = max((base.assertions for base in bases), default=0)
+    if said or disk.assertions >= most:
+        return []
+    return [('ASSERT_DROP', path, 1, DISK_NOTE, False)]
+
+
+def only_in(lines, others):   # the numbered lines the other text lacks
+    left = Counter(text for _, text in others)
+    for lineno, text in lines:
+        if left[text]:
+            left[text] -= 1
+        else:
+            yield lineno, text
+
+
+def lowered_on_disk(path, disk, bases, reported):
+    said = [KEYVAL_RE.search(f[3]) for f in reported
+            if f[:2] == ('THRESHOLD_DOWN', path)]
+    found = {}
+    for base in bases:
+        found.update(lowered_keys(list(only_in(disk.lines, base.lines)),
+                                  list(only_in(base.lines, disk.lines))))
+    for match in filter(None, said):
+        found.pop(match.group(1), None)
+    return [('THRESHOLD_DOWN', path, lineno, DISK_NOTE, False)
+            for lineno, _ in found.values()]
+
+
+def compared(path, disk, bases, reported, encoding):   # → disk findings
+    known = known_triggers(bases, reported, path)
+    found = [(kind, path, lineno, DISK_NOTE, False)
+             for kind, lineno, _ in unmatched(disk.triggers, known, encoding)]
+    found += dropped_assertions(path, disk, bases, reported)
+    return found + lowered_on_disk(path, disk, bases, reported)
+
+
+def judge_file(repo, item, reported):
+    target, now, then = item
+    path = regular_file(repo, target)
+    if path is None:
+        return []
+    blocks = functools.partial(file_blocks, path, target.path)
+    return compared(target.path, reading(target.path, blocks, now.encoding),
+                    base_readings(repo, target, then, now), reported,
+                    now.encoding)
+
+
+def disk_findings(repo, found, reported, touched):
+    return [finding for item in targets(repo, found, touched)
+            for finding in judge_file(repo, item, reported)]
+
+
+# the reading of the stored text: → (findings, paths with a line in the diff)
+def stored_findings(diff, deleted):
+    findings, touched = [], set()
+    with open(diff, 'r', errors='replace', newline='\n') as fh:
         for entry in parse_diff(line.rstrip('\n') for line in fh):
             findings += classify_file(entry, deleted)
-    findings += unseen_deletions(deleted, findings)
-    return emit(findings)
+            if entry['adds'] or entry['dels']:
+                touched.add(effective_path(entry))
+    return findings + unseen_deletions(deleted, findings), touched
+
+
+def main():
+    diff, listed, new, base = sys.argv[1:]
+    changes = load_changes(listed)
+    findings, touched = stored_findings(
+        diff, {displayed(name) for name in changes[0]})
+    repo = open_repo(base)
+    found = candidates(repo, changes[1], load_new(new))
+    return emit(findings + disk_findings(repo, found, findings, touched))
 
 
 if __name__ == '__main__':
