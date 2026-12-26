@@ -114,6 +114,60 @@ check all-bun-off-there "$(line "$out" bun)" "optional${TAB}bun is in \
 ~/.bun/bin only, not on every PATH (optional: gstack, /memory-feedback, some \
 tests): make link"
 
+# ── the section of doctor.sh ──────────────────────────────────────────────
+# Run alone, on stubs that say a version: V before the mute ones, and of the
+# real tools only what the section itself calls.
+{
+  echo 'set -euo pipefail'; printf 'REPO=%q\n' "$ROOT"
+  cat <<'EOF'
+pass() { echo "P $1"; }; fail() { echo "F $1"; }
+warn() { echo "W $1"; }; info() { echo "I $1"; }
+EOF
+  sed -n '/^# 3\. Prerequisites/,/^# 4\. Key plugins/p' "$ROOT/doctor.sh"
+  echo 'echo END'
+} > "$WORK/doctor.sh"
+sed "s|^REPO=.*|REPO=$WORK/nowhere|" "$WORK/doctor.sh" > "$WORK/lost.sh"
+REAL="$WORK/real"; mkdir "$REAL"
+for t in bash sed mktemp rm; do ln -s "$(command -v "$t")" "$REAL/$t"; done
+# says <folder> <name> <sh body>: a stub that answers
+says() {
+  exe "$WORK/$1/$2"; printf '#!/bin/sh\n%s\n' "$3" > "$WORK/$1/$2"
+}
+says v git 'echo git version 2.50.1'
+says old node 'echo v16.2.0'; says bad python3 'exit 1'; says bad cargo 'exit 1'
+# doc <home> <PATH> [script]: its rows on the stubs
+doc() {
+  HOME="$1" PATH="$WORK/v:$2:$1/.local/bin:$REAL" PROFILE_PLAIN="$GSTACK" \
+    "$BASH" "$WORK/${3:-doctor}.sh" 2>&1
+}
+row() { printf '%s\n' "$1" | grep -cFx -- "$2"; }
+out="$(doc "$H" "$ALL")"
+check doctor-git "$(row "$out" 'P git 2.50.1')" 1
+check doctor-no-version-said "$(row "$out" 'P claude')" 1
+check doctor-all-well "$(printf '%s\n' "$out" | grep -c '^[FWI] ')" 0
+check doctor-every-tool "$(printf '%s\n' "$out" | grep -c '^P ')" \
+  "$(rows | wc -l | tr -d ' ')"
+out="$(doc "$B" "$(but bun)")"
+check doctor-bun "$(row "$out" "W ${BUN_ROW#*"$TAB"}")" 1
+out="$(doc "$H" "$(but python3)")"
+check doctor-python3-missing "$(row "$out" "F python3 not installed, stops: \
+the verification gates: your package manager")" 1
+check doctor-optional "$(row "$(doc "$H" "$(but gh)")" "I gh not installed \
+(optional: GitHub pull requests): your package manager")" 1
+out="$(doc "$H" "$WORK/bad:$ALL")"
+check doctor-python3-broken "$(row "$out" "F python3 is there and does not run \
+($WORK/bad/python3), stops: the verification gates")" 1
+check doctor-cargo-broken "$(row "$out" "W cargo is there and does not run \
+($WORK/bad/cargo), stops: building RTK from source")" 1
+check doctor-broken-goes-on "$(row "$out" END)" 1
+out="$(doc "$H" "$WORK/old:$ALL")"
+check doctor-node-old "$(printf '%s\n' "$out" | grep ' node')" \
+  'W node 16.2.0: 18 or later is needed'
+out="$(doc "$H" "$ALL" lost)"
+check doctor-no-answer \
+  "$(row "$out" 'F lib/tools.sh gave no answer: the tools are not checked')" 1
+check doctor-no-answer-goes-on "$(row "$out" END)" 1
+
 # ── the link ──────────────────────────────────────────────────────────────
 # lk <home> <PATH>: the real readlink, mkdir and ln behind the stubs
 SYS="$WORK/sys"; mkdir "$SYS"

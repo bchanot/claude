@@ -234,49 +234,46 @@ echo ""
 # ────────────────────────────────────────────────────────────
 echo "── Prerequisites ──"
 
-if command -v git &>/dev/null; then
-  pass "git $(git --version | awk '{print $3}')"
-else
-  fail "git not found"
-fi
-
-if command -v node &>/dev/null; then
-  NODE_VER=$(node --version | sed 's/v//' | cut -d. -f1)
-  if [ "$NODE_VER" -ge 18 ]; then
-    pass "Node.js $(node --version)"
+# Presence, need and repair come from lib/tools.sh. Here a tool that answers is
+# run once: its version, or that it is there and does not work.
+tool_row() {   # <name> <need> <what stops>
+  local version="" major
+  case "$1" in
+    git|jq|python3|node|claude|gsd|cargo)
+      if ! version="$("$1" --version </dev/null 2>/dev/null)"; then
+        tool_broken "$@"; return
+      fi
+      version="$(sed -n '1s/^[^0-9]*\([0-9][^ ]*\).*/ \1/p' <<< "$version")" ;;
+  esac
+  major="${version# }"; major="${major%%.*}"
+  if [ "$1" = node ] && [ "${major:-18}" -lt 18 ]; then
+    warn "node$version: 18 or later is needed"
   else
-    warn "Node.js $(node --version) — need >=18"
+    pass "$1$version"
   fi
-else
-  fail "Node.js not found"
-fi
-
-if command -v jq &>/dev/null; then
-  pass "jq $(jq --version 2>/dev/null | sed 's/^jq-//')"
-else
-  fail "jq not found: statusline, rtk-rewrite, code-limits and push-guard hooks require it"
-fi
-
-if command -v cargo &>/dev/null; then
-  pass "Cargo $(cargo --version | awk '{print $2}')"
-else
-  # Cargo does NOT gate RTK: RTK ships as a prebuilt binary and detect_rtk finds
-  # it via ~/.cargo/bin or ~/.local/bin (RTK status is shown under Plugins).
-  # Cargo is only the Rust toolchain to BUILD RTK from source → optional, info.
-  info "Cargo not found (optional — only needed to build RTK from source)"
-fi
-
-if command -v python3 &>/dev/null; then
-  pass "Python $(python3 --version | awk '{print $2}')"
-else
-  warn "Python3 not found"
-fi
-
-if command -v claude &>/dev/null; then
-  pass "Claude Code $(claude --version 2>/dev/null | head -1 || echo 'installed')"
-else
-  fail "Claude Code not found — install from https://code.claude.com"
-fi
+}
+tool_broken() {   # <name> <need> <what stops>
+  local said
+  said="$1 is there and does not run ($(type -P "$1")), stops: $3"
+  if [ "$2" = core ]; then fail "$said"; else warn "$said"; fi
+}
+tool_rows() {
+  local rows level text need stops
+  if ! rows="$(bash "$REPO/lib/tools.sh" all 2>/dev/null)" \
+    || [ -z "$rows" ]; then
+    fail "lib/tools.sh gave no answer: the tools are not checked"
+    return
+  fi
+  while IFS=$'\t' read -r level text need stops; do
+    case "$level" in
+      ok) tool_row "$text" "$need" "$stops" ;;
+      required) fail "$text" ;;
+      optional) info "$text" ;;
+      *) warn "$text" ;;
+    esac
+  done <<< "$rows"
+}
+tool_rows
 
 echo ""
 
@@ -285,34 +282,10 @@ echo ""
 # ────────────────────────────────────────────────────────────
 echo "── Plugins ──"
 
-if detect_rtk; then
-  pass "RTK installed"
-else
-  warn "RTK not installed — run install-plugins.sh"
-fi
-
 if detect_superpowers; then
   pass "superpowers skills linked (brainstorming found); per-skill check under Vendored skills"
 else
   fail "superpowers skills not linked — run: make plugin && make link"
-fi
-
-if detect_context7; then
-  pass "Context7 CLI (ctx7) installed"
-else
-  info "Context7 CLI not installed (optional — needed for fast-evolving libs: npm install -g ctx7)"
-fi
-
-if detect_gsd; then
-  pass "GSD v2 installed ($(gsd --version 2>/dev/null | head -1 || echo 'gsd'))"
-else
-  info "GSD v2 not installed (optional — run: npm install -g gsd-pi)"
-fi
-
-if detect_graphifyy; then
-  pass "Graphifyy installed (graphify CLI)"
-else
-  info "Graphifyy not installed (optional — codebase knowledge graph: pipx install graphifyy)"
 fi
 
 # Higgsfield is optional and off by default: info level, never a warning.

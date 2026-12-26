@@ -136,6 +136,34 @@ ao="$(row '✅ ON' "$out")"; ao="${ao#*: }"; ao="${ao%│}"
 ao="${ao%"${ao##*[![:space:]]}"}"
 check SB7-empty-list-rtk-only "$ao" rtk
 
+# SB12: the line on the tools. All of them there: not a word. Then beside a
+# tools.sh that has something to say, one that is broken, none.
+# shellcheck source=lib/tests/tools-stub.sh
+. "$ROOT/lib/tests/tools-stub.sh" || exit 1
+tools_stub "$WORK/tools"
+out="$(PATH="$PATH:$WORK/tools" banner h1 pfull)"
+check SB12-all-well "$(grep -c '^tools:' <<<"$out")" 0
+mkdir -p "$WORK/sb12/hooks" "$WORK/sb12/lib"
+cp "$SS" "$WORK/sb12/hooks/" || exit 1
+for f in "$ROOT"/lib/*; do
+  [ "${f##*/}" = tools.sh ] || ln -s "$f" "$WORK/sb12/lib/"
+done
+# beside: the hook run from there → its output, then its return code
+beside() {
+  (cd "$WORK/pdev" && HOME="$WORK/h1" \
+    bash "$WORK/sb12/hooks/session-start.sh" </dev/null 2>/dev/null
+    echo "rc=$?")
+}
+none="$(beside)"
+check SB12-no-lib "$(has "$none" '🩺 make doctor')/${none##*$'\n'}" 1/rc=0
+echo 'exit 2' >"$WORK/sb12/lib/tools.sh"
+check SB12-broken-lib "$(beside)" "$none"
+cat >"$WORK/sb12/lib/tools.sh" <<'EOF'
+echo "tools: $1, $(head -1 <<<"$PROFILE_PLAIN")"
+EOF
+said="$(diff <(echo "$none") <(beside) | sed -n 's/^> //p')"
+check SB12-line "$said" "tools: start, profile=dev"
+
 # SB8: no hook run of this suite called the claude CLI (BLK-043)
 check SB8-no-claude-calls "$(claude_stub_calls)" 0
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ============================================================
-# lib/detect-plugins.sh — Single source of truth for plugin detection
+# lib/detect-plugins.sh — what is on, for the banner: plugins, packs, CLIs
 # Sourced by: session-start.sh, doctor.sh, agents/status-reporter.md
+# Which external tool is needed, by whom, and how to get it: lib/tools.sh.
 #
 # detect_* return 0 (detected) or 1 (not detected), silently — callers
 # handle messaging. list_on_plugins prints to stdout.

@@ -965,6 +965,11 @@ _orch_state_summary() {         # <main root>
   echo "$status, $(printf '%s' "$rows" | awk 'END { print NR }') lot(s)"
 }
 
+_orch_pre_tools() {             # <main root>
+  local line
+  line="$(cd "$1" && bash "$_ORCH_DIR/tools.sh" problems 2>/dev/null)"
+  [ -z "$line" ] || _orch_say WARN tools "${line#tools: }"
+}
 _orch_pre_info() {              # <main root>
   local why
   _orch_say INFO push "$(gitflow_push_mode 2>/dev/null)"
@@ -986,6 +991,7 @@ _orch_pre_all() {               # <main root>
   _orch_pre_compose "$1"
   _orch_pre_include "$1"
   _orch_pre_origin
+  _orch_pre_tools "$1"
   _orch_pre_info "$1"
 }
 
