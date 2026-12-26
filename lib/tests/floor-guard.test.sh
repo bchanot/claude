@@ -855,6 +855,9 @@ d=$(mk_attr indent 'n.test.js filter=spaces')
 git -C "$d" config filter.spaces.clean 'expand -t 2'
 printf '\tit.skip(a)\n' > "$d/n.test.js"; commit_all "$d" # floor-guard: allow flip-test fixture
 echo 'run();' >> "$d/n.test.js"
+# the known false alarm: only the driver could tell that the tab is not new
+ran KNOWN_ALARM_FILTER_INDENT "$d" 2 "FLOOR SKIP n.test.js:1 $ON"
+git -C "$d" add -A
 ran KEEP_FILTER_INDENT "$d" 0 'FLOOR GUARD: clean'
 d=$(mk_attr longline 'n.test.js ident')
 { printf 'it.skip(a) // '; printf 'x%.0s' {1..200000}; echo; } > "$d/n.test.js" # floor-guard: allow flip-test fixture
@@ -890,16 +893,94 @@ ran DISK_FILTER_SAME_DATE "$d" 2 "FLOOR SKIP s.test.js:1 $ON"
 d=$(mk_skip announced 'new.test.js filter=ptr' new.test.js); pointer "$d"
 git -C "$d" add -N new.test.js
 ran DISK_FILTER_ANNOUNCED "$d" 2 "FLOOR SKIP new.test.js:1 $ON"
-# in a merge that waits for its resolution, nothing is judged
-d=$(mk_attr conflict 'c.js filter=ptr'); pointer "$d"
+# in a merge that waits for its resolution, the disk is judged
+d=$(mk_attr conflict '*.js filter=ptr'); pointer "$d"
 echo 'run(1);' > "$d/c.js"; commit_all "$d"
 blob=$(git -C "$d" rev-parse HEAD:c.js)
-printf '0 %040d	c.js
-' 0 > "$WORK/stages"
-printf "100644 $blob %s	c.js
-" 1 2 3 >> "$WORK/stages"
+printf '0 %040d\tc.js\n' 0 > "$WORK/stages"
+printf "100644 $blob %s\tc.js\n" 1 2 3 >> "$WORK/stages"
 git -C "$d" update-index --index-info < "$WORK/stages"
-ran DRIVER_CONFLICT "$d" 3 'cannot be set apart (a merge in progress?)'
+ran KEEP_DRIVER_CONFLICT "$d" 0 'FLOOR GUARD: clean'
+printf '%s\n' "$SILENCED" >> "$d/c.js"
+ran DISK_DRIVER_CONFLICT "$d" 2 "FLOOR SUPPRESS c.js:2 $ON"
+
+# ── behind a driver that keeps the text readable, nothing added yet ────────
+# same <name> <file> [other attribute] → repo whose driver stores what it reads
+same() {
+  local d; d=$(mk_attr "$1" "$2 filter=same ${3:-}")
+  git -C "$d" config filter.same.clean cat
+  echo "$d"
+}
+# the mark goes from one test to another: as many as before
+mark='@pytest.mark.skip' # floor-guard: allow flip-test fixture
+d=$(same markmoved t.test.py)
+printf '%s\ndef a(): pass\n\n\ndef b(): pass\n' "$mark" > "$d/t.test.py"
+commit_all "$d"
+printf 'def a(): pass\n\n\n%s\ndef b(): pass\n' "$mark" > "$d/t.test.py"
+ran UNSAVED_MARK_MOVED "$d" 2 "FLOOR SKIP t.test.py:4 $ON"
+# what was waived and added covers nothing of what the disk lost since
+d=$(same dropmore sample.test.js)
+echo 'expect(1); // floor-guard: allow x' > "$d/sample.test.js"
+git -C "$d" add -A
+ran KEEP_WAIVED_DROP "$d" 0 'WAIVED ASSERT_DROP sample.test.js:1 '
+echo '// floor-guard: allow x' > "$d/sample.test.js"
+ran WAIVED_DROP_UNSAVED "$d" 2 "FLOOR ASSERT_DROP sample.test.js:1 $ON"
+d=$(same lowermore jest.config.js); echo 'lines: 80' > "$d/jest.config.js"
+commit_all "$d"
+echo 'lines: 60 // floor-guard: allow x' > "$d/jest.config.js"
+git -C "$d" add -A; echo 'lines: 65' > "$d/jest.config.js"
+ran UNSAVED_THRESHOLD "$d" 2 "FLOOR THRESHOLD_DOWN jest.config.js:1 $ON"
+# UTF-16 behind the driver, changed then new
+d=$(same wideunsaved 'w*.test.js' working-tree-encoding=UTF-16)
+{ bom le; wide_line le 'run();'; } > "$d/w.test.js"; commit_all "$d"
+wide_line le 'it.skip(b)' >> "$d/w.test.js" # floor-guard: allow flip-test fixture
+ran UNSAVED_UTF16 "$d" 2 "FLOOR SKIP w.test.js:2 $ON"
+git -C "$d" checkout -q -- w.test.js
+{ bom le; wide_line le 'it.skip(b)'; } > "$d/wnew.test.js" # floor-guard: allow flip-test fixture
+ran UNSAVED_UTF16 "$d" 2 "FLOOR SKIP wnew.test.js:1 $ON"
+# a correction not added yet is a correction
+d=$(same corrected c.test.js); printf '%s\n' "$SKIPPED" > "$d/c.test.js"
+commit_all "$d"; echo 'run();' > "$d/c.test.js"
+since KEEP_UNSAVED_CORRECTION "$d" HEAD~1 0 'FLOOR GUARD: clean'
+# a driver that bears the word git answers for a bare `filter`
+d=$(mk_attr wordset 's.test.js filter'); git -C "$d" config filter.set.clean cat
+printf '%s\n' "$SKIPPED" > "$d/s.test.js"
+ran KEEP_DRIVER_NAMED_SET "$d" 2 'FLOOR SKIP s.test.js:1 '
+
+# ── a driver is configured and governs no file: nothing changes ────────────
+# unused <name> → repo with such a driver, as git-lfs leaves on every machine
+unused() {
+  local d; d=$(mk_repo "$1"); git -C "$d" config filter.unused.clean cat
+  echo "$d"
+}
+d=$(unused idleclean); ran KEEP_IDLE_DRIVER "$d" 0 'FLOOR GUARD: clean'
+since KEEP_IDLE_DRIVER "$d" HEAD 3 'the diff cannot be read (pathspec' /nowhere
+printf '%s // floor-guard: allow x\n' "$SKIPPED" >> "$d/sample.test.js"
+ran KEEP_IDLE_DRIVER "$d" 0 'WAIVED SKIP sample.test.js:4 '
+printf '%s\n' "$SKIPPED" > "$d/new.test.js"
+ran KEEP_IDLE_DRIVER "$d" 2 "FLOOR SKIP new.test.js:1 $SKIPPED"
+d=$(unused noindex); git clone -q -n "$d" "$WORK/bare-disk"
+git -C "$WORK/bare-disk" config filter.unused.clean cat
+ran KEEP_NO_INDEX "$WORK/bare-disk" 2 'FLOOR DELETED_TEST sample.test.js:1 '
+# the copy of the index leaves nothing beside the user's own
+d=$(mk_attr splitindex 's.js filter=ptr'); pointer "$d"
+echo 'run(1);' > "$d/s.js"; commit_all "$d"
+git -C "$d" config core.splitIndex true; touch -t 200001010000 "$d/.git/index"
+ran KEEP_SPLIT_INDEX "$d" 0 'FLOOR GUARD: clean'
+check_kind KEEP_SPLIT_INDEX "$(($(find "$d/.git" -name 'sharedindex*' | wc -l)))" \
+  0 x x
+# the files that did not move cannot be marked: nothing is judged
+refuses=$(stub mark git "case \"\$*\" in *update-index*) exit 128;; esac
+exec $(command -v git) \"\$@\"")
+out=$(cd "$d" && PATH="$refuses:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind MARK_FAILS "$rc" 3 "$out" 'cannot be set apart'
+
+# a link of the base, a file behind the driver on disk
+d=$(mk_attr linkfile 'l.test.js filter=ptr'); pointer "$d"
+ln -s nowhere "$d/l.test.js"; commit_all "$d"; rm "$d/l.test.js"
+printf '%s // floor-guard: allow x\n' "$SKIPPED" > "$d/l.test.js"
+ran DISK_FILTER_LINK_TO_FILE "$d" 2 "FLOOR SKIP l.test.js:1 $ON"
+ran DISK_FILTER_LINK_TO_FILE "$d" 2 'FLOOR DELETED_TEST l.test.js:1 '
 # an unsaved file behind a driver, outside the paths asked for
 since KEEP_FILTER_PATHSPEC "$WORK/samedate" HEAD 0 'FLOOR GUARD: clean' src
 
@@ -1179,7 +1260,7 @@ left_none TMP_FINDING 2 'FLOOR DELETED_TEST sample.test.js'
 git -C "$d" config filter.ptr.clean cat
 left_none TMP_DRIVER 2 'FLOOR DELETED_TEST sample.test.js'
 left_none TMP_FREEZE_FAILS 3 \
-  'floor-guard: the files behind a filter cannot be set apart' \
+  'floor-guard: the diff cannot be read' \
   "$(stub frz git "case \"\$*\" in *diff-files*) exit 128;; esac
 exec $real_git \"\$@\"")"
 git -C "$d" config --unset filter.ptr.clean

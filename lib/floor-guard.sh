@@ -70,9 +70,9 @@
 #   and a loss between two versions stored as odd characters is not seen
 # - a tracked file absent from the disk is named on stderr, not judged
 # - a line is read whole: one giant line costs its size in memory
-# - behind a filter, a file changed on disk and not yet added is read on disk
-#   only, its driver is never started: no waiver counts there, and a file whose
-#   date or mode alone moved gives its old triggers. `git add` settles both.
+# - behind a filter, a file changed on disk and not yet added is judged as the
+#   disk holds it, its driver is never started: no waiver counts there, and the
+#   lines the driver would have put back read as new. `git add` settles both.
 # - U+2028 / U+2029 are not cut; a UTF-16 test file git stores as such is not
 #   read as text
 # A compiled program is read too: it can raise a finding that has no line to
@@ -109,9 +109,9 @@ fi
 _fail() { echo "floor-guard: $1" >&2; exit 3; }
 
 # The names go through a file: a long list fits no environment.
-TMPDIFF=""; TMPLIST=""; TMPNEW=""; TMPINDEX=""; TMPHELD=""; TMPPLAIN=""
+TMPDIFF=""; TMPLIST=""; TMPNEW=""; TMPINDEX=""; TMPHELD=""; TMPYOUNG=""
 trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPLIST:+"$TMPLIST"} \
-  ${TMPNEW:+"$TMPNEW"} ${TMPHELD:+"$TMPHELD"} ${TMPPLAIN:+"$TMPPLAIN"} \
+  ${TMPNEW:+"$TMPNEW"} ${TMPHELD:+"$TMPHELD"} ${TMPYOUNG:+"$TMPYOUNG"} \
   ${TMPINDEX:+"$TMPINDEX" "$TMPINDEX.lock"}' EXIT
 # a signal waits for the running command, a mktemp then has given its name
 trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
@@ -125,51 +125,20 @@ TOP="$(git rev-parse --show-toplevel 2>/dev/null)" \
 # No filter of the project is started: every key of its drivers is emptied for
 # the commands that read the disk. -c cuts at the first "=".
 DRIVERS=$'\n'; DRIVERS_OFF=(); OWN_INDEX=""
+KEYS="$(git config --name-only --get-regexp '^filter\.' 2>/dev/null)"
+[ $? -le 1 ] || _fail "the filters of the repository cannot be listed"
 while IFS= read -r key; do
-  case "$key" in *=*)
-    _fail "the filter key $(printf %q "$key") cannot be turned off" ;;
+  case "$key" in
+    '') continue ;;
+    *=*) _fail "the filter key $(printf %q "$key") cannot be turned off" ;;
   esac
   DRIVERS_OFF+=(-c "$key=")
   key="${key#filter.}"; DRIVERS="$DRIVERS${key%.*}"$'\n'
-done < <(git config --name-only --get-regexp '^filter\.' 2>/dev/null)
-_git() {   # git on our copy of the index, when there is one
-  if [ -z "$OWN_INDEX" ]; then git "$@"; return; fi
-  GIT_INDEX_FILE="$OWN_INDEX" git "${DRIVERS_OFF[@]}" "$@"
+done < <(printf '%s\n' "$KEYS")
+_git() {   # git without its drivers, on our copy of the index if there is one
+  if [ -n "$OWN_INDEX" ]; then local -x GIT_INDEX_FILE="$OWN_INDEX"; fi
+  git ${DRIVERS_OFF[@]+"${DRIVERS_OFF[@]}"} "$@"
 }
-
-_driven() {   # <yes|no>, names on stdin → those a driver governs, or the others
-  local name value found
-  git check-attr -z --stdin filter \
-    | while IFS= read -r -d '' name && IFS= read -r -d '' _ \
-        && IFS= read -r -d '' value; do
-        found=no
-        case "$DRIVERS" in *$'\n'"$value"$'\n'*) found=yes ;; esac
-        if [ "$found" = "$1" ]; then printf '%s\0' "$name"; fi
-      done
-}
-# Without its driver git takes a file for changed when its date, size or mode
-# moved, or when it is too young to tell. Such files are frozen in a copy of the
-# index: the diff shows what git holds of them, and the disk is read (TMPHELD).
-_freeze() {
-  local index; index="$(git rev-parse --git-path index)"
-  cp -p "$index" "$TMPINDEX" || return 1
-  case "$TMPINDEX" in
-    /*) OWN_INDEX="$TMPINDEX" ;; *) OWN_INDEX="$PWD/$TMPINDEX" ;;
-  esac
-  _git diff-files --name-only -z --no-relative --diff-filter=AM \
-    --ignore-submodules=all -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null \
-    | ( cd "$TOP" && _driven yes ) > "$TMPHELD" || return 1
-  [ -s "$TMPHELD" ] || return 0
-  ( cd "$TOP" && _git update-index -z --assume-unchanged --stdin ) \
-    < "$TMPHELD" 2>/dev/null
-}
-if [ "${#DRIVERS_OFF[@]}" -gt 0 ]; then
-  TMPINDEX="$(mktemp)" || _fail "mktemp failed"
-  TMPHELD="$(mktemp)" || _fail "mktemp failed"
-  TMPPLAIN="$(mktemp)" || _fail "mktemp failed"
-  _freeze || _fail "the files behind a filter cannot be set apart\
- (a merge in progress?)"
-fi
 
 # it would win over --unified and shift the line numbers
 unset GIT_DIFF_OPTS
@@ -204,6 +173,64 @@ _diff_failed() {
   _fail "the diff cannot be read (pathspec outside the repository, or a file\
  too large to compare?)"
 }
+
+_driven() {   # names on stdin → those a driver governs
+  local name value
+  git check-attr -z --stdin filter \
+    | while IFS= read -r -d '' name && IFS= read -r -d '' _ \
+        && IFS= read -r -d '' value; do
+        case "$DRIVERS" in *$'\n'"$value"$'\n'*) printf '%s\0' "$name" ;; esac
+      done
+}
+# <names>, the records of the index on stdin → the names whose file did not move
+# since git read it: same dates, to the last digit, and same size. No fraction
+# of a second in the record: the disk may not keep any, nothing is proven.
+_unmoved() {
+  python3 -I -c '
+import os, re, sys
+names, top = open(sys.argv[1], "rb").read().split(b"\0"), sys.argv[2]
+record = re.compile(rb"([^\0]+)\0  ctime: (\d+):(\d+)\n  mtime: (\d+):(\d+)\n"
+                    rb".*\n.*\n  size: (\d+)\t.*\n")
+known = {m[1]: [int(n) for n in m.groups()[1:]]
+         for m in record.finditer(sys.stdin.buffer.read())}
+for name in filter(None, names):
+    try:
+        seen = os.lstat(os.path.join(os.fsencode(top), name))
+    except OSError:
+        continue
+    now = [*divmod(seen.st_ctime_ns, 10**9), *divmod(seen.st_mtime_ns, 10**9),
+           seen.st_size & 0xffffffff]   # the index keeps 32 bits of it
+    if known.get(name) == now and (now[1] or now[3]):
+        sys.stdout.buffer.write(name + b"\0")
+' "$1" "$TOP"
+}
+# Without its driver git compares a file with another text than the one it
+# stored, and it reads again any file too young for the index. Those that did
+# not move are marked unchanged, in a copy of the index. The others stay in the
+# diff, as the disk holds them; their names are kept in TMPHELD.
+_set_apart() {
+  local index; index="$(git rev-parse --git-path index)"
+  [ -f "$index" ] || return 0
+  cat "$index" > "$TMPINDEX" && touch -r "$index" "$TMPINDEX" || return 1
+  case "$TMPINDEX" in
+    /*) OWN_INDEX="$TMPINDEX" ;; *) OWN_INDEX="$PWD/$TMPINDEX" ;;
+  esac
+  _git diff-files --name-only -z --no-relative --ignore-submodules=all \
+    -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null \
+    | ( cd "$TOP" && _driven ) > "$TMPHELD" || _diff_failed
+  [ -s "$TMPHELD" ] || return 0
+  ( cd "$TOP" && git ls-files --debug -z ) | _unmoved "$TMPHELD" \
+    > "$TMPYOUNG" || return 1
+  ( cd "$TOP" && _git -c core.splitIndex=false \
+    update-index -z --assume-unchanged --stdin ) < "$TMPYOUNG" || return 1
+}
+if [ "${#DRIVERS_OFF[@]}" -gt 0 ]; then
+  TMPINDEX="$(mktemp)" || _fail "mktemp failed"
+  TMPHELD="$(mktemp)" || _fail "mktemp failed"
+  TMPYOUNG="$(mktemp)" || _fail "mktemp failed"
+  _set_apart || _fail "the files behind a filter cannot be set apart"
+fi
+
 _diff --unified=0 > "$TMPDIFF" 2>/dev/null || _diff_failed
 _diff --name-status -z > "$TMPLIST" 2>/dev/null \
   || _fail "the deleted files cannot be listed"
@@ -229,13 +256,6 @@ _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
     -- /dev/null "$1" 2>/dev/null </dev/null
   [ $? -le 1 ]
 }
-# a new file behind a filter is read on disk only
-NEW="$TMPNEW"
-if [ -n "$TMPPLAIN" ]; then
-  _driven no < "$TMPNEW" > "$TMPPLAIN" \
-    || _fail "the attributes cannot be read"
-  NEW="$TMPPLAIN"
-fi
 while IFS= read -r -d '' f; do
   # another repository, a link to a folder or a pipe: no file of this branch
   case "$f" in */) continue ;; -) f=./- ;; esac
@@ -246,10 +266,14 @@ while IFS= read -r -d '' f; do
     *' 0') _fail "the new file $(printf %q "$f") cannot be read" ;;
     *) _fail "the diff cannot be written" ;;
   esac
-done < "$NEW"
+done < "$TMPNEW"
+if [ -n "$TMPHELD" ]; then
+  _driven < "$TMPNEW" >> "$TMPHELD" || _fail "the attributes cannot be read"
+fi
 
 # -I: a module of the scanned repository is never imported
-python3 -I - "$TMPDIFF" "$TMPLIST" "$TMPNEW" "$TMPHELD" "$BASE" \
+python3 -I - "$TMPDIFF" "$TMPLIST" "$TMPNEW" "$TMPHELD" "$TMPYOUNG" \
+  "$BASE" \
   ${PATHSPEC[@]+"${PATHSPEC[@]}"} <<'PY'
 import codecs
 import collections
@@ -329,9 +353,6 @@ TEXT_CODEC_RE = re.compile(
     r'|big5')
 IDENT_RE = re.compile(r'\$Id:[^$\n]*\$')
 UNPRINTABLE_RE = re.compile(r'[^!-~]+')
-INDEX_STAT_RE = re.compile(
-    rb'([^\0]+)\0  ctime: (\d+):(\d+)\n  mtime: (\d+):(\d+)\n'
-    rb'.*\n.*\n  size: (\d+)\t.*\n')
 BLOCK = 1 << 20
 OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 
@@ -671,30 +692,6 @@ def targets(repo, found, touched):
             or before[t.old] != now[t.name]]
 
 
-def disk_stat(path):   # as the index records it, None when out of reach
-    try:
-        seen = os.lstat(path)
-    except OSError:
-        return None
-    return (*divmod(seen.st_ctime_ns, 10**9), *divmod(seen.st_mtime_ns, 10**9),
-            seen.st_size)
-
-
-# dates to the nanosecond: an edit within the second, or an old date put back,
-# is seen. A record in doubt counts as moved.
-def moved_files(root, names):   # → those touched since git last read them
-    if not names:
-        return []
-    out = git_out(root, ['ls-files', '--debug', '-z'],
-                  'the index cannot be read')
-    wanted, recorded = set(names), {}
-    for name, *stats in INDEX_STAT_RE.findall(out):
-        if name in wanted:
-            recorded[name] = tuple(int(number) for number in stats)
-    return [name for name in names if name not in recorded
-            or recorded[name] != disk_stat(os.path.join(root, name))]
-
-
 def unreadable(name):
     fail('the file %s cannot be read' % name)
 
@@ -961,18 +958,26 @@ def stored_findings(diff, deleted):
     return findings + unseen_deletions(deleted, findings), touched
 
 
+# behind a filter and not added: git may store neither the text nor its waiver
+def as_unsaved(finding):
+    kind, path, lineno, _, _ = finding
+    return finding if kind == 'DELETED_TEST' else (
+        kind, path, lineno, DISK_NOTE, False)
+
+
 def main():
-    diff, listed, new, held, base, *pathspec = sys.argv[1:]
+    diff, listed, new, held, young, base, *pathspec = sys.argv[1:]
     changes = load_changes(listed)
     repo = open_repo(base)
     check_gone(repo, gone_names(*changes) | index_names(base, pathspec))
     findings, touched = stored_findings(
         diff, {displayed(name) for name in changes[0]})
-    for name in moved_files(repo.root, load_names(held)):
-        changes[1].setdefault(name, name)
-        touched.add(displayed(name))
     found = candidates(repo, changes[1], load_new(new))
-    return emit(findings + disk_findings(repo, found, findings, touched))
+    on_disk = disk_findings(repo, found, findings, touched)
+    unsaved = {displayed(name) for name in load_new(held)}
+    unsaved -= {displayed(name) for name in load_names(young)}
+    return emit([as_unsaved(f) if f[1] in unsaved else f for f in findings]
+                + on_disk)
 
 
 if __name__ == '__main__':
