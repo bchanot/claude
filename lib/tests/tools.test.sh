@@ -216,7 +216,7 @@ check foreign-says-make-link "$(line "$(tl "$L" \
 # ── the packs, asked to profile.sh ────────────────────────────────────────
 # PROFILE_PLAIN not set at all, as in doctor and preflight. profile.sh runs on
 # the real tools it needs; a fresh HOME and project have the gstack packs on.
-PRO="$WORK/pro"; mkdir -p "$PRO" "$WORK/hp" "$WORK/proj"
+PRO="$WORK/pro"; mkdir -p "$PRO" "$WORK/hp" "$WORK/proj/.claude"
 for t in bash jq git dirname basename; do
   ln -s "$(command -v "$t")" "$PRO/$t"
 done

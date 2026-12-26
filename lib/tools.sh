@@ -9,8 +9,8 @@
 # Called, never sourced: a fault here stops none of its readers. The diagnosis
 # runs no external program (subshells are forked): no network, no --version.
 # Active packs: PROFILE_PLAIN when set (the session start has it), else
-# `profile.sh current --plain`, the one program it may start. Unknown packs
-# count as off.
+# `profile.sh current --plain`, the one case where a program is started.
+# Unknown packs count as off.
 set -uo pipefail
 
 GSTACK_PACKS='pack-gstack-dev,pack-gstack-browser,pack-gstack-design'
