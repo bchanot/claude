@@ -587,10 +587,381 @@ d=$(printf '%s // floor-guard: allow x\r\n' "$SKIPPED" \
   | wrote crlfwaived sample.test.js)
 ran CRLF_WAIVED "$d" 0 'WAIVED SKIP sample.test.js:4 '
 
-# known hole, not a wish: git converts the file when it stores it, so the diff
-# holds other characters than the ones that run (even byte length needed)
-d=$(mk_skip gapenc '*.test.js working-tree-encoding=UTF-16LE' new.test.js)
-ran KNOWN_GAP_ENCODING "$d" 0 'FLOOR GUARD: clean'
+# ── what runs on disk, when git stores another text ────────────────────────
+ON='on disk only, git stores other text'
+U16='working-tree-encoding=UTF-16LE'
+SILENCED='// eslint-disable-next-line x' # floor-guard: allow flip-test fixture
+ONE='FLOOR GUARD: 1 finding(s), 0 waived'
+# since <NAME> <folder> <base> <want rc> <want substring> [pathspec]
+since() {
+  local out rc
+  out=$(cd "$2" && bash "$LIB" "$3" ${6:+-- "$6"} 2>&1); rc=$?
+  check_kind "$1" "$rc" "$4" "$out" "$5"
+}
+# commit_all <repo>
+commit_all() { git -C "$1" add -A; git -C "$1" commit -q -m step; }
+# mk_attr <name> <attribute line>... → repo whose HEAD holds these attributes
+mk_attr() {
+  local d; d=$(mk_repo "$1"); shift
+  printf '%s\n' "$@" > "$d/.gitattributes"
+  git -C "$d" add .gitattributes; git -C "$d" commit -q -m attributes
+  echo "$d"
+}
+# pointer <repo>: its driver `ptr` stores a pointer holding the length
+pointer() {
+  git -C "$1" config filter.ptr.clean 'printf "ptr 1\nstore here\n"; wc -c'
+}
+# even <file>: UTF-16 asks for an even length
+even() { [ $(($(wc -c < "$1") % 2)) -eq 0 ] || echo >> "$1"; }
+
+d=$(mk_skip gapenc "*.test.js $U16" new.test.js)
+ran DISK_ENCODING_NEW "$d" 2 "FLOOR SKIP new.test.js:1 $ON"
+d=$(mk_skip enccommit "new.test.js $U16" new.test.js); commit_all "$d"
+since DISK_ENCODING_COMMITTED "$d" HEAD~1 2 "FLOOR SKIP new.test.js:1 $ON"
+git -C "$d" worktree add -q "$WORK/encother" HEAD
+since DISK_OTHER_WORKTREE "$WORK/encother" HEAD~1 2 \
+  "FLOOR SKIP new.test.js:1 $ON"
+d=$(mk_skip encstage "new.test.js $U16" new.test.js); git -C "$d" add -A
+ran DISK_ENCODING_STAGED "$d" 2 "FLOOR SKIP new.test.js:1 $ON"
+
+d=$(mk_repo encsource); echo "src/odd.js $U16" > "$d/.gitattributes"
+printf '%s\n' "$SILENCED" > "$d/src/odd.js"; even "$d/src/odd.js"
+ran DISK_ENCODING_SOURCE "$d" 2 "FLOOR SUPPRESS src/odd.js:1 $ON"
+
+d=$(mk_repo encrep); printf '%s\n' "$SKIPPED" > "$d/rep.test.js"
+commit_all "$d"; echo "rep.test.js $U16" > "$d/.gitattributes"
+printf '%s\n' "$SKIPPED" >> "$d/rep.test.js"
+ran DISK_ENCODING_REPEATED "$d" 2 "FLOOR SKIP rep.test.js:2 $ON"
+ran DISK_ENCODING_REPEATED "$d" 2 "$ONE"
+
+d=$(mk_repo encthr); echo "vitest.config.ts $U16" > "$d/.gitattributes"
+sed -i.bak 's/80/10/' "$d/vitest.config.ts"; rm "$d/vitest.config.ts.bak"
+ran DISK_ENCODING_THRESHOLD "$d" 2 "FLOOR THRESHOLD_DOWN vitest.config.ts:3 $ON"
+
+d=$(mk_attr basethr "jest.config.js $U16")
+printf 'module.exports = { \n  lines: 80,\n};\n' > "$d/jest.config.js"
+commit_all "$d"; sed -i.bak 's/80/10/' "$d/jest.config.js"
+rm "$d/jest.config.js.bak"
+ran DISK_ENCODED_BASE_THRESHOLD "$d" 2 \
+  "FLOOR THRESHOLD_DOWN jest.config.js:2 $ON"
+
+d=$(mk_attr baseassert "enc.test.js $U16")
+printf 'expect(%s);\n' 1 2 3 > "$d/enc.test.js"; even "$d/enc.test.js"
+commit_all "$d"
+printf 'expect(1);\n' > "$d/enc.test.js"; even "$d/enc.test.js"
+ran DISK_ENCODED_BASE_ASSERT "$d" 2 "FLOOR ASSERT_DROP enc.test.js:1 $ON"
+
+d=$(mk_repo jblocks)
+printf '%s: {\n  lines: %s,\n},\n' a 90 b 50 > "$d/jest.config.js"
+commit_all "$d"; echo "jest.config.js $U16" > "$d/.gitattributes"
+sed -i.bak 's/90/40/' "$d/jest.config.js"; rm "$d/jest.config.js.bak"
+ran DISK_THRESHOLD_BLOCKS "$d" 2 "FLOOR THRESHOLD_DOWN jest.config.js:2 $ON"
+
+# a driver that stores a pointer
+d=$(mk_skip ptrnew 'new.test.js filter=ptr' new.test.js); pointer "$d"
+ran DISK_FILTER_NEW "$d" 2 "FLOOR SKIP new.test.js:1 $ON"
+d=$(mk_skip ptrcommit 'new.test.js filter=ptr' new.test.js); pointer "$d"
+commit_all "$d"
+since DISK_FILTER_COMMITTED "$d" HEAD~1 2 "FLOOR SKIP new.test.js:1 $ON"
+d=$(mk_attr ptrren 'r*.test.js filter=ptr'); pointer "$d"
+printf 'run(%s);\n' 1 2 3 > "$d/ra.test.js"; commit_all "$d"
+git -C "$d" mv ra.test.js rb.test.js
+printf '%s\n' "$SKIPPED" >> "$d/rb.test.js"; commit_all "$d"
+since DISK_FILTER_RENAMED "$d" HEAD~1 2 "FLOOR SKIP rb.test.js:4 $ON"
+since DISK_FILTER_RENAMED "$d" HEAD~1 2 "$ONE"
+d=$(mk_repo ptrwaive); pointer "$d"
+echo 'new.test.js filter=ptr' > "$d/.gitattributes"
+printf '%s // floor-guard: allow x\n' "$SKIPPED" > "$d/new.test.js"
+ran DISK_WAIVED "$d" 2 "FLOOR SKIP new.test.js:1 $ON"
+
+# only the attribute moves: the stored text is the same
+# mk_odd <name> <file> → repo whose HEAD stores <file> as odd characters and
+# holds no attribute; gone.js is there too
+mk_odd() {
+  local d; d=$(mk_repo "$1")
+  echo "$2 $U16" > "$d/.gitattributes"; echo 'run();' > "$d/gone.js"
+  printf '%s\n' "$SKIPPED" > "$d/$2"; commit_all "$d"
+  git -C "$d" rm -q .gitattributes; git -C "$d" commit -q -m plain
+  rm "$d/$2"; git -C "$d" checkout -q -- "$2"
+  echo "$d"
+}
+# as_checked_out <repo> <file> <attribute line>...
+as_checked_out() {
+  local d="$1" f="$2"; shift 2
+  printf '%s\n' "$@" > "$d/.gitattributes"
+  rm "$d/$f"; git -C "$d" checkout -q -- "$f"
+}
+d=$(mk_odd attronly odd.test.js)
+as_checked_out "$d" odd.test.js "odd.test.js $U16" 'gone.js ident'
+git -C "$d" add .gitattributes; git -C "$d" commit -q -m attribute
+git -C "$d" update-index --skip-worktree gone.js; rm "$d/gone.js"
+since DISK_ATTR_ONLY "$d" HEAD~1 2 "FLOOR SKIP odd.test.js:1 $ON"
+since DISK_ATTR_ONLY "$d" HEAD~1 2 'gone.js'
+since DISK_ATTR_ONLY_PATHSPEC "$d" HEAD~1 2 "FLOOR SKIP odd.test.js:1 $ON" \
+  '*.test.js'
+d=$(mk_odd attrnew odd.test.js)
+as_checked_out "$d" odd.test.js "odd.test.js $U16"
+ran DISK_ATTR_ONLY_NEW "$d" 2 "FLOOR SKIP odd.test.js:1 $ON"
+
+d=$(mk_odd renamedinto odd.txt)
+echo "odd*.test.js $U16" > "$d/.gitattributes"; commit_all "$d"
+git -C "$d" mv odd.txt odd.test.js
+rm "$d/odd.test.js"; git -C "$d" checkout -q -- odd.test.js
+commit_all "$d"
+since DISK_RENAMED_INTO "$d" HEAD~1 2 "FLOOR SKIP odd.test.js:1 $ON"
+
+# ident: the text between $Id: and $ is not stored
+d=$(mk_repo ident); echo 'sample.test.js ident' > "$d/.gitattributes"
+printf '// \044Id: %s \044\n' "$SKIPPED" >> "$d/sample.test.js"; commit_all "$d"
+since DISK_IDENT "$d" HEAD~1 2 "FLOOR SKIP sample.test.js:4 $ON"
+git -C "$d" worktree add -q "$WORK/identother" HEAD
+since KEEP_IDENT_OTHER_WORKTREE "$WORK/identother" HEAD~1 0 'FLOOR GUARD: clean'
+
+# from a subfolder, and with odd names
+d=$(mk_attr subdir 'f*.test.js filter=ptr'); pointer "$d"
+echo 'run(1);' > "$d/fr.test.js"; commit_all "$d"
+printf '%s\n' "$SKIPPED" >> "$d/fr.test.js"
+printf '%s\n' "$SKIPPED" > "$d/src/fnew.test.js"
+ran DISK_SUBFOLDER "$d/src" 2 "FLOOR SKIP fr.test.js:2 $ON"
+# git starts no driver for a new file seen from a subfolder: today's reading
+ran DISK_SUBFOLDER "$d/src" 2 'FLOOR SKIP fnew.test.js:1 '
+ran DISK_SUBFOLDER "$d/src" 2 'FLOOR GUARD: 2 finding(s), 0 waived'
+d=$(mk_attr oddname 't* filter=ptr'); pointer "$d"
+odd_name=$(printf 't\tn\303\251\377.test.js')
+odd_shown=$(printf 't\\tn\303\251\357\277\275.test.js')
+echo 'run(1);' > "$d/$odd_name"; commit_all "$d"
+printf '%s\n' "$SKIPPED" >> "$d/$odd_name"
+ran DISK_ODD_NAME "$d" 2 "FLOOR SKIP $odd_shown:2 $ON"
+
+# git holds the file for unchanged, and it cannot be read
+if [ "$(id -u)" -ne 0 ]; then    # root reads everything
+  d=$(mk_attr shutfile 'u.test.js filter=ptr'); pointer "$d"
+  echo 'run(1);' > "$d/u.test.js"; touch -t 200001010000 "$d/u.test.js"
+  commit_all "$d"; git -C "$d" config core.trustctime false
+  chmod 000 "$d/u.test.js"
+  since DISK_UNREADABLE "$d" HEAD~1 3 \
+    'floor-guard: the file u.test.js cannot be read'
+  chmod 644 "$d/u.test.js"
+fi
+
+# ── and what is clean, or reported once, stays so ──────────────────────────
+# wide <le|be> <ascii>: that text in UTF-16
+wide() {
+  local i
+  for ((i = 0; i < ${#2}; i++)); do
+    if [ "$1" = le ]; then printf '%s\000' "${2:i:1}"
+    else printf '\000%s' "${2:i:1}"; fi
+  done
+}
+# wide_line <le|be> <ascii>; cjk_line: two CJK letters stand before the text
+wide_line() {
+  wide "$1" "$2"
+  if [ "$1" = le ]; then printf '\012\000'; else printf '\000\012'; fi
+}
+cjk_line() {
+  wide "$1" '// '
+  if [ "$1" = le ]; then printf '\055\116\012\116'
+  else printf '\116\055\116\012'; fi
+  wide_line "$1" " $2"
+}
+bom() {
+  if [ "$1" = le ]; then printf '\377\376'; else printf '\376\377'; fi
+}
+# once <NAME> <repo> <file> <line number>: today's finding and no other
+once() {
+  ran "$1" "$2" 2 "$ONE"
+  ran "$1" "$2" 2 "FLOOR SKIP $3:$4 "
+}
+# genuine <le|be> <encoding>: a test file really in UTF-16
+genuine() {
+  local d f=w.test.js
+  d=$(mk_attr "u16$2$1" "$f working-tree-encoding=$2")
+  { bom "$1"; cjk_line "$1" 'it.skip(a)'; wide_line "$1" 'run();'; } > "$d/$f" # floor-guard: allow flip-test fixture
+  commit_all "$d"; cp "$d/$f" "$d.base"
+  wide_line "$1" 'run(1);' >> "$d/$f"
+  ran KEEP_UTF16_GENUINE "$d" 0 'FLOOR GUARD: clean'
+  cp "$d.base" "$d/$f"; cjk_line "$1" 'it.skip(b)' >> "$d/$f" # floor-guard: allow flip-test fixture
+  once KEEP_UTF16_GENUINE "$d" "$f" 3
+  cp "$d.base" "$d/$f"
+  cjk_line "$1" 'it.skip(b) // floor-guard: allow x' >> "$d/$f"
+  ran KEEP_UTF16_GENUINE "$d" 0 "WAIVED SKIP $f:3 "
+}
+genuine le UTF-16
+genuine be UTF-16
+genuine le UTF-16LE-BOM
+# declared <NAME> <encoding> <octal bytes of letters beyond ASCII>
+declared() {
+  local d f=e.test.js
+  d=$(mk_attr "$1" "$f working-tree-encoding=$2")
+  printf '// %b it.skip(a)\nrun();\n' "$3" > "$d/$f" # floor-guard: allow flip-test fixture
+  commit_all "$d"; cp "$d/$f" "$d.base"
+  echo 'run(1);' >> "$d/$f"
+  ran "$1" "$d" 0 'FLOOR GUARD: clean'
+  cp "$d.base" "$d/$f"; printf '// %b it.skip(b)\n' "$3" >> "$d/$f" # floor-guard: allow flip-test fixture
+  once "$1" "$d" "$f" 3
+  cp "$d.base" "$d/$f"
+  printf '// %b it.skip(b) // floor-guard: allow x\n' "$3" >> "$d/$f"
+  ran "$1" "$d" 0 "WAIVED SKIP $f:3 "
+}
+declared KEEP_SHIFT_JIS SHIFT-JIS '\203\101\225\134'
+declared KEEP_LATIN1 ISO-8859-1 '\351\340'
+
+d=$(mk_repo badbase)
+printf '// it.skip(a)\n// \377\n' > "$d/bad.test.js" # floor-guard: allow flip-test fixture
+printf '// it.skip(a)\n// \344\270\255\n' > "$d/far.test.js" # floor-guard: allow flip-test fixture
+commit_all "$d"
+printf '%s working-tree-encoding=ISO-8859-1\n' bad.test.js far.test.js \
+  > "$d/.gitattributes"
+git -C "$d" add .gitattributes; git -C "$d" commit -q -m attribute
+for f in bad far; do
+  printf '// it.skip(a)\n// \351\nrun();\n' > "$d/$f.test.js" # floor-guard: allow flip-test fixture
+done
+ran KEEP_BAD_BASE "$d" 0 'FLOOR GUARD: clean'
+
+d=$(mk_attr identreal 'i.test.js ident')
+real_id=$(printf 'a%.0s' {1..40})
+printf 'it.skip(a) // \044Id: %s \044\n' "$real_id" > "$d/i.test.js" # floor-guard: allow flip-test fixture
+printf '// \044Id: lib.js,v 1.2 \044\n' >> "$d/i.test.js"
+commit_all "$d"; echo 'run();' >> "$d/i.test.js"
+ran KEEP_IDENT_GENUINE "$d" 0 'FLOOR GUARD: clean'
+printf 'it.skip(b)\n' >> "$d/i.test.js" # floor-guard: allow flip-test fixture
+once KEEP_IDENT_GENUINE "$d" i.test.js 4
+
+d=$(mk_attr crenc 'c.test.js working-tree-encoding=ISO-8859-1')
+printf '// \351\n' > "$d/c.test.js"; commit_all "$d"
+printf 'run(\351);\rit.skip(b)\n' >> "$d/c.test.js" # floor-guard: allow flip-test fixture
+once KEEP_CR_ENCODED "$d" c.test.js 2
+
+# kept <NAME> <attribute> <line printf format> → repo, n.test.js committed
+kept() {
+  local d; d=$(mk_attr "$1" "n.test.js $2")
+  printf '%b' "$3" > "$d/n.test.js"; commit_all "$d"
+  echo "$d"
+}
+d=$(kept nodriver filter=nodriver 'it.skip(a)\n') # floor-guard: allow flip-test fixture
+echo 'run();' >> "$d/n.test.js"
+ran KEEP_FILTER_NO_DRIVER "$d" 0 'FLOOR GUARD: clean'
+d=$(mk_attr indent 'n.test.js filter=spaces')
+git -C "$d" config filter.spaces.clean 'expand -t 2'
+printf '\tit.skip(a)\n' > "$d/n.test.js"; commit_all "$d" # floor-guard: allow flip-test fixture
+echo 'run();' >> "$d/n.test.js"
+ran KEEP_FILTER_INDENT "$d" 0 'FLOOR GUARD: clean'
+d=$(mk_attr longline 'n.test.js ident')
+{ printf 'it.skip(a) // '; printf 'x%.0s' {1..200000}; echo; } > "$d/n.test.js" # floor-guard: allow flip-test fixture
+commit_all "$d"; echo 'run();' >> "$d/n.test.js"
+ran KEEP_LONG_LINE "$d" 0 'FLOOR GUARD: clean'
+
+d=$(mk_attr image '*.png filter=ptr'); pointer "$d"
+printf '\211PNG\r\n\032\n\000\000\000\rIHDR\001\002' > "$d/logo.png"
+commit_all "$d"; printf '\000\003\r\004\n' >> "$d/logo.png"
+ran KEEP_FILTER_IMAGE "$d" 0 'FLOOR GUARD: clean'
+d=$(mk_attr ptrmove 'm*.test.js filter=ptr'); pointer "$d"
+printf 'it.skip(a)\n' > "$d/ma.test.js"; commit_all "$d" # floor-guard: allow flip-test fixture
+chmod +x "$d/ma.test.js"
+ran KEEP_FILTER_MODE "$d" 0 'FLOOR GUARD: clean'
+git -C "$d" mv ma.test.js mb.test.js
+ran KEEP_FILTER_RENAMED "$d" 0 'FLOOR GUARD: clean'
+
+# a long-running driver: it speaks git's protocol and stores what it reads
+cat > "$WORK/process.py" <<'PY'
+import sys
+pipe_in, pipe_out = sys.stdin.buffer, sys.stdout.buffer
+
+
+def group():
+    packets = []
+    while True:
+        size = int(pipe_in.read(4) or b'0', 16)
+        if not size:
+            return packets
+        packets.append(pipe_in.read(size - 4))
+
+
+def send(*packets):
+    for packet in packets:
+        pipe_out.write(b'%04x%s' % (len(packet) + 4, packet))
+    pipe_out.write(b'0000')
+    pipe_out.flush()
+
+
+group()
+send(b'git-filter-server\n', b'version=2\n')
+group()
+send(b'capability=clean\n')
+while group():
+    content = group()
+    send(b'status=success\n')
+    send(*content)
+    send()
+PY
+# no filter is started by the check: each start of the driver is noted
+# noted <clean|process> <driver end> <starts for a modified file>
+noted() {
+  local d log="$WORK/starts-$1"
+  d=$(mk_repo "starts$1"); : > "$log"
+  echo 'r.js filter=note' > "$d/.gitattributes"; echo 'run(1);' > "$d/r.js"
+  touch -t 200001010000 "$d/r.js"; commit_all "$d"
+  git -C "$d" config "filter.note.$1" "echo >> '$log'; $2"
+  since KEEP_FILTER_RUNS "$d" HEAD~1 0 'FLOOR GUARD: clean'
+  check_kind KEEP_FILTER_RUNS "$(($(wc -l < "$log")))" 0 x x
+  echo 'run(2);' >> "$d/r.js"
+  since KEEP_FILTER_RUNS "$d" HEAD~1 0 'FLOOR GUARD: clean'
+  check_kind KEEP_FILTER_RUNS "$(($(wc -l < "$log")))" "$3" x x
+}
+# the numbers are those of the script of 649301a, measured once
+noted clean cat 2
+noted process "exec python3 -I '$WORK/process.py'" 1
+
+# stood <name> → repo with a silenced g.js under an attribute
+stood() {
+  local d; d=$(mk_attr "$1" 'g.js ident')
+  printf '%s\n' "$SILENCED" > "$d/g.js"; commit_all "$d"
+  echo "$d"
+}
+d=$(stood gonefile); rm "$d/g.js"
+ran KEEP_DELETED "$d" 0 'FLOOR GUARD: clean'
+d=$(stood linked); rm "$d/g.js"; ln -s nowhere "$d/g.js"
+ran KEEP_SYMLINK "$d" 0 'FLOOR GUARD: clean'
+# git itself refuses a tracked file turned into a pipe; a new link to one is
+# listed, and never opened
+d=$(stood piped); rm "$d/g.js"; mkfifo "$d/g.js"
+ran KEEP_PIPE "$d" 3 'floor-guard: the diff cannot be read'
+d=$(stood pipelink); mkfifo "$WORK/attrpipe"
+ln -s "$WORK/attrpipe" "$d/h.test.js"
+echo 'h.test.js ident' >> "$d/.gitattributes"
+ran KEEP_PIPE "$d" 0 'FLOOR GUARD: clean'
+d=$(stood sparse); git -C "$d" update-index --skip-worktree g.js; rm "$d/g.js"
+echo '# more' >> "$d/.gitattributes"
+ran KEEP_MISSING "$d" 0 'FLOOR GUARD: clean'
+
+d=$(mk_attr otherfile 'x.js ident'); echo 'run();' > "$d/x.js"
+printf '%s\n' "$SILENCED" >> "$d/src/index.js"
+ran KEEP_OTHER_FILE "$d" 2 "$ONE"
+ran KEEP_OTHER_FILE "$d" 2 'FLOOR SUPPRESS src/index.js:4 '
+
+d=$(mk_attr wideassert 'a.test.js working-tree-encoding=UTF-16')
+{ bom le; wide_line le 'expect(1);'; wide_line le 'expect(2);'; } \
+  > "$d/a.test.js"
+commit_all "$d"; wide_line le 'run();' >> "$d/a.test.js"
+ran KEEP_UTF16_ASSERTIONS "$d" 0 'FLOOR GUARD: clean'
+d=$(mk_repo turnswide); printf 'expect(%s);\n' 1 2 > "$d/a.test.js"
+commit_all "$d"
+echo 'a.test.js working-tree-encoding=UTF-16' > "$d/.gitattributes"
+{ bom le; wide_line le 'expect(1);'; wide_line le 'expect(2);'
+  wide_line le 'run();'; } > "$d/a.test.js"
+commit_all "$d"
+since KEEP_UTF16_ASSERTIONS "$d" HEAD~1 0 'FLOOR GUARD: clean'
+
+d=$(mk_repo attrquiet); printf '%s\n' "$SKIPPED" >> "$d/sample.test.js"
+printf '\211PNG\000 not implemented\n' > "$d/logo.png"; commit_all "$d" # floor-guard: allow flip-test fixture
+printf '%s\n' '* ident' '*.png filter=x' > "$d/.gitattributes"; commit_all "$d"
+since KEEP_ATTR_ONLY "$d" HEAD~1 0 'FLOOR GUARD: clean'
+
+d=$(mk_repo nomarker); pointer "$d"
+echo 'k.js filter=ptr' > "$d/.gitattributes"
+printf '%s marker-4711\n' "$SILENCED" > "$d/k.js"
+out=$(cd "$d" && bash "$LIB" HEAD 2>&1)
+check_kind KEEP_NO_SECRET "$(printf '%s\n' "$out" | grep -c marker-4711)" 0 x x
 
 # ── binary files under a test path are read like any other ─────────────────
 d=$(printf 'expect(\000\nassert\n' | wrote binrebuilt tests.bin)
@@ -697,7 +1068,7 @@ for l in C.UTF-8 en_US.UTF-8; do
 done
 
 left_none TMP_LIST_FAILS 3 'floor-guard: the deleted files cannot be listed' \
-  "$(stub ls git "case \"\$*\" in *--name-only*) exit 128;; esac
+  "$(stub ls git "case \"\$*\" in *--name-status*) exit 128;; esac
 exec $real_git \"\$@\"")"
 
 # ── a new file that cannot be read is never clean ──────────────────────────
