@@ -118,6 +118,10 @@ run "$d" snapshot; want usage-snapshot-args 2 usage
 
 # ── preflight ─────────────────────────────────────────────────────────────
 export CLAUDE_PID=$$
+# every tool answers, whatever the machine lacks
+# shellcheck source=lib/tests/tools-stub.sh disable=SC1091
+. "$ROOT/lib/tests/tools-stub.sh" || exit 1
+tools_stub "$WORK/tools"; PATH="$PATH:$WORK/tools"
 d="$(mk_repo pre)"
 run "$d" preflight; want preflight-clean 0 "OK "
 lacks preflight-no-stop "STOP "
@@ -125,6 +129,26 @@ lacks preflight-no-warn "WARN "
 want preflight-push 0 "INFO push"
 want preflight-machine 0 "cores"
 want preflight-state 0 "INFO state"
+
+# beside a tools.sh that has something to say, then one that is broken, then
+# none: a warning at most, never a stop
+mkdir "$WORK/lib"
+for f in "$ROOT"/lib/*; do
+  [ "${f##*/}" = tools.sh ] || ln -s "$f" "$WORK/lib/"
+done
+cp "$LIB" "$WORK/lib.orchestration"; rm "$WORK/lib/orchestration.sh"
+mv "$WORK/lib.orchestration" "$WORK/lib/orchestration.sh"
+pre_tools() {
+  out="$(cd "$d" && bash "$WORK/lib/orchestration.sh" preflight 2>&1)"; rc=$?
+}
+echo 'echo "tools: $1 in $PWD → make doctor"' > "$WORK/lib/tools.sh"
+pre_tools; want preflight-tools 0 "WARN tools: problems in $d → make doctor"
+lacks preflight-tools-no-stop "STOP "
+echo 'exit 2' > "$WORK/lib/tools.sh"
+pre_tools; want preflight-tools-broken 0 "OK "
+rm "$WORK/lib/tools.sh"
+pre_tools; want preflight-no-tools 0 "OK "
+lacks preflight-no-tools-mute "WARN "
 
 mkdir -p "$WORK/plain"
 run "$WORK/plain" preflight; want stop-not-repo 2 "STOP repo"
