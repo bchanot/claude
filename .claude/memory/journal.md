@@ -877,3 +877,4 @@ rules:
 ## 2026-12-27
 - chore/tool-deps-docs merged a1e53d6, BDR-170 BDR-171 LRN-340 written. Floor-guard stored-content: GIT_CONFIG fix ade2749 (353/0, security PASS, assembly 8c75faf green), NOT merged: verifier ECARTS(2), submodule lines under diff.submodule=diff no longer judged, waits for user. Resume: /orchestrate resume
 - bugfix/floor-guard-stored-content merged 07fac98: floor-guard judges disk text when git stores another, starts no filter (GIT_CONFIG included). Verifier verdict kept ECARTS(2); criteria 5 (temporary, submodule detection lost), 7, 8, 13 accepted not satisfied. /orchestrate run closed. Next: Context & Performance, scope first
+- Stabilisation closed: 4 lot 2 lessons written LRN-341..344 (git stderr, closed folder, moved mark, index write), each reproduced or dated. Uncommitted settings.json = user's /autocompact 12-25 + /model opus 12-26; skills/.trash = CLI 12-23; both kept. Context & Performance phase 1 opened: audit and design only

@@ -2385,3 +2385,27 @@ Future: any store schema change in a live mod: dual-width reader first or same c
 - **Pattern**: suite calling script that reads `~/.claude` = tests the MACHINE's configuration, not the branch under test. Set `HOME` (or script's own root variable) to throwaway folder, assert branch's file was read. `TMPDIR` under home: script walking up from temp folder reaches real home files too.
 - **Context**: feature/tool-deps 2026-12-26: suites green in worktree while script called `~/.claude/lib/…` = main checkout on `develop`; new code untested until merge.
 - **Apply**: any new suite in this repo, any gate run from worktree. Check: break branch's file on purpose, suite must turn red. Links [[LRN-048]], [[LRN-338]].
+
+## LRN-341 — Never relay git's error stream: filters and repository content write in it (2026-12-27)
+- **Pattern**: git's stderr is shared with programs it starts (`filter.*.clean`, textconv, hooks) and quotes repository content (`check-attr` prints malformed `.gitattributes` line). Script that relays it relays untrusted text, maybe file content in clear. Capture it, print own fixed message, name file from own list.
+- **Context**: floor-guard stored-content 2026-12-26. Seen by verifier on 244f5a6 (words of a filter relayed), then dcd9ee5 (`check-attr` line); closed 81258e8, 63025c7. Reproduced 2026-12-27, git 2.53.0 Linux: clean filter writing on stderr shows up in `git diff --stat` stderr, twice.
+- **Limits**: hostile or chatty filter needed, none met in a real repository. One leak left, accepted (contract criterion 7): list of new files keeps git's "could not open directory" line, a folder bearing those words can carry a word through. Cost: git's own diagnosis lost, script must name cause itself.
+- **Apply**: any hook, gate or script printing git output where user or model reads it. Links [[LRN-339]], [[BLK-055]].
+
+## LRN-342 — A file in a closed folder reads as deleted for git, with rc 0 (2026-12-27)
+- **Pattern**: tracked file git cannot `lstat` = reported deleted. Folder without `x` right (mode 000 or 444): `git diff HEAD` prints `D file`, rc 0, nothing on stderr; `git diff` (index vs disk) drops file, "Permission denied" on stderr, rc 0; file added by the branch is in neither list. rc 0 proves nothing: for each `D`, check parent folder is searchable, and take names from the index (`git diff-index --cached`, `git ls-files`), which reads no disk.
+- **Context**: floor-guard stored-content 2026-12-26: closed folder read as deletion (verifier on 244f5a6), then file added in closed folder = verdict `clean` (commit review on 81258e8, closed cf5f5bc). Reproduced 2026-12-27, git 2.53.0 Linux, uid 1000, modes 000 and 444.
+- **Limits**: seen only on folders closed on purpose by tests, never in real use. Root bypasses modes: same test as root shows nothing. macOS, ACL, network mounts not tried. Accepted gap (criterion 13): rc 3 names folder, not file.
+- **Apply**: any check reading deletions or absences from git; fail closed when disk cannot be read. Links [[LRN-048]], [[LRN-339]].
+
+## LRN-343 — Counting triggers misses a moved mark: compare lines, not totals (2026-12-27)
+- **Pattern**: comparing NUMBER of triggers before / after misses one that moved: `@pytest.mark.skip` taken from test A, put on test B, count equal, verdict `clean`. Compare lines gained and lost, not totals. Skip the diff only for a file PROVEN unmoved (size, mode, dates to the nanosecond against the index).
+- **Context**: floor-guard stored-content round 4, 2026-12-26: counts-only reading of unsaved files behind a filter. Robustness challenger BLOCKER; design lost detections cf5f5bc had. Closed 225c7cd, test UNSAVED_MARK_MOVED.
+- **Limits**: found by challenge and test, no real branch did it. Holds for files whose diff cannot be read directly (filter, encoding); plain files always went through the diff. Still missed, written in script header: mark moved in the same change that puts an encoding on the file.
+- **Apply**: any detector by count (skips, asserts, thresholds, TODO, lint totals). New reading replaces an old one: replay old cases, none lost. Links [[LRN-339]], [[LRN-234]].
+
+## LRN-344 — git diff writes the index, even with GIT_OPTIONAL_LOCKS=0 (2026-12-27)
+- **Pattern**: `git diff` and `git status` rewrite `.git/index` (stat refresh) when a file's date moved and its content did not, no filter needed. `GIT_OPTIONAL_LOCKS=0` does NOT stop `git diff`; it stops `git status`. Read-only check: `git -c diff.autoRefreshIndex=false diff`, `git diff-index`, or work on a copy of the index (`GIT_INDEX_FILE`).
+- **Context**: floor-guard stored-content 2026-12-26: verifier criterion 6 on c0431dd, index dates refreshed with no driver, develop did it too; closed dcd9ee5 by the copy, test INDEX_NOT_WRITTEN. Reproduced 2026-12-27, git 2.53.0 Linux: `touch` then each command, checksum of the index before / after.
+- **Limits**: content of the index entries unchanged, only cached stat data: no work lost. Nothing written when dates did not move. Real risk = script that promises read-only, compares index checksums, or runs beside another git on same worktree; no such incident seen. Other git versions and split index not measured.
+- **Apply**: hooks, gates, status bars, monitors running git in the user's checkout. Links [[LRN-339]], [[LRN-337]].
