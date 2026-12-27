@@ -1079,6 +1079,18 @@ noted() {
 }
 noted clean cat
 noted process "exec python3 -I '$WORK/process.py'"
+# GIT_CONFIG has `git config` alone read another file: it hides no driver
+d=$(mk_repo elsewhere); log="$WORK/starts-elsewhere"
+echo '*.js filter=note' > "$d/.gitattributes"; echo 'run(1);' > "$d/r.js"
+commit_all "$d"; printf '%s\n' "$SILENCED" >> "$d/r.js"
+git -C "$d" config filter.note.clean "echo >> '$log'; cat"
+git config --file "$WORK/decoy" filter.other.clean cat
+for file in /dev/null "$WORK/decoy" "$WORK/nowhere"; do
+  : > "$log"
+  out=$(cd "$d" && GIT_CONFIG="$file" bash "$LIB" HEAD 2>&1); rc=$?
+  check_kind DRIVER_GIT_CONFIG "$rc" 2 "$out" "FLOOR SUPPRESS r.js:2 $ON"
+  check_kind DRIVER_GIT_CONFIG "$(($(wc -l < "$log")))" 0 x x
+done
 # -c cannot name such a key: refused, not started
 d=$(mk_repo oddkey); git -C "$d" config 'filter.a=b.clean' cat
 ran DRIVER_KEY_REFUSED "$d" 3 'cannot be turned off'

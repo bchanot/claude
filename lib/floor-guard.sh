@@ -134,6 +134,9 @@ TOP="$(git rev-parse --show-toplevel 2>/dev/null)" \
 
 # No filter of the project is started: every key of its drivers is emptied for
 # the commands that read the disk. -c cuts at the first "=".
+# GIT_CONFIG names the file `git config` reads, the other commands ignore it:
+# the list would not be that of the drivers they start.
+unset GIT_CONFIG
 DRIVERS=$'\n'; DRIVERS_OFF=(); OWN_INDEX=""
 KEYS="$(git config --name-only --get-regexp '^filter\.' 2>/dev/null)"
 [ $? -le 1 ] || _fail "the filters of the repository cannot be listed"
