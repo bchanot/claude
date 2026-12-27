@@ -584,7 +584,7 @@ bash update-all.sh          # update all components (CLI, plugins, submodules, s
 # Makefile (from repo directory)
 make install                # bootstrap: CLI + auth + symlinks + plugins
 make plugin                 # install plugins only
-make link                   # create/update symlinks into ~/.claude/
+make link                   # create/update symlinks into ~/.claude/, and bun and rtk in ~/.local/bin
 make doctor                 # diagnostic
 make update                 # update Claude Code, config, submodules, plugins, and verify
 make test [suite=lib/tests/x.test.sh]  # hermetic deterministic tests: every suite, or one
@@ -598,7 +598,7 @@ make profile-current dir=/path/to/project        # effective profile of this pro
 make new-skill name=myskill # scaffold agent + skill files
 ```
 
-`doctor.sh` checks: symlinks, GStack submodule, vendored skills (curl-pinned externals in `plugins.lock.json` + `link.sh`'s `EXTERNAL_SKILLS`; git-tree copies against their pinned commit, a warning naming `make plugin` when missing or stale), packs (census), profiles, Playwright browser cache, prerequisites (git, Node, Cargo, Python, Claude Code), plugins, permissions, token budget, config consistency, git hooks (global core.hooksPath + generated githooks/), mods (loading link and `@skills-dir` state), scratchpad (TMPDIR quota), Higgsfield CLI and session, seo-data layer, auto memory (`autoMemoryEnabled` false in `settings.json`, leftover files under `~/.claude/projects/*/memory/`).
+`doctor.sh` checks: symlinks, GStack submodule, vendored skills (curl-pinned externals in `plugins.lock.json` + `link.sh`'s `EXTERNAL_SKILLS`; git-tree copies against their pinned commit, a warning naming `make plugin` when missing or stale), packs (census), profiles, Playwright browser cache, external tools (the table of `lib/tools.sh`: what stops without each one and how to get it), plugins, permissions, token budget, config consistency, git hooks (global core.hooksPath + generated githooks/), mods (loading link and `@skills-dir` state), scratchpad (TMPDIR quota), Higgsfield CLI and session, seo-data layer, auto memory (`autoMemoryEnabled` false in `settings.json`, leftover files under `~/.claude/projects/*/memory/`).
 
 ---
 
@@ -606,6 +606,7 @@ make new-skill name=myskill # scaffold agent + skill files
 
 [`USAGE.md`](./USAGE.md) — workflows and skill decision tree ·
 [`docs/ORCHESTRATE.md`](./docs/ORCHESTRATE.md): which workflows can run in parallel ·
+[`docs/CONFIG-MERGE.md`](./docs/CONFIG-MERGE.md): merging this configuration while sessions are open ·
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) — layout and principles ·
 [`CHANGELOG.md`](./CHANGELOG.md) — version history ·
 [`MIGRATION.md`](./MIGRATION.md): upgrade guides ·
