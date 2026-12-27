@@ -135,7 +135,13 @@ rest of them promises is still judged, by criteria 12 and 13, added for that.
 
 ABANDON: 7 NOT satisfied, accepted by the user 2026-12-26, backlog. Gap: a word of a malformed .gitattributes line reaches the rc 3 message when a folder is named exactly "could not open directory" and the pathspec asks for an attribute. Why deferred: three rare conditions together, git's own words on an attribute file, the run already ends in rc 3.
 ABANDON: 8 NOT satisfied, accepted by the user 2026-12-26, backlog. Gap: run from a subfolder with a pathspec made of exclusions only, the rc 3 message does not name the file that cannot be read. Why deferred: the run still fails closed (rc 3), only the name is missing.
+ABANDON: 5 NOT satisfied, accepted TEMPORARILY by the user 2026-12-27, backlog. Gap, a LOST detection: with diff.submodule=diff set, develop judged the lines changed inside a submodule; this branch passes --submodule=short, does not see them and can answer `clean` (rc 0). Why: that setting starts the submodule's own programs, criterion 6 forbids it. Due: at least an explicit refusal (rc 3) whenever the coverage of the check cannot be guaranteed. Written in the header of the script.
+ABANDON: 13 NOT satisfied, accepted by the user 2026-12-27. Gap: a tracked file in a folder of mode 000, rc 3 names the folder and not the file. Why accepted: the check refuses as it must, only the diagnosis is short; develop prints the same.
 
 ## FILE SCOPE
+[gated 2026-12-27] CHANGELOG.md joins the branch: the user asked for the documents before the merge.
 lib/floor-guard.sh, lib/tests/floor-guard.test.sh. TODO, CHANGELOG, registries
 and docs/ORCHESTRATE.md are written by the orchestrator after the merge.
+
+## VERDICT OF RECORD
+Verifier on ade2749d4e0196a2cf1148a8654e4df1ea5e976e: ECARTS(2), criteria 5 and 13, both by reading, plus ABANDONED 7 and 8. It is NOT a CONFORME and no later run replaced it. Merge authorized by the user 2026-12-27 with these four criteria not satisfied. The commit after it changes comments of the script and CHANGELOG.md only.
