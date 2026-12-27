@@ -873,3 +873,6 @@ rules:
 ## 2026-12-26
 - bugfix/floor-guard-diff-input 933eb87..3aa4de5: floor-guard reads diff as content, \r and ++/-- lines included (31 red-first cases, 8040 commits replayed, no finding lost). Cost: twice time on replaced binaries. Verifier ECARTS(1) then CONFORME 9/9, security PASS. bun on no PATH found, backlog. Merge go from user. Next: bun, working-tree-encoding (proposals first).
 - feature/tool-deps merged cea9ad4 (lib/tools.sh one table of external tools, bun linked in ~/.local/bin, bun suites fail instead of skip) + chore/config-merge-conditions 9b204b2 (docs/CONFIG-MERGE.md), all sessions idle, content = tested assembly 23c64b1. bugfix/floor-guard-stored-content 4b8f99e NOT merged: GIT_CONFIG fix waits user go (command refused)
+
+## 2026-12-27
+- chore/tool-deps-docs merged a1e53d6, BDR-170 BDR-171 LRN-340 written. Floor-guard stored-content: GIT_CONFIG fix ade2749 (353/0, security PASS, assembly 8c75faf green), NOT merged: verifier ECARTS(2), submodule lines under diff.submodule=diff no longer judged, waits for user. Resume: /orchestrate resume
