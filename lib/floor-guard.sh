@@ -81,6 +81,11 @@
 #   disk holds it, its driver is never started: no waiver counts there, and the
 #   lines the driver would have put back read as new. A date alone that moved
 #   counts as a change. `git add` settles it.
+# - what changes inside a submodule, even with diff.submodule=diff, which used
+#   to show its lines here: showing them starts the submodule's own programs.
+#   Only its commit is compared, `clean` says nothing of its content: run the
+#   check inside the submodule too
+# - a folder that cannot be entered at all: rc 3 names it, not the file inside
 # - U+2028 / U+2029 are not cut; a UTF-16 test file git stores as such is not
 #   read as text
 # A compiled program is read too: it can raise a finding that has no line to
