@@ -2380,3 +2380,8 @@ Future: any store schema change in a live mod: dual-width reader first or same c
 - **Pattern**: `git diff` = display command. Script that parses it pins shape first: `--text --no-ext-diff --no-textconv --no-color --no-relative --find-renames --inter-hunk-context=0 --ignore-submodules=dirty --src-prefix=a/ --dst-prefix=b/`, unset `GIT_DIFF_OPTS`, split on `\n` only. Options say nothing of what git converts at storage.
 - **Context**: floor-guard 2026-12-25 ([[LRN-304]] saw two of these). Detector that starts reading MORE can also lose: extra text offsets counts and last-wins values. Verifier caught it, green suite did not. Keep old reading beside new one, report either.
 - **Apply**: any hook, gate or script reading raw diff text; any detector widened: replay real history old vs new, plus one hostile case per aggregate kind. Links [[LRN-164]], [[LRN-234]].
+
+## LRN-340 — A suite that reads ~/.claude through a script it calls is not hermetic (2026-12-27)
+- **Pattern**: suite calling script that reads `~/.claude` = tests the MACHINE's configuration, not the branch under test. Set `HOME` (or script's own root variable) to throwaway folder, assert branch's file was read. `TMPDIR` under home: script walking up from temp folder reaches real home files too.
+- **Context**: feature/tool-deps 2026-12-26: suites green in worktree while script called `~/.claude/lib/…` = main checkout on `develop`; new code untested until merge.
+- **Apply**: any new suite in this repo, any gate run from worktree. Check: break branch's file on purpose, suite must turn red. Links [[LRN-048]], [[LRN-338]].

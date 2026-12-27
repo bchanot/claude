@@ -94,7 +94,7 @@ rest of them promises is still judged, by criteria 12 and 13, added for that.
    plan lists as must flip (and on the renamed stub) and on no other case.
    CHECK: bash /home/bchanot/Documents/claude/.claude/tasks/contracts/2026-12-26-floor-guard-stored-red.sh
    EXPECT: RED-FIRST-OK
-   EVIDENCE: MET exit=0 marker-found :: red on the run base: 54 cases RED-FIRST-OK
+   EVIDENCE: MET exit=0 marker-found :: red on the run base: 55 cases RED-FIRST-OK
 2. The same suite is green on the corrected script.
    CHECK: make test suite=lib/tests/floor-guard.test.sh
    EXPECT: all suites green

@@ -1757,3 +1757,15 @@ Residuals: redacted words visible in /proc argv to local users (accepted, README
 - **Why**: worktrees share stash, refs, config; one agent could take or erase another's work. User validated guard + documented limits 2026-12-25.
 - **Rejected**: always-on guard (changes classic workflows); claim "no agent can": text matcher stops accidents, proves nothing. Criterion 8 reworded, user accepted.
 - **Limits**: misses listed in hook header, not exhaustive (`bash -c`, aliases, variables, `--git-dir`, `fetch.prune`). Never fired in a real run yet.
+
+## BDR-170 — One table of external tools, lib/tools.sh, read by doctor, session start and orchestrate [accepted] (2026-12-27)
+- **Decision**: external tools of this configuration live in ONE table, `lib/tools.sh`. Read by `make doctor`, session start, `/orchestrate preflight`. Mandatory or optional = profile + active feature. Start: silent when all well, no model, no network; detail in `make doctor`. `make link` links `bun` and `rtk` into `~/.local/bin`, never over foreign file or link. Suites needing bun FAIL without it, no skip.
+- **Why**: bun off non-login PATH after merge of 2026-12-25: two checks skipped, nobody told; three readers each had own idea of what is needed. User 2026-12-26, option B.
+- **Rejected**: only adding a PATH line (next tool falls in same hole); project tools in same table (option C, backlog, for `/onboard` + `/init-project`); shared install lib (BDR-027 stands: installers keep own checks).
+- **Limits**: missing optional tool blocks no independent feature. Merged cea9ad4. Links [[BDR-027]], [[BDR-154]], [[BDR-162]], [[BLK-016]].
+
+## BDR-171 — Global configuration merged into develop only when every session is idle [accepted] (2026-12-27)
+- **Decision**: merge changing shared scripts, hooks, skills, agents or rules into `develop` waits until ALL Claude sessions idle (`"status":"idle"` held 20 s; `shell` = not idle). Merge touching docs, tests, CHANGELOG, `.claude/` only: any time. Procedure: `docs/CONFIG-MERGE.md`. User's go required per branch.
+- **Why**: `~/.claude/*` = symlinks to main checkout: merge into `develop` = immediate activation in every open session, half-way through its work. User 2026-12-26.
+- **Rejected**: isolated copy of configuration per session (larger work, not started); merge at once + tell sessions (running skill reads mixed versions).
+- **Limits**: idle state read from session files, format owned by Claude Code, may change. Merge touching `link.sh` or `install-plugins.sh` acts only after `make link` / `make plugin`. Links [[BDR-168]].
