@@ -17,11 +17,12 @@ HARMLESS = {'--version', '-V', '-v', '--help', '-h', 'help', 'version',
 FETCHERS = {'curl', 'wget', 'http', 'https', 'xh', 'httpie'}
 INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
 # the only programs that may name the private list; default deny
-READERS = set('''cat grep rg jq ls stat head tail wc diff git test [ [[ echo
-printf eval realpath readlink sha256sum md5sum cmp'''.split())
+READERS = set('''cat grep rg jq ls stat head tail wc diff test [ [[ echo
+printf realpath readlink sha256sum md5sum cmp'''.split())
+GIT_READS = set('diff log show status grep blame add commit'.split())
+GH_PROSE = {'pr', 'issue', 'release'}
 # an option, `@` or `<` before a path
 PREFIX = re.compile(r'^(-{0,2}[\w-]+=|-\w(?=[@</~$.]))?[@<]*')
-IN_PLACE = re.compile(r'-[a-zA-Z]*i|--in-place|--include')
 ACTIONS = ('-delete', '-exec', '-ok', '-fprint', '-fls')
 # their arguments are text or names, never a program they start
 PLAIN = set('''[ [[ apt awk basename brew cat cd cmp cp command diff
@@ -31,8 +32,6 @@ sha256sum shellcheck sort stat tail tee test touch true type uv wc
 which'''.split())
 # the private list, its name whole or cut by a brace or a glob after the dot
 LIST = re.compile(r'project-policy\.(json|[\w.-]*[{*?\[])')
-# the only programs whose arguments may be prose about it
-PROSE = {'gh', 'memory.sh'}
 LAUNCHERS = {'deepseek-delegate.sh': 'deepseek', 'provider.sh': ''}
 
 
@@ -55,12 +54,12 @@ def cited(c, called=()):
 
 
 def takes_prose(words):
-    """gh and our memory.sh, run directly or through a shell."""
-    prog = os.path.basename(words[0])
+    """`gh pr|issue|release`, and our memory.sh, run directly or as the first
+    word after a shell."""
+    prog, first = os.path.basename(words[0]), ''.join(words[1:2])
     if prog in shell.SHELLS:
-        script = next((w for w in words[1:] if not w.startswith('-')), '')
-        prog = os.path.basename(script)
-    return prog in PROSE
+        return os.path.basename(first) == 'memory.sh'
+    return prog == 'memory.sh' or prog == 'gh' and first in GH_PROSE
 
 
 def names_list(word, prose):
@@ -73,15 +72,30 @@ def names_list(word, prose):
         or said.startswith(('/', '~', '$', '.'))
 
 
+def git_reads(words):
+    """A subcommand that reads, with no option that writes or runs."""
+    rest = shell.after_options(words[1:], 'Cc')
+    return rest[:1] != [] and rest[0] in GIT_READS and not any(
+        w.startswith(('-o', '--output', '--ext-diff')) for w in words[1:])
+
+
+def in_c_text(words):
+    """The list is named in the -c text alone, which is judged by its own
+    commands: a word handed beside it can be anything's target."""
+    k = next((k for k, w in enumerate(words)
+              if k and re.fullmatch(r'-[a-z]*c[a-z]*', w)), 0)
+    return k > 0 and not any(
+        LIST.search(w) for j, w in enumerate(words) if j not in (0, k + 1))
+
+
 def only_reads(prog, words):
-    """Whether a command that names the private list only reads it. What a
-    shell is given with -c is judged command by command."""
-    if prog in ('sed', 'awk'):
-        return not any(map(IN_PLACE.match, words[1:]))
+    """Whether a command that names the private list only reads it."""
     if prog == 'find':
         return not any(w.startswith(ACTIONS) for w in words[1:])
+    if prog == 'git':
+        return git_reads(words)
     if prog in shell.SHELLS:
-        return any(re.fullmatch(r'-[a-z]*c[a-z]*', w) for w in words[1:])
+        return in_c_text(words)
     return prog in READERS
 
 
@@ -376,6 +390,7 @@ INSIDE = re.compile(
     r'172\.(?:1[6-9]|2\d|3[01])(?:\.\d+){2}|'
     r'[\w.-]+\.(?:local|lan|internal|corp|intranet|home\.arpa))(?![\w.-])')
 LONGEST = 1000
+UNSURE = re.compile(r'[\\@\s\x00-\x1f\x7f-\x9f]')
 
 
 def private_part(text, bare, names):
@@ -406,7 +421,11 @@ def question_problem(text, names):
 
 
 def host_of(url):
-    """Host a page is read from, '' when the address names none."""
+    """Host a page is read from, '' when the address names none or two
+    readers of it could differ."""
+    authority = re.match(r'[^/?#]*//([^/?#]*)', url)
+    if not authority or UNSURE.search(authority.group(1)):
+        return ''
     try:
         return urllib.parse.urlsplit(url).hostname or ''
     except ValueError:

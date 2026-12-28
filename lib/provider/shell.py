@@ -17,8 +17,10 @@ MAX_PARTS, MAX_DEPTH = 4000, 6
 TOPLEVEL = re.compile(r'\s*git rev-parse --show-toplevel\b')
 ROOT = '$(root)'
 HEREDOC = re.compile(r'<<-?\s*["\'\\]?(\w+)["\']?')
-# a delimiter holding a quote or a backslash: its body is text
-QUOTED = re.compile(r'[ \t]*[^\s;|&<>()\'"\\]*[\'"\\]')
+# a delimiter holding a quote or a backslash: its body is text. A backslash
+# that ends a line continues it, and quotes nothing.
+QUOTED = re.compile(r'(?:[ \t]|\\\n)*(?:[^\s;|&<>()\'"\\]|\\\n)*'
+                    r'(?:[\'"]|\\(?!\n))')
 
 
 class TooComplex(Exception):
@@ -50,8 +52,10 @@ class Splitter:
 
     def step(self, c):
         two = self.t[self.i:self.i + 2]
-        if c == '\\':
-            self.add(self.t[self.i + 1:self.i + 2].replace('\n', ''))
+        if two == '\\\n':  # a continued line leaves nothing, not even a word
+            self.i += 2
+        elif c == '\\':
+            self.add(self.t[self.i + 1:self.i + 2])
             self.i += 2
         elif c in '\'"' or two in ("$'", '$"'):
             self.quote(two)

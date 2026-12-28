@@ -236,7 +236,6 @@ FREE = (
     'ollama run qwen3 "x"', 'graphify label . --backend ollama',
     'git commit -m "docs: describe project-policy.json"',
     'find . -name project-policy.json',
-    'sed -n 1,5p ~/.claude/project-policy.json',
     'graphify update . --code-only', 'GEMINI_API_KEY=k graphify update .',
     'codex exec --help', 'codex doctor',
     "cat > n.md <<'EOF' && make test\ncodex exec x\nEOF",
@@ -265,6 +264,44 @@ global god-nodes god_nodes help hermes hook hook-check hook-guard install kilo
 kimi kiro merge-chunks merge-driver merge-graphs merge-semantic opencode path
 pi provider query reflect save-result skills trae trae-cn tree uninstall
 update vscode watch windows prs'''.split()
+
+
+P = '~/.claude/project-policy.json'
+ABOUT = '"about project-policy.json"'
+NO_LONGER_READERS = (
+    f"awk '1' {P}", f'sed -n 1p {P}', f'sed -n 1,5p {P}', f'eval cat {P}',
+    f"awk 'BEGIN{{}}' {P}", f"sed 'w x' {P}")
+GIT_WRITES = (
+    f'git checkout -- {P}', f'git mv a {P}', f'git -C a rm {P}',
+    f'git -c a=b restore {P}', f'git --no-pager stash push {P}',
+    f'git diff --output={P} a b', f'git log --output {P}',
+    f'git grep -o a {P}', f'git diff --ext-diff --no-index a {P}',
+    f'git config -f {P} a.b c')
+GIT_READS = (
+    f'git diff --no-index a {P}', f'git log -- {P}', f'git show HEAD:{P}',
+    f'git status {P}', f'git -C a grep x {P}', f'git -c a=b blame {P}',
+    f'git add {P}', f'git commit -m "about {P}"')
+SHELL_ARGUMENTS = (
+    f"""bash -c 'cp x "$1"' _ {P}""", f'bash -c "cat {P}" {P}',
+    f"""sh -c 'cat > "$0"' {P}""", f'bash {P}')
+TWO_WAYS = (
+    'https://zebulon.fr\\@other.example/',
+    'https://other.example\\.zebulon.fr/',
+    'https://zebulon.fr other.example/',
+    'https://zebulon.fr\t.other.example/',
+    'https://zebulon.fr\x01/', 'https://a@zebulon.fr/')
+CONTINUED = (
+    'cat <<\\\nEOF\n$(codex exec x)\nEOF',
+    'cat <<E\\\nOF\n$(codex exec x)\nEOF',
+    'cat << \\\n EOF\n$(codex exec x)\nEOF',
+    'cat << \\\n EOF\ntext\nEOF\ncodex exec x')
+GH_NOT_PROSE = (
+    f'gh alias set x {ABOUT}', f'gh extension exec x {ABOUT}',
+    f'gh api x -f body={ABOUT}', f'gh {ABOUT}')
+SHELL_NOT_PROSE = (
+    f'bash gh pr create --body {ABOUT}', f'sh gh issue create -t {ABOUT}',
+    f'bash --rcfile memory.sh other.sh {ABOUT}',
+    f'bash -x memory.sh {ABOUT}')
 
 
 class Commands(Case):
@@ -604,11 +641,48 @@ class Review(Case):
                   f'ls -l {p}', f'stat {p}', f'head {p}', f'tail {p}',
                   f'wc -l {p}', f'diff a {p}', f'git diff --no-index a {p}',
                   f'test -f {p}', f'[ -f {p} ]', f'[[ -f {p} ]]',
-                  f'echo {p}', f"printf '%s' {p}", f"awk '1' {p}",
-                  f'sed -n 1p {p}', f'if [ -f {p} ]; then cat {p}; fi',
-                  f'bash -c "cat {p}"'):
+                  f'echo {p}', f"printf '%s' {p}",
+                  f'if [ -f {p} ]; then cat {p}; fi', f'bash -c "cat {p}"'):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
+
+    def refused(self, commands):
+        for c, said in zip(commands, self.together(self.sh, commands)):
+            with self.subTest(c):
+                self.assertIn('edited by the user only', said)
+
+    def free(self, commands):
+        for c, said in zip(commands, self.together(self.sh, commands)):
+            with self.subTest(c):
+                self.assertEqual(said, '')
+
+    def test_sed_awk_and_eval_are_no_readers(self):
+        self.refused(NO_LONGER_READERS)
+
+    def test_git_reads_with_a_few_subcommands_only(self):
+        self.refused(GIT_WRITES)
+        self.free(GIT_READS)
+
+    def test_a_shell_reads_only_in_its_c_text(self):
+        self.refused(SHELL_ARGUMENTS)
+        self.free([f'bash -c "cat {P}"', f'sh -ec "head {P}" x'])
+
+    def test_an_address_read_two_ways_frees_nothing(self):
+        for url in TWO_WAYS:
+            with self.subTest(url=repr(url)):
+                said = self.ask('WebFetch', {'url': url}, self.work)
+                self.assertIn('names a client', said)
+
+    def test_a_continued_line_quotes_no_delimiter(self):
+        for c, said in zip(CONTINUED, self.together(self.sh, CONTINUED)):
+            with self.subTest(repr(c)):
+                self.assertIn('codex (', said)
+
+    def test_only_some_gh_commands_take_prose(self):
+        self.refused(GH_NOT_PROSE)
+
+    def test_a_shell_takes_prose_for_our_memory_script_only(self):
+        self.refused(SHELL_NOT_PROSE)
 
     def test_the_login_part_of_an_address_frees_nothing(self):
         for url in ('https://zebulon@other.example/',
