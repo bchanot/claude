@@ -55,7 +55,9 @@ def same_repository(top, common):
 
 
 def project_root(cwd):
-    """Main checkout of the repository holding cwd, '' outside of one."""
+    """Main checkout of the repository holding cwd, '' outside of one. A
+    repository that lies about its place gives the folder itself: it still
+    counts, as unknown or as what the list says of that folder."""
     said = git(cwd, 'rev-parse', '--path-format=absolute',
                '--git-common-dir', '--show-toplevel') if cwd else ''
     if said.count('\n') != 1:
@@ -63,11 +65,12 @@ def project_root(cwd):
     common, top = said.split('\n')
     main = os.path.realpath(os.path.dirname(common))
     top = os.path.realpath(top)
-    if os.path.commonpath([os.path.realpath(cwd), top]) != top:
-        return ''
+    here = os.path.realpath(cwd)
+    if os.path.commonpath([here, top]) != top:
+        return here
     if os.path.basename(common) == '.git' and (main == top or recorded(top)):
         return main
-    return top if same_repository(top, common) else ''
+    return top if same_repository(top, common) else here
 
 
 def check_file(path):
@@ -205,8 +208,8 @@ def word(name, declared):
     acme-shop, acmeshop). A folder name keeps a sign between them: with a
     space, `easy-read` would forbid two ordinary words."""
     parts = [re.escape(p) for p in re.split(r'[\W_]+', name) if p]
-    return (r'[\W_]*' if declared else r'[-_.]').join(parts) \
-        or re.escape(name)
+    loose = (r'[\W_]*' if declared else r'[-_.]').join(parts)
+    return f'{re.escape(name)}|{loose}' if loose else re.escape(name)
 
 
 def names_pattern(entries, free=(), roots=()):
