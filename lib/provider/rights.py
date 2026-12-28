@@ -2,6 +2,7 @@
 repository that take the hook away. Every verdict comes from Policy.allows."""
 import json
 import os
+import pathlib
 
 import gate
 import project_policy
@@ -10,6 +11,8 @@ SETTINGS = ('settings.json', 'settings.local.json')
 FAMILIES = ('model', 'connector', 'question')
 # stands for every name no list holds: too short to be listed
 OTHER = '*'
+CHECKED = ('question text: still checked for secrets, personal paths, '
+           'internal addresses, client names, length')
 CHANGE = ('change: only the user, in ~/.claude/project-policy.json '
           '(docs/PROVIDERS.md)')
 
@@ -26,12 +29,19 @@ def settings_problem(path, name):
         else ''
 
 
+def nearest_git(folder):
+    p = pathlib.Path(folder)
+    return str(next((d for d in (p, *p.parents)
+                     if os.path.lexists(d / '.git')), p))
+
+
 def upwards(folder):
     """The folder and its parents up to the top of its own working tree;
-    outside one, the folder alone."""
+    outside one, the folder alone. When git does not answer, the nearest
+    parent holding .git is the top."""
     here = os.path.realpath(folder)
     said = project_policy.git(here, 'rev-parse', '--show-toplevel')
-    top = os.path.realpath(said) if said else here
+    top = os.path.realpath(said) if said else nearest_git(here)
     yield here
     if os.path.commonpath([here, top]) != top:
         return
@@ -67,28 +77,19 @@ class Launched(gate.Policy):
         return 'hooks' if self.off else super().step(call)
 
 
-def catalogued(cat):
-    """Every provider the catalogue can name."""
-    rules = cat['programs'].values()
-    names = {r.get('provider') for r in rules}
-    names |= {r.get('question', {}).get('provider') for r in rules}
-    names |= {*cat['hosts'].values(), *cat['libraries'].values()}
-    for key in cat['keys']:
-        names |= set(gate.owners(cat['keys'], key, ''))
-    names |= {*cat['graphify']['by_key'], 'bedrock', 'websearch', 'webfetch'}
-    return names - {None}
-
-
 def names_by_family(cat, policy):
     """The catalogue's names, and those this project lists itself."""
     found = [e for e in policy.found if e]
     out = {f: set() for f in FAMILIES}
-    known = catalogued(cat)
-    for name in known | {n for e in found for n in e.get('providers', [])}:
-        out[gate.family_of(cat, name)].add(name)
+    rules = cat['programs'].values()
+    known = gate.models(cat) | {r.get('provider') for r in rules} | {
+        r.get('question', {}).get('provider') for r in rules}
+    known |= {*cat['connectors'], 'websearch', 'webfetch'}
     for e in found:
-        out['connector'] |= set(e.get('connectors', []))
-        out['connector'] |= set(e.get('deny', [])) - known
+        known |= {*e.get('providers', []), *e.get('connectors', []),
+                  *e.get('deny', [])}
+    for name in known - {None}:
+        out[policy.family(cat, name)].add(name)
     for names in out.values():
         names.add(OTHER)
     return out
@@ -119,6 +120,7 @@ def lines(cat, policy):
         rows = verdicts(policy, family, names)
         for head, row in zip((first, 'refused', 'denied'), rows):
             yield f'{family} {head}: {", ".join(row) or "none"}'
+    yield CHECKED
     yield f"own names public: {'yes' if policy.free_names() else 'no'}"
     warning = project_policy.unnamed_warning(policy.entries)
     if warning:

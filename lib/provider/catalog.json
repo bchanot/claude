@@ -70,6 +70,8 @@
     "(plugin_)?context7(_context7)?": ["ctx7", "question"],
     "claude_docs|claude-artifacts|claude-code-remote|claude-in-chrome|plugin_claude-platform_docs": ["anthropic", "open"]
   },
+  "connectors": ["gmail", "google-calendar", "google-drive", "notion",
+    "canva", "indeed"],
   "keys": {
     "OPENAI_API_KEY": ["openai", "codex"],
     "VOYAGE_API_KEY": "voyage", "AZURE_OPENAI_API_KEY": "azure", "CODEX_API_KEY": "codex",

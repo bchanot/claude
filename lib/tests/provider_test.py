@@ -804,12 +804,11 @@ class Names(Case):
         def fetch(url):
             return self.ask('WebFetch', {'url': url})
         for url in ('https://www.zebulon.fr/contact',
-                    'https://orion.io/?q=orion'):
+                    'https://zebulon-sa.fr/', 'https://orion.io/?q=orion'):
             with self.subTest(url):
                 self.assertEqual(fetch(url), '')
-        # the host contains the declared name, or it is not freed
         for url in ('https://zebulon.fr/?q=orion',
-                    'https://orion.io/zebulon', 'https://zebulon-sa.fr/'):
+                    'https://orion.io/zebulon'):
             with self.subTest(url):
                 self.assertIn('a client project', fetch(url))
 
@@ -1001,6 +1000,8 @@ class Repository(Case):
                 self.assertIn('disableAllHooks', r.stdout + r.stderr)
 
 
+CONNECTORS = ('gmail', 'google-calendar', 'google-drive', 'notion', 'canva',
+              'indeed')
 CHECK_ALL = """import contextlib, io, json, sys
 sys.path.insert(0, sys.argv[1])
 import cli
@@ -1017,7 +1018,7 @@ class Show(Case):
     ORDER = ['class', 'model allowed', 'model refused', 'model denied',
              'connector allowed', 'connector refused', 'connector denied',
              'question open', 'question refused', 'question denied',
-             'own names public', 'change']
+             'question text', 'own names public', 'change']
 
     def show(self, *args, cwd=None):
         r = self.go('show', *args, cwd=cwd)
@@ -1035,8 +1036,24 @@ class Show(Case):
         for v in cat['keys'].values():
             names |= {v} if isinstance(v, str) else set(v)
         names |= {*cat['graphify']['by_key'], 'bedrock', 'websearch',
-                  'webfetch'}
+                  'webfetch', *CONNECTORS}
         return sorted(names - {None})
+
+    def hook_calls(self):
+        """A tool or a simple command that calls each provider it can."""
+        with open(f'{ROOT}/lib/provider/catalog.json') as h:
+            programs = json.load(h)['programs']
+        calls = {}
+        for name, rule in programs.items():
+            if 'provider' in rule and name != 'design':
+                word = rule['calls'][0] if 'calls' in rule else 'x'
+                calls[rule['provider']] = f'{name} {word}'
+        calls['ollama-cloud'] = 'ollama run m:cloud'
+        calls = {p: ('Bash', {'command': c}) for p, c in calls.items()}
+        for n in CONNECTORS:
+            server = n.title().replace('-', '_')
+            calls[n] = (f'mcp__claude_ai_{server}__go', {})
+        return calls
 
     def checked(self, cwd):
         r = subprocess.run(
@@ -1048,24 +1065,53 @@ class Show(Case):
     def agrees(self, cwd):
         buckets = {}
         for head, names in self.show(cwd=cwd).items():
-            if head.split()[0] in ('model', 'connector', 'question'):
+            if head.split()[0] in ('model', 'connector', 'question') \
+                    and head != 'question text':
                 for n in names.split(', '):
                     buckets.setdefault(n, []).append(head.split()[1])
-        for p, (rc, said) in self.checked(cwd).items():
+        self.checked_one = self.checked(cwd)
+        for p, (rc, said) in self.checked_one.items():
             want = ['denied'] if 'is denied' in said else \
                 ['refused'] if rc else ['allowed']
             got = [b.replace('open', 'allowed') for b in buckets.get(p, [])]
             self.assertEqual(got, want, p)
+        calls = self.hook_calls()
+        hooked = self.together(
+            lambda p: self.ask(*calls[p], cwd), calls)
+        for p, why in zip(calls, hooked):
+            refused = self.checked_one[p][0] != 0
+            self.assertEqual(bool(why), refused, (p, why))
 
     def test_show_says_what_check_answers(self):
         self.policy(mine={'providers': ['codex', 'openai'],
-                          'deny': ['ctx7', 'gemini']},
-                    work={'providers': ['kimi']})
+                          'deny': ['ctx7', 'gemini', 'notion']},
+                    work={'providers': ['kimi'], 'connectors': ['gmail']})
         for cwd in (self.mine, self.work, self.other):
             with self.subTest(cwd):
                 self.agrees(cwd)
         self.write(self.home + '/.claude/project-policy.json', '{')
         self.agrees(self.mine)
+
+    def test_a_name_nobody_knows_gets_a_neutral_answer(self):
+        r = self.go('check', 'never-heard')
+        self.assertEqual(r.returncode, 3)
+        self.assertIn('not a known provider or connector', r.stdout)
+        for key in ('"providers"', '"connectors"'):
+            self.assertIn(key, r.stdout)
+        self.assertNotIn('model provider)', r.stdout)
+        self.policy(work={'connectors': ['slack'], 'providers': ['own-llm']})
+        for name in ('slack', 'own-llm'):
+            r = self.go('check', name, cwd=self.work)
+            self.assertEqual(r.returncode, 0, (name, r.stdout))
+        said = self.show(cwd=self.work)
+        self.assertEqual(said['connector allowed'], 'slack')
+        self.assertEqual(said['model allowed'], 'own-llm')
+
+    def test_show_says_the_text_of_a_question_is_checked(self):
+        said = self.show()['question text']
+        for word in ('secrets', 'personal paths', 'internal addresses',
+                     'client names', 'length'):
+            self.assertIn(word, said)
 
     def test_fixed_order_and_reason(self):
         self.policy(mine={'connectors': ['gmail'], 'deny': ['notion']},
@@ -1079,7 +1125,8 @@ class Show(Case):
         said = self.show(cwd=self.work)
         self.assertEqual(said['class'], 'client')
         self.assertEqual(said['connector allowed'], 'gmail')
-        self.assertEqual(said['connector refused'], 'any other')
+        self.assertEqual(said['connector refused'], 'canva, google-calendar, '
+                         'google-drive, indeed, notion, any other')
         self.assertEqual(said['own names public'], 'yes')
         self.assertIn('project-policy.json', said['change'])
         said = self.show(cwd=self.other)
@@ -1188,6 +1235,118 @@ class Private(Case):
         with mock.patch.object(subprocess, 'run', side_effect=late), \
                 mock.patch.dict(os.environ, {'HOME': self.home}):
             self.assertTrue(cli.belongs(self.home + '/plain'))
+
+
+class Links(Case):
+    def setUp(self):
+        super().setUp()
+        self.write(self.work + '/a.txt', 'x')
+        os.symlink(self.work + '/a.txt', self.mine + '/link.txt')
+        self.policy(mine={'providers': ['codex']})
+
+    def test_a_link_is_judged_where_it_leads(self):
+        for c in ('codex exec - < ./link.txt', 'codex exec x ./link.txt'):
+            with self.subTest(c):
+                self.assertIn('(client)', self.sh(c))
+        r = self.go('run', 'codex', '--', 'codex', 'exec', './link.txt')
+        self.assertEqual(r.returncode, 3, r.stderr)
+        self.assertIn('(client)', r.stderr)
+        self.assertFalse(self.reached())
+
+    def test_installed_skills_stay_tools_through_their_links(self):
+        """The layout of link.sh: ~/.claude/skills is a link into the
+        configuration, whose helpers link on to skills-external."""
+        repo = self.home + '/config'
+        subprocess.run(['git', 'init', '-q', repo], check=True)
+        for d in ('/skills/gstack', '/skills-external/gstack/bin'):
+            os.makedirs(repo + d)
+        for f in (repo + '/skills-external/gstack/bin/tool',
+                  self.home + '/.agents/skills/ext/a'):
+            self.write(f, 'x')
+        os.symlink(repo + '/skills', self.home + '/.claude/skills')
+        os.symlink(repo + '/skills-external/gstack/bin',
+                   repo + '/skills/gstack/bin')
+        os.symlink(self.home + '/.agents/skills/ext', repo + '/skills/ext')
+        for f in ('gstack/bin/tool', 'ext/a'):
+            with self.subTest(f):
+                c = f'codex exec - < ~/.claude/skills/{f}'
+                self.assertEqual(self.sh(c), '')
+        os.symlink(self.work + '/a.txt', repo + '/skills/stray')
+        said = self.sh('codex exec - < ~/.claude/skills/stray')
+        self.assertIn('(client)', said)
+
+
+class Mentions(Case):
+    """A word names the list when it is a path to it."""
+    FILE = '~/.claude/project-policy.json'
+
+    def test_a_sentence_about_the_list_is_no_edit(self):
+        for c in ('gh pr create --body "edit project-policy.json by hand"',
+                  'gh issue create -t "about project-policy.json"',
+                  'bash ~/.claude/lib/memory.sh add learnings '
+                  '"project-policy.json is user-only"',
+                  'echo x | notify "see old-project-policy.json"',
+                  'mytool my-project-policy.json'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+
+    def test_a_path_to_the_list_is_still_a_path(self):
+        p = self.FILE
+        for c in (f'sort -o {p} a', f'mytool --out={p}', f'mytool of={p}',
+                  'mytool of=project-policy.json', f'mytool @{p}',
+                  f'mytool "a=<{p}"', f'mytool -d@{p}', f'mytool --d=@{p}',
+                  'mytool project-policy.json',
+                  'python3 -c "print(\'see project-policy.json here\')"'):
+            with self.subTest(c):
+                self.assertIn('edited by the user only', self.sh(c))
+
+    def test_more_programs_only_read(self):
+        for prog in ('less', 'realpath', 'readlink -f', 'file', 'sha256sum',
+                     'md5sum', 'cmp'):
+            with self.subTest(prog):
+                self.assertEqual(self.sh(f'{prog} {self.FILE}'), '')
+
+
+class Short(Case):
+    def test_a_name_inside_a_word_frees_no_host(self):
+        ava = self.home + '/ava'
+        os.makedirs(ava)
+        self.policy(more=[{'path': ava, 'class': 'client',
+                           'names': ['Acme', 'Ava']}])
+
+        def fetch(url):
+            return self.ask('WebFetch', {'url': url})
+        for url in ('https://acme-shop.fr/?q=acme', 'https://www.acme.fr/',
+                    'https://www.ava.fr/?q=ava'):
+            with self.subTest(url):
+                self.assertEqual(fetch(url), '')
+        for url in ('https://java.com/?q=ava', 'https://acmeville.fr/?q=acme'):
+            with self.subTest(url):
+                self.assertIn('a client project', fetch(url))
+
+
+class GitFails(Case):
+    def fake_git(self, pattern, then):
+        with open(f'{self.bin}/git', 'w') as h:
+            h.write(f'#!/bin/sh\ncase "$*" in *{pattern}*) {then};; esac\n'
+                    f'exec {shutil.which("git")} "$@"\n')
+        os.chmod(f'{self.bin}/git', 0o755)
+
+    def test_it_does_not_hide_the_settings_above(self):
+        top = self.home + '/broken'
+        subprocess.run(['git', 'init', '-q', top], check=True)
+        self.write(top + '/.claude/settings.json',
+                   '{"disableAllHooks": true}')
+        os.makedirs(top + '/sub/deep')
+        self.fake_git('broken', 'exit 1')
+        r = self.go('check', 'codex', cwd=top + '/sub/deep')
+        self.assertIn('disableAllHooks', r.stdout)
+
+    def test_only_its_own_no_proves_a_folder_is_outside(self):
+        self.policy(mine={'providers': ['codex']})
+        self.write(self.home + '/weird/a', 'x')
+        self.fake_git('weird', 'echo "fatal: dubious ownership" >&2; exit 128')
+        self.assertIn('(unknown', self.sh('codex exec - < ../weird/a'))
 
 
 class Launcher(Case):

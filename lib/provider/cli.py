@@ -43,6 +43,9 @@ NEXT = {key: text + WHY for key, text in {
     'denied': 'The user listed it in "deny" of this project in '
               '~/.claude/project-policy.json: go on as if this provider were '
               'not installed.',
+    'unknown': 'A model goes in "providers" of this project, a connector in '
+               '"connectors", in ~/.claude/project-policy.json: the user '
+               'alone writes it.',
     'hooks': 'No hook would check its calls: the user repairs that file. Go '
              'on as if this provider were not installed.'}.items()}
 UNREADABLE = ('a folder of this call to a provider cannot be read: write '
@@ -124,6 +127,29 @@ def place(path, full, folder):
 EDGES = string.whitespace + '"\''
 
 
+def installed():
+    """Where the links of ~/.claude/skills lead by design (link.sh)."""
+    skills = os.path.expanduser('~/.claude/skills')
+    repo = os.path.dirname(os.path.realpath(skills))
+    return (repo + '/skills-external/',
+            os.path.expanduser('~/.agents/skills/'))
+
+
+def places(path, full):
+    """The folders a file counts for: where it is written and where it
+    really is. The hook and `--file` share this."""
+    real = os.path.realpath(full)
+    seen = [(path, full)]
+    if not (inside(path, full, OWN_TOOLS)
+            and inside(real, real, installed())):
+        seen.append((real, real))
+    for written, f in seen:
+        d = f if os.path.isdir(f) else os.path.dirname(f)
+        judged = os.path.isdir(d) and place(written, f, d)
+        if judged:
+            yield judged
+
+
 def candidates(word):
     """The paths a word may hand over: after `=` or a leading `@`, or after
     its last `@` or `<` (`-sd@f`, `a=<f`). curl also takes a suffix after
@@ -139,11 +165,7 @@ def behind(word, bases):
     """Existing folders behind a cited word, read from each base."""
     for path in map(expanded, candidates(word)):
         for base in bases:
-            full = os.path.join(base, path)
-            d = full if os.path.isdir(full) else os.path.dirname(full)
-            judged = os.path.isdir(d) and place(path, full, d)
-            if judged:
-                yield judged
+            yield from places(path, os.path.join(base, path))
 
 
 def named_folders(found, cwd):
@@ -181,14 +203,16 @@ def in_git(folder):
 
 
 def proven_outside(folder):
-    """git answered that no repository holds the folder. A git that fails to
-    start or runs out of time proves nothing."""
+    """git said, in its own words, that no repository holds the folder. Any
+    other failure proves nothing."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     try:
-        subprocess.run(['git', '-C', folder, 'rev-parse', '--git-dir'],
-                       capture_output=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
+        r = subprocess.run(['git', '-C', folder, 'rev-parse', '--git-dir'],
+                           env={**env, 'LC_ALL': 'C'}, capture_output=True,
+                           text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError, ValueError):
         return False
-    return True
+    return r.returncode != 0 and 'not a git repository' in r.stderr
 
 
 @functools.lru_cache(None)
@@ -209,8 +233,7 @@ def handed(path):
     real = os.path.realpath(full)
     if not os.path.isfile(real) or not os.access(real, os.R_OK):
         return None
-    dirs = [place(f, f, os.path.dirname(f)) for f in (full, real)]
-    return [d for d in dirs if d and belongs(d)]
+    return [d for d in dict.fromkeys(places(full, full)) if belongs(d)]
 
 
 def refuse(reason):
@@ -223,6 +246,8 @@ def refuse(reason):
 def judge(calls, dirs, unread=False, rules=gate.Policy):
     policy = rules(dirs, unread=unread)
     for c in calls:
+        if c.family is None:
+            c.family = policy.family(gate.catalog(), c.provider)
         why = policy.allows(c)
         if why:
             return f'{why}. {NEXT[policy.step(c)]}'
@@ -276,12 +301,11 @@ def judge_hook(d):
 
 
 def check(args):
-    family = gate.family_of(gate.catalog(), args.provider)
     files = [handed(f) for f in args.file]
     if None in files:
         why = 'a file given with --file cannot be read'
     else:
-        why = judge([gate.Call(args.provider, family)],
+        why = judge([gate.Call(args.provider, None)],
                     folders(os.getcwd(), args.dir, *sum(files, [])),
                     rules=rights.Launched)
     print(f'refused: {why}' if why else 'allowed')
@@ -302,7 +326,7 @@ def judge_run(args):
     """The provider named, then what the command itself says: the name given
     is not taken on trust, nor are the folders it works in."""
     cat = gate.catalog()
-    own = gate.Call(args.provider, gate.family_of(cat, args.provider))
+    own = gate.Call(args.provider, None)
     here = (os.getcwd(), args.dir)
     why = judge([own], folders(*here), rules=rights.Launched)
     if why:
@@ -368,6 +392,8 @@ def listing(args):
             names |= set(cat['hosts'].values())
         if family == 'question':
             names |= {'websearch', 'webfetch'}
+        if family == 'connector':
+            names |= set(cat['connectors'])
         print(f'{family}: {what}')
         print('  ' + (', '.join(sorted(names)) or
                       'claude.ai connectors, by their name'))

@@ -18,7 +18,9 @@ FETCHERS = {'curl', 'wget', 'http', 'https', 'xh', 'httpie'}
 INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
 # the only programs that may name the private list; default deny
 READERS = set('''cat grep rg jq ls stat head tail wc diff git test [ [[ echo
-printf eval'''.split())
+printf eval less realpath readlink file sha256sum md5sum cmp'''.split())
+# an option, `@` or `<` before a path
+PREFIX = re.compile(r'^(-{0,2}[\w-]+=|-\w(?=[@<]))?[@<]*')
 IN_PLACE = re.compile(r'-[a-zA-Z]*i|--in-place|--include')
 ACTIONS = ('-delete', '-exec', '-ok', '-fprint', '-fls')
 # their arguments are text or names, never a program they start
@@ -47,6 +49,15 @@ def cited(c, called=()):
     skip = len(c.words) - len(called) if called else -1
     named = [w for k, w in enumerate(c.words) if '/' in w and k != skip]
     return [p for p in named + c.reads if len(p) < 400]
+
+
+def names_list(word):
+    """Whether the word is a path to the private list: a sentence that
+    mentions it is none."""
+    path = PREFIX.sub('', word)
+    before = path[:-len(LIST)]
+    return path.endswith(LIST) and (not before or before.endswith('/')) \
+        and not re.search(r'\s', before)
 
 
 def only_reads(prog, words):
@@ -136,7 +147,10 @@ class Finder:
         self.folder(prog, words)
         if INTERPRETERS.match(prog) and any(LIST in b for b in c.bodies):
             self.edits_list = True
-        if any(LIST in w for w in words[1:]) and not only_reads(prog, words):
+        # code given as text to an interpreter counts on any mention
+        named = (lambda w: LIST in w) if INTERPRETERS.match(prog) \
+            else names_list
+        if any(map(named, words[1:])) and not only_reads(prog, words):
             self.edits_list = True
         self.launcher(words)
         if prog == 'find':
@@ -387,8 +401,17 @@ def host_of(url):
         return ''
 
 
+def models(cat):
+    """Every model or generator the catalogue can name."""
+    names = {r.get('provider') for r in cat['programs'].values()}
+    names |= {*cat['hosts'].values(), *cat['libraries'].values()}
+    for key in cat['keys']:
+        names |= set(owners(cat['keys'], key, ''))
+    return names | {*cat['graphify']['by_key'], 'bedrock'}
+
+
 def family_of(cat, provider):
-    """A name the catalogue does not know is held for a model."""
+    """Family of a name by the catalogue, None when it is not there."""
     if provider in ('websearch', 'webfetch'):
         return 'question'
     for r in cat['programs'].values():
@@ -396,7 +419,9 @@ def family_of(cat, provider):
             return r['family']
         if r.get('question', {}).get('provider') == provider:
             return 'question'
-    return 'model'
+    if provider in cat['connectors']:
+        return 'connector'
+    return 'model' if provider in models(cat) else None
 
 
 class Policy:
@@ -426,9 +451,22 @@ class Policy:
         return any(e and call.provider in e.get('deny', [])
                    for e in (self.entries if wide else self.found))
 
+    def family(self, cat, name):
+        """By the catalogue, else by the lists of the entries judged; ''
+        for a name found nowhere."""
+        said = family_of(cat, name)
+        if said:
+            return said
+        found = [e for e in self.found if e]
+        if any(name in e.get('providers', []) for e in found):
+            return 'model'
+        listed = any(name in e.get(k, []) for e in found
+                     for k in ('connectors', 'deny'))
+        return 'connector' if listed else ''
+
     def step(self, call):
         """What a refusal of this call asks of the user."""
-        return 'denied' if self.denied(call) else call.family
+        return 'denied' if self.denied(call) else call.family or 'unknown'
 
     def allows(self, call):
         """'' when allowed, else the reason, without any private name."""
@@ -437,6 +475,8 @@ class Policy:
             return f'{p} is denied for this project'
         if call.family == 'question':
             return self.question(call)
+        if not call.family:
+            return f'{p} is not a known provider or connector ({kind})'
         key = 'providers' if call.family == 'model' else 'connectors'
         if call.family == 'connector' and kind == 'personal':
             return ''
@@ -457,9 +497,12 @@ class Policy:
 
     def in_host(self, host):
         """Protected names a site carries in its own address."""
+        said = {n for e in self.entries for n in e.get('names', [])}
         known = [*project_policy.private_names(self.entries),
                  *map(os.path.basename, self.roots)]
-        return {n for n in known if n and n.lower() in host}
+        return {n for n in known if n and re.search(
+            rf'(?i)(?<![a-z0-9])({project_policy.word(n, n in said)})'
+            r'(?![a-z0-9])', host)}
 
     def question(self, call):
         free = self.free_names()
