@@ -256,10 +256,12 @@ class Splitter:
             texts = [' '.join(words[1:])]
         elif name == 'watch':
             texts = [' '.join(after_options(words[1:], 'n'))]
-        elif name in SHELLS or name == 'script':
+        elif name == 'script':  # any word may be the command, however given
+            texts = [re.sub(r'^-[a-zA-Z]*?c|^--[\w-]+=', '', w)
+                     for w in words[1:]]
+        elif name in SHELLS:
             k = c_flag(words)
-            texts = words[k + 1:k + 2] if k else \
-                c.bodies if name in SHELLS else []
+            texts = words[k + 1:k + 2] if k else c.bodies
         for t in texts:
             Splitter(t, self.out, self.depth + 1).run()
 

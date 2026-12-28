@@ -163,13 +163,33 @@ def candidates(word):
     return {p.strip(EDGES) for p in found} - {''}
 
 
+@functools.lru_cache(None)
+def project_of(folder):
+    """The repository holding a folder, or its entry of the list outside
+    every repository."""
+    root = project_policy.project_root(folder)
+    if root:
+        return root
+    entry = project_policy.entry_for(listed(), os.path.realpath(folder))
+    return (entry or {}).get('path', '')
+
+
+def told_by(path, full, base):
+    """Whether a word says more than the folder it is read from: a path, `.`,
+    `..`, a file, a link, or a folder of another project."""
+    if '/' in path or path in ('.', '..') or os.path.islink(full):
+        return True
+    if os.path.isdir(full):
+        return project_of(full) != project_of(base)
+    return os.path.isfile(full)
+
+
 def behind(word, bases):
     """Existing folders behind a cited word, read from each base."""
     for path in map(expanded, candidates(word)):
         for base in bases:
             full = os.path.join(base, path)
-            # a bare word counts when it is a file or a link, else it is text
-            if '/' in path or os.path.isfile(full) or os.path.islink(full):
+            if told_by(path, full, base):
                 yield from places(path, full)
 
 

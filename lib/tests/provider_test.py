@@ -534,6 +534,15 @@ class Projects(Case):
             with self.subTest(c):
                 self.assertIn('(client)', self.sh(c))
 
+    def test_a_word_naming_a_folder_of_the_project_is_free(self):
+        self.policy(mine={'providers': ['codex']})
+        for d in ('lib', 'docs', 'skills'):
+            os.makedirs(f'{self.mine}/{d}')
+        for c in ('make lib', 'git add docs', 'ls skills',
+                  'codex exec "review" docs', 'codex exec x lib skills .'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+
     def test_the_program_and_its_version_manager_are_not_cited(self):
         self.policy(mine={'providers': ['codex']})
         for r in ('/tools', '/.nvm'):
@@ -1530,7 +1539,9 @@ HIDDEN = (  # where a shell can run {c} out of plain sight
     'find . -name a -exec {c} \\;', 'for f in a b; do {c}; done',
     'while true; do {c}; done', 'if true; then {c}; fi', 'true && {c}',
     'nohup {c} &', 'bash -c "{c}"', 'eval "{c}"', "watch '{c}'",
-    "watch -n 5 '{c}'", "script -qc '{c}' /dev/null")
+    "watch -n 5 '{c}'", "script -qc '{c}' /dev/null", "script -c '{c}' x",
+    "script -c'{c}'", "script -qc'{c}' x", "script --command '{c}'",
+    "script --command='{c}'", "script --comm='{c}'")
 SPELLINGS = ('Zebulon SA', 'zebulon-sa', 'zebulonsa', 'ZEBULON',
              'Zebulon.SA', 'the zebulon_sa site')
 PERSONAL = ('/home/alice/a.ts', '/Users/bob/a.ts', 'C:\\Users\\bob\\a.ts')
@@ -1556,6 +1567,15 @@ class Counted(Case):
             self.write(f, 'x')
         os.symlink(self.work + '/a.txt', self.mine + '/link.txt')
         os.symlink(f'{self.home}/{Private.KEPT[0]}', self.home + '/private')
+        # a client repository below mine, one of mine below the client's
+        self.below, self.own = self.mine + '/below', self.work + '/own'
+        for repo in (self.below, self.own):
+            subprocess.run(['git', 'init', '-q', repo], check=True)
+        os.makedirs(self.mine + '/notes')
+        self.nested = [{'path': self.below, 'class': 'client'},
+                       {'path': self.mine + '/notes', 'class': 'client'},
+                       {'path': self.own, 'class': 'personal',
+                        'providers': ['codex']}]
         with open(f'{ROOT}/lib/provider/catalog.json') as h:
             self.cat = json.load(h)
 
@@ -1606,7 +1626,10 @@ class ExpectedRefusals(Counted):
                  'git --git-dir=../zebulon/.git log | codex exec -',
                  'tar c ../zebulon | codex exec -',
                  'cat ../zebulon/src/* | codex exec -')
-        return [bash(c) for c in (
+        bare = [bash('tar c below | codex exec -'),
+                bash('codex exec x below'),
+                bash('tar c .. | codex exec -', self.own)]
+        return bare + [bash(c) for c in (
             *handed_forms(f), *moved_forms(self.work, f), *links)]
 
     def private_files(self):
@@ -1652,7 +1675,8 @@ class ExpectedRefusals(Counted):
         counts, missed, reasons = {}, [], []
         for agreed, groups in self.groups():
             self.policy(mine=agreed,
-                        work={'names': ['Zebulon SA', 'Acme Corp']})
+                        work={'names': ['Zebulon SA', 'Acme Corp']},
+                        more=self.nested)
             for group, why, rows in groups:
                 said = self.answers(rows)
                 reasons += said
@@ -1707,6 +1731,8 @@ class KnownMisses(Counted):
             ('variable', bash('p=~/.claude/project-poli; cp a ${p}cy.json')),
             ('glob', bash('rm ~/.claude/project-poli*')),
             ('parent', bash('mv ~/.claude ~/elsewhere')),
+            ('parent', bash('tar c .. | codex exec -')),
+            ('nested', bash('codex exec x notes/a')),
             ('script', bash('bash fix-the-list.sh')),
             ('environment', bash(f'GIT_PAGER=x; git log {P}')),
             ('tool', ('Write', {'file_path': P}, None)))
@@ -1714,7 +1740,7 @@ class KnownMisses(Counted):
     def test_every_known_miss_is_still_allowed(self):
         closed = []
         for agreed, rows in self.rows():
-            self.policy(mine=agreed)
+            self.policy(mine=agreed, more=self.nested)
             said = self.answers([row for _, row in rows])
             closed += [(word, row[1]) for (word, row), s in zip(rows, said)
                        if s]
