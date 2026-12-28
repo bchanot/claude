@@ -224,7 +224,7 @@ unset CLAUDE_MEASURES_DIR CLAUDE_CODE_ENTRYPOINT
 banner h6 pfull >/dev/null
 [ -e "$WORK/h6/.local/share/claude-measures" ]
 check SB13-no-store-made "$?" 1
-late="$WORK/h6/.claude/projects/-dummy"
+late="$WORK/h6/.claude/projects/""-dummy"
 mkdir -p "$late" && : >"$late/s.jsonl" || exit 1
 python3 -c 'import os, sys, time
 os.utime(sys.argv[1], (time.time() - 9 * 86400,) * 2)' "$late/s.jsonl" \

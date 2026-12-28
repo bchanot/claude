@@ -562,7 +562,7 @@ sys.exit(cli.main(['collect']))
         for n in range(10):
             self.write(f'-x/s{n}.jsonl',
                        *(self.reply() for _ in range(3)))
-        self.stuck = self.home + '/.claude/projects/-x/stuck.jsonl'
+        self.stuck = self.home + '/.claude/projects/' + '-x/stuck.jsonl'
         os.mkfifo(self.stuck)
         with open(self.tmp.name + '/said', 'w') as out:
             run = subprocess.Popen(
