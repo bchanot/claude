@@ -1962,15 +1962,20 @@ gitflow_reconcile_hooks() {
 
 # A fresh clone has the machine-wide hooks only, without the content check: a
 # line when .commit-check.json is tracked and the pre-commit hook git will run
-# does not call it. $1 = root of the repository.
+# does not call it. A foreign clone (gitflow.protect false) gets none. The
+# command names the installed lib, never a script of the repository looked at.
+# $1 = root of the repository.
 _gitflow_note_unchecked() {
   git -C "$1" ls-files --error-unmatch .commit-check.json >/dev/null 2>&1 \
+    || return 0
+  [ "$(git -C "$1" config --bool gitflow.protect 2>/dev/null)" != false ] \
     || return 0
   (
     cd "$1" || exit 0
     hook=$(git rev-parse --git-path hooks/pre-commit) || exit 0
     [ -x "$hook" ] && grep -qF commit-check.sh "$hook" && exit 0
-    echo "commit check: not active in this clone → bash lib/gitflow.sh init"
+    echo "commit check: not active in this clone" \
+      "→ bash ~/.claude/lib/gitflow.sh init"
   )
 }
 

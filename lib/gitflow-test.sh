@@ -489,7 +489,7 @@ git clone -q "$WORK/asks" "$WORK/asks-clone"; cd "$WORK/asks-clone" || exit 1
 git config user.email t@t; git config user.name t
 _gitflow_write_hook "$WORK/machinehooks"    # the machine-wide set, as make link installs it
 git config core.hooksPath "$WORK/machinehooks"     # stands in for git's GLOBAL core.hooksPath
-unchecked="commit check: not active in this clone → bash lib/gitflow.sh init"
+unchecked="commit check: not active in this clone → bash ~/.claude/lib/gitflow.sh init"
 chk "T20g machine-wide hook only → that line, alone" \
     '[ "$(gitflow_reconcile_hooks 2>/dev/null)" = "$unchecked" ]'
 chk "T20h the hooks are left as they are" \
@@ -498,6 +498,10 @@ chmod -x .githooks/pre-commit; git config core.hooksPath .githooks
 chk "T20i a hook git will not run counts as none" \
     '[ "$(gitflow_reconcile_hooks 2>/dev/null)" = "$unchecked" ]'
 git config core.hooksPath "$WORK/machinehooks"
+git config gitflow.protect false
+chk "T20l a foreign clone (gitflow.protect false) → silent" \
+    '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
+git config --unset gitflow.protect
 GITFLOW_NO_PUSH=1 gitflow_init >/dev/null 2>&1
 chk "T20j after the named command → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
