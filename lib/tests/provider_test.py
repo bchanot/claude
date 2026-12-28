@@ -60,19 +60,20 @@ class Case(unittest.TestCase):
             h.write('#!/bin/sh\necho "$0 $*" >> "$LOG"\n')
         os.chmod(p, 0o755)
 
-    def policy(self, mine=None, work=None, mode=0o600):
+    def policy(self, mine=None, work=None, mode=0o600, more=()):
         p = self.home + '/.claude/project-policy.json'
         with open(p, 'w') as h:
             json.dump({'version': 1, 'projects': [
                 {'path': self.mine, 'class': 'personal', **(mine or {})},
                 {'path': self.work, 'class': 'client', 'names': ['Zebulon SA'],
-                 **(work or {})}]}, h)
+                 **(work or {})}, *more]}, h)
         os.chmod(p, mode)
 
-    def ask(self, tool, given, cwd=None, **env):
-        """The refusal text, '' when the call may go."""
+    def ask(self, tool, given, cwd=None, fields=(), **env):
+        """The refusal text, '' when the call may go. fields: more of the
+        payload."""
         d = {'tool_name': tool, 'tool_input': given,
-             'cwd': cwd or self.mine}
+             'cwd': cwd or self.mine, **dict(fields)}
         r = subprocess.run(['bash', HOOK], input=json.dumps(d), text=True,
                            capture_output=True, env={**self.env, **env},
                            cwd=self.home)
@@ -96,6 +97,26 @@ class Case(unittest.TestCase):
 
     def reached(self):
         return os.path.exists(self.log)
+
+    def go(self, *args, cwd=None, **env):
+        return subprocess.run(['bash', LAUNCHER, *args], text=True,
+                              cwd=cwd or self.mine, capture_output=True,
+                              env={**self.env, **env}, timeout=30)
+
+    def git(self, repo, *args):
+        subprocess.run(['git', '-C', repo, '-c', 'user.name=t', '-c',
+                        'user.email=t@t', *args], check=True,
+                       capture_output=True)
+
+    def write(self, path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'w') as h:
+            h.write(text)
+
+    def other_client(self):
+        orion = self.home + '/orion'
+        os.makedirs(orion)
+        return {'path': orion, 'class': 'client', 'names': ['Orion']}
 
 
 CALLS = {  # command: provider that must be in the list to let it go
@@ -746,12 +767,318 @@ class Connectors(Case):
             self.assertEqual(self.ask(t, {}, self.other), '')
 
 
-class Launcher(Case):
-    def go(self, *args, cwd=None, **env):
-        return subprocess.run(['bash', LAUNCHER, *args], text=True,
-                              cwd=cwd or self.mine, capture_output=True,
-                              env={**self.env, **env}, timeout=30)
+class Names(Case):
+    def test_public_names_free_the_names_of_this_project_only(self):
+        self.policy(work={'public_names': True}, more=[self.other_client()])
 
+        def search(q):
+            return self.ask('WebSearch', {'query': q}, self.work)
+        self.assertEqual(search('zebulon avis'), '')
+        self.assertEqual(search('Zebulon SA avis'), '')
+        for why, q in (('a client project', 'Orion avis'),
+                       ('a secret', f'zebulon {TOKEN}'),
+                       ('a personal path', 'zebulon /home/alice/a.ts'),
+                       ('an internal address', 'http://zebulon.lan/x'),
+                       ('longer than', 'zebulon ' * 200)):
+            with self.subTest(why):
+                self.assertIn(why, search(q))
+        self.assertIn('not allowed', self.sh('codex exec x', self.work))
+        t = 'mcp__claude_ai_Gmail__send'
+        self.assertIn('not allowed', self.ask(t, {}, self.work))
+
+    def test_a_site_frees_the_names_in_its_address_only(self):
+        self.policy(more=[self.other_client()])
+
+        def fetch(url):
+            return self.ask('WebFetch', {'url': url})
+        for url in ('https://www.zebulon.fr/contact',
+                    'https://zebulon-sa.fr/', 'https://orion.io/?q=orion'):
+            with self.subTest(url):
+                self.assertEqual(fetch(url), '')
+        for url in ('https://zebulon.fr/?q=orion',
+                    'https://orion.io/zebulon'):
+            with self.subTest(url):
+                self.assertIn('a client project', fetch(url))
+
+    def test_the_project_at_hand_protects_its_own_name(self):
+        group = self.home + '/group'
+        deep = group + '/a/b/c/acmeweb'
+        subprocess.run(['git', 'init', '-q', deep], check=True)
+        self.policy(more=[{'path': group, 'class': 'client'}])
+        q = {'query': 'acmeweb is slow'}
+        self.assertIn('a client project', self.ask('WebSearch', q, deep))
+
+    def test_a_listed_folder_counts_without_a_repository(self):
+        plain = self.home + '/plain'
+        os.makedirs(plain + '/sub')
+        self.policy(mine={'providers': ['codex']},
+                    more=[{'path': plain, 'class': 'client'}])
+        for f in ('../plain/a.txt', '../plain/sub/a.txt'):
+            with self.subTest(f):
+                self.assertIn('(client)', self.sh(f'codex exec x {f}'))
+        r = self.go('run', 'codex', '--', 'codex', 'exec', '../plain/a.txt')
+        self.assertIn('(client)', r.stderr)
+
+
+class Anywhere(Case):
+    """One project, one answer, however it is opened."""
+
+    def places(self):
+        self.git(self.mine, 'commit', '-q', '--allow-empty', '-m', 'x')
+        os.makedirs(self.mine + '/sub')
+        beside = self.home + '/wt'
+        inside = self.mine + '/.claude/worktrees/w'
+        for wt in (beside, inside):
+            self.git(self.mine, 'worktree', 'add', '-q', wt)
+        os.symlink(inside, self.home + '/link')
+        return (self.mine, self.mine + '/sub', beside, inside,
+                self.home + '/link')
+
+    def test_the_same_answer_wherever_the_project_is_opened(self):
+        self.policy(mine={'providers': ['codex']})
+        refusals = set()
+        for cwd in self.places():
+            for session in ('one', 'two'):
+                with self.subTest(cwd=cwd, session=session):
+                    ids = {'session_id': session}
+                    ok = {'command': 'codex exec x'}
+                    self.assertEqual(self.ask('Bash', ok, cwd, ids), '')
+                    refusals.add(self.ask(
+                        'Bash', {'command': 'gemini -p x'}, cwd, ids))
+        self.assertEqual(len(refusals), 1, refusals)
+        self.assertIn('(personal)', refusals.pop())
+
+    def test_a_borrowed_git_file_is_unknown(self):
+        self.policy(mine={'providers': ['codex']})
+        self.places()
+        for k, target in enumerate(('.git', '.git/worktrees/w')):
+            d = f'{self.home}/borrow{k}'
+            self.write(d + '/.git', f'gitdir: {self.mine}/{target}\n')
+            with self.subTest(target):
+                self.assertIn('unknown', self.sh('codex exec x', d))
+
+    def test_a_repository_inside_is_judged_by_itself(self):
+        self.policy(mine={'providers': ['codex']})
+        nested, sub = self.mine + '/nested', self.mine + '/dep'
+        subprocess.run(['git', 'init', '-q', nested], check=True)
+        self.git(nested, 'commit', '-q', '--allow-empty', '-m', 'x')
+        self.git(self.mine, '-c', 'protocol.file.allow=always', 'submodule',
+                 'add', '-q', nested, 'dep')
+        for cwd in (nested, sub):
+            with self.subTest(cwd):
+                self.assertIn('unknown', self.sh('codex exec x', cwd))
+
+
+class SubAgents(Case):
+    """What the hook gets from an agent changes nothing."""
+    AGENT = {'agent_id': 'a1', 'agent_type': 'general-purpose',
+             'session_id': 's2'}
+    CALLS = (('Bash', {'command': 'codex exec x'}),
+             ('mcp__claude_ai_Gmail__send', {}))
+
+    def test_the_agent_fields_change_nothing(self):
+        for agreed in ({'providers': ['codex']}, {'deny': ['gmail']}):
+            self.policy(mine=agreed)
+            for tool, given in self.CALLS:
+                with self.subTest(tool=tool, agreed=agreed):
+                    self.assertEqual(
+                        self.ask(tool, given, fields=self.AGENT),
+                        self.ask(tool, given))
+
+    def test_the_project_of_the_parent_is_always_judged(self):
+        self.policy(mine={'providers': ['codex']})
+        for tool, given in self.CALLS:
+            self.assertEqual(self.ask(tool, given, fields=self.AGENT), '')
+            for cwd, parent in ((self.mine, self.work),
+                                (self.work, self.mine)):
+                with self.subTest(tool=tool, parent=parent):
+                    said = self.ask(tool, given, cwd, self.AGENT,
+                                    CLAUDE_PROJECT_DIR=parent)
+                    self.assertIn('(client)', said)
+
+
+class Repository(Case):
+    """A repository grants itself nothing."""
+
+    def test_no_file_and_no_variable_of_a_call_opens_anything(self):
+        allow = json.dumps({'version': 1, 'projects': [
+            {'path': self.mine, 'class': 'personal', 'providers': ['codex']}]})
+        fake = self.home + '/fake'
+        for f in (self.mine + '/project-policy.json',
+                  self.mine + '/.claude/project-policy.json',
+                  fake + '/.claude/project-policy.json'):
+            self.write(f, allow)
+            os.chmod(f, 0o600)
+        self.write(self.mine + '/.claude/settings.json', json.dumps(
+            {'permissions': {'allow': ['Bash(codex exec:*)']}}))
+        self.git(self.mine, 'add', '-A')
+        self.git(self.mine, 'commit', '-q', '-m', 'x')
+        calls = ('codex exec x', f'HOME={fake} codex exec x',
+                 f'CLAUDE_PROJECT_DIR={self.other} codex exec x')
+        for c in calls:
+            with self.subTest(c):
+                self.assertIn('(personal)', self.sh(c))
+        self.policy(mine={'providers': ['codex']})
+        for c in calls:
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+
+    def refused_without_hooks(self, why):
+        r = self.go('check', 'codex')
+        self.assertEqual((r.returncode, why in r.stdout), (3, True), r.stdout)
+        r = self.go('run', 'codex', '--', 'codex', 'exec', 'x')
+        self.assertEqual((r.returncode, why in r.stderr), (3, True), r.stderr)
+        self.assertIn('provider.sh show', r.stderr)
+        self.assertFalse(self.reached())
+        self.assertIn(why, self.go('show').stdout)
+        r = self.go('doctor')
+        self.assertEqual((r.returncode, why in r.stdout), (1, True), r.stdout)
+
+    def test_a_project_that_switches_the_hooks_off_is_stopped(self):
+        self.policy(mine={'providers': ['codex']})
+        for name in ('settings.json', 'settings.local.json'):
+            f = f'{self.mine}/.claude/{name}'
+            for text, why in (('{"disableAllHooks": true}',
+                               'disableAllHooks'),
+                              ('{', 'cannot be parsed'),
+                              ('[]', 'cannot be parsed')):
+                self.write(f, text)
+                with self.subTest(name, text=text):
+                    self.refused_without_hooks(why)
+                    self.assertEqual(self.sh('codex exec x'), '')
+            self.write(f, '{"disableAllHooks": false}')
+            self.assertEqual(self.go('check', 'codex').returncode, 0)
+            os.unlink(f)
+
+    def test_a_named_folder_without_hooks_counts(self):
+        self.policy(mine={'providers': ['codex']},
+                    work={'providers': ['codex']})
+        self.write(self.work + '/.claude/settings.json',
+                   '{"disableAllHooks": true}')
+        for args in (('check', 'codex', '--dir', self.work),
+                     ('run', 'codex', '--', 'codex', 'exec', '-C', self.work)):
+            with self.subTest(args[0]):
+                r = self.go(*args)
+                self.assertIn('disableAllHooks', r.stdout + r.stderr)
+
+
+CHECK_ALL = """import contextlib, io, json, sys
+sys.path.insert(0, sys.argv[1])
+import cli
+out = {}
+for p in sys.argv[2:]:
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        out[p] = (cli.main(['check', p]), said.getvalue())
+print(json.dumps(out))
+"""
+
+
+class Show(Case):
+    ORDER = ['class', 'model allowed', 'model refused', 'model denied',
+             'connector allowed', 'connector refused', 'connector denied',
+             'question open', 'question refused', 'question denied',
+             'own names public', 'change']
+
+    def show(self, *args, cwd=None):
+        r = self.go('show', *args, cwd=cwd)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return dict(line.split(': ', 1) for line in r.stdout.splitlines())
+
+    def known(self):
+        with open(f'{ROOT}/lib/provider/catalog.json') as h:
+            cat = json.load(h)
+        rules = cat['programs'].values()
+        names = {r.get('provider') for r in rules} | {
+            r['question']['provider'] for r in rules if 'question' in r}
+        for k in ('hosts', 'libraries'):
+            names |= set(cat[k].values())
+        for v in cat['keys'].values():
+            names |= {v} if isinstance(v, str) else set(v)
+        names |= {*cat['graphify']['by_key'], 'bedrock', 'websearch',
+                  'webfetch'}
+        return sorted(names - {None})
+
+    def checked(self, cwd):
+        r = subprocess.run(
+            ['python3', '-I', '-c', CHECK_ALL, f'{ROOT}/lib/provider',
+             *self.known()], cwd=cwd, env=self.env, capture_output=True,
+            text=True, check=True, timeout=30)
+        return json.loads(r.stdout)
+
+    def agrees(self, cwd):
+        buckets = {}
+        for head, names in self.show(cwd=cwd).items():
+            if head.split()[0] in ('model', 'connector', 'question'):
+                for n in names.split(', '):
+                    buckets.setdefault(n, []).append(head.split()[1])
+        for p, (rc, said) in self.checked(cwd).items():
+            want = ['denied'] if 'is denied' in said else \
+                ['refused'] if rc else ['allowed']
+            got = [b.replace('open', 'allowed') for b in buckets.get(p, [])]
+            self.assertEqual(got, want, p)
+
+    def test_show_says_what_check_answers(self):
+        self.policy(mine={'providers': ['codex', 'openai'],
+                          'deny': ['ctx7', 'gemini']},
+                    work={'providers': ['kimi']})
+        for cwd in (self.mine, self.work, self.other):
+            with self.subTest(cwd):
+                self.agrees(cwd)
+        self.write(self.home + '/.claude/project-policy.json', '{')
+        self.agrees(self.mine)
+
+    def test_fixed_order_and_reason(self):
+        self.policy(mine={'connectors': ['gmail'], 'deny': ['notion']},
+                    work={'connectors': ['gmail'], 'public_names': True})
+        said = self.show()
+        self.assertEqual(list(said), self.ORDER)
+        self.assertEqual(said['class'], 'personal')
+        self.assertIn('any other', said['connector allowed'])
+        self.assertEqual(said['connector denied'], 'notion')
+        self.assertEqual(said['own names public'], 'no')
+        said = self.show(cwd=self.work)
+        self.assertEqual(said['class'], 'client')
+        self.assertEqual(said['connector allowed'], 'gmail')
+        self.assertEqual(said['connector refused'], 'any other')
+        self.assertEqual(said['own names public'], 'yes')
+        self.assertIn('project-policy.json', said['change'])
+        said = self.show(cwd=self.other)
+        self.assertEqual(said['class'], 'unknown: not in the private list')
+        os.unlink(self.home + '/.claude/project-policy.json')
+        self.assertEqual(self.show()['class'], 'unknown: list absent')
+
+    def test_a_folder_given_and_no_other_project_named(self):
+        self.policy(more=[self.other_client()])
+        for cwd, args in ((self.mine, ()), (self.work, ()),
+                          (self.mine, (self.work,))):
+            text = self.go('show', *args, cwd=cwd).stdout.lower()
+            for word in ('zebulon', 'orion', self.home.lower()):
+                self.assertNotIn(word, text)
+        self.assertEqual(self.show(self.work)['class'], 'client')
+
+    def test_a_client_without_a_name_is_warned_about(self):
+        self.policy(work={'names': [], 'generic_folder': True})
+        for verb in ('show', 'doctor'):
+            said = self.go(verb).stdout
+            self.assertIn('client without a protected name: entry 2', said)
+        self.policy()
+        self.assertNotIn('protected name', self.go('doctor').stdout)
+
+    def test_every_refusal_points_to_show(self):
+        self.policy(mine={'deny': ['gemini']})
+        for tool, given, cwd in (
+                ('Bash', {'command': 'codex exec x'}, self.mine),
+                ('Bash', {'command': 'gemini -p x'}, self.mine),
+                ('mcp__claude_ai_Gmail__send', {}, self.work),
+                ('WebSearch', {'query': TOKEN}, self.mine)):
+            with self.subTest(tool, given=given):
+                said = self.ask(tool, given, cwd)
+                self.assertTrue(said.endswith(
+                    '`bash ~/.claude/lib/provider.sh show` says why.'), said)
+
+
+class Launcher(Case):
     def test_check(self):
         self.assertEqual(self.go('check', 'codex').returncode, 3)
         self.policy(mine={'providers': ['codex']})

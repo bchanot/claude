@@ -1,12 +1,14 @@
 """External providers: who may be called from which project.
 
 usage: provider.sh check <provider> [--dir <folder>]
+       provider.sh show [<folder>]
        provider.sh run <provider> [--dir <folder>] [--timeout <s>] -- <cmd...>
        provider.sh list | doctor
 check: exit 0 allowed, 3 refused. run: the same check, then the command with
 the keys of every other provider removed, stopped after the time limit (600 s
-by default, exit 124). Nothing here installs, activates or authorises: the
-user edits ~/.claude/project-policy.json by hand.
+by default, exit 124). show: what the project may do and why, exit 0.
+Nothing here installs, activates or authorises: the user edits
+~/.claude/project-policy.json by hand.
 """
 import argparse
 import functools
@@ -23,10 +25,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import gate  # noqa: E402
 import project_policy  # noqa: E402
+import rights  # noqa: E402
 import shell  # noqa: E402
 
 MAX_COMMAND = 200_000
-NEXT = {
+WHY = ' `bash ~/.claude/lib/provider.sh show` says why.'
+NEXT = {key: text + WHY for key, text in {
     'model': 'Go on as if this provider were not installed. To allow it, the '
              'user adds it to "providers" of this project in '
              '~/.claude/project-policy.json (docs/PROVIDERS.md).',
@@ -36,7 +40,9 @@ NEXT = {
                 'code, no secret, no personal path, no internal address.',
     'denied': 'The user listed it in "deny" of this project in '
               '~/.claude/project-policy.json: go on as if this provider were '
-              'not installed.'}
+              'not installed.',
+    'hooks': 'No hook would check its calls: the user repairs that file. Go '
+             'on as if this provider were not installed.'}.items()}
 UNREADABLE = ('a folder of this call to a provider cannot be read: write '
               'it literally, without a variable, or split a command that '
               'names many.')
@@ -139,9 +145,19 @@ def named_folders(found, cwd):
 
 
 @functools.lru_cache(None)
+def listed():
+    try:
+        return project_policy.load()
+    except project_policy.PolicyError:
+        return []
+
+
+@functools.lru_cache(None)
 def belongs(folder):
-    """A path outside every repository (a temporary file) tells nothing."""
-    return bool(project_policy.project_root(folder))
+    """A path outside every repository and every listed folder (a temporary
+    file) tells nothing."""
+    return bool(project_policy.project_root(folder) or project_policy.
+                entry_for(listed(), os.path.realpath(folder)))
 
 
 def refuse(reason):
@@ -151,13 +167,12 @@ def refuse(reason):
     return 0
 
 
-def judge(calls, dirs, unread=False):
-    policy = gate.Policy(dirs, unread=unread)
+def judge(calls, dirs, unread=False, rules=gate.Policy):
+    policy = rules(dirs, unread=unread)
     for c in calls:
         why = policy.allows(c)
         if why:
-            after = 'denied' if policy.denied(c) else c.family
-            return f'{why}. {NEXT[after]}'
+            return f'{why}. {NEXT[policy.step(c)]}'
     return ''
 
 
@@ -175,14 +190,14 @@ def judge_shell(command, cwd):
     return judge_named(found.calls, found, (cwd,))
 
 
-def judge_named(calls, found, here):
+def judge_named(calls, found, here, rules=gate.Policy):
     """The calls, over the session folders and those the command names,
     read from the last of them. A question goes on with a folder unread,
     under the strictest reading of the list."""
     dirs, whole = named_folders(found, here[-1])
     if not whole and any(c.family != 'question' for c in calls):
         return UNREADABLE
-    return judge(calls, folders(*here, *dirs), not whole)
+    return judge(calls, folders(*here, *dirs), not whole, rules)
 
 
 def hook():
@@ -210,7 +225,7 @@ def judge_hook(d):
 def check(args):
     family = gate.family_of(gate.catalog(), args.provider)
     why = judge([gate.Call(args.provider, family)],
-                folders(os.getcwd(), args.dir))
+                folders(os.getcwd(), args.dir), rules=rights.Launched)
     print(f'refused: {why}' if why else 'allowed')
     return 3 if why else 0
 
@@ -231,14 +246,14 @@ def judge_run(args):
     cat = gate.catalog()
     own = gate.Call(args.provider, gate.family_of(cat, args.provider))
     here = (os.getcwd(), args.dir)
-    why = judge([own], folders(*here))
+    why = judge([own], folders(*here), rules=rights.Launched)
     if why:
         return why
     found = gate.Finder(cat, clean_env(args.provider)).given(args.command)
     for c in found.calls:
         if c.provider != args.provider:
             return f'the command calls {c.provider}, not {args.provider}'
-    return judge_named([own, *found.calls], found, here)
+    return judge_named([own, *found.calls], found, here, rights.Launched)
 
 
 def run(args):
@@ -283,7 +298,7 @@ def wait(p, limit):
         stop(p)
 
 
-def show(args):
+def listing(args):
     cat = gate.catalog()
     for family, what in cat['families'].items():
         names = {r['provider'] for r in cat['programs'].values()
@@ -298,6 +313,12 @@ def show(args):
         print(f'{family}: {what}')
         print('  ' + (', '.join(sorted(names)) or
                       'claude.ai connectors, by their name'))
+    return 0
+
+
+def show(args):
+    policy = rights.Launched(folders(os.getcwd(), args.folder))
+    print('\n'.join(rights.lines(gate.catalog(), policy)))
     return 0
 
 
@@ -326,8 +347,19 @@ def doctor(args):
         bad = True
         print('gbrain is installed: it can send code to an embedding '
               'service, see docs/PROVIDERS.md')
-    print(f'this project: {gate.Policy(folders(os.getcwd())).kind()}')
-    return 1 if bad or present else 0
+    off = doctor_project(rights.Launched(folders(os.getcwd())))
+    return 1 if bad or present or off else 0
+
+
+def doctor_project(policy):
+    """Lines about the project; True when its hooks are switched off."""
+    print(f'this project: {policy.kind()}')
+    warning = project_policy.unnamed_warning(policy.entries)
+    if warning:
+        print(f'warning: {warning}')
+    if policy.off:
+        print(f'hooks: {policy.off}')
+    return bool(policy.off)
 
 
 def parse(argv):
@@ -339,6 +371,8 @@ def parse(argv):
         s.add_argument('--dir', default=os.getcwd())
         if v == 'run':
             s.add_argument('--timeout', type=int, default=600)
+    sub.add_parser('show').add_argument(
+        'folder', nargs='?', default=os.getcwd())
     for v in ('list', 'doctor', 'hook'):
         sub.add_parser(v)
     cut = argv.index('--') if '--' in argv else len(argv)
@@ -351,7 +385,7 @@ def main(argv):
     if argv == ['hook']:
         return hook()
     args = parse(argv)
-    return {'check': check, 'run': run, 'list': show,
+    return {'check': check, 'run': run, 'list': listing, 'show': show,
             'doctor': doctor}[args.verb](args)
 
 

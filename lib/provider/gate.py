@@ -352,7 +352,7 @@ INSIDE = re.compile(
 LONGEST = 1000
 
 
-def private_part(text, bare, names, own_site):
+def private_part(text, bare, names):
     """What this reading of a question holds that must stay, or ''. bare: the
     same without the address of its URLs, for the personal paths."""
     for what, rx, where in (('a secret', SECRET, text),
@@ -360,14 +360,14 @@ def private_part(text, bare, names, own_site):
                             ('an internal address', INSIDE, text)):
         if rx.search(where):
             return f'it holds {what}'
-    hit = re.search(names, text) if names and not own_site else None
+    hit = re.search(names, text) if names else None
     if hit:
         rank = len(text[:hit.start()].split()) + 1
         return f'it names a client project (word {rank})'
     return ''
 
 
-def question_problem(text, names, own_site=False):
+def question_problem(text, names):
     """Why this question must not leave as it is, '' when it may. Read as
     written and as a URL decodes it."""
     if len(text) > LONGEST:
@@ -375,8 +375,8 @@ def question_problem(text, names, own_site=False):
     # URLs come off first: decoding would cut them short
     bare = re.sub(r'https?://[^\s?#]+', ' ', text)
     decode = urllib.parse.unquote_plus
-    return private_part(text, bare, names, own_site) or private_part(
-        decode(text), decode(bare), names, own_site)
+    return private_part(text, bare, names) or private_part(
+        decode(text), decode(bare), names)
 
 
 def host_of(url):
@@ -426,6 +426,10 @@ class Policy:
         return any(e and call.provider in e.get('deny', [])
                    for e in (self.entries if wide else self.found))
 
+    def step(self, call):
+        """What a refusal of this call asks of the user."""
+        return 'denied' if self.denied(call) else call.family
+
     def allows(self, call):
         """'' when allowed, else the reason, without any private name."""
         p, kind = call.provider, self.kind()
@@ -442,13 +446,26 @@ class Policy:
             else 'an account connector'
         return f'{p} ({what}) is not allowed for this project ({kind})'
 
+    def free_names(self):
+        """What "public_names" frees: the names of the projects at hand, and
+        nothing when one of them is not marked."""
+        if self.unread or not all(
+                e and e.get('public_names') for e in self.found):
+            return set()
+        return set().union(*(project_policy.public_names(self.entries, r)
+                             for r in self.roots))
+
+    def in_host(self, host):
+        """Protected names a site carries in its own address."""
+        known = [*project_policy.private_names(self.entries),
+                 *map(os.path.basename, self.roots)]
+        return {n for n in known if n and re.search(
+            project_policy.word(n, True), host, re.I)}
+
     def question(self, call):
-        public = not self.unread and all(
-            e and e.get('public_names') for e in self.found)
-        names = '' if public else project_policy.names_pattern(self.entries)
-        host = host_of(call.text)
-        own = call.provider == 'webfetch' and any(
-            n.lower() in host
-            for n in project_policy.private_names(self.entries))
-        why = question_problem(call.text, names, own)
+        free = self.free_names()
+        if call.provider == 'webfetch':
+            free |= self.in_host(host_of(call.text))
+        names = project_policy.names_pattern(self.entries, free, self.roots)
+        why = question_problem(call.text, names)
         return f'{call.provider} question refused: {why}' if why else ''
