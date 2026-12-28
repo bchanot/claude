@@ -52,6 +52,10 @@ compté : 15 résultats sur 15 identiques, aucun accès tenté. **Limite** : le 
 lui-même et quatre sorties annexes (attentes d'Advisor, hooks, infrastructure, liste
 des cas) demandent les transcripts d'origine. Ils sont conservés tels quels.
 
+## Statistiques déjà publiques
+
+Bilan et solutions dans `14-exposition-publique.md`. Aucune réécriture sans accord.
+
 ## Règles communes
 
 - Documents du chantier : ils ne sont que sur `chore/context-performance-audit`. Les
