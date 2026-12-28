@@ -198,7 +198,7 @@ class Finder:
             if known is None or known.used else self
 
     def judge(self, commands, text):
-        self.here = set(HERE_ROOT.findall(text))
+        self.here = values.roots(text)
         self.design = self.cat['programs']['design']['path'] in text
         for c in commands:
             self.one(c)
@@ -452,9 +452,6 @@ def find_tool(cat, name, given):
     return Call(server.replace('_', '-'), 'connector', text)
 
 
-# `ROOT=$(git rev-parse --show-toplevel)`: the project itself
-HERE_ROOT = re.compile(
-    r'(?<!\w)(\w{1,60})=["\']?\$\(git rev-parse --show-toplevel(?: 2>/dev/null)?\)')
 UNSURE = re.compile(r'[\\@\s\x00-\x1f\x7f-\x9f]')
 
 

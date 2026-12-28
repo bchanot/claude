@@ -13,6 +13,22 @@ UNREAD = re.compile(r'`|\$(?!HOME\b|\{HOME\})')
 AHEAD = {'export', 'declare', 'local', 'readonly', 'typeset', 'then', 'do',
          'else', '{'}
 LONGEST, MOST = 300, 10
+# `ROOT=$(git rev-parse --show-toplevel)` and nothing after: the project
+ROOT_OF = re.compile(
+    r'(?<!\w)([A-Za-z_]\w{0,60})=["\']?\$\(git rev-parse --show-toplevel'
+    r'(?: 2>/dev/null)?\)["\']?(?=[\s;&|)]|$)')
+# the other ways a name gets a value
+SETTERS = (r'\b(?:read|for|unset|getopts|mapfile|readarray|printf\s+-v)\b'
+           r'[^;&|\n]*?(?<![\w${{/.]){}\b')
+
+
+def roots(text):
+    """Names whose one value in the whole text is the top of the project."""
+    found = ROOT_OF.findall(text)
+    return {name for name in set(found)
+            if found.count(name) == len(re.findall(
+                rf'(?<![\w$]){name}\+?=', text))
+            and not re.search(SETTERS.format(name), text)}
 
 
 def worth(text):

@@ -243,6 +243,13 @@ CALLS = {  # command: provider that must be in the list to let it go
     'C=codex; C=$(pick); $C exec x': 'codex',
     'C=codex; for C in ls; do $C exec x; done': 'codex',
     'P=ls; A=x; [ -f y ] && P=codex; $P exec x': 'codex',
+    # a shift is no heredoc, and a mark without its end hides nothing
+    "echo $((1<<2)); cat <<'EOF'\nx \\\nEOF\ncodex exec x": 'codex',
+    "echo \"$((1<<2))\"; cat <<'EOF'\nx \\\nEOF\ncodex exec x": 'codex',
+    "(( y = x<<z )); cat <<'EOF'\nx \\\nEOF\ncodex exec x": 'codex',
+    "let x<<=2; cat <<'EOF'\nx \\\nEOF\ncodex exec x": 'codex',
+    '(( y = x<<z ))\ncodex exec x': 'codex',
+    'C=ls; C=codex; $C exec x': 'codex',
     # text handed to a program that runs it
     'tmux new-session -d -s a "codex exec x"': 'codex',
     'tmux new -d "codex exec x"': 'codex',
@@ -614,6 +621,21 @@ class Projects(Case):
                       'D=$ALLOWED; (D=$CLIENT)'):
             self.assertIn('write it literally',
                           self.sh(twice + '; cd "$D" && codex exec x'), twice)
+
+    def test_the_root_is_trusted_as_the_only_value(self):
+        self.policy(mine={'providers': ['codex']})
+        root = 'R=$(git rev-parse --show-toplevel)'
+        quiet = 'R="$(git rev-parse --show-toplevel 2>/dev/null)"'
+        for head in (root, f'{root} || exit 1', f'{quiet}\n{root}',
+                     f'{root}; for f in ${{R}}/a; do read -r x; done'):
+            self.assertEqual(
+                self.sh(head + '; cd "$R" && codex exec x'), '', head)
+        for head in (f'{root}; [ -f x ] && R=$OTHER', f'R=../zebulon; {root}',
+                     f'{root}; read -r R', f'{root}; for R in a b; do :; done',
+                     f'{root}; R+=/..', f'printf -v R %s x; {root}',
+                     f'{root}/../zebulon'):
+            said = self.sh(head + '; cd "$R" && codex exec x')
+            self.assertIn('write it literally', said, head)
 
     def test_moves_inside_the_project(self):
         self.policy(mine={'providers': ['codex']})

@@ -4,15 +4,19 @@ whose delimiter is quoted."""
 import re
 
 GONE = '\\\n'
+# `$(( ))` and `(( ))`: a `<<` there is a shift, not a heredoc
+MATH = r'\(\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)\)'
 # one piece of a command: a continued line, an escaped character, a quoted
-# text, a comment, a heredoc mark, a newline, anything else
+# text, arithmetic, a comment, a heredoc mark, a newline, anything else
 PIECE = re.compile(r'''
+    (?P<math>\$?''' + MATH + r''') |
     (?P<gone>\\\n) | (?P<kept>\\.) | (?P<ansi>\$'(?:\\.|[^'\\])*'?)
   | (?P<single>'[^']*'?) | (?P<double>") | (?P<open>\$\() | (?P<paren>[()])
   | (?P<comment>(?<![^\s;|&()])\#[^\n]*) | (?P<mark>(?<!<)<<-?(?!<))
   | (?P<line>\n) | (?P<other>.)''', re.S | re.X)
 # inside double quotes only these matter
-QUOTED = re.compile(r'(?P<gone>\\\n)|(?P<kept>\\.)|(?P<double>")|'
+QUOTED = re.compile(rf'(?P<math>\${MATH})|'
+                    r'(?P<gone>\\\n)|(?P<kept>\\.)|(?P<double>")|'
                     r'(?P<open>\$\()|(?P<other>.)', re.S)
 # the delimiter of a heredoc, its continued lines taken out
 DELIMITER = re.compile(r'[ \t]*((?:[^\s;|&<>()\'"\\]|\\.|\'[^\']*\'|"[^"]*")+)')
@@ -67,8 +71,8 @@ class Reader:
         for mark, quoted in marks:
             end = re.compile(rf'^\t*{re.escape(mark)}(?=$|\))', re.M).search(
                 self.t, self.i)
-            if not end:  # an arithmetic shift, not a heredoc: read on
-                return
+            if not end:  # a mark without its end: read on
+                continue
             body = self.t[self.i:end.end()]
             self.out.append(body if quoted else unbroken(body))
             self.i = end.end()

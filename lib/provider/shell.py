@@ -273,16 +273,17 @@ class Splitter:
                 and not QUOTED.match(self.t, self.i)
 
     def heredocs(self):
-        """Bodies follow the line that announced them, in order."""
+        """Bodies follow the line that announced them, in order. A mark
+        without its end is no heredoc: what follows is read as code."""
         waiting, self.pending = self.pending, []
         for k, (mark, owner, runs) in enumerate(waiting):
             m = re.compile(rf'^\t*{re.escape(mark)}$', re.M).search(
                 self.t, self.i)
-            end = m.start() if m else self.n
-            owner.bodies.append(self.t[self.i:end])
-            if runs:
-                self.deeper(owner.bodies[-1]).expansions()
-            self.i = m.end() + 1 if m else self.n
+            if m:
+                owner.bodies.append(self.t[self.i:m.start()])
+                if runs:
+                    self.deeper(owner.bodies[-1]).expansions()
+                self.i = m.end() + 1
             if not any(o is owner for _, o, _ in waiting[k + 1:]):
                 self.inner(owner)
 
