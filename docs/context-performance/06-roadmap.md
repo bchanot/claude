@@ -5,7 +5,7 @@ Validée le 28 décembre 2026, avec les précisions intégrées ci-dessous.
 | Lot | État |
 |---|---|
 | 1 | terminé le 28 décembre 2026 |
-| 2, 3, 4, 20 | pas commencés, attendent l'accord de départ de la vague 1 |
+| 2, 3, 4, 20 | développement autorisé le 28 décembre 2026, sans fusion ; suivi dans `11-vague-1.md` |
 | autres | pas commencés |
 
 La validation ne vaut accord ni pour modifier un réglage actif, ni pour fusionner,
