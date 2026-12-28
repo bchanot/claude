@@ -10,6 +10,7 @@ import urllib.parse
 
 import outgoing
 import project_policy
+import questions
 import runs
 import shell
 
@@ -45,8 +46,10 @@ def catalog():
 
 
 class Call:
-    def __init__(self, provider, family, text=''):
-        self.provider, self.family, self.text = provider, family, text
+    def __init__(self, provider, family, text='', also=''):
+        """also: a second text of a question, read like the first one."""
+        self.provider, self.family = provider, family
+        self.text, self.also = text, also
 
 
 def cited(c, called=()):
@@ -393,9 +396,13 @@ def strings(value):
 def find_tool(cat, name, given):
     """Call behind a tool other than Bash, or None."""
     if name == 'WebSearch':
-        return Call('websearch', 'question', str(given.get('query', '')))
+        domains = [given.get(k) or [] for k in (
+            'allowed_domains', 'blocked_domains')]
+        return Call('websearch', 'question', str(given.get('query', '')),
+                    strings(domains).strip())
     if name == 'WebFetch':
-        return Call('webfetch', 'question', str(given.get('url', '')))
+        return Call('webfetch', 'question', str(given.get('url', '')),
+                    str(given.get('prompt', '')))
     parts = name.split('__')
     if parts[0] != 'mcp' or len(parts) < 3:
         return None
@@ -412,51 +419,10 @@ def find_tool(cat, name, given):
     return Call(server.replace('_', '-'), 'connector', text)
 
 
-SECRET = re.compile(
-    r'\b(sk-[A-Za-z0-9_-]{20,}|[rs]k_live_\w{16,}|gh[oprsu]_\w{30,}|'
-    r'sb_secret_\w{20,}|SG\.[\w-]{16,}\.[\w-]{16,}|'
-    r'github_pat_\w{30,}|glpat-[\w-]{18,}|AKIA[0-9A-Z]{16}|'
-    r'xox[abprs]-[\w-]{10,}|AIza[\w-]{30,}|'
-    r'eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.)|-----BEGIN [A-Z ]*PRIVATE KEY')
 # `ROOT=$(git rev-parse --show-toplevel)`: the project itself
 HERE_ROOT = re.compile(
     r'(?<!\w)(\w{1,60})=["\']?\$\(git rev-parse --show-toplevel(?: 2>/dev/null)?\)')
-HOME = re.compile(r'(?:/home/|/Users/|C:\\+Users\\+)'
-                  r'(?!(?:user|username|you|me|runner|<)\b)[\w.-]+')
-INSIDE = re.compile(
-    r'(?i)\w+://(?:[^/\s@]*@)?(?!host\.docker\.internal|'
-    r'metadata\.google\.internal)(?:10(?:\.\d+){3}|192\.168(?:\.\d+){2}|'
-    r'172\.(?:1[6-9]|2\d|3[01])(?:\.\d+){2}|'
-    r'[\w.-]+\.(?:local|lan|internal|corp|intranet|home\.arpa))(?![\w.-])')
-LONGEST = 1000
 UNSURE = re.compile(r'[\\@\s\x00-\x1f\x7f-\x9f]')
-
-
-def private_part(text, bare, names):
-    """What this reading of a question holds that must stay, or ''. bare: the
-    same without the address of its URLs, for the personal paths."""
-    for what, rx, where in (('a secret', SECRET, text),
-                            ('a personal path', HOME, bare),
-                            ('an internal address', INSIDE, text)):
-        if rx.search(where):
-            return f'it holds {what}'
-    hit = re.search(names, text) if names else None
-    if hit:
-        rank = len(text[:hit.start()].split()) + 1
-        return f'it names a client project (word {rank})'
-    return ''
-
-
-def question_problem(text, names):
-    """Why this question must not leave as it is, '' when it may. Read as
-    written and as a URL decodes it."""
-    if len(text) > LONGEST:
-        return f'longer than {LONGEST} characters, probably code or a file'
-    # URLs come off first: decoding would cut them short
-    bare = re.sub(r'https?://[^\s?#]+', ' ', text)
-    decode = urllib.parse.unquote_plus
-    return private_part(text, bare, names) or private_part(
-        decode(text), decode(bare), names)
 
 
 def host_of(url):
@@ -578,9 +544,12 @@ class Policy:
             r'(?![a-z0-9])', host)}
 
     def question(self, call):
-        free = self.free_names()
-        if call.provider == 'webfetch':
-            free |= self.in_host(host_of(call.text))
-        names = project_policy.names_pattern(self.entries, free, self.roots)
-        why = question_problem(call.text, names)
-        return f'{call.provider} question refused: {why}' if why else ''
+        free = own = self.free_names()
+        if call.provider == 'webfetch':  # a site may carry its own name
+            own = free | self.in_host(host_of(call.text))
+        for text, said in ((call.text, own), (call.also, free)):
+            why = questions.problem(text, project_policy.names_pattern(
+                self.entries, said, self.roots))
+            if why:
+                return f'{call.provider} question refused: {why}'
+        return ''

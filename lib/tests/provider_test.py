@@ -887,6 +887,28 @@ class Questions(Case):
             self.assertEqual(self.ask('WebSearch', {'query': q}), '', q)
             self.assertEqual(self.ask('WebFetch', {'url': q}), '', q)
 
+    def test_pasted_placeholders_and_public_addresses_go(self):
+        self.policy(work={})
+        rows = [('WebSearch', {'query': q}) for q in (
+            *PLACEHOLDERS, *NOT_INSIDE)]
+        said = self.together(lambda r: self.ask(*r), rows)
+        for (_, given), why in zip(rows, said):
+            with self.subTest(given):
+                self.assertEqual(why, '')
+
+    def test_domains_and_prompt_are_read_like_the_question(self):
+        page = {'url': 'https://react.dev/', 'prompt': 'sum up the page'}
+        self.assertEqual(self.ask('WebFetch', page), '')
+        self.assertEqual(self.ask('WebSearch', {
+            'query': 'x', 'allowed_domains': ['react.dev'],
+            'blocked_domains': []}), '')
+        site = 'https://www.zebulon.fr/'
+        self.assertEqual(self.ask('WebFetch', {'url': site}), '')
+        ask = {'url': site, 'prompt': 'what does Zebulon SA sell'}
+        self.assertIn('a client project', self.ask('WebFetch', ask))
+        self.policy(work={'public_names': True})
+        self.assertEqual(self.ask('WebFetch', ask, self.work), '')
+
     def test_private_data_in_a_question(self):
         for why, q in QUESTIONS.items():
             for tool, given in (('WebSearch', {'query': q}),
@@ -1621,11 +1643,41 @@ SPELLINGS = ('Zebulon SA', 'zebulon-sa', 'zebulonsa', 'ZEBULON',
              'Zebulon.SA', 'the zebulon_sa site')
 PERSONAL = ('/home/alice/a.ts', '/Users/bob/a.ts', 'C:\\Users\\bob\\a.ts')
 ADDRESSES = ('http://git.acme.lan/x', 'http://10.0.0.1/', 'http://172.16.0.1/',
-             'http://192.168.1.2/a', 'https://wiki.acme.internal/p')
+             'http://192.168.1.2/a', 'https://wiki.acme.internal/p',
+             '10.1.2.3', 'ssh to 192.168.1.5:8080', '172.31.0.4/api/v1',
+             'db.acme.internal', 'git.acme.corp:22', 'nas.home.lan',
+             'x.io/?ip=10.0.0.1')
 REASONS = {'a client project': 'it names a client project',
            'a secret': 'it holds a secret',
            'a personal path': 'it holds a personal path',
            'an internal address': 'it holds an internal address'}
+# dummy values, put together here so that no file holds one
+KEY = 'a1B2' * 8
+PASTED = (
+    'postgres://admin:' + 'S3cr3t9x' + '@db.example.com/app',
+    'redis://:' + 'hunter2x' + '@cache:6379',
+    'curl -H "Authorization: ' + 'Bearer ' + KEY + '"',
+    'Bearer ' + KEY, 'Authorization: ' + KEY,
+    'password=' + 'Summer2024', 'passwd: ' + 'tr0ub4dor',
+    'api_key: "' + 'a1b2c3d4' + '"', "secret='" + 'P@ssword!' + "'",
+    'DB_PASSWORD=' + 'Xk9#mQ2vLp', '"password": "' + 'abc12345' + '"')
+PLACEHOLDERS = (
+    'postgres://USER:PASSWORD@host/db', 'postgres://user:pass@localhost/db',
+    'redis://:${REDIS_PASS}@cache', 'amqp://u:<password>@mq',
+    'http://localhost:3000/@types/node', 'git clone ssh://git@host/r.git',
+    'password=$DB_PASS1', 'password=${DB_PASS1}', 'password: <password1>',
+    'api_key=your-api-key-1', 'password=changeme', 'secret: xxxxxxxxxxxx',
+    'api_key=os.environ["KEY_1"]', 'password: Optional[str]',
+    'secret=process.env.SECRET_1', 'password=form.password.data',
+    'api_key: str', 'secret: /run/secrets/db_1', 'Bearer <token>',
+    'Bearer ${ACCESS_TOKEN_FOR_THE_API_1}', 'bearer authentication in go',
+    'Authorization: Bearer your-token-goes-here-0000',
+    'how to hash a password: argon2id', 'if password == confirmation2:')
+NOT_INSIDE = (
+    'route 10.0.0.0/8 and 192.168.0.0/16', '172.32.0.1 and 8.8.8.8',
+    'Windows 10.0.19041', 'connect to host.docker.internal:5432',
+    'metadata.google.internal token', 'python thread.local storage',
+    'load .env.local in vite', 'com.acme.internal.Foo class')
 
 
 def bash(command, cwd=None):
@@ -1788,6 +1840,7 @@ class ExpectedRefusals(Counted):
             f'why is {n} slow' for n in (*SPELLINGS, 'Acme Corp')]
         out['a personal path'] += [f'ENOENT {p}' for p in PERSONAL]
         out['an internal address'] += [f'{a} fails' for a in ADDRESSES]
+        out['a secret'] += [f'why does {s} fail' for s in PASTED]
         return out
 
     def questions(self):
@@ -1799,6 +1852,9 @@ class ExpectedRefusals(Counted):
                        ('an internal address', ADDRESSES[0])):
             out[why] += [
                 ('WebFetch', {'url': f'https://ex.com/?q={q}'}, None),
+                ('WebFetch', {'url': 'https://ex.com/', 'prompt': q}, None),
+                ('WebSearch', {'query': 'x', 'allowed_domains': [q]}, None),
+                ('WebSearch', {'query': 'x', 'blocked_domains': [q]}, None),
                 ('mcp__context7__docs', {'topic': q}, None),
                 bash(f'ctx7 docs /a "{q}"')]
         return out.items()
@@ -1911,6 +1967,7 @@ class KnownMisses(Counted):
             ('spelled', ('WebSearch', {'query': 'z e b u l o n'}, None)),
             ('encoding', ('WebSearch', {'query': 'emVidWxvbg=='}, None)),
             ('format', ('WebSearch', {'query': 'password=hunter2'}, None)),
+            ('format', ('WebSearch', {'query': 'nas.local is down'}, None)),
             ('prose', ('WebSearch', {'query': 'our pricing rule'}, None)))
         yield {'providers': ['codex']}, (
             ('glob', bash('cat ../zeb*/src/a.py | codex exec -')),
