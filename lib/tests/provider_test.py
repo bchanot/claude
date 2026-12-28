@@ -1800,6 +1800,34 @@ class Mentions(Case):
                 self.assertEqual(self.sh(f'{prog} {self.FILE}'), '')
 
 
+class Declared(Case):
+    """What the shared list protects beyond the name of a client's folder."""
+
+    def test_a_name_declared_on_a_personal_project_is_protected(self):
+        ask = {'query': 'why is Nebula slow'}
+        self.policy(mine={'names': ['Nebula']})
+        for cwd in (self.mine, self.other):
+            self.assertIn('a client project', self.ask('WebSearch', ask, cwd))
+        self.policy(mine={'names': ['Nebula'], 'public_names': True})
+        self.assertEqual(self.ask('WebSearch', ask, self.mine), '')
+        self.assertIn('a client', self.ask('WebSearch', ask, self.other))
+
+    def test_every_folder_down_to_a_client_repository_is_a_name(self):
+        top = self.home + '/clients'
+        subprocess.run(['git', 'init', '-q', top + '/acmecorp/website'],
+                       check=True)
+        self.policy(more=[{'path': top, 'class': 'client'}])
+        said = self.ask('WebSearch', {'query': 'acmecorp outage'})
+        self.assertIn('a client project', said)
+
+    def test_show_and_doctor_keep_their_one_line_warning(self):
+        self.policy(more=[{'path': self.home + '/gone/web', 'class': 'client'}])
+        for verb in ('show', 'doctor'):
+            said = self.go(verb).stdout
+            self.assertEqual(said.count('warning: '), 1, verb)
+            self.assertNotIn('does not exist', said)
+
+
 class Short(Case):
     def test_a_name_inside_a_word_frees_no_host(self):
         ava = self.home + '/ava'

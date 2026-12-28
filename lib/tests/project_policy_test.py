@@ -10,7 +10,7 @@ import unittest
 
 LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, LIB)
-import project_policy as pp  # noqa: E402
+import project_policy as pp
 
 
 class Case(unittest.TestCase):
@@ -187,8 +187,9 @@ class Lookup(Case):
         e = self.projects(
             {'path': '/srv/acme-site', 'class': 'client', 'names': ['Acme']},
             {'path': '/srv/mine', 'class': 'personal', 'names': ['Mine']})
-        self.assertEqual(pp.private_names(e), ['Acme', 'acme-site'])
+        self.assertEqual(pp.private_names(e), ['Acme', 'Mine', 'acme-site'])
         self.assertEqual(pp.unnamed_warning(e), '')
+        self.assertTrue(re.search(pp.names_pattern(e), 'about mine'))
 
     def test_a_name_is_found_in_its_usual_spellings(self):
         e = self.projects(
@@ -237,15 +238,40 @@ class Lookup(Case):
         self.assertEqual(pp.public_names(e, '/srv/zed-shop'), set())
         self.assertEqual(pp.public_names(e, '/srv/none'), set())
 
+    def test_every_folder_down_to_a_repository_is_a_name(self):
+        for r in ('clients/acmecorp/website', 'clients/betalab/betalab-shop',
+                  'clients/2026/scripts', 'gamma/web', 'gamma/shop-theme'):
+            self.git('init', '-q', f'{self.d}/{r}')
+        e = self.projects(
+            {'path': self.d + '/clients', 'class': 'client'},
+            {'path': self.d + '/gamma', 'class': 'client'})
+        self.assertEqual(pp.private_names(e), [
+            'acmecorp', 'betalab', 'betalab-shop', 'gamma', 'shop-theme'])
+        self.assertEqual(pp.unnamed(e), [1])
+        deep = pp.names_pattern(e, roots=[self.d + '/clients/x/delta/y/web'])
+        self.assertTrue(re.search(deep, 'notes for delta'))
+        e[1]['public_names'] = True
+        free = pp.public_names(e, self.d + '/gamma/web')
+        self.assertNotRegex('gamma', pp.names_pattern(e, free))
+
+    def test_one_name_does_not_hide_another_client_without_one(self):
+        for r in ('clients/web', 'clients/api', 'clients/delta'):
+            self.git('init', '-q', f'{self.d}/{r}')
+        one = {'path': self.d + '/clients', 'class': 'client'}
+        for names, told in (([], [1]), (['Acme'], [1]),
+                            (['Acme', 'Beta'], [])):
+            e = self.projects({**one, 'names': names})
+            self.assertEqual(pp.unnamed(e), told, names)
+
     def test_a_client_that_protects_no_name_is_told(self):
-        for r in ('secretname/web', 'secretname/api'):
+        for r in ('clients/web', 'clients/api'):
             self.git('init', '-q', f'{self.d}/{r}')
         e = self.projects(
             {'path': '/srv/mine', 'class': 'personal'},
-            {'path': self.d + '/secretname', 'class': 'client'})
+            {'path': self.d + '/clients', 'class': 'client'})
         self.assertEqual(pp.unnamed(e), [2])
         self.assertIn('entry 2', pp.unnamed_warning(e))
-        self.assertNotIn('secretname', pp.unnamed_warning(e))
+        self.assertNotIn(self.d, pp.unnamed_warning(e))
 
 
 class Cli(Case):
@@ -275,6 +301,7 @@ class Cli(Case):
                 {'path': self.d + '/web', 'class': 'client'}]}, h)
         rc, out = self.run_cli('check')
         self.assertEqual((rc, 'WARNING' in out), (1, True))
+        self.assertIn('entry 1: this folder does not exist', out)
         self.assertIn('WARNING', self.run_cli('class', self.d + '/web')[1])
         self.assertEqual(self.run_cli('grant')[0], 2)
 
