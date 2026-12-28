@@ -384,9 +384,20 @@ class Rules(Case):
                       ' / 06.12.' + '34.56.78'):
             said = self.check('a.md', uk + after, 1)
             self.assertIn('a.md:3 (phone)', said, after)
+        run = '+1 222 ' + ' '.join(['333', '444', '555', '666', '777'])
         for line in ('2026 then +1 555 ' + '010 4477',
-                     '+1 222 333 444 555 666 777 and 06 12 ' + '34 56 78'):
+                     run + ' and 06 12 ' + '34 56 78'):
             self.assertIn('(phone)', self.check('a.md', line, 1), line[:12])
+
+    def test_a_foreign_number_is_counted_group_by_group(self):
+        uk = '+44 20 ' + '7946 0958'
+        for said in ('+55 11 ' + '2045-6789', uk + ' 1234567',
+                     uk + ' 12345678 9012', '+1 222 ' + '333 444 555 666 777',
+                     '+44 (0)20 ' + '7946 0958'):
+            self.assertIn('(phone)', self.check('a.md', said, 1), said[:6])
+        for said in ('+33 1 2', '+44 20 7946', '+1 234567890123456',
+                     '+55 11 2045abc'):
+            self.assertEqual(self.check('a.md', said, 0), '', said)
 
     def test_what_is_no_phone(self):
         for said in ('on 2026-12-03', 'from 01-02-2026', 'v1.06.12.34.56',
@@ -394,8 +405,7 @@ class Rules(Case):
                      'deadbeef0612345678', 'CMD-0612345678',
                      'order 0112345678', 'order 20260612345678',
                      '978-0-306-40615-7', 'took +100 ms', '+3 -4 +5',
-                     'build +12 5 100', '06 12-34.56 78',
-                     '+1 222 333 444 555 666 777'):
+                     'build +12 5 100', '06 12-34.56 78'):
             self.assertEqual(self.check('a.md', said, 0), '', said)
 
     def test_long_lines_stay_fast(self):

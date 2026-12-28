@@ -117,7 +117,7 @@ changent pas, par choix. Un clone neuf n'a le contrôle qu'une fois son propre `
 - `_` sépare les identifiants et les adresses, et dans un nom de fichier les groupes d'un numéro ou d'un IBAN.
   Le nom d'un fichier ajouté est jugé aussi. Les sous-modules ne sont jamais ignorés.
 - Numéros : français en `0`, `+33`, `0033` ou `(0)`, avec espace, point, tiret ou espace insécable, mobile
-  `06`/`07` collé ; autres pays avec `+` et des groupes séparés. Dates, versions et références ne comptent pas.
+  `06`/`07` collé. Autres pays : `+`, indicatif et groupes dès 9 à 15 chiffres, longue suite comprise.
 - `known-session` : `<uuid>.jsonl` existe sous `~/.claude/projects/*/`, ou la base des mesures connaît son
   empreinte. Aucun transcript n'est ouvert. Dossier ou base illisible : rien n'est refusé.
 - Les fichiers que git tient pour binaires sont lus, sauf les images, PDF et polices, reconnus à leur
@@ -173,7 +173,7 @@ plus anciens sans apparaître. La décision de supprimer reste la tienne.
 
 - Une conversation recopiée sans ses balises, un client ou un projet absent de la liste, une information
   confidentielle en langage courant, un nom de personne, une adresse postale. Un numéro collé qui n'est pas un
-  mobile `06`/`07`, précédé d'un tiret ou d'un point, étranger sans `+` ou suivi d'autres chiffres, en `0` après une année. Ces
+  mobile `06`/`07`, précédé d'un tiret ou d'un point, étranger sans `+` ou écrit collé, en `0` après une année. Ces
   cas reposent sur la relecture.
 - Un UUID seul d'une session que cette machine ne connaît pas (autre machine, transcript purgé et jamais
   mesuré) passe. Une balise de conversation n'est reconnue qu'avec `id=` ou `from=`, un enregistrement brut

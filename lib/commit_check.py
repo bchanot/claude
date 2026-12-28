@@ -34,12 +34,10 @@ PHONE = (r'(?<![\w.+-])(?:'
          r'|(?<!(?:19|20)\d\d[ .\-])0[1-9](?P<sep>~)\d\d(?:(?P=sep)\d\d){3}'
          r'|0[67]\d{8}'
          r')(?!\w|[.\-]\d)').replace('~', SEP)
-# any other country, "+" and separated groups, tried from every start; a date
-# or a time that follows is no group of it
-ABROAD = re.compile((
-    r'(?<![\w.+-])(?=(\+(?!33)[1-9]\d{0,2}(?:~?\(\d{1,4}\))?~\d{1,12}'
-    r'(?:~(?!(?:19|20)\d\d[.\-]\d\d|\d\d([.\-])\d\d\2(?:19|20)|\d\d:\d)'
-    r'\d{2,12}){1,5}(?!\w|[.\-]\d)))').replace('~', SEP))
+# any other country: "+", its code, then groups counted one by one
+ABROAD = re.compile(r'(?<![\w.+-])\+(?!33)([1-9]\d{0,2})(?!\w)')
+GROUP = re.compile(r'(?:~?\((\d{1,4})\))?(?:~|(?<=\)))(\d+)(?!\w)'
+                   .replace('~', SEP))
 IBAN = r'[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b'
 HEX = '[0-9a-f]'
 UUID = f'{HEX}{{8}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{12}}'
@@ -177,11 +175,22 @@ def real_iban(text):
     return False
 
 
+def abroad(text):
+    """A foreign number: 9 to 15 digits reached at the end of a group."""
+    for start in ABROAD.finditer(text):
+        count, at = len(start[1]), start.end()
+        while count < 9:
+            group = GROUP.match(text, at)
+            if not group:
+                break
+            count, at = count + len(group[1] or '') + len(group[2]), group.end()
+        if 9 <= count <= 15:
+            return True
+    return False
+
+
 def real_phone(text):
-    """Abroad, the length of a number tells it from a run of figures."""
-    return bool(BLOCK['phone'].search(text)) or any(
-        9 <= len(re.sub(r'\D', '', m.group(1))) <= 15
-        for m in ABROAD.finditer(text))
+    return bool(BLOCK['phone'].search(text)) or abroad(text)
 
 
 def listed(folder):
