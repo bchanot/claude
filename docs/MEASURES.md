@@ -102,34 +102,37 @@ changent pas, par choix. Un clone neuf n'a le contrôle qu'une fois son propre `
 | `transcript-record`, `transcript-path`, `pasted-conversation` | enregistrement brut, chemin réel des transcripts, balise de conversation | refus |
 | `session-id`, `agent-id` | identifiant de session ou d'agent | refus |
 | `private-name` | noms protégés des clients, dans une ligne ou un chemin | refus |
-| `email`, `phone` | adresse réelle, numéro français | refus |
+| `email`, `phone` | adresse réelle, numéro de téléphone | refus |
+| `known-session` | un UUID seul qui est une session de cette machine | refus |
 | `iban` | compact ou espacé, avec sa clé (mod 97) | refus |
 | `url-credentials` | mot de passe dans une adresse | refus |
 | `data-file` | `.sqlite`, `.db`, `.sqlite3`, `.jsonl`, `.csv.gz`, `.jsonl.gz`, d'après le nom | refus |
 | `home-path`, `clock-time` | ton dossier personnel complet, date suivie d'une heure | avertissement dans `.claude/` et les tests, refus ailleurs |
 | `binary-text-lines-only` | fichier binaire pour git qui contient des octets NUL | avertissement |
 
-- Un avertissement n'arrête pas un commit. Un refus donne le fichier, la ligne et la règle, jamais la valeur.
-  Un chemin qui porte un nom protégé, une adresse ou un identifiant est masqué. Un numéro ou un IBAN dans un
-  nom de fichier n'est ni jugé ni masqué.
+- Un avertissement n'arrête pas un commit. Un refus donne fichier, ligne et règle, jamais la valeur, même en chemin.
 - Un hôte réservé entier (`example.com`, `localhost`, `.test`) excuse une adresse ou un mot de passe. Un autre
   nom qui le contient ne compte pas. Sont aussi excusés comme adresses : `git@`, `noreply@`, les hôtes en
   `.local`, les unités systemd et les noms d'images à l'échelle (`bg@2x.png`).
-- `_` sépare les identifiants et les adresses, pas les IBAN ni les numéros. Le nom d'un fichier ajouté est
-  jugé aussi : une adresse ou un identifiant y est refusé. Les sous-modules ne sont jamais ignorés.
+- `_` sépare les identifiants et les adresses, et dans un nom de fichier les groupes d'un numéro ou d'un IBAN.
+  Le nom d'un fichier ajouté est jugé aussi. Les sous-modules ne sont jamais ignorés.
+- Numéros : français en `0`, `+33`, `0033` ou `(0)`, avec espace, point, tiret ou espace insécable, mobile
+  `06`/`07` collé ; autres pays avec `+` et des groupes séparés. Dates, versions et références ne comptent pas.
+- `known-session` : `<uuid>.jsonl` existe sous `~/.claude/projects/*/`, ou la base des mesures connaît son
+  empreinte. Aucun transcript n'est ouvert. Dossier ou base illisible : rien n'est refusé.
 - Les fichiers que git tient pour binaires sont lus, sauf les images, PDF et polices, reconnus à leur
   extension. Dans un fichier à octets NUL, une ligne qui n'est pas du texte simple est lue par suites
   imprimables de 16 caractères au moins. Une suite plus courte n'est pas vue.
-- Un client sans nom protégé, ou une liste vide, donne un avertissement. Une liste inutilisable refuse le
-  commit.
-- Coût par commit : XX ms.
+- Un client sans nom protégé, ou une liste vide, donne un avertissement. Une liste inutilisable refuse le commit.
+- Coût par commit : +52 ms en médiane (149 ms contre 97 avec le hook simple), 95e centile 183 ms contre 123,
+  20 Mo de mémoire au plus. Mesuré le 28 décembre 2026 sur cette machine, 40 commits de chaque.
 
 ### Autoriser une ligne légitime
 
 L'accord vient de toi. Puis une entrée s'ajoute à la liste `allow` de `.commit-check.json` : `rule`, `path`,
 `key` et `why` (obligatoire). `bash ~/.claude/lib/commit-check.sh key <fichier>:<ligne>` donne la clé. Pour un
-fichier de données, `key` vaut `file`. Un refus qui vient du nom lui-même (adresse, identifiant, nom protégé)
-ne se déroge pas : l'entrée contiendrait la même valeur et serait refusée. Renomme le fichier.
+fichier de données, `key` vaut `file`. Un refus qui vient du nom lui-même (nom protégé, adresse,
+identifiant, numéro, IBAN, session) ne se déroge jamais : renomme le fichier.
 
 L'entrée se commite seule, avant la ligne qu'elle autorise, et le hook l'annonce (`NEW EXEMPTION`). Elle vaut
 pour cette règle et ce texte de ligne dans ce fichier, aux espaces de début et de fin près.
@@ -169,14 +172,14 @@ plus anciens sans apparaître. La décision de supprimer reste la tienne.
 ### Ce que le contrôle ne voit pas
 
 - Une conversation recopiée sans ses balises, un client ou un projet absent de la liste, une information
-  confidentielle en langage courant, un nom de personne, une adresse postale, un téléphone sans `+33` écrit
-  sans espaces ni points, ou avec d'autres séparateurs. Ces cas reposent sur la relecture.
-- Un identifiant de session n'est reconnu qu'à côté de « session », « transcript » ou « resume », ou suivi de
-  `.jsonl` : un UUID seul passe. Une balise de conversation n'est reconnue qu'avec `id=` ou `from=`, un
-  enregistrement brut qu'avec deux clés différentes.
-- Le texte en UTF-16, et les caractères accentués d'un fichier en Latin-1.
-- Les messages de commit, le nom de branche, le contenu déjà publié, `cherry-pick`, `rebase` et un commit fait
-  avec `--no-verify`.
+  confidentielle en langage courant, un nom de personne, une adresse postale. Un numéro collé qui n'est pas un
+  mobile `06`/`07`, précédé d'un tiret ou d'un point, étranger sans `+`, ou en `0` juste après une année. Ces
+  cas reposent sur la relecture.
+- Un UUID seul d'une session que cette machine ne connaît pas (autre machine, transcript purgé et jamais
+  mesuré) passe. Une balise de conversation n'est reconnue qu'avec `id=` ou `from=`, un enregistrement brut
+  qu'avec deux clés différentes.
+- Le texte en UTF-16, les accents d'un fichier en Latin-1, les messages de commit, le nom de branche, le
+  contenu déjà publié, `cherry-pick`, `rebase` et un commit fait avec `--no-verify`.
 - Les commits de fusion. Ce qu'ils apportent a été contrôlé commit par commit, mais pas le texte écrit en
   résolvant un conflit.
 - Les branches parties avant l'arrivée du contrôle. Le premier commit d'une branche orpheline est contrôlé si
@@ -186,14 +189,11 @@ Avant de fusionner une telle branche, `bash ~/.claude/lib/commit-check.sh range 
 commits qui seraient arrêtés ou avertis, par règle et par dossier. Il ignore les dérogations et ne lance pas
 gitleaks.
 
-Mesuré sur les commits écrits depuis le 20 novembre 2026, environ 340 : 3 auraient été arrêtés, 17 avertis.
-Les noms de clients ne sont pas dans ce compte : la liste privée n'existait pas encore.
+Sur environ 340 commits depuis le 20 novembre 2026, sans noms de clients (pas de liste) : 3 arrêtés, 17 avertis.
 
 ### Les dérogations ne prouvent pas ton accord
 
 Un agent travaille sous ton compte : il peut écrire une entrée et la commiter. L'outil la rend visible, seule
-dans son commit et annoncée, mais il ne prouve pas qui a donné l'accord.
-
-Une évolution possible, **pas construite** : n'accepter une dérogation que si son commit est signé par une clé
-dont toi seul détiens la phrase secrète ou le support, ou si elle est validée sur le serveur Git par une
-relecture que l'agent ne peut pas faire.
+dans son commit et annoncée, mais il ne prouve pas qui a donné l'accord. Une évolution possible, **pas
+construite** : n'accepter une dérogation que signée par une clé dont toi seul détiens la phrase secrète ou le
+support, ou validée sur le serveur Git par une relecture que l'agent ne peut pas faire.
