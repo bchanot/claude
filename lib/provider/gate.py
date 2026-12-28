@@ -8,7 +8,9 @@ import os
 import re
 import urllib.parse
 
+import outgoing
 import project_policy
+import runs
 import shell
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -80,7 +82,7 @@ def git_acts(word):
     takes any beginning of a long one."""
     name = word.split('=')[0]
     if not name.startswith('--'):
-        return bool(re.match(r'-o|-[a-zA-Z]*O', name))
+        return bool(re.match(r'-[a-zA-Z0-9]*[oO]', name))
     return len(name) > 2 and any(o.startswith(name) for o in GIT_ACTIONS)
 
 
@@ -127,14 +129,16 @@ def dropped(cat, provider, names):
             or provider not in owners(cat['keys'], k, provider)}
 
 
-def as_module(words):
-    """`python -m graphify ...` and `-mgraphify` are graphify."""
+def as_module(words, programs):
+    """`python -m graphify ...` and `-mgraphify` are graphify; the same for
+    every program of the catalogue."""
     for k, w in enumerate(words[1:], 1):
         if w.startswith('-m'):
             rest = words[k + 1:]
             module = w[2:] or ''.join(rest[:1])
-            if module.split('.')[0] == 'graphify':
-                return ['graphify', *(rest if w[2:] else rest[1:])]
+            name = module.split('.')[0]
+            if name == 'graphify' or name in programs:
+                return [name, *(rest if w[2:] else rest[1:])]
     return words
 
 
@@ -144,6 +148,15 @@ def named_program(word):
     plain = '/' not in word or 'bin/' in word \
         or word.startswith(('/', '~', '$', './', '../'))
     return os.path.basename(word) if plain else ''
+
+
+def client_inside(entries, folder, root):
+    """A client folder listed inside a repository wins over it."""
+    here = os.path.realpath(folder) + '/'
+    below = [e['path'] for e in entries if e['class'] == 'client'
+             and e['path'].startswith(root.rstrip('/') + '/')
+             and here.startswith(e['path'] + '/')]
+    return max(below, key=len, default=root)
 
 
 def graphify_command(words, known):
@@ -167,6 +180,8 @@ class Finder:
         self.cat, self.env = cat, set(env)
         self.calls, self.dirs, self.edits_list = [], [], False
         self.paths, self.here, self.design = [], set(), False
+        # words of a `cd`, and paths a prompt names
+        self.moves, self.quoted = [], []
 
     def read(self, text):
         commands = shell.split(text)
@@ -194,21 +209,33 @@ class Finder:
                 and not only_reads(prog, words, front):
             self.edits_list = True
         self.launcher(words)
+        before = len(self.calls)
         if prog == 'find':
             self.paths += cited(c)
             return self.find(words)
         self.direct(c, prog, words, names)
         if words[0] == '$()' and '-c' in words:
             prog = 'python3'  # "$(cat .graphify_python) -c": an interpreter
+        self.carried(prog, words, c.bodies, before)
+
+    def carried(self, prog, words, bodies, before):
+        """What leaves with the command: the address a request goes to, and
+        the files its prompt names once it calls a model."""
         if prog in FETCHERS or INTERPRETERS.match(prog):
-            self.network(prog, words, c.bodies)
+            self.network(prog, words, bodies)
+        if any(c.family == 'model' for c in self.calls[before:]):
+            self.quoted += outgoing.named_files(words, bodies)
 
     def direct(self, c, prog, words, names):
         """The call of the command itself, then the paths it names."""
         run = self.started(prog, words)
         before = len(self.calls)
         self.program(prog, run, names)
-        self.paths += cited(c, run if len(self.calls) > before else ())
+        named = cited(c, run if len(self.calls) > before else ())
+        if prog in ('cd', 'pushd'):
+            self.moves += named
+        else:
+            self.paths += named
 
     def find(self, words):
         """Each command that -exec starts, up to its `;` or `+`."""
@@ -231,7 +258,8 @@ class Finder:
         """What an unknown program is given to start: a shell function such
         as `_with_timeout 330 codex exec` hides nothing."""
         if prog in PLAIN or prog in self.cat['programs'] or prog == 'graphify' \
-                or INTERPRETERS.match(prog) or prog in shell.SHELLS:
+                or INTERPRETERS.match(prog) or prog in shell.SHELLS \
+                or prog in runs.TERMINALS:
             return words
         rest = shell.after_options(words[1:])
         inner = named_program(rest[0]) if rest else ''
@@ -270,7 +298,7 @@ class Finder:
 
     def program(self, prog, words, names):
         if INTERPRETERS.match(prog) or words[0].startswith('$'):
-            words = as_module(words)
+            words = as_module(words, self.cat['programs'])
         prog = os.path.basename(words[0]) or prog
         package = re.sub(r'(?<=.)@[^/@]*$', '', words[0])
         prog = self.cat['packages'].get(package, prog)
@@ -349,11 +377,7 @@ class Finder:
         if 'graphify.llm' in code:
             self.backend(re.search(r'backend\s*=\s*["\'](\w+)', code))
         for lib, p in self.cat['libraries'].items():
-            name = re.escape(lib)
-            if re.search(rf'(?m)(^|;)\s*(from\s+{name}\b|'
-                         rf'import\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*{name}\b)|'
-                         rf'\b(from|import|require)[\s(]*["\']{name}["\']',
-                         code):
+            if outgoing.imports(code, lib):
                 self.calls.append(Call(p, 'model', ''))
 
 
@@ -480,8 +504,9 @@ class Policy:
             self.entries = project_policy.load(path)
         except project_policy.PolicyError as e:
             self.entries, self.why = [], str(e)
-        self.roots = sorted({project_policy.project_root(f)
-                             or os.path.realpath(f) for f in folders}) or ['']
+        self.roots = sorted({client_inside(
+            self.entries, f, project_policy.project_root(f)
+            or os.path.realpath(f)) for f in folders}) or ['']
         self.found = [project_policy.entry_for(self.entries, r)
                       for r in self.roots]
 

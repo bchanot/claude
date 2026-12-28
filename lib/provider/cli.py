@@ -169,7 +169,7 @@ def project_of(folder):
     every repository."""
     root = project_policy.project_root(folder)
     if root:
-        return root
+        return gate.client_inside(listed(), folder, root)
     entry = project_policy.entry_for(listed(), os.path.realpath(folder))
     return (entry or {}).get('path', '')
 
@@ -184,13 +184,33 @@ def told_by(path, full, base):
     return os.path.isfile(full)
 
 
-def behind(word, bases):
+def held(full):
+    """Listed projects below a folder: who gets the folder gets them."""
+    real = os.path.realpath(full)
+    if real == '/' or not os.path.isdir(real):
+        return []
+    return [e['path'] for e in listed()
+            if e['path'].startswith(real + '/') and os.path.isdir(e['path'])]
+
+
+def behind(word, bases, handed_over):
     """Existing folders behind a cited word, read from each base."""
     for path in map(expanded, candidates(word)):
         for base in bases:
             full = os.path.join(base, path)
             if told_by(path, full, base):
                 yield from places(path, full)
+                yield from held(full) if handed_over else []
+
+
+def cited_words(found, bases):
+    """(word, whether what it names is handed over). A `cd` only moves; a
+    path named in a prompt counts when it is a file that exists."""
+    seen = {word: False for word in found.moves}
+    seen.update({word: False for word in found.quoted if any(
+        os.path.isfile(os.path.join(b, expanded(word))) for b in bases)})
+    seen.update(dict.fromkeys(found.paths, True))
+    return sorted(seen.items())
 
 
 def named_folders(found, cwd):
@@ -200,8 +220,8 @@ def named_folders(found, cwd):
     if len(out) > MOST_FOLDERS:
         return out[:MOST_FOLDERS], False
     seen, bases = set(out), list(dict.fromkeys([cwd, *out]))
-    for word in sorted(set(found.paths)):
-        for d in behind(word, bases):
+    for word, handed_over in cited_words(found, bases):
+        for d in behind(word, bases, handed_over):
             if d in seen:
                 continue
             if len(seen) >= MOST_FOLDERS:

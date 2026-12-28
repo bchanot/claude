@@ -1,14 +1,20 @@
 """Splits a shell command into simple commands. Not a full shell: nothing is
-expanded, a variable stays as written. Text inside quotes, a heredoc written
-to a file or a comment is data; what $( ), backticks, `sh -c` and a heredoc
-fed to a shell hold is code and is split in turn.
+expanded but a variable the command itself set to a literal. Text inside
+quotes, a heredoc written to a file or a comment is data; what $( ),
+backticks and a program that runs its text (runs.py) hold is code and is
+split in turn.
 
 shortcut: push-guard.sh and extract-guard.sh keep their own awk splitters.
 Limit: three readings of one command. Upgrade: move both to this module."""
 import re
 
+import joined
+import runs
+import values
+from runs import SHELLS, after_options, c_flag
+from values import ASSIGN
+
 OPS = ';|&()\n'
-SHELLS = {'sh', 'bash', 'dash', 'zsh', 'ksh'}
 KEYWORDS = {'if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{',
             '}', 'time', 'fi', 'done'}
 MAX_PARTS, MAX_DEPTH = 4000, 6
@@ -30,12 +36,13 @@ class TooComplex(Exception):
 class Command:
     def __init__(self):
         self.words, self.writes, self.bodies = [], [], []
-        self.reads = []
+        self.reads, self.fed = [], []
 
 
 class Splitter:
-    def __init__(self, text, out, depth=0, silent=False):
-        """silent: the words are data, only the code nested in them counts."""
+    def __init__(self, text, out, depth=0, silent=False, known=None):
+        """silent: the words are data, only the code nested in them counts.
+        known: the variables set so far."""
         if depth > MAX_DEPTH:
             raise TooComplex
         self.t, self.n, self.i = text, len(text), 0
@@ -43,6 +50,7 @@ class Splitter:
         self.cmd, self.word, self.pending = Command(), None, []
         self.target, self.open, self.runs = '', 0, False
         self.cases, self.label = 0, False
+        self.known, self.feed = dict(known or {}), []
 
     def run(self):
         while self.i < self.n:
@@ -57,30 +65,62 @@ class Splitter:
         elif c == '\\':
             self.add(self.t[self.i + 1:self.i + 2])
             self.i += 2
+        elif c == '$' and self.variable(split=True):
+            return
         elif c in '\'"' or two in ("$'", '$"'):
             self.quote(two)
         elif two == '$(' or c == '`':
             self.nested()
         elif c == '#' and self.word is None:
-            end = self.t.find('\n', self.i)
-            self.i = self.n if end < 0 else end
+            self.comment()
         elif c in '<>' or two == '&>':
             self.redirect()
         elif c == '(' and self.word and ASSIGN.fullmatch(self.word):
-            inside, self.i = self.balanced(self.i + 1)
-            Splitter(inside, self.out, self.depth + 1, True).run()
+            self.array()
         elif c in OPS:
-            self.parenthesis(c)
-            self.end_command()
-            self.i += 1
-            if c == '\n':
-                self.heredocs()
+            self.separator(c, two)
         elif c in ' \t\r':
             self.end_word()
             self.i += 1
         else:
             self.add(c)
             self.i += 1
+
+    def comment(self):
+        end = self.t.find('\n', self.i)
+        self.i = self.n if end < 0 else end
+
+    def array(self):
+        """`x=(...)`: words that are data, what they run is not."""
+        inside, self.i = self.balanced(self.i + 1)
+        self.deeper(inside, silent=True).run()
+
+    def separator(self, c, two):
+        """A lone `|` feeds the next command with what this one says."""
+        self.parenthesis(c)
+        said = self.end_command()
+        if said and c == '|' and two != '||':
+            self.feed = said
+        self.i += 2 if two == '||' else 1
+        if c == '\n':
+            self.heredocs()
+
+    def deeper(self, text, **how):
+        return Splitter(text, self.out, self.depth + 1, known=self.known,
+                        **how)
+
+    def variable(self, split):
+        """`$NAME` set above to a literal; split: unquoted, in words."""
+        m = values.REF.match(self.t, self.i) if self.known else None
+        value = m and self.known.get(m.group(1) or m.group(2))
+        if value is None:
+            return False
+        for k, part in enumerate(value.split() if split else [value]):
+            if k:
+                self.end_word()
+            self.add(part)
+        self.i = m.end()
+        return True
 
     def parenthesis(self, c):
         """A `)` that closes nothing ends a case label, not a command."""
@@ -132,11 +172,14 @@ class Splitter:
         said = c.words or c.writes or c.bodies or c.reads
         if self.silent or not said:
             return
+        c.fed, self.feed = self.feed, []
         self.out.append(c)
         if len(self.out) > MAX_PARTS:
             raise TooComplex
+        values.remember(self.known, c.words)
         if not any(owner is c for _, owner, _ in self.pending):
             self.inner(c)
+        return c.words
 
     def quote(self, two):
         dollar = two in ("$'", '$"')
@@ -152,6 +195,8 @@ class Splitter:
                 self.i += 2
             elif q == '"' and (c == '`' or self.t.startswith('$(', self.i)):
                 self.nested()
+            elif q == '"' and c == '$' and self.variable(split=False):
+                continue
             else:
                 self.add(c)
                 self.i += 1
@@ -165,8 +210,12 @@ class Splitter:
             inside, self.i = self.t[self.i + 1:end], end + 1
         else:
             inside, self.i = self.balanced(self.i + 2)
-        Splitter(inside, self.out, self.depth + 1).run()
-        self.add(ROOT if TOPLEVEL.match(inside) else '$()')
+        self.deeper(inside).run()
+        program = values.PROGRAM.fullmatch(inside)
+        if program:
+            self.add(program.group(1))
+        else:
+            self.add(ROOT if TOPLEVEL.match(inside) else '$()')
 
     def balanced(self, start):
         """Text up to the closing parenthesis. A heredoc body is skipped: an
@@ -229,8 +278,7 @@ class Splitter:
             end = m.start() if m else self.n
             owner.bodies.append(self.t[self.i:end])
             if runs:
-                Splitter(owner.bodies[-1], self.out,
-                         self.depth + 1).expansions()
+                self.deeper(owner.bodies[-1]).expansions()
             self.i = m.end() + 1 if m else self.n
             if not any(o is owner for _, o, _ in waiting[k + 1:]):
                 self.inner(owner)
@@ -246,24 +294,11 @@ class Splitter:
                 self.i += 2 if c == '\\' else 1
 
     def inner(self, c):
-        """Code a shell is given as text: -c, eval, a heredoc on stdin."""
+        """Code a program is given as text."""
         words = bare(c.words)
-        if not words:
-            return
-        name = words[0].rsplit('/', 1)[-1]
-        texts = []
-        if name == 'eval':
-            texts = [' '.join(words[1:])]
-        elif name == 'watch':
-            texts = [' '.join(after_options(words[1:], 'n'))]
-        elif name == 'script':  # any word may be the command, however given
-            texts = [re.sub(r'^-[a-zA-Z]*?c|^--[\w-]+=', '', w)
-                     for w in words[1:]]
-        elif name in SHELLS:
-            k = c_flag(words)
-            texts = words[k + 1:k + 2] if k else c.bodies
-        for t in texts:
-            Splitter(t, self.out, self.depth + 1).run()
+        if words:
+            for t in runs.texts(words, c.bodies, bare(c.fed)):
+                split_into(t, self.out, self.depth + 1, self.known)
 
 
 WRAPPERS = {'env', 'command', 'exec', 'nohup', 'nice', 'time', 'timeout',
@@ -273,17 +308,7 @@ RUNNERS = {'npx', 'bunx', 'uvx', 'dlx', 'x', 'run', 'exec'}
 # options of a wrapper that take the next word
 VALUES = {'xargs': 'IEdLnPs', 'sudo': 'ugpCh', 'nice': 'n', 'env': 'uC',
           'timeout': 'ks', 'stdbuf': 'ioe', 'ionice': 'cnp', 'exec': 'a'}
-RUNNER_PARENTS = {'pnpm', 'yarn', 'npm', 'bun', 'pipx', 'uv'}
-ASSIGN = re.compile(r'[A-Za-z_]\w*\+?=')
-FILLER = re.compile(r'-.*|\d+(\.\d+)?[smhd]?|[A-Za-z_]\w*=.*|\{\}|--',
-                    re.S)
-
-
-def c_flag(words):
-    """Place of the word that gives a program its text with -c, alone or in
-    a group of letters; 0 when there is none."""
-    return next((k for k, w in enumerate(words)
-                 if k and re.fullmatch(r'-[a-z]*c[a-z]*', w)), 0)
+RUNNER_PARENTS = {'pnpm', 'yarn', 'npm', 'bun', 'pipx', 'uv', 'poetry'}
 
 
 def bare(words):
@@ -299,18 +324,18 @@ def bare(words):
             words = after_options(words[1:], VALUES.get(w, ''))
         elif w in RUNNER_PARENTS and words[1:2] and words[1] in RUNNERS:
             words = after_options(words[2:])
+        elif w == 'uv' and words[1:3] == ['tool', 'run']:
+            words = after_options(words[3:])
+        elif w == 'flock':
+            words = runs.locked(words[1:])
         else:
             return words
     return words
 
 
-def after_options(words, valued=''):
-    k = 0
-    while k < len(words) and FILLER.fullmatch(words[k]):
-        w = words[k]
-        k += 1 + (len(w) == 2 and w[0] == '-' and w[1] in valued)
-    return words[k:]
+def split_into(text, out, depth=0, known=None):
+    return Splitter(joined.lines(text), out, depth, known=known).run()
 
 
 def split(text):
-    return Splitter(text, []).run()
+    return split_into(text, [])

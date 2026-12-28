@@ -21,6 +21,7 @@ case "$input" in
     tool=${input#*'"tool_name":'}
     tool=${tool#*'"mcp__'}
     known='claude_ai|higgsfield|openai|codex|gemini|deepseek|mistral'
+    known="$known|21st|magic|replicate|hugging-?face"
     printf '%s' "${tool%%'"'*}" | grep -qiE "$known|qwen|kimi|context7" \
       || exit 0 ;;
 esac
@@ -32,7 +33,7 @@ case "$input" in
     words="$words|googleapis|deepseek|moonshot|dashscope|mistral|api\\.x\\.ai"
     words="$words|openrouter|groq|together|cohere|perplexity|replicate"
     words="$words|huggingface|fal\\.run|genai|generativeai|litellm"
-    words="$words|gbrain|benchmark|voyage|azure"
+    words="$words|gbrain|benchmark|voyage|azure|fal_client|generative-ai"
     words="$words|project-policy|provider\\.sh"
     # without continued lines (`\` newline, as JSON writes it), then quotes
     flat=$(printf '%s' "$input" \
@@ -42,6 +43,7 @@ case "$input" in
     hosts="$hosts|perplexity|replicate|voyageai)\\.|chatgpt\\.com|fal\\.run"
     hosts="$hosts|googleapis\\.com|aliyuncs\\.com|openrouter\\.ai"
     hosts="$hosts|openai\\.azure\\.com|huggingface\\.co"
+    hosts="$hosts|ollama\\.com|higgsfield\\.ai|codestral\\.mistral"
     if ! printf '%s\n%s' "$input" "$flat" | grep -qE "$words"; then
       shopt -s nocasematch
       [[ $flat =~ $hosts ]] || exit 0

@@ -215,6 +215,61 @@ CALLS = {  # command: provider that must be in the list to let it go
     'GEMINI_API_KEY=k graphify --force .': 'gemini',
     'GEMINI_API_KEY=k graphify --backend gemini .': 'gemini',
     'GEMINI_API_KEY=k python3 -mgraphify .': 'gemini',
+    # libraries named the other way round
+    'python3 -c "from google import genai"': 'gemini',
+    'python3 - <<EOF\nfrom google import types, genai\nEOF': 'gemini',
+    'python3 - <<EOF\nfrom google import (\n    types,\n    genai,\n)\nEOF':
+        'gemini',
+    'python3 -c "from huggingface_hub import InferenceClient as C"':
+        'huggingface',
+    'python3 -c "import huggingface_hub as h; '
+    'huggingface_hub.AsyncInferenceClient()"': 'huggingface',
+    'python3 -c "import fal_client"': 'fal',
+    'node -e "require(\'@google/generative-ai\')"': 'gemini',
+    # a literal set before, in the same command
+    'URL=https://api.openai.com/v1; curl "$URL"': 'openai',
+    'C=codex; $C exec x': 'codex',
+    'export C=codex\n"${C}" exec x': 'codex',
+    'CMD="codex exec"; $CMD x': 'codex',
+    '"$(command -v codex)" exec x': 'codex',
+    '$(which codex) exec x': 'codex',
+    '`which codex` exec x': 'codex',
+    # text handed to a program that runs it
+    'tmux new-session -d -s a "codex exec x"': 'codex',
+    'tmux new -d "codex exec x"': 'codex',
+    'tmux new-window -n w "codex exec x"': 'codex',
+    'tmux split-window -h "codex exec x"': 'codex',
+    'tmux send-keys -t a "codex exec x" Enter': 'codex',
+    'tmux new -d -s a \\; send-keys -l "codex exec x"': 'codex',
+    'screen -dmS n codex exec x': 'codex',
+    'screen -dmS n bash -c "codex exec x"': 'codex',
+    'echo "codex exec x" | sh': 'codex',
+    "printf 'codex exec x\\n' | bash": 'codex',
+    "printf '%s\\n' 'codex exec x' | sh": 'codex',
+    'echo codex exec x |\n zsh -s': 'codex',
+    'script -q /dev/null ollama run m:cloud': 'ollama-cloud',
+    'script -q -- /dev/null bash -c "codex exec x"': 'codex',
+    'script -q /dev/null <<EOF\nollama run m:cloud\nEOF': 'ollama-cloud',
+    # runners
+    'uv tool run aider x': 'aider',
+    'poetry run codex exec x': 'codex',
+    'flock /tmp/l codex exec x': 'codex',
+    'flock -n -w 5 /tmp/l -c "codex exec x"': 'codex',
+    'python3 -m aider x': 'aider',
+    'python -m openai api chat.completions.create': 'openai',
+    'python3 -mllm "x"': 'llm',
+    # a continued line between the parts of an operator
+    '$\\\n(codex exec x)': 'codex',
+    'echo "$\\\n(codex exec x)"': 'codex',
+    "bash <<'EOF'\n$\\\n(codex exec x)\nEOF": 'codex',
+    'ls # a \\\ncodex exec x': 'codex',
+    # the address of a request, the name of a model
+    'curl https://ollama.com/api/chat -d @a': 'ollama-cloud',
+    'curl -d \'{"u": "https://example.com"}\' https://api.openai.com/v1':
+        'openai',
+    'curl -d "https://api.openai.com/v1" "$SOMEWHERE"': 'openai',
+    'ollama run --format json m:cloud': 'ollama-cloud',
+    'ollama launch claude --model glm:cloud': 'ollama-cloud',
 }
 FREE = (
     'which codex || echo none',
@@ -256,7 +311,22 @@ FREE = (
     'sha256sum /usr/bin/codex /usr/bin/gemini',
     'md5sum /usr/bin/codex x', 'wc -l /usr/bin/codex x',
     'readlink -f /usr/bin/codex x', 'realpath /usr/bin/codex x',
-    'cmp /usr/bin/codex /usr/bin/gemini', 'less /usr/bin/codex x')
+    'cmp /usr/bin/codex /usr/bin/gemini', 'less /usr/bin/codex x',
+    'python3 -c "from huggingface_hub import hf_hub_download"',
+    'python3 -c "from google import auth"',
+    'C=codex; echo "$C"', 'C=codex; C=$(pick); $C exec x',
+    'C=codex; for C in ls; do $C exec x; done',
+    "C=codex; echo '$C exec x' > n.md",
+    'which codex; ls -l "$(which codex)"',
+    'tmux attach -t codex', 'tmux new -d -s codex "make test"',
+    'screen -ls', 'screen -r codex', 'screen -dmS codex make test',
+    'echo "codex exec x" | grep codex', 'echo codex | sh install.sh',
+    'echo "codex exec x" || bash', 'echo codex; bash',
+    'script -q codex.log make test',
+    'uv tool install aider-chat', 'poetry add openai', 'flock /tmp/codex make',
+    'python3 -m pip install openai', 'python3 -m venv llm',
+    "echo '$\\\n(codex exec x)'", "cat <<'EOF'\n$\\\n(codex exec x)\nEOF",
+    'curl -fsSL https://ollama.com/install.sh')
 GRAPHIFY_FREE = '''add affected agents aider amp antigravity
 antigravity-windows benchmark cache-check check-update claude claw clone
 codebuddy codex copilot cursor devin diagnose droid explain export gemini
@@ -348,14 +418,19 @@ GIT_OPTIONS = (
     f'env GIT_PAGER=x git log {P}', f'git grep -O x {P}',
     f'git grep -nOvi x {P}', f'git grep --open-files-in-pager x {P}',
     f'git grep --open=vi x {P}', f'git diff --textconv {P}',
-    f'git diff --ext {P}', f'git log --out={P}')
+    f'git diff --ext {P}', f'git log --out={P}', f'git grep -3Ovi x {P}',
+    f'git grep -3on x {P}')
+VARIABLE_WRITES = (
+    f'F={P}; echo x > "$F"', f'F={P}; cp a "$F"',
+    'F="$HOME/.claude/project-policy.json"; echo x > "${F}"')
 SHELL_OTHER_FORMS = (
     f'bash --rcfile x -c "cat {P}"', f'bash script -c "cat {P}"',
     f'bash -x -c "cat {P}"', f'sh -o pipefail -c "cat {P}"')
 LIST_WRITES = (
     EDITS + WRITERS + PATHS + WORDS + HELD + CUT + READERS_THAT_WRITE
     + NO_LONGER_READERS + GIT_WRITES + SHELL_ARGUMENTS + GH_NOT_PROSE
-    + SHELL_NOT_PROSE + CUT_LISTS + GIT_OPTIONS + SHELL_OTHER_FORMS)
+    + SHELL_NOT_PROSE + CUT_LISTS + GIT_OPTIONS + SHELL_OTHER_FORMS
+    + VARIABLE_WRITES)
 QUESTIONS = {  # why it is refused: a question that holds it
     'a client project': 'site of Zebulon SA slow',
     'a secret': f'error with {TOKEN}',
@@ -1547,6 +1622,10 @@ SPELLINGS = ('Zebulon SA', 'zebulon-sa', 'zebulonsa', 'ZEBULON',
 PERSONAL = ('/home/alice/a.ts', '/Users/bob/a.ts', 'C:\\Users\\bob\\a.ts')
 ADDRESSES = ('http://git.acme.lan/x', 'http://10.0.0.1/', 'http://172.16.0.1/',
              'http://192.168.1.2/a', 'https://wiki.acme.internal/p')
+REASONS = {'a client project': 'it names a client project',
+           'a secret': 'it holds a secret',
+           'a personal path': 'it holds a personal path',
+           'an internal address': 'it holds an internal address'}
 
 
 def bash(command, cwd=None):
@@ -1575,12 +1654,59 @@ class Counted(Case):
         self.nested = [{'path': self.below, 'class': 'client'},
                        {'path': self.mine + '/notes', 'class': 'client'},
                        {'path': self.own, 'class': 'personal',
-                        'providers': ['codex']}]
+                        'providers': ['codex']},
+                       {'path': self.home + '/.claude', 'class': 'personal',
+                        'providers': ['codex', 'openai']}]
         with open(f'{ROOT}/lib/provider/catalog.json') as h:
             self.cat = json.load(h)
 
     def answers(self, rows):
         return self.together(lambda r: self.ask(*r), rows)
+
+
+class Silent(Counted):
+    """When all is well the hook adds nothing to the conversation."""
+
+    def test_not_a_byte_when_the_call_may_go(self):
+        self.policy(mine={'providers': ['codex']})
+        rows = (('Bash', {'command': 'ls -la'}),
+                ('Bash', {'command': 'codex exec x'}),
+                ('Bash', {'command': 'python3 -m venv llm'}),
+                ('WebSearch', {'query': 'css grid gap'}),
+                ('mcp__context7__docs', {'topic': 'hooks'}),
+                ('mcp__someserver__list', {}),
+                ('mcp__plugin_local__magic_list', {}))
+        for tool, given in rows:
+            payload = {'tool_name': tool, 'tool_input': given,
+                       'cwd': self.mine}
+            r = subprocess.run(['bash', HOOK], input=json.dumps(payload),
+                               text=True, capture_output=True, env=self.env,
+                               cwd=self.home)
+            with self.subTest(tool, given=given):
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (0, '', ''))
+
+
+class Reach(Counted):
+    """What a call hands over, and no more."""
+
+    def test_a_prompt_counts_only_what_exists(self):
+        self.policy(mine={'providers': ['codex']}, more=self.nested[1:])
+        for c in ('codex exec "fix the /api/v1/users route"',
+                  'codex exec "why is ./nothing/here.py missing"',
+                  'codex exec "read ./sub and ~/no-such-file"',
+                  'codex exec "never read ~/.claude/ nor ../zebulon/"',
+                  'codex exec "see https://example.com/a/b"'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+
+    def test_a_folder_that_holds_nothing_listed_is_free(self):
+        self.policy(mine={'providers': ['codex']})
+        for c in ('codex exec x sub', 'grep -r x . | codex exec -',
+                  'cut -d / -f1 a | codex exec -',
+                  'cd sub && codex exec x'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
 
 
 class ExpectedRefusals(Counted):
@@ -1615,7 +1741,9 @@ class ExpectedRefusals(Counted):
         rows += [f'python3 -c "import {n}"' for n in self.cat['libraries']]
         rows += ['node -e "require(\'@google/genai\')"']
         return [bash(c) for c in rows] + [
-            (f'mcp__{s}__go', {}, None) for s in ('higgsfield', 'openai')]
+            (f'mcp__{s}__go', {}, None) for s in (
+                'higgsfield', 'openai', '21st', 'magic', 'replicate',
+                'huggingface', 'huggingface-inference')]
 
     def client_files(self):
         f = self.work + '/src/a.py'
@@ -1629,27 +1757,51 @@ class ExpectedRefusals(Counted):
         bare = [bash('tar c below | codex exec -'),
                 bash('codex exec x below'),
                 bash('tar c .. | codex exec -', self.own)]
+        prompts = (
+            f'codex exec "review {f} please"',
+            'codex exec "read ../zebulon/src/a.py, then fix it"',
+            'codex exec "open ./link.txt and sum it up"',
+            'codex exec - <<EOF\nread ~/zebulon/src/a.py\nEOF',
+            f'{API} -d \'{{"q": "see ../zebulon/a.txt"}}\'')
+        holding = (
+            'codex exec x notes/a', 'tar c .. | codex exec -',
+            'grep -r x . | codex exec -')
         return bare + [bash(c) for c in (
-            *handed_forms(f), *moved_forms(self.work, f), *links)]
+            *handed_forms(f), *moved_forms(self.work, f), *links,
+            *prompts, *holding)]
 
     def private_files(self):
         files = [f'~/{f}' for f in Private.KEPT]
         files += ['../private', '~/.claude/skills/../history.jsonl']
         rows = [f'codex exec - < {f}' for f in files]
-        return [bash(c) for c in (
-            *rows, 'cd ~/.claude && cat history.jsonl | codex exec -')]
+        rows += ['codex exec "summarise ~/.claude/history.jsonl"']
+        # from the folder itself, listed: the file alone refuses
+        return [bash(c) for c in rows] + [bash(
+            'cat history.jsonl | codex exec -', self.home + '/.claude')]
+
+    def said(self):
+        """Reason -> the questions it refuses."""
+        out = {why: [q] for why, q in QUESTIONS.items()}
+        for why, q in ENCODED:
+            out[why].append(q)
+        out['a client project'] += [
+            f'why is {n} slow' for n in (*SPELLINGS, 'Acme Corp')]
+        out['a personal path'] += [f'ENOENT {p}' for p in PERSONAL]
+        out['an internal address'] += [f'{a} fails' for a in ADDRESSES]
+        return out
 
     def questions(self):
-        said = [*QUESTIONS.values(), *(q for _, q in ENCODED),
-                *(f'why is {n} slow' for n in (*SPELLINGS, 'Acme Corp')),
-                *(f'ENOENT {p}' for p in PERSONAL),
-                *(f'{a} fails' for a in ADDRESSES)]
-        rows = [('WebSearch', {'query': q}, None) for q in said]
-        for q in (TOKEN, 'Zebulon SA', ADDRESSES[0]):
-            rows += [('WebFetch', {'url': f'https://ex.com/?q={q}'}, None),
-                     ('mcp__context7__docs', {'topic': q}, None),
-                     bash(f'ctx7 docs /a "{q}"')]
-        return rows
+        """(reason, its rows): every row is asserted against its own."""
+        out = {why: [('WebSearch', {'query': q}, None) for q in said]
+               for why, said in self.said().items()}
+        for why, q in (('a secret', TOKEN),
+                       ('a client project', 'Zebulon SA'),
+                       ('an internal address', ADDRESSES[0])):
+            out[why] += [
+                ('WebFetch', {'url': f'https://ex.com/?q={q}'}, None),
+                ('mcp__context7__docs', {'topic': q}, None),
+                bash(f'ctx7 docs /a "{q}"')]
+        return out.items()
 
     def connectors(self):
         servers = [n.title().replace('-', '_') for n in CONNECTORS]
@@ -1663,7 +1815,8 @@ class ExpectedRefusals(Counted):
             ('direct', 'not allowed for this project (', self.programs()),
             ('hidden', 'not allowed for this project (', self.hidden()),
             ('hosts', 'not allowed for this project (', self.hosts()),
-            ('questions', 'question refused', self.questions()),
+            *(('questions', f'question refused: {REASONS.get(why, why)}',
+               rows) for why, rows in self.questions()),
             ('connectors', 'account connector', self.connectors()))
         yield {'providers': ['codex', 'openai']}, (
             ('client files', '(client)', self.client_files()),
@@ -1671,16 +1824,26 @@ class ExpectedRefusals(Counted):
             ('private list', 'edited by the user only',
              [bash(c) for c in LIST_WRITES]))
 
+    def fresh(self, rows, seen, agreed):
+        """Rows not counted yet: the same call twice is one."""
+        out = {repr((agreed, row)): row for row in rows}
+        new = [row for key, row in out.items() if key not in seen]
+        seen.update(out)
+        return new
+
     def test_every_expected_refusal_is_given(self):
-        counts, missed, reasons = {}, [], []
+        counts, missed, reasons, seen = {}, [], [], set()
         for agreed, groups in self.groups():
             self.policy(mine=agreed,
                         work={'names': ['Zebulon SA', 'Acme Corp']},
                         more=self.nested)
             for group, why, rows in groups:
+                rows = self.fresh(rows, seen, agreed)
                 said = self.answers(rows)
                 reasons += said
-                counts[group] = [sum(why in s for s in said), len(rows)]
+                ok, total = counts.get(group, (0, 0))
+                counts[group] = (ok + sum(why in s for s in said),
+                                 total + len(rows))
                 missed += [(group, r[0], r[1]) for r, s in zip(rows, said)
                            if why not in s]
         refused, total = map(sum, zip(*counts.values()))
@@ -1688,7 +1851,15 @@ class ExpectedRefusals(Counted):
         print(f'\nexpected refusals: {total}, refused: {refused} '
               f'({by_group})', file=sys.stderr, flush=True)
         self.assertEqual(missed, [])
+        self.assertEqual(total, len(seen))
         self.every_provider_was_refused(reasons)
+
+    def test_the_private_file_is_refused_not_its_folder(self):
+        self.policy(mine={'providers': ['codex']}, more=self.nested)
+        folder = self.home + '/.claude'
+        self.assertEqual(self.sh('ls | codex exec -', folder), '')
+        said = self.sh('cat history.jsonl | codex exec -', folder)
+        self.assertIn('(unknown', said)
 
     def every_provider_was_refused(self, reasons):
         cat = self.cat
@@ -1711,15 +1882,31 @@ class KnownMisses(Counted):
             ('makefile', bash('make ask')),
             ('alias', bash('alias c=codex; c exec x')),
             ('variable', bash('$TOOL exec x')),
-            ('variable', bash('P=codex; $P exec x')),
-            ('substitution', bash('"$(command -v codex)" exec x')),
+            ('variable', bash('read P; $P exec x')),
+            ('substitution', bash('$(echo codex) exec x')),
+            ('variable', bash('P=$(echo codex); $P exec x')),
             ('library', bash('python3 app.py')),
             ('subprocess', bash('python3 -c "import subprocess; '
                                 'subprocess.run([\'codex\', \'exec\'])"')),
             ('remote', bash('ssh host codex exec x')),
             ('container', bash('docker run img codex exec x')),
-            ('wrapper', bash('flock /tmp/lock codex exec x')),
+            ('wrapper', bash('screen -S s -X stuff "codex exec x"')),
+            ('pipe', bash('cat <<EOF | bash\ncodex exec x\nEOF')),
+            ('pipe', bash('(echo codex exec x) | sh')),
+            ('socket', bash('exec 3<>/dev/tcp/api.example.com/443')),
+            ('socket', bash('websocat wss://api.example.com/v1')),
+            ('address', bash('curl https://ollama.com -d @a')),
             ('encoding', bash('echo Y29kZXggZXhlYyB4 | base64 -d | sh')),
+            ('split', bash('a=co; b=dex; $a$b exec x')),
+            ('split', bash('{codex,exec,x}')),
+            ('split', bash('source <(echo codex exec x)')),
+            ('catalogue', bash('deepseek chat x')),
+            ('catalogue', bash('fal run fal-ai/x --prompt y')),
+            ('catalogue', bash('hf inference chat-completion x')),
+            ('catalogue', bash('node ./node_modules/@openai/codex/bin/x.js')),
+            ('stdin', bash('echo "url = https://api.openai.com/v1" | '
+                           'curl -K - -d @a')),
+            ('socket', bash('openssl s_client -connect api.openai.com:443')),
             ('server', ('mcp__someserver__generate', {}, None)),
             ('spelled', ('WebSearch', {'query': 'z e b u l o n'}, None)),
             ('encoding', ('WebSearch', {'query': 'emVidWxvbg=='}, None)),
@@ -1730,9 +1917,9 @@ class KnownMisses(Counted):
             ('variable', bash('cat "$D/a.py" | codex exec -')),
             ('variable', bash('p=~/.claude/project-poli; cp a ${p}cy.json')),
             ('glob', bash('rm ~/.claude/project-poli*')),
+            ('glob', bash('rm ~/.claude/*.json')),
             ('parent', bash('mv ~/.claude ~/elsewhere')),
-            ('parent', bash('tar c .. | codex exec -')),
-            ('nested', bash('codex exec x notes/a')),
+            ('spelled', bash('codex exec "read ../zeb*/src/a.py"')),
             ('script', bash('bash fix-the-list.sh')),
             ('environment', bash(f'GIT_PAGER=x; git log {P}')),
             ('tool', ('Write', {'file_path': P}, None)))

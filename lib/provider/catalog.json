@@ -22,6 +22,7 @@
     "opencode": {"provider": "opencode", "family": "model"},
     "llm": {"provider": "llm", "family": "model"},
     "ollama": {"provider": "ollama-cloud", "family": "model", "only": "[:-]cloud\\b"},
+    "replicate": {"provider": "replicate", "family": "model"},
     "dsh": {"provider": "deepseek", "family": "model"},
     "dsh-deepseek": {"provider": "deepseek", "family": "model"},
     "higgsfield": {"provider": "higgsfield", "family": "model",
@@ -50,7 +51,10 @@
     "api.deepseek.com": "deepseek",
     "api.moonshot.ai": "kimi", "api.moonshot.cn": "kimi",
     "dashscope.aliyuncs.com": "qwen", "dashscope-intl.aliyuncs.com": "qwen",
-    "api.mistral.ai": "mistral", "api.x.ai": "xai",
+    "api.mistral.ai": "mistral", "codestral.mistral.ai": "mistral",
+    "api.x.ai": "xai",
+    "ollama.com/api": "ollama-cloud", "ollama.com/v1": "ollama-cloud",
+    "platform.higgsfield.ai": "higgsfield",
     "openrouter.ai": "openrouter", "api.groq.com": "groq",
     "api.together.xyz": "together", "api.cohere.com": "cohere",
     "api.perplexity.ai": "perplexity", "api.replicate.com": "replicate",
@@ -62,10 +66,16 @@
     "openai": "openai", "google.generativeai": "gemini", "google.genai": "gemini",
     "@google/genai": "gemini", "mistralai": "mistral", "cohere": "cohere",
     "groq": "groq", "together": "together", "replicate": "replicate",
-    "litellm": "litellm"
+    "litellm": "litellm", "fal_client": "fal",
+    "@google/generative-ai": "gemini",
+    "huggingface_hub.InferenceClient": "huggingface",
+    "huggingface_hub.AsyncInferenceClient": "huggingface"
   },
   "servers": {
     "higgsfield(_ai)?": ["higgsfield", "model"],
+    "21st([_-].*)?|magic([_-]mcp)?": ["21st-ai", "model"],
+    "replicate([_-].*)?": ["replicate", "model"],
+    "hugging-?face([_-]inference.*)?": ["huggingface", "model"],
     "(openai|codex|gemini|deepseek|mistral|qwen|kimi)([_-].*)?": ["", "model"],
     "(plugin_)?context7(_context7)?": ["ctx7", "question"],
     "claude_docs|claude-artifacts|claude-code-remote|claude-in-chrome|plugin_claude-platform_docs": ["anthropic", "open"]
