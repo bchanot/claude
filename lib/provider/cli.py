@@ -17,7 +17,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
@@ -44,7 +43,15 @@ UNREADABLE = ('a folder of this call to a provider cannot be read: write '
 
 MOST_FOLDERS = 60
 # the hook is given 10 s, and a hook that runs out of them refuses nothing
-STARTED, BUDGET = time.monotonic(), 6
+BUDGET = 6
+
+
+class Late(BaseException):
+    """Out of time. No `except Exception` on the way may swallow it."""
+
+
+def late(*_):
+    raise Late
 # skills and tools a command runs: they are no project's content
 OWN_TOOLS = tuple(map(os.path.expanduser, ('~/.claude/', '~/.nvm/')))
 
@@ -89,9 +96,13 @@ def own_tool(path, full):
 
 def candidates(word):
     """The paths a word may hand over: after `=` or a leading `@`, or after
-    its last `@` or `<` (`-sd@f`, `a=<f`)."""
-    first = re.sub(r'^-\w(?=@)', '', word.split('=')[-1]).lstrip('@')
-    return {first, re.split('[@<]', word)[-1]} - {''}
+    its last `@` or `<` (`-sd@f`, `a=<f`). curl also takes a suffix after
+    `;`, a list after `,` and quotes around a name."""
+    found = set()
+    for part in (word, *re.split('[;,]', word)):
+        first = re.sub(r'^-\w(?=@)', '', part.split('=')[-1]).lstrip('@')
+        found |= {first, re.split('[@<]', part)[-1]}
+    return {p.strip('"\'') for p in found} - {''}
 
 
 def behind(word, bases):
@@ -106,14 +117,12 @@ def behind(word, bases):
 
 def named_folders(found, cwd):
     """(folders a command names, whether all of them were read). Reading
-    stops at the limit of folders handed to git, and at the deadline."""
+    stops at the limit of folders handed to git."""
     out, whole = moved_to(found, cwd)
     if len(out) > MOST_FOLDERS:
         return out[:MOST_FOLDERS], False
     seen, bases = set(out), list(dict.fromkeys([cwd, *out]))
     for word in sorted(set(found.paths)):
-        if time.monotonic() - STARTED > BUDGET:
-            return out, False
         for d in behind(word, bases):
             if d in seen:
                 continue
@@ -173,14 +182,25 @@ def judge_named(calls, found, here):
 
 
 def hook():
-    d = json.load(sys.stdin)
+    """One timer over the whole check, whatever is running when it ends."""
+    signal.signal(signal.SIGALRM, late)
+    signal.setitimer(signal.ITIMER_REAL, BUDGET)
+    try:
+        why = judge_hook(json.load(sys.stdin))
+    except Late:
+        why = f'the check took more than {BUDGET} s: split the command.'
+    signal.setitimer(signal.ITIMER_REAL, 0)
+    return refuse(why) if why else 0
+
+
+def judge_hook(d):
     given, cwd = d.get('tool_input') or {}, d.get('cwd') or os.getcwd()
     if d.get('tool_name') in ('Bash', 'Monitor'):
         why = judge_shell(given.get('command') or '', cwd)
     else:
         c = gate.find_tool(gate.catalog(), d.get('tool_name') or '', given)
         why = judge([c], folders(cwd)) if c else ''
-    return refuse(why) if why else 0
+    return why
 
 
 def check(args):
@@ -191,10 +211,18 @@ def check(args):
     return 3 if why else 0
 
 
+def dropped(provider):
+    """Names of the variables the command of this provider does not get:
+    the keys of others, and the AWS settings unless it is bedrock."""
+    cat = gate.catalog()
+    aws = () if provider == 'bedrock' else cat['graphify']['aws']
+    return {k for k in os.environ if k in aws
+            or provider not in owners(cat['keys'], k, provider)}
+
+
 def clean_env(provider):
-    keys = gate.catalog()['keys']
-    return {k: v for k, v in os.environ.items()
-            if provider in owners(keys, k, provider)}
+    gone = dropped(provider)
+    return {k: v for k, v in os.environ.items() if k not in gone}
 
 
 def owners(keys, name, default):
@@ -227,9 +255,7 @@ def run(args):
     if not args.command:
         print(__doc__, file=sys.stderr)
         return 2
-    keys = gate.catalog()['keys']
-    gone = sorted(k for k in os.environ if args.provider
-                  not in owners(keys, k, args.provider))
+    gone = sorted(dropped(args.provider))
     if gone:
         print('provider: keys left out: ' + ', '.join(gone), file=sys.stderr)
     try:

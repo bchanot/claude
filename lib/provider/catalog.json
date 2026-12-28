@@ -96,7 +96,6 @@
       "trae", "trae-cn", "tree", "uninstall", "update", "vscode", "watch",
       "windows"],
     "by_key": ["gemini", "openai", "kimi", "deepseek", "azure"],
-    "claude_keys": ["ANTHROPIC_API_KEY"],
     "aws": ["AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION"],
     "own": ["claude", "claude-cli", "ollama"]
   }

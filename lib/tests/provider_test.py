@@ -222,7 +222,14 @@ FREE = (
     'pytest tests/llm -q', '[[ codex == "$x" ]] && echo y',
     'hash codex gemini', 'diff codex gemini',
     'GEMINI_API_KEY=k graphify --budget 100 query "how"',
-    'GEMINI_API_KEY=k graphify --no-viz query "how"')
+    'GEMINI_API_KEY=k graphify --no-viz query "how"',
+    'stat /usr/local/bin/codex /usr/bin/gemini',
+    'file /usr/local/bin/codex /usr/bin/gemini',
+    'du -sh ~/.nvm/bin/codex x', 'shellcheck bin/llm lib/a.sh',
+    'sha256sum /usr/bin/codex /usr/bin/gemini',
+    'md5sum /usr/bin/codex x', 'wc -l /usr/bin/codex x',
+    'readlink -f /usr/bin/codex x', 'realpath /usr/bin/codex x',
+    'cmp /usr/bin/codex /usr/bin/gemini', 'less /usr/bin/codex x')
 GRAPHIFY_FREE = '''add affected agents aider amp antigravity
 antigravity-windows benchmark cache-check check-update claude claw clone
 codebuddy codex copilot cursor devin diagnose droid explain export gemini
@@ -375,7 +382,13 @@ class Projects(Case):
                   '../zebulon/bin/dump | codex exec -',
                   f'{api} -sd@{f}', f'{api} -sd@../zebulon/src/a.py',
                   f'{api} -F "a=<../zebulon/src/a.py"',
-                  f'{api} --data-urlencode n@../zebulon/src/a.py'):
+                  f'{api} --data-urlencode n@../zebulon/src/a.py',
+                  f'{api} -F "a=@../zebulon/src/a.py;type=text/plain"',
+                  f'{api} -F "a=@sub/x,../zebulon/src/a.py"',
+                  f'{api} -F "a=@../zebulon/src/a.py,sub/x"',
+                  f"""{api} -F 'a=@"../zebulon/src/a.py"'""",
+                  '../zebulon/bin/design | codex exec -',
+                  '../zebulon/bin/ollama run x | codex exec -'):
             with self.subTest(c):
                 self.assertIn('(client)', self.sh(c))
 
@@ -397,14 +410,18 @@ class Projects(Case):
                 c = f'GEMINI_API_KEY=k graphify {word} x'
                 self.assertEqual(self.sh(c), '')
 
-    def test_bedrock_only_without_an_earlier_key(self):
-        for key in ('GEMINI_API_KEY', 'GOOGLE_API_KEY', 'MOONSHOT_API_KEY',
-                    'KIMI_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY',
-                    'DEEPSEEK_API_KEY', 'AZURE_OPENAI_API_KEY'):
-            with self.subTest(key):
-                c = f'{key}=k AWS_REGION=r graphify extract .'
-                self.assertNotIn('bedrock', self.sh(c))
-                self.assertIn('bedrock', self.sh(c + ' --backend bedrock'))
+    def test_bedrock_counts_whatever_other_keys(self):
+        self.policy(mine={'providers': ['kimi', 'gemini']})
+        for set_ in ('KIMI_API_KEY=k', 'GEMINI_API_KEY=k',
+                     'ANTHROPIC_API_KEY= GEMINI_API_KEY=k',
+                     'ANTHROPIC_API_KEY=k'):
+            with self.subTest(set_):
+                c = f'{set_} AWS_PROFILE=p graphify extract .'
+                self.assertIn('bedrock', self.sh(c))
+        c = 'graphify extract . --backend claude'
+        self.assertEqual(self.sh(c, AWS_REGION='r'), '')
+        c = 'graphify extract . --backend kimi'
+        self.assertEqual(self.sh(c, AWS_REGION='r'), '')
 
     def test_own_tools_are_judged_where_they_are(self):
         self.policy(mine={'providers': ['codex']})
@@ -446,13 +463,13 @@ class Projects(Case):
 
     def test_the_checker_gives_up_before_the_hook_does(self):
         self.policy(mine={'providers': ['codex']})
-        code = ('import sys; sys.path.insert(0, sys.argv[1]); import cli\n'
-                'cli.BUDGET = 0\n'
-                'print(cli.judge_shell("cat a/b | codex exec -", "."))')
-        r = subprocess.run(['python3', '-I', '-c', code,
-                            f'{ROOT}/lib/provider'], cwd=self.mine,
-                           env=self.env, capture_output=True, text=True)
-        self.assertIn('cannot be read', r.stdout, r.stderr)
+        with open(f'{self.bin}/git', 'w') as h:
+            h.write('#!/bin/sh\nexec sleep 30\n')
+        os.chmod(f'{self.bin}/git', 0o755)
+        begin = time.monotonic()
+        said = self.sh('codex exec x')
+        self.assertLess(time.monotonic() - begin, 8)
+        self.assertIn('took more than', said)
 
     def test_an_unread_folder_takes_the_public_names_away(self):
         self.policy(work={'public_names': True})
@@ -750,6 +767,12 @@ class Launcher(Case):
         r = self.go('run', 'openai', '--', 'graphify', 'extract', '.',
                     OPENAI_API_KEY='k1', AWS_REGION='r')
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('AWS_REGION', r.stderr)
+        r = self.go('run', 'openai', '--', 'env', AWS_PROFILE='p')
+        self.assertNotIn('AWS_PROFILE=', r.stdout)
+        self.policy(mine={'providers': ['bedrock']})
+        r = self.go('run', 'bedrock', '--', 'env', AWS_PROFILE='p')
+        self.assertIn('AWS_PROFILE=p', r.stdout)
 
     def test_run_is_bounded_and_leaves_nothing(self):
         self.policy(mine={'providers': ['codex']})

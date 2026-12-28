@@ -19,9 +19,10 @@ INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
 WRITERS = {'cp', 'mv', 'tee', 'rm', 'ln', 'install', 'truncate', 'rsync',
            'vi', 'vim', 'nano', 'ed'}
 # their arguments are text or names, never a program they start
-PLAIN = set('''[ [[ apt awk basename brew cat cd cp command diff dirname
-echo false gh git grep hash head jq kill ls make man mkdir mv pgrep pip pip3
-pkill printf read rg rm sed sort tail tee test touch true type uv
+PLAIN = set('''[ [[ apt awk basename brew cat cd cmp cp command diff
+dirname du echo false file gh git grep hash head jq kill less ls make man
+md5sum mkdir mv pgrep pip pip3 pkill printf read readlink realpath rg rm sed
+sha256sum shellcheck sort stat tail tee test touch true type uv wc
 which'''.split())
 LIST = 'project-policy.json'
 LAUNCHERS = {'deepseek-delegate.sh': 'deepseek', 'provider.sh': ''}
@@ -37,11 +38,10 @@ class Call:
         self.provider, self.family, self.text = provider, family, text
 
 
-def cited(c, run, programs):
-    """Paths a command names. A program word is left out only when it is the
-    provider program itself."""
-    own = run and os.path.basename(run[0]) in programs
-    skip = len(c.words) - len(run) if own else -1
+def cited(c, called=()):
+    """Paths a command names. called: the words from the program on, when
+    that program is a call, its own path being no content."""
+    skip = len(c.words) - len(called) if called else -1
     named = [w for k, w in enumerate(c.words) if '/' in w and k != skip]
     return [p for p in named + c.reads if len(p) < 400]
 
@@ -100,11 +100,10 @@ class Finder:
         names = {w.split('=')[0] for w in c.words if shell.ASSIGN.match(w)}
         if any(LIST in w for w in c.writes):
             self.edits_list = True
-        prog = os.path.basename(words[0]) if words else ''
-        run = self.started(prog, words) if words else []
-        self.paths += cited(c, run, self.cat['programs'])
         if not words:
+            self.paths += cited(c)
             return
+        prog = os.path.basename(words[0])
         self.folder(prog, words)
         if INTERPRETERS.match(prog) and any(LIST in b for b in c.bodies):
             self.edits_list = True
@@ -114,12 +113,20 @@ class Finder:
             self.edits_list = True
         self.launcher(words)
         if prog == 'find':
+            self.paths += cited(c)
             return self.find(words)
-        self.program(prog, run, names)
+        self.direct(c, prog, words, names)
         if words[0] == '$()' and '-c' in words:
             prog = 'python3'  # "$(cat .graphify_python) -c": an interpreter
         if prog in FETCHERS or INTERPRETERS.match(prog):
             self.network(prog, words, c.bodies)
+
+    def direct(self, c, prog, words, names):
+        """The call of the command itself, then the paths it names."""
+        run = self.started(prog, words)
+        before = len(self.calls)
+        self.program(prog, run, names)
+        self.paths += cited(c, run if len(self.calls) > before else ())
 
     def find(self, words):
         """Each command that -exec starts, up to its `;` or `+`."""
@@ -228,16 +235,15 @@ class Finder:
             self.calls.append(Call(p, 'model', ''))
 
     def opened(self, seen):
-        """Every backend a visible key opens. graphify comes to AWS settings
-        only without a key of a backend it prefers."""
+        """Every backend a visible key opens, and bedrock with any AWS
+        setting: which one graphify takes is not guessed."""
         rule, keys = self.cat['graphify'], self.cat['keys']
         found = set()
         for k in seen & set(keys):
             who = [keys[k]] if isinstance(keys[k], str) else keys[k]
             found |= set(who) & set(rule['by_key'])
-        if not found and not seen & set(rule['claude_keys']) \
-                and seen & set(rule['aws']):
-            found = {'bedrock'}
+        if seen & set(rule['aws']):
+            found.add('bedrock')
         return found
 
     def network(self, prog, words, bodies):
