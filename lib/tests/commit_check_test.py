@@ -415,7 +415,7 @@ class Rules(Case):
     def test_what_is_no_phone(self):
         for said in ('on 2026-12-03', 'from 01-02-2026', 'v1.06.12.34.56',
                      'version 06.12.34', '0.0612345678', 'id a0612345678',
-                     'deadbeef0612345678', 'CMD-0612345678',
+                     'deadbeef0612345678', 'CMD_0612345678',
                      'order 0112345678', 'order 20260612345678',
                      '978-0-306-40615-7', 'took +100 ms', '+3 -4 +5',
                      'build +12 5 100', '06 12-34.56 78'):
@@ -588,6 +588,79 @@ class BlindTrial(Case):
                 url = 'scheme://' + MAIL.replace('@', at) + ':' + word
                 self.refused('email', url + '@' + 'db.corp.fr')
         self.free('scheme://bob:****' + '@' + 'db.corp.fr')
+
+    def test_a_password_without_a_user_name(self):
+        url = 'redis://:' + 's3cretpw' + '@' + 'db.corp.fr:6379/0'
+        self.refused('url-credentials', url)
+        self.free('redis://:****' + '@' + 'db.corp.fr',
+                  'redis://:pw' + '@' + 'localhost:6379')
+
+    def test_a_phone_after_a_letter_and_a_hyphen(self):
+        compact = '06' + '12345678'
+        self.refused('phone', 'tel-06 ' + PAIRS, 'sms-' + compact + '.png',
+                     'ref-' + compact, 'tel-+33 6 ' + PAIRS)
+        self.free('v1-06 ' + PAIRS, '2-' + compact, 'ab--' + compact)
+        for path in ('fiche-07.' + PAIRS.replace(' ', '.') + '.md',
+                     'sms-' + compact + '.png'):
+            said = self.check(path, 'x', 1)
+            self.assertIn('by its name (phone)', said)
+
+    def test_the_clock_of_a_log(self):
+        day, at = '14', '16:22:09'
+        lines = (f'Mon Dec {day} {at} 2026', f'Fri Dec  4 {at} 2026',
+                 f'Mon, {day} Dec 2026 {at} +0100',
+                 f'{day}/Oct/2026:03:12:57 +0200',
+                 'December 3, 2026 at 2:00 AM', 'March 3, 2026 14:32 UTC',
+                 'Jan. 3rd, 2026, 14:32', f'{day}.01.2027 09:00',
+                 '12 janvier 2027 \u00e0 10h', '12 janvier 2027 \u00e0 14 h 32',
+                 f'{day}/01/2027 14 h', '12 janvier 2027 \u00e0 14h32min',
+                 '2026-12-03, 14:32', f'Dec 27 {at} host sshd[1]: x')
+        self.refused('clock-time', *lines)
+        self.assertIn('warning only, clock-time x1',
+                      self.check('lib/tests/a.test.sh', lines[0], 0))
+        self.free('December 3, 2026', '12 janvier 2027 \u00e0 10 heures',
+                  '14.01.2027', 'March 2026 14:32', 'Dec 27 release',
+                  'kmar 3 ' + at, '2026-12-03, 14 items',
+                  '12 janvier 2027, 10hosts')
+
+    def test_reserved_numbers_of_fiction_pass(self):
+        for head in ('01 99 00', '02 61 91', '03 53 01', '04 65 71',
+                     '05 36 49', '06 39 98'):
+            national = head + ' 12 34'
+            self.free(national, national.replace(' ', ''),
+                      '+33 ' + national[1:], '0033' + national[1:],
+                      '+33 (0)' + national[1:])
+        self.free('+1 415 ' + '555-0123', '+1 (212) ' + '555 0199',
+                  '+1-415-' + '555-0100', 'tel-06 39 98 ' + '12 34')
+        self.refused('phone', '06 39 97 ' + '12 34', '+1 415 ' + '555-0223',
+                     '+1 415 ' + '556-0123',
+                     '06 39 98 12 34 or 06 ' + PAIRS,
+                     '+1 415 555-0123 or +1 415 ' + '556-0123')
+        self.assertEqual(self.check('tel-0639' + '981234.md', 'x', 0), '')
+
+    def test_a_hash_is_no_iban(self):
+        rng = random.Random(5)
+        for size in (32, 40):
+            said = ''
+            while not said:
+                word = 'de' + str(rng.randrange(10, 99)) + ''.join(
+                    rng.choices('0123456789abcdef', k=size - 4))
+                if int(''.join(str(int(c, 36))
+                               for c in word[4:] + word[:4])) % 97 == 1:
+                    said = word
+            self.free(said, said.upper(), f'md5 {said} file')
+
+    def test_a_run_of_backslashes_stays_fast(self):
+        line = '\\' * 200_000 + 'u0041 u0040'
+        begin = time.monotonic()
+        self.free(line)
+        self.assertLess(time.monotonic() - begin, 3)
+
+    def test_the_branch_key_of_a_record(self):
+        branch, parent = 'git' + 'Branch', 'parent' + 'Uuid'
+        self.refused('transcript-record',
+                     '{"' + parent + '": null, "' + branch + '": "x"}')
+        self.free('{"' + branch + '": "x"}')
 
     def test_reserved_addresses_pass(self):
         at, url = '@', 'https://bob:' + 'pw' + '@'
