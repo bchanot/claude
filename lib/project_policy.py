@@ -208,19 +208,39 @@ def private_names(entries):
         else e.get('names', []))})
 
 
-def nameless(e, listed):
-    """How many protected names a client entry lacks: one per repository
-    without any, less the names declared; one in all with the flag."""
-    bare = [r for r in covered(e, listed) if not chain(e, r)]
-    asked = 1 if e.get('generic_folder') else len(bare)
-    return asked - len(e.get('names', []))
+def subfolders(folder):
+    try:
+        with os.scandir(folder) as it:
+            return sorted(d.name for d in it if not d.name.startswith('.')
+                          and d.is_dir(follow_symlinks=False))
+    except OSError:
+        return []
+
+
+def lacking(e, listed):
+    """First folders of a client entry that no protected name covers: no
+    repository found in them, or one whose folders are all usual words, and
+    no declared name that looks like theirs. For `check`, which tells them."""
+    here, said = e['path'], [word(n, True) for n in e.get('names', [])]
+    if chain(e, here) or os.path.exists(os.path.join(here, '.git')):
+        return []
+    repos = covered(e, listed)
+    out = []
+    for name in subfolders(here):
+        top = os.path.join(here, name)
+        below = [r for r in repos if r == top or r.startswith(top + os.sep)]
+        if top in listed or below and all(chain(e, r) for r in below) \
+                or any(re.search(rf'(?i){w}', name) for w in said):
+            continue
+        out.append(name)
+    return out
 
 
 def unnamed(entries):
-    """Rank in the list of each client entry that lacks a protected name."""
+    """Rank in the list of each client entry that protects no name at all."""
     listed = {e['path'] for e in entries}
     return [n for n, e in enumerate(entries, 1)
-            if e['class'] == 'client' and nameless(e, listed) > 0]
+            if e['class'] == 'client' and not names_of(e, listed)]
 
 
 def unnamed_warning(entries):
@@ -302,8 +322,22 @@ def init():
     return 0
 
 
+def tell(k, e, listed, shown):
+    """What check says of one client entry; whether something is missing."""
+    names, left = sorted(names_of(e, listed)), lacking(e, listed)
+    print(f'entry {k}, client: {len(names)} protected names')
+    if left:
+        print(f'WARNING entry {k}: {len(left)} folders without a protected '
+              'name, add the clients to "names" (check --names lists them)')
+    if shown:
+        print(f'entry {k} protects: ' + ', '.join(names))
+        print(f'entry {k} leaves out: ' + (', '.join(left) or 'nothing'))
+    return bool(left)
+
+
 def check(shown=False):
-    """For the user after an edit: is the list usable, what does it miss."""
+    """For the user after an edit: is the list usable, what does it miss.
+    shown: with the words themselves, which are private."""
     try:
         entries = load()
     except PolicyError as err:
@@ -312,18 +346,14 @@ def check(shown=False):
     listed = {e['path'] for e in entries}
     n = sum(e['class'] == 'client' for e in entries)
     print(f'usable: {len(entries) - n} personal, {n} client')
-    for k, e in enumerate(entries, 1):
-        if e['class'] == 'client':
-            names = sorted(names_of(e, listed))
-            print(f'entry {k}, client: {len(names)} protected names')
-            if shown:
-                print(f'entry {k} protects: ' + ', '.join(names))
+    bad = [tell(k, e, listed, shown) for k, e in enumerate(entries, 1)
+           if e['class'] == 'client']
     said = [f'entry {k}: this folder does not exist' for k, e
             in enumerate(entries, 1) if not os.path.isdir(e['path'])]
     said += [unnamed_warning(entries)] if unnamed(entries) else []
     for line in said:
         print(f'WARNING {line}')
-    return 1 if said else 0
+    return 1 if said or any(bad) else 0
 
 
 def show(cwd):

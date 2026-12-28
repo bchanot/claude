@@ -248,7 +248,9 @@ class Lookup(Case):
             {'path': self.d + '/gamma', 'class': 'client'})
         self.assertEqual(pp.private_names(e), [
             'acmecorp', 'betalab', 'betalab-shop', 'gamma', 'shop-theme'])
-        self.assertEqual(pp.unnamed(e), [1])
+        self.assertEqual(pp.unnamed(e), [])
+        self.assertEqual(pp.lacking(e[0], set()), ['2026'])
+        self.assertEqual(pp.lacking(e[1], set()), [])
         deep = pp.names_pattern(e, roots=[self.d + '/clients/x/delta/y/web'])
         self.assertTrue(re.search(deep, 'notes for delta'))
         e[1]['public_names'] = True
@@ -268,15 +270,26 @@ class Lookup(Case):
         self.assertEqual(pp.unnamed(e), [])
         self.assertEqual(pp.unnamed(self.projects(
             {**flag, 'names': []})), [1])
+        self.assertEqual(pp.lacking(e[0], set()), [])
 
-    def test_one_name_does_not_hide_another_client_without_one(self):
-        for r in ('clients/web', 'clients/api', 'clients/delta'):
+    def test_each_folder_without_a_protected_name_is_listed(self):
+        for r in ('clients/acmecorp/shop/front/app', 'clients/betalab',
+                  'clients/web', 'clients/own'):
             self.git('init', '-q', f'{self.d}/{r}')
+        os.makedirs(self.d + '/clients/gammacorp/contracts')
+        os.makedirs(self.d + '/clients/.cache')
         one = {'path': self.d + '/clients', 'class': 'client'}
-        for names, told in (([], [1]), (['Acme'], [1]),
-                            (['Acme', 'Beta'], [])):
-            e = self.projects({**one, 'names': names})
-            self.assertEqual(pp.unnamed(e), told, names)
+        own = {'path': self.d + '/clients/own', 'class': 'personal'}
+        listed = {self.d + '/clients', self.d + '/clients/own'}
+        for change, left in (
+                ({}, ['acmecorp', 'gammacorp', 'web']),
+                ({'names': ['Beta']}, ['acmecorp', 'gammacorp', 'web']),
+                ({'names': ['Acme Corp']}, ['gammacorp', 'web']),
+                ({'names': ['Gammacorp'], 'generic_folder': True},
+                 ['acmecorp', 'betalab', 'web'])):
+            e = self.projects({**one, **change}, own)
+            self.assertEqual(pp.lacking(e[0], listed), left, change)
+            self.assertEqual(pp.unnamed(e), [])
 
     def test_a_client_that_protects_no_name_is_told(self):
         for r in ('clients/web', 'clients/api'):
@@ -324,6 +337,17 @@ class Cli(Case):
                 {'path': self.d + '/quokka', 'class': 'client'}]}, h)
         self.assertNotIn('quokka', self.run_cli('check')[1])
         self.assertIn('entry 1 protects: quokka',
+                      self.run_cli('check', '--names')[1])
+        for r in ('quokka', 'docs'):
+            os.makedirs(f'{self.d}/clients/{r}')
+        with open(p, 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.d + '/clients', 'class': 'client',
+                 'names': ['Zed']}]}, h)
+        rc, out = self.run_cli('check')
+        self.assertEqual((rc, 'quokka' in out), (1, False))
+        self.assertIn('entry 1: 2 folders without a protected name', out)
+        self.assertIn('entry 1 leaves out: docs, quokka',
                       self.run_cli('check', '--names')[1])
         self.assertEqual(self.run_cli('grant')[0], 2)
 
