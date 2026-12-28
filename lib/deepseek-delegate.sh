@@ -59,17 +59,19 @@ cfg_get() {
   printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1
 }
 
-# project_refusal: why this project may not send anything to DeepSeek, one
-# line; empty when the user's private list allows it (docs/PROVIDERS.md)
+# project_refusal [task-file]: why this project, or the one of the task
+# file, may not send anything to DeepSeek, one line; empty when the user's
+# private list allows it (docs/PROVIDERS.md)
 project_refusal() {
   local here said
   here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-  said="$(bash "$here/provider.sh" check deepseek 2>/dev/null)" && return 0
+  said="$(bash "$here/provider.sh" check deepseek ${1:+--file "$1"} \
+    2>/dev/null)" && return 0
   said="${said#refused: }"
   printf '%s\n' "${said:-the project check failed}" | head -n 1
 }
 
-# load_config: record with status=ok|off: <reason>, the config keys and
+# load_config [task-file]: record with status=ok|off: <reason>, the config keys and
 # commandpath (absolute, resolved once). Off reasons keep a fixed order.
 load_config() {
   local rec cmd abs why
@@ -90,7 +92,7 @@ load_config() {
     *) abs="" ;;
   esac
   [ -n "$abs" ] || { echo "status=off: command not found ($cmd)"; return 0; }
-  why="$(project_refusal)"
+  why="$(project_refusal "${1:-}")"
   [ -z "$why" ] || { echo "status=off: $why"; return 0; }
   printf '%s\ncommandpath=%s\n' "$rec" "$abs"
 }
@@ -268,7 +270,7 @@ cmd_run() {
   case "$2" in explore|reflect|verify) ;; *) die_usage; return 2 ;; esac
   [ -f "$3" ] && [ -s "$3" ] || { die_usage; return 2; }
   case "$3" in /*) task="$3" ;; *) task="$PWD/$3" ;; esac
-  rec="$(load_config)"
+  rec="$(load_config "$task")"
   if [ "$(cfg_get "$rec" status)" != ok ]; then
     echo "deepseek-delegate: $(cfg_get "$rec" status)" >&2
     return 3

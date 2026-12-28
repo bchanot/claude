@@ -14,10 +14,12 @@ mkdir -p "$HOME/.claude" "$TMPDIR" "$tmp/bin"
 STUB="$tmp/bin/stub-wrapper"
 # the runs start from a project whose private list allows deepseek
 unset CLAUDE_PROJECT_DIR
-git init -q "$tmp/proj"; git init -q "$tmp/other"
+git init -q "$tmp/proj"; git init -q "$tmp/other"; git init -q "$tmp/client"
 allow() { # allow <providers json>
-  printf '{"version":1,"projects":[{"path":"%s","class":"personal",%s}]}' \
-    "$tmp/proj" "\"providers\":$1" > "$HOME/.claude/project-policy.json"
+  printf '{"version":1,"projects":[{"path":"%s","class":"personal",%s},%s]}' \
+    "$tmp/proj" "\"providers\":$1" \
+    "{\"path\":\"$tmp/client\",\"class\":\"client\"}" \
+    > "$HOME/.claude/project-policy.json"
   chmod 600 "$HOME/.claude/project-policy.json"
 }
 allow '["deepseek"]'
@@ -156,6 +158,23 @@ runcase noise run --kind reflect "$TASK"
 check R6-noise "$RC:$OUT" "0:$(printf 'caf\303\251')"
 runcase emptytext run --kind verify "$TASK"
 check R7-emptytext "$RC:$OUT" "0:"
+
+# --- the task file has a project too ---
+printf 'x\n' > "$tmp/client/task.txt"; printf 'x\n' > "$tmp/proj/task.txt"
+ln -s "$tmp/client/task.txt" "$tmp/link.txt"
+for t in "$tmp/client/task.txt" ../client/task.txt "$tmp/link.txt"; do
+  runcase ok run --kind explore "$t"
+  check "T1-client-task-rc $t" "$RC" 3
+  check "T1-client-task-why $t" "$(printf '%s' "$ERR" | grep -c '(client)')" 1
+  check "T1-client-task-unrun $t" \
+    "$([ -e "$SO/argv" ] && echo ran || echo no)" no
+done
+check T1-status-stays-on "$(bash "$E" status)" on
+for t in "$TASK" "$tmp/proj/task.txt" task.txt; do
+  runcase ok run --kind explore "$t"
+  check "T2-own-or-temp-task $t" "$RC" 0
+done
+rm "$tmp/proj/task.txt"
 
 # --- failure cases: exit 4, silent stdout, one line, named cause ---
 fail_case() { # fail_case <mode> <cause> [rc]

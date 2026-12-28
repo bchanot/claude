@@ -1114,6 +1114,36 @@ class Launcher(Case):
         self.assertEqual(self.go('check', 'codex', '--dir', self.mine,
                                  cwd=self.work).returncode, 3)
 
+    def test_check_counts_the_project_of_each_file(self):
+        plain = self.home + '/plain'
+        self.policy(mine={'providers': ['codex']},
+                    more=[{'path': plain, 'class': 'client'}])
+        files = {n: f'{d}/a.txt' for n, d in (
+            ('mine', self.mine), ('work', self.work), ('plain', plain),
+            ('other', self.home + '/a,b=c'), ('temp', self.home + '/t'))}
+        for f in files.values():
+            self.write(f, 'x')
+        subprocess.run(['git', 'init', '-q', self.home + '/a,b=c'],
+                       check=True)
+        os.symlink(files['work'], self.home + '/link')
+
+        def check(*names):
+            args = [a for n in names for a in ('--file', files.get(n, n))]
+            r = self.go('check', 'codex', *args)
+            return r.returncode, r.stdout
+        for names in ((), ('mine',), ('temp',), ('temp', 'mine')):
+            self.assertEqual(check(*names), (0, 'allowed\n'), names)
+        for why, *names in (
+                ('(client)', 'work'), ('(client)', 'temp', 'work'),
+                ('(client)', 'plain'), ('(client)', self.home + '/link'),
+                ('(client)', '../zebulon/a.txt'), ('unknown', 'other'),
+                ('cannot be read', self.home + '/t/none'),
+                ('cannot be read', self.home + '/t')):
+            with self.subTest(names):
+                rc, said = check(*names)
+                self.assertEqual((rc, why in said), (3, True), said)
+                self.assertNotIn(self.home, said)
+
     def test_check_knows_the_open_services(self):
         for p in ('ctx7', 'websearch', '21st'):
             self.assertEqual(self.go('check', p, cwd=self.other).returncode,

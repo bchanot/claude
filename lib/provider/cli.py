@@ -1,12 +1,13 @@
 """External providers: who may be called from which project.
 
-usage: provider.sh check <provider> [--dir <folder>]
+usage: provider.sh check <provider> [--dir <folder>] [--file <path>]...
        provider.sh show [<folder>]
        provider.sh run <provider> [--dir <folder>] [--timeout <s>] -- <cmd...>
        provider.sh list | doctor
-check: exit 0 allowed, 3 refused. run: the same check, then the command with
-the keys of every other provider removed, stopped after the time limit (600 s
-by default, exit 124). show: what the project may do and why, exit 0.
+check: exit 0 allowed, 3 refused; the project of each --file counts too.
+run: the same check, then the command with the keys of every other provider
+removed, stopped after the time limit (600 s by default, exit 124).
+show: what the project may do and why, exit 0.
 Nothing here installs, activates or authorises: the user edits
 ~/.claude/project-policy.json by hand.
 """
@@ -160,6 +161,18 @@ def belongs(folder):
                 entry_for(listed(), os.path.realpath(folder)))
 
 
+def handed(path):
+    """Folders a file given to a provider counts for, as named and where it
+    really is; None when it cannot be read."""
+    full = os.path.join(os.getcwd(), path)
+    real = os.path.realpath(full)
+    if not os.path.isfile(real) or not os.access(real, os.R_OK):
+        return None
+    dirs = [os.path.realpath(os.path.dirname(f)) for f in (full, real)
+            if not own_tool(f, f)]
+    return [d for d in dirs if belongs(d)]
+
+
 def refuse(reason):
     print(json.dumps({'hookSpecificOutput': {
         'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
@@ -224,8 +237,13 @@ def judge_hook(d):
 
 def check(args):
     family = gate.family_of(gate.catalog(), args.provider)
-    why = judge([gate.Call(args.provider, family)],
-                folders(os.getcwd(), args.dir), rules=rights.Launched)
+    files = [handed(f) for f in args.file]
+    if None in files:
+        why = 'a file given with --file cannot be read'
+    else:
+        why = judge([gate.Call(args.provider, family)],
+                    folders(os.getcwd(), args.dir, *sum(files, [])),
+                    rules=rights.Launched)
     print(f'refused: {why}' if why else 'allowed')
     return 3 if why else 0
 
@@ -371,6 +389,8 @@ def parse(argv):
         s.add_argument('--dir', default=os.getcwd())
         if v == 'run':
             s.add_argument('--timeout', type=int, default=600)
+        else:
+            s.add_argument('--file', action='append', default=[])
     sub.add_parser('show').add_argument(
         'folder', nargs='?', default=os.getcwd())
     for v in ('list', 'doctor', 'hook'):
