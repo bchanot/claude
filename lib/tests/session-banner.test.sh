@@ -243,5 +243,18 @@ check SB16-sdk-silent "$(grep -c '^transcripts:' <<<"$out")" 0
 out="$(banner h6 pfull)"
 check SB17-new-late "$(grep -c '^transcripts: 2 session(s)' <<<"$out")" 1
 
+# SB18: a repository that asks for the content check, in a clone whose hook
+# holds none (docs/MEASURES.md)
+mkdir -p "$WORK/pcheck" && git init -q "$WORK/pcheck" || exit 1
+: >"$WORK/pcheck/.commit-check.json"
+git -C "$WORK/pcheck" add .commit-check.json || exit 1
+out="$(banner h1 pcheck)"
+check SB18-unchecked-said "$(grep -c \
+  '^commit check: not active in this clone' <<<"$out")" 1
+printf '#!/bin/sh\n# commit-check.sh\n' >"$WORK/pcheck/.git/hooks/pre-commit"
+chmod +x "$WORK/pcheck/.git/hooks/pre-commit" || exit 1
+out="$(banner h1 pcheck)"
+check SB19-checked-silent "$(grep -c '^commit check:' <<<"$out")" 0
+
 printf 'session-banner: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

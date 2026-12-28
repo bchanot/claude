@@ -1950,14 +1950,36 @@ gitflow_install_hook() {
 
 # gitflow_reconcile_hooks → refresh a repo's .githooks/ when it lags the lib
 # (LRN-114: a generator edit never reaches installed hooks by itself; the
-# session-start hook calls this once per session). Only for repos that opted
-# into the per-repo layout (.githooks/pre-commit present, or local
-# core.hooksPath = .githooks); others are covered by the global hooks dir.
-# Prints "gitflow hooks refreshed: <names>" when it wrote something, nothing
-# when current. Never fails the caller.
+# session-start hook calls this once per session), then say when the content
+# check the repository asks for will not run. Silent when all is current.
+# Never fails the caller.
 gitflow_reconcile_hooks() {
-  local root hd name stale=""
+  local root
   root=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+  _gitflow_refresh_hooks "$root"
+  _gitflow_note_unchecked "$root"
+}
+
+# A fresh clone has the machine-wide hooks only, without the content check: a
+# line when .commit-check.json is tracked and the pre-commit hook git will run
+# does not call it. $1 = root of the repository.
+_gitflow_note_unchecked() {
+  git -C "$1" ls-files --error-unmatch .commit-check.json >/dev/null 2>&1 \
+    || return 0
+  (
+    cd "$1" || exit 0
+    hook=$(git rev-parse --git-path hooks/pre-commit) || exit 0
+    [ -x "$hook" ] && grep -qF commit-check.sh "$hook" && exit 0
+    echo "commit check: not active in this clone → bash lib/gitflow.sh init"
+  )
+}
+
+# Only for repos that opted into the per-repo layout (.githooks/pre-commit
+# present, or local core.hooksPath = .githooks); others are covered by the
+# global hooks dir. Prints "gitflow hooks refreshed: <names>" when it wrote
+# something. $1 = root of the repository.
+_gitflow_refresh_hooks() {
+  local root="$1" hd name stale=""
   hd="$root/.githooks"
   [ -f "$hd/pre-commit" ] \
     || [ "$(git config --local core.hooksPath 2>/dev/null)" = ".githooks" ] \
