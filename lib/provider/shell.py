@@ -26,6 +26,7 @@ class TooComplex(Exception):
 class Command:
     def __init__(self):
         self.words, self.writes, self.bodies = [], [], []
+        self.reads = []
 
 
 class Splitter:
@@ -105,6 +106,8 @@ class Splitter:
                 self.cmd.writes.append(self.word)
             elif self.target == '<<<':
                 self.cmd.bodies.append(self.word)
+            elif self.target == '<':
+                self.cmd.reads.append(self.word)
             self.target = ''
         else:
             self.cmd.words.append(self.word)
@@ -120,7 +123,8 @@ class Splitter:
         self.label = False
         if c.words[:1] == ['case']:
             self.cases, self.label = self.cases + 1, True
-        if self.silent or not (c.words or c.writes or c.bodies):
+        said = c.words or c.writes or c.bodies or c.reads
+        if self.silent or not said:
             return
         self.out.append(c)
         if len(self.out) > MAX_PARTS:

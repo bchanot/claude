@@ -164,6 +164,19 @@ CALLS = {  # command: provider that must be in the list to let it go
     'python3 -c "import openai; openai.x()"': 'openai',
     'python3 - <<EOF\nfrom google.genai import x\nEOF': 'gemini',
     'node -e "require(\'openai\')"': 'openai',
+    'GEMINI_API_KEY=k graphify .': 'gemini',
+    'GEMINI_API_KEY=k graphify src': 'gemini',
+    'GEMINI_API_KEY=k graphify ./src/app --mode deep': 'gemini',
+    'GEMINI_API_KEY=k python3 -m graphify extract .': 'gemini',
+    'GEMINI_API_KEY=k $(cat graphify-out/.graphify_python) -m graphify .':
+        'gemini',
+    'AWS_PROFILE=p graphify extract .': 'bedrock',
+    'AWS_REGION=r graphify .': 'bedrock',
+    'AWS_DEFAULT_REGION=r python3 -m graphify extract .': 'bedrock',
+    'D=~/.claude/skills/gstack/design/dist/design\n'
+    'find . -name a -exec true {} \\;\n$D variants --brief x': 'openai',
+    'gbrain put notes/a "text"': 'gbrain',
+    'gbrain put_page a b': 'gbrain',
 }
 FREE = (
     'which codex || echo none',
@@ -192,7 +205,12 @@ FREE = (
     'git commit -m "$(cat <<\'EOF\'\ncodex exec doesn\'t run\nEOF\n)"',
  'graphify extract .',
     'D=~/.claude/skills/gstack/design/dist/design; $D compare --images a',
-    'cat ~/.claude/project-policy.json', 'design generate', 'make test')
+    'cat ~/.claude/project-policy.json', 'design generate', 'make test',
+    'GEMINI_API_KEY=k graphify query "how"',
+    'GEMINI_API_KEY=k python3 -m graphify path a b',
+    'GEMINI_API_KEY=k graphify hook install',
+    'pytest tests/llm -q', '[[ codex == "$x" ]] && echo y',
+    'hash codex gemini', 'diff codex gemini')
 
 
 class Commands(Case):
@@ -276,6 +294,12 @@ class Commands(Case):
             for unit, took in ex.map(seconds, units):
                 self.assertLess(took, 8, unit)  # the hook has 10 s
 
+    def test_reading_paths_from_every_folder_is_bounded(self):
+        # a hook that runs out of time lets the call go
+        c = ''.join(f'cd x{i}; ' for i in range(58)) + 'cat ' + ' '.join(
+            f'p{i}/x' for i in range(18000)) + '; codex exec x'
+        self.assertIn('cannot be read', self.sh(c))
+
     def test_a_failed_check_refuses(self):
         for name, code in (('python3', 'exit 1'), ('python3', 'kill $$')):
             with open(f'{self.bin}/{name}', 'w') as h:
@@ -319,6 +343,42 @@ class Projects(Case):
                   f'codex exec --cd {self.work}/src x'):
             self.assertIn('client', self.sh(c), c)
         self.assertEqual(self.sh('codex exec "$(cat /tmp/prompt.txt)"'), '')
+
+    def test_files_handed_over_count(self):
+        self.policy(mine={'providers': ['codex', 'openai']})
+        os.makedirs(self.work + '/src')
+        os.makedirs(self.mine + '/sub')
+        f = self.work + '/src/a.py'
+        api = 'curl https://api.openai.com/v1'
+        for c in ('codex exec - < ../zebulon/src/a.py',
+                  'codex exec "$(< ../zebulon/src/a.py)"',
+                  f'{api} -d @{f}', f'{api} -d@../zebulon/src/a.py',
+                  f'{api} -F file=@../zebulon/src/a.py',
+                  'codex exec "$HOME/zebulon/src/a.py"',
+                  'codex exec x "${HOME}/zebulon/src/a.py"',
+                  'cd "$HOME/zebulon" && codex exec x',
+                  'cd sub && cat ../../zebulon/src/a.py | codex exec -'):
+            with self.subTest(c):
+                self.assertIn('(client)', self.sh(c))
+
+    def test_the_program_and_its_version_manager_are_not_cited(self):
+        self.policy(mine={'providers': ['codex']})
+        for r in ('/tools', '/.nvm'):
+            subprocess.run(['git', 'init', '-q', self.home + r], check=True)
+            os.makedirs(self.home + r + '/bin')
+        for c in (f'{self.home}/tools/bin/codex exec x',
+                  f'env A=1 {self.home}/tools/bin/codex exec x',
+                  'source ~/.nvm/bin/nvm.sh && codex exec x'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+        self.assertIn('unknown', self.sh('cat ~/tools/bin/a | codex exec -'))
+
+    def test_a_question_passes_an_unreadable_folder(self):
+        self.assertEqual(self.sh('cd "$X" && ctx7 docs /a/b "use effect"'), '')
+        said = self.sh(f'cd "$X" && ctx7 docs /a/b "{TOKEN}"')
+        self.assertIn('a secret', said)
+        self.assertIn('write it literally',
+                      self.sh('cd "$X" && ctx7 docs /a b; codex exec x'))
 
     def test_a_worktree_follows_its_main_checkout(self):
         self.policy(mine={'providers': ['codex']})
@@ -388,6 +448,18 @@ class Questions(Case):
                 self.assertIn(why, said)
                 self.assertNotIn(q, said)
 
+    def test_encoded_private_data_in_a_question(self):
+        self.policy(work={'names': ['Acme Corp']})
+        for why, q in (('a client project', 'site of Acme+Corp slow'),
+                       ('a client project', 'x.io/?q=Acme%20Corp'),
+                       ('a personal path', 'ENOENT %2Fhome%2Falice%2Fa.ts'),
+                       ('a personal path',
+                        'https://x.io/?f=%2Fhome%2Falice%2Fa')):
+            for tool, given in (('WebSearch', {'query': q}),
+                                ('WebFetch', {'url': q})):
+                with self.subTest(q, tool=tool):
+                    self.assertIn(why, self.ask(tool, given))
+
     def test_the_client_own_site_and_public_names(self):
         site = {'url': 'https://www.zebulon.fr/contact'}
         self.assertEqual(self.ask('WebFetch', site, self.work), '')
@@ -449,6 +521,18 @@ class Connectors(Case):
         self.policy(mine={'deny': ['gmail']}, work={'connectors': ['gmail']})
         self.assertIn('denied', self.ask(t, {}))
         self.assertEqual(self.ask(t, {}, self.work), '')
+
+    def test_a_denied_provider_has_its_own_sentence(self):
+        self.policy(mine={'deny': ['codex', 'gmail', 'ctx7']})
+        for tool, given in (
+                ('Bash', {'command': 'codex exec x'}),
+                ('Bash', {'command': 'ctx7 docs /a b'}),
+                ('mcp__claude_ai_Gmail__send', {})):
+            with self.subTest(tool, given=given):
+                said = self.ask(tool, given)
+                self.assertIn('denied for this project', said)
+                self.assertIn('listed it in "deny"', said)
+                self.assertNotIn('adds it to', said)
 
     def test_generators_need_an_agreement_everywhere(self):
         for s in ('claude_ai_Higgsfield_AI', 'higgsfield', 'openai'):
@@ -522,6 +606,41 @@ class Launcher(Case):
         self.assertTrue(self.reached())
         self.assertIn('keys left out: GEMINI_API_KEY', r.stderr)
         self.assertNotIn('valeur-privee', r.stderr)
+
+    def test_run_judges_what_its_command_names(self):
+        self.policy(mine={'providers': ['codex']})
+        for c, why in ((('codex', 'exec', '-C', self.work, 'x'), '(client)'),
+                       (('codex', 'exec', f'{self.work}/a.py'), '(client)'),
+                       (('sh', '-c', f'cd {self.work} && codex exec x'),
+                        '(client)'),
+                       (('codex', 'exec', '-C', '$X', 'x'),
+                        'write it literally')):
+            with self.subTest(c):
+                r = self.go('run', 'codex', '--', *c)
+                self.assertEqual(r.returncode, 3, c)
+                self.assertIn(why, r.stderr)
+        self.assertFalse(self.reached())
+
+    def test_run_knows_the_open_services(self):
+        def run(*c):
+            return self.go('run', 'ctx7', '--', *c, cwd=self.other)
+        r = run('ctx7', 'docs', '/a/b', 'use effect')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.reached())
+        self.assertEqual(run('ctx7', '-C', '$X', 'docs').returncode, 0)
+        r = run('ctx7', 'docs', '/a/b', TOKEN)
+        self.assertEqual(r.returncode, 3)
+        self.assertIn('a secret', r.stderr)
+        said = self.sh('bash ~/.claude/lib/provider.sh run ctx7 -- ctx7 '
+                       'docs /a b', self.other)
+        self.assertEqual(said, '')
+
+    def test_run_reads_with_the_keys_it_will_give(self):
+        self.policy(mine={'providers': ['openai']})
+        r = self.go('run', 'openai', '--', 'graphify', 'extract', '.',
+                    OPENAI_API_KEY='k1', GEMINI_API_KEY='k2')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.reached())
 
     def test_run_is_bounded_and_leaves_nothing(self):
         self.policy(mine={'providers': ['codex']})

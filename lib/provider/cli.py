@@ -32,12 +32,18 @@ NEXT = {
     'connector': 'To allow it, the user adds it to "connectors" of this '
                  'project in ~/.claude/project-policy.json.',
     'question': 'Ask again in general terms: no client name, no private '
-                'code, no secret, no personal path, no internal address.'}
+                'code, no secret, no personal path, no internal address.',
+    'denied': 'The user listed it in "deny" of this project in '
+              '~/.claude/project-policy.json: go on as if this provider were '
+              'not installed.'}
+UNREADABLE = ('a folder of this call to a provider cannot be read: write '
+              'it literally, without a variable.')
 
 
 MOST_FOLDERS = 60
+MOST_LOOKS = 500_000  # paths x folders: past it the hook would time out
 # skills and tools a command runs: they are no project's content
-OWN_TOOLS = os.path.expanduser('~/.claude/')
+OWN_TOOLS = tuple(map(os.path.expanduser, ('~/.claude/', '~/.nvm/')))
 
 
 def folders(*more):
@@ -46,29 +52,55 @@ def folders(*more):
     return list(dict.fromkeys(d for d in here if d))
 
 
-def named_folders(found, cwd):
-    """Folders a command names. None when one cannot be read."""
+def expanded(path):
+    """`~` and `$HOME`, the only variables that can be read."""
+    return os.path.expanduser(re.sub(r'^\$(HOME\b|\{HOME\})', '~', path))
+
+
+def moved_to(found, cwd, lax):
+    """Folders the command moves to. None when one cannot be read, unless
+    lax: it is then left out."""
     out, here = [], cwd
     for d in found.dirs:
         var = re.fullmatch(r'\$\{?(\w+)\}?', d)
         if d == shell.ROOT or var and var.group(1) in found.here:
             here = cwd
             continue
+        d = expanded(d)
         if '$' in d:
+            if lax:
+                continue
             return None
-        d = os.path.expanduser(d)
         here = next((p for p in (os.path.join(here, d), os.path.join(cwd, d))
                      if os.path.isdir(p)), os.path.join(cwd, d))
         out.append(os.path.normpath(here))
-    for p in found.paths:
-        p = os.path.join(cwd, os.path.expanduser(p.split('=')[-1]))
+    return out
+
+
+def behind(word, bases):
+    """Repository folders behind a cited path, read from each base."""
+    path = re.sub(r'^-\w(?=@)', '', word.split('=')[-1]).lstrip('@')
+    for base in bases:
+        p = os.path.join(base, expanded(path))
         if p.startswith(OWN_TOOLS):
             continue
         d = p if os.path.isdir(p) else os.path.dirname(p)
-        if d not in out and os.path.isdir(d) and belongs(d):
-            out.append(d)
+        if os.path.isdir(d) and belongs(d):
+            yield d
+
+
+def named_folders(found, cwd, lax=False):
+    """Folders a command names. None when they cannot all be read."""
+    out = moved_to(found, cwd, lax)
+    if out is None:
+        return None
+    bases, words = list(dict.fromkeys([cwd, *out])), set(found.paths)
+    if len(bases) * len(words) > MOST_LOOKS:
+        return out if lax else None
+    for word in sorted(words):
+        out += [d for d in dict.fromkeys(behind(word, bases)) if d not in out]
         if len(out) > MOST_FOLDERS:
-            return None
+            return out if lax else None
     return out
 
 
@@ -90,7 +122,8 @@ def judge(calls, dirs):
     for c in calls:
         why = policy.allows(c)
         if why:
-            return f'{why}. {NEXT[c.family]}'
+            after = 'denied' if policy.denied(c) else c.family
+            return f'{why}. {NEXT[after]}'
     return ''
 
 
@@ -105,10 +138,11 @@ def judge_shell(command, cwd):
         return 'the private project list is edited by the user only.'
     if not found.calls:
         return ''
-    dirs = named_folders(found, cwd)
+    # a question goes anyway: an unreadable folder does not stop it
+    lax = all(c.family == 'question' for c in found.calls)
+    dirs = named_folders(found, cwd, lax)
     if dirs is None:
-        return ('a folder of this call to a provider cannot be read: write '
-                'it literally, without a variable.')
+        return UNREADABLE
     return judge(found.calls, folders(cwd, *dirs))
 
 
@@ -143,20 +177,27 @@ def owners(keys, name, default):
     return said if isinstance(said, list) else [said]
 
 
-def other_provider(name, command):
-    """The command itself is read: the name given is not taken on trust."""
-    found = gate.Finder(gate.catalog(), os.environ).given(command)
+def judge_run(args):
+    """The provider named, then what the command itself says: the name given
+    is not taken on trust, nor are the folders it works in."""
+    cat = gate.catalog()
+    own = gate.Call(args.provider, gate.family_of(cat, args.provider))
+    here = (os.getcwd(), args.dir)
+    why = judge([own], folders(*here))
+    if why:
+        return why
+    found = gate.Finder(cat, clean_env(args.provider)).given(args.command)
     for c in found.calls:
-        if c.provider != name:
-            return f'the command calls {c.provider}, not {name}'
-    return ''
+        if c.provider != args.provider:
+            return f'the command calls {c.provider}, not {args.provider}'
+    dirs = named_folders(found, args.dir, own.family == 'question')
+    if dirs is None:
+        return UNREADABLE
+    return judge([own, *found.calls], folders(*here, *dirs))
 
 
 def run(args):
-    why = judge([gate.Call(args.provider, 'model')],
-                folders(os.getcwd(), args.dir))
-    if not why:
-        why = other_provider(args.provider, args.command)
+    why = judge_run(args)
     if why:
         print(f'provider: {why}', file=sys.stderr)
         return 3

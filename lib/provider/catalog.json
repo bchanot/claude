@@ -9,7 +9,7 @@
   "programs": {
     "codex": {"provider": "codex", "family": "model", "open": ["doctor"]},
     "gstack-model-benchmark": {"provider": "gstack-benchmark", "family": "model"},
-    "gbrain": {"provider": "gbrain", "family": "model", "calls": ["init", "sync", "import", "embed", "sources", "reindex-code", "search", "query"]},
+    "gbrain": {"provider": "gbrain", "family": "model", "calls": ["init", "sync", "import", "embed", "sources", "reindex-code", "search", "query", "put", "put_page"]},
     "gstack-gbrain-sync": {"provider": "gbrain", "family": "model"},
     "gemini": {"provider": "gemini", "family": "model"},
     "qwen": {"provider": "qwen", "family": "model"},
@@ -84,8 +84,14 @@
     "HIGGSFIELD_API_KEY": "higgsfield"
   },
   "graphify": {
-    "calls": ["extract", "label", "cluster-only", "add", "watch"],
-    "by_key": ["gemini", "openai", "kimi", "deepseek", "azure"],
+    "local": ["query", "path", "explain", "affected", "update", "tree",
+      "export", "merge-graphs", "merge-driver", "clone", "global", "hook",
+      "install", "uninstall", "claude", "codex", "gemini", "cursor",
+      "opencode", "aider", "copilot", "benchmark", "save-result",
+      "check-update", "help"],
+    "by_key": ["gemini", "openai", "kimi", "deepseek", "azure", "bedrock"],
+    "by_env": {"AWS_PROFILE": "bedrock", "AWS_REGION": "bedrock",
+      "AWS_DEFAULT_REGION": "bedrock"},
     "own": ["claude", "claude-cli", "ollama"]
   }
 }

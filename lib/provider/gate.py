@@ -6,6 +6,7 @@ call. What cannot be read once a provider is recognised is refused."""
 import json
 import os
 import re
+import urllib.parse
 
 import project_policy
 import shell
@@ -18,9 +19,10 @@ INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
 WRITERS = {'cp', 'mv', 'tee', 'rm', 'ln', 'install', 'truncate', 'rsync',
            'vi', 'vim', 'nano', 'ed'}
 # their arguments are text or names, never a program they start
-PLAIN = set('''[ apt awk basename brew cat cd cp command dirname echo false
-gh git grep head jq kill ls make man mkdir mv pgrep pip pip3 pkill printf
-read rg rm sed sort tail tee test touch true type uv which'''.split())
+PLAIN = set('''[ [[ apt awk basename brew cat cd cp command diff dirname
+echo false gh git grep hash head jq kill ls make man mkdir mv pgrep pip pip3
+pkill printf read rg rm sed sort tail tee test touch true type uv
+which'''.split())
 LIST = 'project-policy.json'
 LAUNCHERS = {'deepseek-delegate.sh': 'deepseek', 'provider.sh': ''}
 
@@ -35,13 +37,28 @@ class Call:
         self.provider, self.family, self.text = provider, family, text
 
 
+def cited(c, words):
+    """Paths a command names, its program word apart."""
+    skip = len(c.words) - len(words) if words else -1
+    named = [w for k, w in enumerate(c.words) if '/' in w and k != skip]
+    return [p for p in named + c.reads if len(p) < 400]
+
+
+def as_module(words):
+    """`python -m graphify ...` is graphify."""
+    for k, w in enumerate(words[1:-1], 1):
+        if w == '-m' and words[k + 1].split('.')[0] == 'graphify':
+            return ['graphify', *words[k + 2:]]
+    return words
+
+
 class Finder:
     """Calls of a shell command. env: names of the variables visible to it."""
 
     def __init__(self, cat, env):
         self.cat, self.env = cat, set(env)
         self.calls, self.dirs, self.edits_list = [], [], False
-        self.paths = []
+        self.paths, self.here, self.design = [], set(), False
 
     def read(self, text):
         commands = shell.split(text)
@@ -56,7 +73,7 @@ class Finder:
         names = {w.split('=')[0] for w in c.words if shell.ASSIGN.match(w)}
         if any(LIST in w for w in c.writes):
             self.edits_list = True
-        self.paths += [w for w in c.words if '/' in w and len(w) < 400]
+        self.paths += cited(c, words)
         if not words:
             return
         prog = os.path.basename(words[0])
@@ -100,7 +117,7 @@ class Finder:
                 or INTERPRETERS.match(prog) or prog in shell.SHELLS:
             return words
         rest = shell.after_options(words[1:])
-        inner = os.path.basename(rest[0]) if rest else ''
+        inner = rest[0] if rest else ''  # a bare name, never a path
         return rest if inner in self.cat['programs'] and len(rest) > 1 \
             and inner != 'design' else words
 
@@ -110,7 +127,7 @@ class Finder:
             name = os.path.basename(w)
             if name in LAUNCHERS and words[k + 1:k + 2] == ['run']:
                 p = LAUNCHERS[name] or ''.join(words[k + 2:k + 3])
-                self.calls.append(Call(p, 'model', ''))
+                self.calls.append(Call(p, family_of(self.cat, p)))
                 if '--' in words:
                     self.given(words[words.index('--') + 1:])
 
@@ -121,12 +138,14 @@ class Finder:
         out = [c]
         shell.Splitter('', out).inner(c)
         path = self.cat['programs']['design']['path']
-        self.design = any(path in w for w in words)
+        self.design = self.design or any(path in w for w in words)
         for c in out:
             self.one(c)
         return self
 
     def program(self, prog, words, names):
+        if INTERPRETERS.match(prog) or words[0].startswith('$'):
+            words = as_module(words)
         prog = os.path.basename(words[0]) or prog
         package = re.sub(r'(?<=.)@[^/@]*$', '', words[0])
         prog = self.cat['packages'].get(package, prog)
@@ -163,22 +182,23 @@ class Finder:
 
     def graphify(self, words, names):
         said = [w for w in words[1:] if not w.startswith('-')]
-        text = ' '.join(words)
-        m = re.search(r'--backend[= ](\S+)', text)
-        if m or (said and said[0] in self.cat['graphify']['calls']
+        m = re.search(r'--backend[= ](\S+)', ' '.join(words))
+        # any other first word is extract, or a path rewritten to it
+        if m or (said and said[0] not in self.cat['graphify']['local']
                  and '--code-only' not in words):
             self.backend(m, names)
 
     def backend(self, named, names=()):
-        """graphify's own rule: the backend named, else any key present. A
-        backend the catalogue does not know counts as a provider."""
+        """graphify's own rule: the backend named, else any key or AWS
+        setting present. An unknown backend counts as a provider."""
         if named:
             found = {named.group(1).strip('"\'')}
         else:
-            found = {p for k, who in self.cat['keys'].items()
+            rule, seen = self.cat['graphify'], self.env | set(names)
+            keys = {**self.cat['keys'], **rule['by_env']}
+            found = {p for k, who in keys.items()
                      for p in ([who] if isinstance(who, str) else who)
-                     if k in self.env | set(names)
-                     and p in self.cat['graphify']['by_key']}
+                     if k in seen and p in rule['by_key']}
         for p in sorted(found - set(self.cat['graphify']['own'])):
             self.calls.append(Call(p, 'model', ''))
 
@@ -253,10 +273,9 @@ INSIDE = re.compile(
 LONGEST = 1000
 
 
-def question_problem(text, names, own_site=False):
+def private_part(text, names, own_site):
+    """What this reading of a question holds that must stay, or ''."""
     """Why this question must not leave as it is, '' when it may."""
-    if len(text) > LONGEST:
-        return f'longer than {LONGEST} characters, probably code or a file'
     bare = re.sub(r'https?://[^\s?#]+', ' ', text)
     for what, rx, where in (('a secret', SECRET, text),
                             ('a personal path', HOME, bare),
@@ -268,6 +287,15 @@ def question_problem(text, names, own_site=False):
         rank = len(text[:hit.start()].split()) + 1
         return f'it names a client project (word {rank})'
     return ''
+
+
+def question_problem(text, names, own_site=False):
+    """Why this question must not leave as it is, '' when it may. Read as
+    written and as a URL decodes it."""
+    if len(text) > LONGEST:
+        return f'longer than {LONGEST} characters, probably code or a file'
+    return private_part(text, names, own_site) or private_part(
+        urllib.parse.unquote_plus(text), names, own_site)
 
 
 def family_of(cat, provider):
@@ -302,10 +330,14 @@ class Policy:
         return 'client' if any(e['class'] == 'client' for e in self.found) \
             else 'personal'
 
+    def denied(self, call):
+        return any(e and call.provider in e.get('deny', [])
+                   for e in self.found)
+
     def allows(self, call):
         """'' when allowed, else the reason, without any private name."""
         p, kind = call.provider, self.kind()
-        if any(e and p in e.get('deny', []) for e in self.found):
+        if self.denied(call):
             return f'{p} is denied for this project'
         if call.family == 'question':
             return self.question(call)
