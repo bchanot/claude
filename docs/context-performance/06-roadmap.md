@@ -237,7 +237,7 @@ aussi gêner `git push` et les installations : à essayer avant de le proposer.
 
 | Donnée | Projets personnels | Projets clients ou inconnus |
 |---|---|---|
-| Transcripts bruts, locaux | 30 jours | 7 jours |
+| Transcripts bruts, locaux | 7 jours (30 abandonnés, voir `13-purge-native.md`) | 7 jours |
 | Mesures sans texte, locales | 12 mois | 12 mois, sous un identifiant aléatoire |
 | Agrégats anonymisés | durables, sous plafond de taille | jamais versionnés |
 | Promotion en mémoire | sur accord, entrée par entrée | jamais |

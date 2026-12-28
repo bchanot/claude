@@ -43,7 +43,7 @@ selon la première session ouverte dans la journée.
    projet ne doit porter de durée plus longue dans ses réglages locaux.
 2. « 7 jours » n'est pas garanti : session active, ou aucune session ouverte assez
    longtemps. Le lot 4 signale ce qui dépasse.
-3. Garder 30 jours un projet personnel demanderait une copie privée à part, faite par
-   l'outil : à décider plus tard, si le besoin est réel.
+3. Décision du 28 décembre : 7 jours partout, aucune exception locale à 30 jours, aucune
+   suppression automatique ajoutée par l'outil.
 
 **Non expliqué** : une session réelle inactive depuis plus de deux mois est toujours là.

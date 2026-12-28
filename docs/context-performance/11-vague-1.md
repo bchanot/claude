@@ -9,12 +9,41 @@ installation ou activation d'un fournisseur, ni modification de `main`.
 | Lot | Workflow | Branche | État |
 |---|---|---|---|
 | 2 | `/ship-feature`, session indépendante | `feature/advisor-removal` | session lancée, attend un accord de lecture de l'utilisateur |
-| 3 | `/ship-feature`, par `/orchestrate` | `feature/provider-gate` | conception écrite, attend l'accord |
-| 4 | `/ship-feature`, par `/orchestrate` | `feature/measures-retention` | conception écrite, attend l'accord ; purge native essayée (`13-purge-native.md`) |
+| 3 | `/ship-feature`, par `/orchestrate` | `feature/provider-gate` | conception validée le 28 décembre ; plan écrit, code éprouvé sur des faux, relecture contradictoire en cours |
+| 4 | `/ship-feature`, par `/orchestrate` | `feature/measures-retention` | conception validée le 28 décembre ; plan écrit, code éprouvé sur données factices, relecture contradictoire en cours |
 | 20 | `/bugfix`, par `/orchestrate` | `bugfix/floor-guard-clear-text` | attend une place |
 
 Trois lots actifs au plus, la session du lot 2 comprise. Pour reprendre : lire ce
 fichier, puis `/orchestrate status` (lots 3, 4, 20) et la session du lot 2.
+
+## Décisions du 28 décembre sur les lots 3 et 4
+
+- Documentation, recherche web et documentation des bibliothèques restent ouvertes, avec
+  des questions génériques. Le lot 3 dit ce qui est contrôlé et ce qui repose sur les
+  seules instructions.
+- Autres fournisseurs de modèles : refusés par défaut, accord explicite par projet.
+  Connecteurs : selon le projet et les données. Télémétrie facultative et mémoire externe
+  éteintes par défaut.
+- Contrôle avant commit à deux niveaux : simple avertissement pour un chemin personnel ou
+  une heure dans `.claude/`, refus pour ce qui est réellement sensible, peu de fausses
+  alertes.
+- Transcripts : 7 jours pour tous les projets, sans exception locale, sans garantie de
+  suppression. Les dépassements sont signalés ; l'outil ne supprime aucun transcript.
+- But à terme : garder durablement les mesures anonymisées et les connaissances utiles,
+  peu de conversations brutes.
+
+## Essais du lot 3, sur sessions factices
+
+| Situation | Appel d'un faux fournisseur |
+|---|---|
+| Hook actif | refusé |
+| Dépôt dont les réglages portent `disableAllHooks` | **passe** : le dépôt coupe le hook |
+| Hook en échec ou trop lent | passe |
+| Même hook avec `"onFailure": "block"` | refusé |
+
+Filtrage réseau natif : inutilisable en l'état sur la machine d'essai (Ubuntu). Le système
+interdit l'imbrication d'espaces dont il a besoin, et toutes les commandes échouent, même
+vers un hôte admis. Rien n'a été activé.
 
 ## Référence du lot 1
 
