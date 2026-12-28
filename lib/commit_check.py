@@ -20,6 +20,7 @@ CONFIG = '.commit-check.json'
 # whole hosts that reach nobody: reserved names, this machine
 RESERVED = (r'(localhost|127(\.\d{1,3}){3}|example\.(com|org|net)'
             r'|([\w-]+\.)+(example|test|invalid|localhost))')
+IBAN = r'[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b'
 HEX = '[0-9a-f]'
 UUID = f'{HEX}{{8}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{12}}'
 TRANSCRIPT_KEYS = re.compile(
@@ -41,7 +42,8 @@ BLOCK = {
                         r'([a-z0-9-]{1,63}\.){1,40}[a-z]{2,24}\b'),
     'phone': re.compile(r'(?<![\w.+-])((\+33|0)[ .]?[1-9]([ .]\d\d){4}|'
                         r'\+33[1-9]\d{8})(?!\w)'),
-    'iban': re.compile(r'\b[A-Z]{2}\d{2}( ?[A-Z0-9]{4}){4,7}\b'),
+    # every start is tried: a false candidate must not swallow the next one
+    'iban': re.compile(rf'\b(?=({IBAN}))'),
 }
 CLOCK = re.compile(r'\b20\d\d-\d\d-\d\d[T _]\d\d:\d\d')
 # not an address of a person: reserved domains, machines, systemd units
@@ -97,13 +99,33 @@ def home_rule():
     return re.compile(rf'/(home|Users)/{re.escape(me)}\b')
 
 
+def real_mail(text):
+    return any(not SAFE_MAIL.search(x.group(0))
+               for x in BLOCK['email'].finditer(text))
+
+
+def mod97(said):
+    digits = ''.join(str(int(c, 36)) for c in said[4:] + said[:4])
+    return int(digits) % 97 == 1
+
+
+def real_iban(text):
+    """Words read after the number are cut off before the mod-97 check."""
+    for m in BLOCK['iban'].finditer(text):
+        parts = m.group(1).split(' ')
+        heads = (''.join(parts[:k]) for k in range(len(parts), 0, -1))
+        if any(len(h) >= 15 and mod97(h) for h in heads):
+            return True
+    return False
+
+
+# rules whose shape alone is not enough
+JUDGES = {'email': real_mail, 'iban': real_iban}
+
+
 def blocking(text, names):
     for rule, rx in BLOCK.items():
-        m = rx.search(text)
-        if rule == 'email':
-            m = any(not SAFE_MAIL.search(x.group(0))
-                    for x in rx.finditer(text))
-        if m:
+        if JUDGES.get(rule, rx.search)(text):
             yield rule
     if names and names.search(text):
         yield 'private-name'
@@ -170,27 +192,53 @@ def config_at(where):
         return ''
 
 
-def exemptions(files):
+def shown(path, names):
+    """A path is not printed when it carries a private name."""
+    return 'a file with a private name' if names and names.search(path) \
+        else path
+
+
+def committed(old):
+    """A malformed file at HEAD grants nothing, and can be repaired."""
+    try:
+        return allowed(old)
+    except CheckError:
+        return set()
+
+
+def switched_off():
+    print('commit check: SWITCHED OFF by this commit', file=sys.stderr)
+
+
+def removals_only():
+    """Nothing added: no list and no readable file is needed, the way back
+    always works."""
+    if config_at('HEAD') and not config_at(''):
+        switched_off()
+    return 0
+
+
+def exemptions(files, names):
     """The ones already committed. New ones, or the removal of the switch,
     come in a commit of their own: they are seen before they serve."""
     old, new = config_at('HEAD'), config_at('')
-    had, has = allowed(old), allowed(new)
+    has, had = allowed(new), committed(old)
     gone = bool(old) and not new
     if (had != has or gone) and len(files) + gone > 1:
         raise CheckError(f'a change of {CONFIG} is committed alone, with the '
                          "user's agreement")
     for rule, path, _ in sorted(has - had):
-        print(f'commit check: NEW EXEMPTION {rule} in {path}',
+        print(f'commit check: NEW EXEMPTION {rule} in {shown(path, names)}',
               file=sys.stderr)
     if gone:
-        print('commit check: SWITCHED OFF by this commit', file=sys.stderr)
+        switched_off()
     return had
 
 
-def show(found):
+def show(found, names):
     blocks = [f for f in found if f[0] == 'block']
     for _, rule, path, n in blocks[:20]:
-        where = f'{path}:{n}' if n else path
+        where = shown(path, names) + (f':{n}' if n else '')
         if not n and rule == 'private-name':
             where = 'a file, by its name'
         print(f'commit check: REFUSED {where} ({rule})', file=sys.stderr)
@@ -217,6 +265,9 @@ def names_or_fail():
     if not entries:
         print('commit check: the private project list is empty, no client '
               'name is checked', file=sys.stderr)
+    missing = project_policy.unnamed_warning(entries)
+    if missing:
+        print(f'commit check: WARNING {missing}', file=sys.stderr)
     return names_rule(entries)
 
 
@@ -252,9 +303,11 @@ def has_nul(blob):
 def staged():
     base = ('diff', '--cached', '--diff-filter=d')
     files, diff = read_change(base)
-    allow = exemptions(files)
+    if not files:
+        return removals_only()
     names = names_or_fail()
-    return show(list(findings(files, diff, names, allow)))
+    allow = exemptions(files, names)
+    return show(list(findings(files, diff, names, allow)), names)
 
 
 def history(span):
@@ -269,7 +322,10 @@ def history(span):
         base = ('show', '--format=', '--diff-filter=d')
         files, diff = read_change(base, (rev,))
         for level, rule, path, _ in findings(files, diff, names, set()):
-            by[level, rule, path.split('/')[0]].add(rev)
+            top = path.split('/')[0]
+            if names and names.search(path):
+                top = '(private)'
+            by[level, rule, top].add(rev)
     print(f'{total} commits, private names '
           + ('checked' if names else 'NOT checked'))
     for k in sorted(by):

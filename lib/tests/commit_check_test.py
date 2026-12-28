@@ -220,6 +220,39 @@ class Rules(Case):
         self.policy()
         self.assertIn('no client name is checked', self.check('a', 'x', 0))
 
+    def test_a_client_without_a_protected_name_is_told(self):
+        folder = self.home + '/bigcorp'
+        for sub in ('web', 'api'):
+            os.makedirs(f'{folder}/{sub}')
+        self.policy({'path': folder, 'class': 'client'})
+        said = self.check('a', 'x', 0)
+        self.assertIn('WARNING client without a protected name: entry 1', said)
+        self.assertNotIn('bigcorp', said)
+        self.policy({'path': folder, 'class': 'client', 'names': ['Bigcorp']})
+        self.assertEqual(self.check('a', 'x', 0), '')
+
+    def test_iban_forms(self):
+        for said in ('FR' + '7630006000011234567890189',
+                     'DE' + '89370400440532013000',
+                     'BE' + '68539007547034', 'NL' + '91ABNA0417164300',
+                     'BE' + '68 5390 0754 7034 OK',
+                     'AB12 CDEF GHIJ ' + 'FR' + '76 3000 6000 '
+                     + '0112 3456 7890 189'):
+            self.assertIn('(iban)', self.check('a.md', said, 1), said)
+        for said in ('FR' + '7730006000011234567890189',
+                     'BE' + '68539007547035', 'AB12 CDEF GHIJ KLMN'):
+            self.assertEqual(self.check('a.md', said, 0), '', said)
+
+    def test_a_path_with_a_private_name_is_masked(self):
+        for path in ('docs/zebulon-site/a.md', 'zebulon-site/b.md'):
+            said = self.check(path, MAIL, 1)
+            self.assertIn('a file with a private name:3 (email)', said)
+            self.assertNotIn('zebulon', said)
+        self.sh('git', 'commit', '-qm', 'leak')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'range', 'HEAD~1..HEAD')
+        self.assertIn('1 block email (private)', r.stdout)
+        self.assertNotIn('zebulon', r.stdout)
+
     def test_long_lines_stay_fast(self):
         for unit in ('a-', 'a.', '://a:', '06 x', 'FR76 3000 x', '2026-12-'):
             begin = time.monotonic()
@@ -244,7 +277,7 @@ class Rules(Case):
         self.assertIn('docs/é a.md:3 (email)', said)
 
 
-class Exemption(Case):
+class Allowing(Case):
     def entry(self, **kw):
         p = self.repo + '/docs/a.md'
         key = self.sh('bash', f'{LIB}/commit-check.sh', 'key',
@@ -255,6 +288,7 @@ class Exemption(Case):
     def staged(self):
         return self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
 
+class Exemption(Allowing):
     def test_one_line_one_file_one_rule(self):
         self.check('docs/a.md', MAIL, 1)
         self.config(self.entry())
@@ -283,6 +317,61 @@ class Exemption(Case):
             self.config(self.entry(**bad))
             r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
             self.assertNotEqual(r.returncode, 0)
+
+
+class WayBack(Allowing):
+    """Switching the check off, or repairing its file, always works."""
+
+    def broken(self):
+        self.put('.commit-check.json', '{')
+        self.sh('git', 'commit', '-qm', 'broken')
+
+    def switch_off(self):
+        self.sh('git', 'rm', '-q', '.commit-check.json')
+        r = self.staged()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('SWITCHED OFF', r.stderr)
+
+    def test_off_with_a_list_that_cannot_be_read(self):
+        self.policy(mode=0o644)
+        self.switch_off()
+
+    def test_off_with_a_broken_file(self):
+        self.broken()
+        self.switch_off()
+
+    def test_off_is_still_a_commit_of_its_own(self):
+        self.broken()
+        self.put('a.md', 'x\n')
+        self.sh('git', 'rm', '-q', '.commit-check.json')
+        r = self.staged()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('committed alone', r.stderr)
+
+    def test_a_broken_file_is_repaired(self):
+        self.broken()
+        self.put('a.md', 'x\n')
+        self.assertEqual(self.staged().returncode, 2)  # still broken
+        self.sh('git', 'reset', '-q', 'a.md')
+        self.config()
+        r = self.staged()
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_a_repair_grants_nothing_at_once(self):
+        self.broken()
+        self.put('docs/a.md', f'one\ntwo\n{MAIL}\n')
+        self.config(self.entry())
+        r = self.staged()
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('committed alone', r.stderr)
+
+    def test_an_announced_exemption_masks_a_private_name(self):
+        self.config({'rule': 'email', 'path': 'zebulon-site.md', 'key': 'x',
+                     'why': 'dummy'})
+        said = self.staged().stderr
+        self.assertIn('NEW EXEMPTION email in a file with a private name',
+                      said)
+        self.assertNotIn('zebulon', said)
 
 
 class Hook(Case):

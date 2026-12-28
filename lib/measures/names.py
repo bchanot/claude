@@ -1,8 +1,10 @@
 """What may be written in clear: names this configuration publishes itself.
 Every other name (a client's skill, agent, connector, command) is 'autre'."""
-import glob
+import functools
 import os
 import re
+
+import project_policy
 
 OTHER = 'autre'
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
@@ -15,6 +17,12 @@ SubagentHandback TaskStop ListAgents ReadNotifications EnterWorktree
 ExitWorktree EnterPlanMode ExitPlanMode PushNotification Artifact
 ArtifactData NotebookEdit ScheduleWakeup CronCreate CronDelete CronList
 Workflow ReportFindings advisor bash'''.split())
+# published elsewhere and linked here by the installer, so not tracked
+VENDORED = set('''brainstorming chrome-extensions ci-cd-and-automation
+darwin-skill deprecation-and-migration find-docs graphify
+observability-and-instrumentation requesting-code-review
+subagent-driven-development test-driven-development using-git-worktrees
+writing-plans writing-skills'''.split())
 SERVERS = {'model-router', 'memory', 'easel'}
 WORDS = set('''awk bash bun cat chmod cp curl cut date diff docker echo env
 export false find for gh git gitleaks grep head if jq kill ls make mkdir mv
@@ -35,22 +43,27 @@ MODEL = re.compile(r'claude-(fable|mythos|opus|sonnet|haiku)-[0-9][0-9.-]{0,14}'
 VERSION = re.compile(r'\d{1,3}(\.\d{1,4}){1,3}|')
 
 
+@functools.lru_cache
 def published(root=ROOT):
-    """(agents, skills, packs) names found in this repository."""
-    agents = {os.path.basename(p)[:-3]
-              for p in glob.glob(f'{root}/agents/*.md')}
-    dirs = glob.glob(f'{root}/skills/*/SKILL.md') \
-        + glob.glob(f'{root}/skills/pack-*/skills/*/SKILL.md')
-    packs = {os.path.basename(p) for p in glob.glob(f'{root}/skills/pack-*')}
-    return agents, {os.path.basename(os.path.dirname(p)) for p in dirs}, packs
+    """(agents, skills, packs) names this repository tracks: a folder dropped
+    here and never committed may carry a client's name."""
+    out = project_policy.git(root, 'ls-files', '--', 'agents', 'skills')
+    rows = [p.split('/') for p in out.split('\n') if '/' in p]
+    agents = {r[1][:-3] for r in rows
+              if r[0] == 'agents' and len(r) == 2 and r[1].endswith('.md')}
+    packed = [r for r in rows if len(r) > 3 and r[1].startswith('pack-')
+              and r[2] == 'skills']
+    skills = {r[1] for r in rows if r[0] == 'skills' and r[2:] == ['SKILL.md']}
+    return (agents, skills | {r[3] for r in packed},
+            {r[1] for r in packed})
 
 
 class Names:
     """Maps a name to itself when published, else to OTHER."""
 
     def __init__(self, root=ROOT):
-        agents, self.skills, self.packs = published(root)
-        self.agents = AGENTS | agents
+        agents, skills, self.packs = published(root)
+        self.agents, self.skills = AGENTS | agents, skills | VENDORED
 
     def agent(self, x):
         return x if x in self.agents else OTHER

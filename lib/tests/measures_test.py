@@ -936,6 +936,69 @@ class Retention(Case):
         self.assertTrue(os.path.exists(
             self.home + '/.claude/projects/' + '-x/s1.jsonl'))
 
+    def shrunk(self, *args):
+        """purge with a size limit that nothing fits under."""
+        drv = ('import sys; sys.path.insert(0, sys.argv[1]); import cli; '
+               'cli.KEEP_BYTES = 1; sys.exit(cli.main(sys.argv[2:]))')
+        r = subprocess.run(
+            ['python3', '-I', '-c', drv, LIB + '/measures', 'purge', *args],
+            env=self.env(), capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def test_purge_names_the_months_the_size_limit_would_drop(self):
+        months = [time.time() - n * 86400 for n in (80, 45, 0)]
+        for n, t in enumerate(months):
+            self.write(f'-x/s{n}.jsonl', self.reply(t=t))
+        self.run_cli('collect')
+        gone = [time.strftime('%Y-%m', time.gmtime(t)) for t in months[:2]]
+        said = self.shrunk()
+        self.assertIn(f'over the size limit: {", ".join(gone)} would be '
+                      'dropped', said)
+        self.assertEqual(self.report()['requetes'], 3)
+        self.assertIn(f'over the size limit: {", ".join(gone)} dropped',
+                      self.shrunk('--apply'))
+        self.assertEqual(self.report()['requetes'], 1)
+
+
+class Published(Case):
+    """Names written in clear are the ones the repository tracks."""
+
+    def add(self, root, rel, tracked=True):
+        p = f'{root}/{rel}'
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as h:
+            h.write('x')
+        if tracked:
+            self.git(root, 'add', '--', rel)
+
+    def git(self, root, *args):
+        subprocess.run(['git', '-C', root, *args], env=self.env(),
+                       check=True)
+
+    def test_only_tracked_and_vendored_names(self):
+        root = self.tmp.name + '/config'
+        os.mkdir(root)
+        self.git(root, 'init', '-q')
+        self.add(root, 'agents/mine.md')
+        self.add(root, 'skills/feat/SKILL.md')
+        self.add(root, 'skills/pack-x/skills/linked')
+        self.add(root, 'agents/temoin-agent.md', False)
+        self.add(root, 'skills/temoin-skill/SKILL.md', False)
+        self.add(root, 'skills/pack-temoin/skills/hidden/SKILL.md', False)
+        drv = ('import sys; sys.path[:0] = sys.argv[1:3]; import names; '
+               'n = names.Names(sys.argv[3]); '
+               'print(*(n.skill(x) for x in sys.argv[4:])); '
+               'print(n.agent("mine"), n.agent("temoin-agent"))')
+        asked = ['feat', 'pack-x:linked', 'writing-plans', 'graphify',
+                 'temoin-skill', 'pack-temoin:hidden']
+        out = subprocess.run(
+            ['python3', '-I', '-c', drv, LIB + '/measures', LIB, root,
+             *asked], env=self.env(), check=True, capture_output=True,
+            text=True).stdout.split('\n')
+        self.assertEqual(out[0].split(), [*asked[:4], 'autre', 'autre'])
+        self.assertEqual(out[1].split(), ['mine', 'autre'])
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=1)

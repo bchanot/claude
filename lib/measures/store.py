@@ -180,9 +180,9 @@ def months(c):
 
 
 def drop_before(c, ts):
-    with c:
-        for t, col in CLOCK.items():
-            c.execute(f'delete from {t}_raw where {col} < ?', (ts,))
-        for t in ('agent', 'odd'):
-            c.execute(f'delete from {t}_raw where file not in '
-                      '(select file from req_raw)')
+    """Left to the caller to commit, or to roll back."""
+    for t, col in CLOCK.items():
+        c.execute(f'delete from {t}_raw where {col} < ?', (ts,))
+    for t in ('agent', 'odd'):
+        c.execute(f'delete from {t}_raw where file not in '
+                  '(select file from req_raw)')

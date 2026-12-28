@@ -383,6 +383,17 @@ def size(c):
     return (n - free) * page
 
 
+def shrink(c, old):
+    """Drops what is older than old, then whole months while the store is
+    above the size limit; names those months. Nothing is committed."""
+    store.drop_before(c, old)
+    months, gone = store.months(c), []
+    while size(c) > KEEP_BYTES and len(months) > 1:
+        gone.append(months.pop(0))
+        store.drop_before(c, extract.stamp(months[0] + '-01T00:00:00+00:00'))
+    return gone
+
+
 def purge(d, args):
     c = store.connect(d)
     old = time.time() - KEEP_DAYS * DAY
@@ -390,15 +401,15 @@ def purge(d, args):
                       (old,)).fetchone()[0] for t, col in store.CLOCK.items())
     print(f'{n} rows older than 12 months; {size(c) / 1e6:.0f} MB used, '
           f'{KEEP_BYTES / 1e6:.0f} allowed')
+    gone = shrink(c, old)
+    if gone:
+        print(f"over the size limit: {', '.join(gone)} "
+              + ('dropped' if args.apply else 'would be dropped'))
     if not args.apply:
+        c.rollback()
         print('Nothing dropped. Add --apply to drop them.')
         return 0
-    store.drop_before(c, old)
-    months = store.months(c)
-    while size(c) > KEEP_BYTES and len(months) > 1:
-        gone = months.pop(0)
-        store.drop_before(c, extract.stamp(months[0] + '-01T00:00:00+00:00'))
-        print(f'over the size limit: {gone} dropped')
+    c.commit()
     c.execute('vacuum')
     print(f'{size(c) / 1e6:.0f} MB used')
     return 0
