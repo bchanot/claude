@@ -377,6 +377,17 @@ class Rules(Case):
                      '+32 2 ' + '123 45 67', 'tel:+' + '49 30 1234567.'):
             self.assertIn('(phone)', self.check('a.md', said, 1), ascii(said))
 
+    def test_a_number_hides_none_beside_it(self):
+        uk = '+44 20 ' + '7946 0958'
+        for after in (' 06 12 ' + '34 56 78', ' 2026-12-28', ' 28-12-2026',
+                      ' 10:30', ' +1 555 ' + '010 4477',
+                      ' / 06.12.' + '34.56.78'):
+            said = self.check('a.md', uk + after, 1)
+            self.assertIn('a.md:3 (phone)', said, after)
+        for line in ('2026 then +1 555 ' + '010 4477',
+                     '+1 222 333 444 555 666 777 and 06 12 ' + '34 56 78'):
+            self.assertIn('(phone)', self.check('a.md', line, 1), line[:12])
+
     def test_what_is_no_phone(self):
         for said in ('on 2026-12-03', 'from 01-02-2026', 'v1.06.12.34.56',
                      'version 06.12.34', '0.0612345678', 'id a0612345678',

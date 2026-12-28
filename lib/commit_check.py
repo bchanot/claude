@@ -26,14 +26,20 @@ RESERVED = (r'(localhost|127(\.\d{1,3}){3}|example\.(com|org|net)'
             r'|([\w-]+\.)+(example|test|invalid|localhost))')
 # space, dot, dash, narrow or no-break space
 SEP = r'[ .\-\xa0\u2009\u202f]'
-# France with its prefix, national in pairs (one separator, not after a year),
-# compact mobile, any other country as "+" and separated groups
+# The two forms are searched apart, so that neither hides the other. French:
+# with its prefix, national in pairs (one separator, not after a year), or a
+# compact mobile
 PHONE = (r'(?<![\w.+-])(?:'
          r'(?:\+|00)33~?(?:\(0\)~?)?[1-9](?:~?\d\d){4}'
          r'|(?<!(?:19|20)\d\d[ .\-])0[1-9](?P<sep>~)\d\d(?:(?P=sep)\d\d){3}'
          r'|0[67]\d{8}'
-         r'|\+(?!33)[1-9]\d{0,2}(?:~?\(\d{1,4}\))?~\d{1,12}(?:~\d{2,12}){1,5}'
          r')(?!\w|[.\-]\d)').replace('~', SEP)
+# any other country, "+" and separated groups, tried from every start; a date
+# or a time that follows is no group of it
+ABROAD = re.compile((
+    r'(?<![\w.+-])(?=(\+(?!33)[1-9]\d{0,2}(?:~?\(\d{1,4}\))?~\d{1,12}'
+    r'(?:~(?!(?:19|20)\d\d[.\-]\d\d|\d\d([.\-])\d\d\2(?:19|20)|\d\d:\d)'
+    r'\d{2,12}){1,5}(?!\w|[.\-]\d)))').replace('~', SEP))
 IBAN = r'[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b'
 HEX = '[0-9a-f]'
 UUID = f'{HEX}{{8}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{12}}'
@@ -172,8 +178,10 @@ def real_iban(text):
 
 
 def real_phone(text):
-    return any(9 <= len(re.sub(r'\D', '', m.group(0))) <= 15
-               for m in BLOCK['phone'].finditer(text))
+    """Abroad, the length of a number tells it from a run of figures."""
+    return bool(BLOCK['phone'].search(text)) or any(
+        9 <= len(re.sub(r'\D', '', m.group(1))) <= 15
+        for m in ABROAD.finditer(text))
 
 
 def listed(folder):
