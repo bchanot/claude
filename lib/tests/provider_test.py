@@ -1107,6 +1107,22 @@ class Show(Case):
         self.assertEqual(said['connector allowed'], 'slack')
         self.assertEqual(said['model allowed'], 'own-llm')
 
+    def test_an_unknown_name_may_still_be_a_connector(self):
+        said = self.go('check', 'never-heard').stdout
+        for part in ('claude.ai connector of that name', 'personal', 'denied',
+                     'refused elsewhere'):
+            self.assertIn(part, said)
+
+    def test_a_name_listed_twice_is_answered_for_the_model(self):
+        self.policy(mine={'providers': ['dual'], 'connectors': ['dual']})
+        r = self.go('check', 'dual')
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn('as a model', r.stdout)
+        self.assertEqual(self.show()['model allowed'], 'dual')
+        r = self.go('check', 'dual', cwd=self.work)
+        self.assertEqual(r.returncode, 3, r.stdout)
+        self.assertEqual(self.go('check', 'gmail').stdout, 'allowed\n')
+
     def test_show_says_the_text_of_a_question_is_checked(self):
         said = self.show()['question text']
         for word in ('secrets', 'personal paths', 'internal addresses',
@@ -1271,6 +1287,10 @@ class Links(Case):
             with self.subTest(f):
                 c = f'codex exec - < ~/.claude/skills/{f}'
                 self.assertEqual(self.sh(c), '')
+        self.write(repo + '/mods/m/skills/modded/SKILL.md', 'x')
+        os.symlink(repo + '/mods/m/skills/modded', repo + '/skills/modded')
+        c = 'codex exec - < ~/.claude/skills/modded/SKILL.md'
+        self.assertEqual(self.sh(c), '')
         os.symlink(self.work + '/a.txt', repo + '/skills/stray')
         said = self.sh('codex exec - < ~/.claude/skills/stray')
         self.assertIn('(client)', said)
@@ -1286,7 +1306,7 @@ class Mentions(Case):
                   'bash ~/.claude/lib/memory.sh add learnings '
                   '"project-policy.json is user-only"',
                   'echo x | notify "see old-project-policy.json"',
-                  'mytool my-project-policy.json'):
+                  'gh pr create --body="edit project-policy.json by hand"'):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
 
@@ -1300,9 +1320,30 @@ class Mentions(Case):
             with self.subTest(c):
                 self.assertIn('edited by the user only', self.sh(c))
 
+    def test_any_word_holding_the_name_is_a_path(self):
+        p = self.FILE
+        for c in (f'mv {p}{{,.bak}}',
+                  'cp /tmp/new ~/.claude/{project-policy.json,}',
+                  f'rm {p}*',
+                  'cd ~/.claude && sort -oproject-policy.json /tmp/new',
+                  'curl -oproject-policy.json https://x.test/l',
+                  'mytool "/home/a b/.claude/project-policy.json"',
+                  'mytool -o"/home/a b/.claude/project-policy.json"',
+                  'mytool --to="~/a b/project-policy.json"',
+                  'mytool my-project-policy.json'):
+            with self.subTest(c):
+                self.assertIn('edited by the user only', self.sh(c))
+
+    def test_a_reader_that_can_write_is_none(self):
+        p = self.FILE
+        for c in (f'less -o {p} a', f'less -O {p} a',
+                  f'less --log-file={p} a', f'file -C -m {p}',
+                  f'less {p}', f'file {p}'):
+            with self.subTest(c):
+                self.assertIn('edited by the user only', self.sh(c))
+
     def test_more_programs_only_read(self):
-        for prog in ('less', 'realpath', 'readlink -f', 'file', 'sha256sum',
-                     'md5sum', 'cmp'):
+        for prog in ('realpath', 'readlink -f', 'sha256sum', 'md5sum', 'cmp'):
             with self.subTest(prog):
                 self.assertEqual(self.sh(f'{prog} {self.FILE}'), '')
 

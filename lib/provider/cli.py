@@ -45,7 +45,9 @@ NEXT = {key: text + WHY for key, text in {
               'not installed.',
     'unknown': 'A model goes in "providers" of this project, a connector in '
                '"connectors", in ~/.claude/project-policy.json: the user '
-               'alone writes it.',
+               'alone writes it. A claude.ai connector of that name follows '
+               'the class of the project: allowed in a personal one unless '
+               'denied, refused elsewhere.',
     'hooks': 'No hook would check its calls: the user repairs that file. Go '
              'on as if this provider were not installed.'}.items()}
 UNREADABLE = ('a folder of this call to a provider cannot be read: write '
@@ -131,7 +133,7 @@ def installed():
     """Where the links of ~/.claude/skills lead by design (link.sh)."""
     skills = os.path.expanduser('~/.claude/skills')
     repo = os.path.dirname(os.path.realpath(skills))
-    return (repo + '/skills-external/',
+    return (repo + '/skills-external/', repo + '/mods/',
             os.path.expanduser('~/.agents/skills/'))
 
 
@@ -300,15 +302,25 @@ def judge_hook(d):
     return why
 
 
+def listed_twice(call, dirs):
+    """A word for a name the catalogue ignores and both lists hold."""
+    if call.family != 'model' \
+            or gate.family_of(gate.catalog(), call.provider) \
+            or not gate.Policy(dirs).listed(call.provider, 'connectors'):
+        return ''
+    return ' (as a model; also listed in connectors)'
+
+
 def check(args):
     files = [handed(f) for f in args.file]
+    call, dirs = gate.Call(args.provider, None), []
     if None in files:
         why = 'a file given with --file cannot be read'
     else:
-        why = judge([gate.Call(args.provider, None)],
-                    folders(os.getcwd(), args.dir, *sum(files, [])),
-                    rules=rights.Launched)
-    print(f'refused: {why}' if why else 'allowed')
+        dirs = folders(os.getcwd(), args.dir, *sum(files, []))
+        why = judge([call], dirs, rules=rights.Launched)
+    said = f'refused: {why}' if why else 'allowed'
+    print(said + listed_twice(call, dirs))
     return 3 if why else 0
 
 

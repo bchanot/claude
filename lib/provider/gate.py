@@ -18,9 +18,9 @@ FETCHERS = {'curl', 'wget', 'http', 'https', 'xh', 'httpie'}
 INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
 # the only programs that may name the private list; default deny
 READERS = set('''cat grep rg jq ls stat head tail wc diff git test [ [[ echo
-printf eval less realpath readlink file sha256sum md5sum cmp'''.split())
+printf eval realpath readlink sha256sum md5sum cmp'''.split())
 # an option, `@` or `<` before a path
-PREFIX = re.compile(r'^(-{0,2}[\w-]+=|-\w(?=[@<]))?[@<]*')
+PREFIX = re.compile(r'^(-{0,2}[\w-]+=|-\w(?=[@</~$.]))?[@<]*')
 IN_PLACE = re.compile(r'-[a-zA-Z]*i|--in-place|--include')
 ACTIONS = ('-delete', '-exec', '-ok', '-fprint', '-fls')
 # their arguments are text or names, never a program they start
@@ -52,12 +52,11 @@ def cited(c, called=()):
 
 
 def names_list(word):
-    """Whether the word is a path to the private list: a sentence that
-    mentions it is none."""
-    path = PREFIX.sub('', word)
-    before = path[:-len(LIST)]
-    return path.endswith(LIST) and (not before or before.endswith('/')) \
-        and not re.search(r'\s', before)
+    """Whether a word holding the list's name may be a path to it. Only a
+    sentence is not: white space, and no path at its start."""
+    said = PREFIX.sub('', word)
+    return LIST in word and (not re.search(r'\s', said)
+                             or said.startswith(('/', '~', '$', '.')))
 
 
 def only_reads(prog, words):
@@ -457,12 +456,14 @@ class Policy:
         said = family_of(cat, name)
         if said:
             return said
-        found = [e for e in self.found if e]
-        if any(name in e.get('providers', []) for e in found):
+        if self.listed(name, 'providers'):
             return 'model'
-        listed = any(name in e.get(k, []) for e in found
-                     for k in ('connectors', 'deny'))
-        return 'connector' if listed else ''
+        return 'connector' if self.listed(name, 'connectors', 'deny') else ''
+
+    def listed(self, name, *keys):
+        """Whether an entry judged holds the name in one of these lists."""
+        return any(e and name in e.get(k, [])
+                   for e in self.found for k in keys)
 
     def step(self, call):
         """What a refusal of this call asks of the user."""
