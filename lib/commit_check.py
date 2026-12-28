@@ -18,12 +18,22 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import project_policy  # noqa: E402
-from commit_shapes import (ALONE, BLOCK, CLOCK, TRANSCRIPT_KEYS,  # noqa: E402
-                           named, plain, real_iban, real_mail, real_phone,
+import project_policy
+from commit_shapes import (ALONE, BLOCK, CLOCK, TRANSCRIPT_KEYS, named,
+                           plain, real_iban, real_mail, real_phone,
                            real_session)
 
 CONFIG = '.commit-check.json'
+# a session that reads pathspecs literally would take the magic of ours for a
+# part of the file name, and hide those lines
+GIT_ENV = {**os.environ, 'GIT_LITERAL_PATHSPECS': '0'}
+# account names that are nobody's; Shared is no account
+NOBODY = ('user|username|you|me|runner|node|ubuntu|vscode|app|circleci'
+          '|Shared')
+# the home of anybody: a path from the root, not a folder of that name under
+# another one
+ANYBODY = (r'(?<![\w.~)}>\]])(?<!\w-)/(?:home|Users)/'
+           rf'(?!(?:{NOBODY})(?![\w-]|\.\w))\w')
 SOFT = re.compile(r'^\.claude/|(^|/)tests?/|[._-]test\.\w+$')
 DATA_FILE = re.compile(r'(?i)\.(sqlite3?|db|jsonl|csv\.gz|jsonl\.gz)$')
 PICTURE = re.compile(r'(?i)\.(png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf)$')
@@ -45,7 +55,7 @@ class CheckError(Exception):
 
 def git_bytes(*args):
     r = subprocess.run(['git', '-c', 'core.quotePath=false', *args],
-                       capture_output=True)
+                       env=GIT_ENV, capture_output=True)
     if r.returncode:
         raise CheckError(f'git {args[0]} failed')
     return r.stdout
@@ -106,7 +116,7 @@ def names_rule(entries):
 
 def home_rule():
     me = os.path.basename(os.path.expanduser('~').rstrip('/'))
-    return re.compile(rf'/(home|Users)/{re.escape(me)}\b')
+    return re.compile(rf'/(home|Users)/{re.escape(me)}\b|{ANYBODY}')
 
 
 def listed(folder):
@@ -187,11 +197,14 @@ def ordinary(text, home):
 
 def in_name(path):
     """Rules a file name breaks. An underscore separates the groups of a
-    phone or of an IBAN there."""
+    phone or of an IBAN there, and "/" or "+" is no sign of an encoded
+    blob."""
     path = plain(path)
     spaced = path.replace('_', ' ')
+    judges = {'iban': functools.partial(real_iban, encoded=False)}
     return [r for r in IN_NAMES
-            if holds(r, spaced if r in ('phone', 'iban') else path)]
+            if judges.get(r, functools.partial(holds, r))(
+                spaced if r in ('phone', 'iban') else path)]
 
 
 def file_findings(files, names):
@@ -390,7 +403,7 @@ def has_nul(blob):
 
 def starts_with(blob, mark):
     """Only the first bytes are read: a picture can be large."""
-    with subprocess.Popen(['git', 'cat-file', 'blob', blob],
+    with subprocess.Popen(['git', 'cat-file', 'blob', blob], env=GIT_ENV,
                           stdout=subprocess.PIPE) as p:
         head = p.stdout.read(len(mark))
         p.kill()
@@ -439,11 +452,25 @@ def binary_to_git(path, data):
     return said == 'unset' or said != 'set' and b'\0' in data[:8000]
 
 
+def lines_of(path):
+    """(bytes, lines) of a file, none when it cannot be read."""
+    try:
+        with open(path, 'rb') as h:
+            data = h.read()
+    except OSError:
+        return b'', []
+    lines = data.split(b'\n')
+    return data, lines[:-1] if data.endswith(b'\n') else lines
+
+
 def key(where):
     path, _, n = where.rpartition(':')
-    with open(path, 'rb') as h:
-        data = h.read()
-    line = data.split(b'\n')[int(n) - 1]
+    data, lines = lines_of(path)
+    if not re.fullmatch('[0-9]{1,9}', n) or not 0 < int(n) <= len(lines):
+        print('commit check: key wants <file>:<line>, a line of a file that '
+              'can be read', file=sys.stderr)
+        return 2
+    line = lines[int(n) - 1]
     cut = b'\0' in data and binary_to_git(path, data)
     print(line_key(readable_runs(line) if cut
                    else line.decode('utf-8', 'replace')))

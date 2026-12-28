@@ -304,6 +304,11 @@ class Projects(Case):
             fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(self.run_cli('report', '--share'),
                              'another reading is running, nothing done\n')
+            # a program reads the JSON: nothing but JSON on stdout
+            self.assertEqual(
+                self.run_cli('report', '--share', '--json', code=1), '')
+            self.assertEqual(self.said,
+                             'another reading is running, nothing done\n')
         with open(self.store + '/projects.json') as h:
             self.assertEqual(h.read(), before)
         self.assertEqual(self.report('--share')['sessions'], 1)
@@ -390,6 +395,64 @@ class Numbers(Case):
         self.assertRegex(out, r'(?m)^inconnu +1 ')
         self.assertIn('claude-sonnet-5-6',
                       self.run_cli('report', '--by', 'model'))
+
+    def test_a_numeric_field_keeps_numbers_only(self):
+        said = 'temoin phrase'
+        counts = ('input_tokens', 'cache_read_input_tokens', 'output_tokens')
+        advice = {'type': 'advisor_message', 'model': 'claude-opus-5-6',
+                  **{k: said for k in counts}}
+        self.write(
+            '-x/s1.jsonl',
+            self.reply(usage={
+                **{k: said for k in counts}, 'cache_creation': {
+                    'ephemeral_5m_input_tokens': said,
+                    'ephemeral_1h_input_tokens': said},
+                'output_tokens_details': {'thinking_tokens': said},
+                'iterations': [advice]}),
+            self.rec('system', subtype='compact_boundary', compactMetadata={
+                'trigger': 'auto', 'preTokens': said, 'postTokens': [said],
+                'durationMs': {said: 1}}),
+            self.rec('system', subtype='compact_boundary', compactMetadata={
+                'preTokens': 5000, 'postTokens': True, 'durationMs': 1.5}),
+            self.rec('system', subtype='turn_duration', durationMs=said,
+                     messageCount=said, pendingBackgroundAgentCount=said))
+        p = self.write('-x/s1/subagents/agent-a1.jsonl',
+                       self.reply(isSidechain=True))
+        with open(p[:-6] + '.meta.json', 'w') as h:
+            json.dump({'spawnDepth': said}, h)
+        out = self.run_cli('collect')
+        self.assertNotIn('unreadable assistant', out)
+        with open(self.store + '/measures.sqlite', 'rb') as h:
+            self.assertNotIn(b'temoin phrase', h.read())
+        self.assertEqual(self.db('select depth from agent'), [(0,)])
+        self.assertEqual(
+            self.db("select b, c, d from event where kind = 'compact' "
+                    'and b is not null'), [('5000', None, '1.5')])
+        self.run_cli('report')
+
+    def test_a_store_of_another_version_is_left_as_it_is(self):
+        self.collected()
+        self.assertEqual(self.db('pragma user_version'), [(1,)])
+        self.mark(7)
+        for verb in (('collect',), ('report',), ('purge', '--apply')):
+            self.run_cli(*verb, code=1)
+            self.assertIn('measures: the store is of version 7, this tool '
+                          'reads version 1: update claude-config, or move '
+                          'measures.sqlite aside and run measures.sh '
+                          'collect\n', self.said)
+        self.assertEqual(self.db('pragma user_version'), [(7,)])
+        self.assertEqual(self.db('select count(*) from req_raw'), [(1,)])
+
+    def test_a_store_without_a_mark_is_read_and_marked(self):
+        self.collected()
+        self.mark(0)
+        self.assertEqual(self.report()['requetes'], 1)
+        self.assertEqual(self.db('pragma user_version'), [(1,)])
+
+    def mark(self, version):
+        c = sqlite3.connect(self.store + '/measures.sqlite')
+        c.execute(f'pragma user_version = {version}')
+        c.close()
 
     def test_reading_again_changes_nothing(self):
         self.rich()

@@ -21,6 +21,8 @@ TEXT = {
     'report': 'agent sess at verdict eff', 'odd': 'ver what'}
 TEXT = {k: set(v.split()) for k, v in TEXT.items()}
 CLOCK = {'req': 'ts', 'tool': 'ts', 'event': 'ts', 'report': 't1'}
+# the store's user_version; 0 is a new store, or one from before the mark
+VERSION = 1
 
 
 class StoreError(Exception):
@@ -101,8 +103,22 @@ def connect(d, new=False):
         c = sqlite3.connect(path, timeout=30)
     finally:
         os.umask(old)
+    mark_version(c)
     create(c)
     return c
+
+
+def mark_version(c):
+    """Another version is left exactly as it is."""
+    found = c.execute('pragma user_version').fetchone()[0]
+    if found not in (0, VERSION):
+        c.close()
+        raise StoreError(
+            f'the store is of version {found}, this tool reads version '
+            f'{VERSION}: update claude-config, or move measures.sqlite '
+            'aside and run measures.sh collect')
+    if not found:
+        c.execute(f'pragma user_version = {VERSION}')
 
 
 def replace(c, file, size, mtime, rows):

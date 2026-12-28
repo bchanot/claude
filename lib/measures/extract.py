@@ -49,6 +49,11 @@ def stamp(s):
         return None
 
 
+def number(x, other=0):
+    """A count or a duration: a value of another type could hold text."""
+    return x if type(x) in (int, float) else other
+
+
 def blocks(c):
     return [b for b in c if isinstance(b, dict)] if isinstance(c, list) \
         else []
@@ -166,11 +171,13 @@ class Reader:
             N.shape(d.get('requestedModel'), N.MODEL),
             *(N.shape(x, N.ENUM) for x in (d.get('effort'),
                                            d.get('perTurnEffort'), sent)),
-            u.get('input_tokens') or 0, u.get('cache_read_input_tokens') or 0,
-            cc.get('ephemeral_5m_input_tokens') or 0,
-            cc.get('ephemeral_1h_input_tokens') or 0,
-            u.get('output_tokens') or 0,
-            (u.get('output_tokens_details') or {}).get('thinking_tokens') or 0,
+            number(u.get('input_tokens')),
+            number(u.get('cache_read_input_tokens')),
+            number(cc.get('ephemeral_5m_input_tokens')),
+            number(cc.get('ephemeral_1h_input_tokens')),
+            number(u.get('output_tokens')),
+            number((u.get('output_tokens_details') or {})
+                   .get('thinking_tokens')),
             *advisor_usage(u), N.shape(m.get('stop_reason'), N.ENUM),
             nm.skill(d.get('attributionSkill')),
             int(self.side or bool(d.get('isSidechain'))), nm.source(src),
@@ -266,12 +273,12 @@ class Reader:
         c = d.get('compactMetadata') or {}
         if d.get('subtype') == 'compact_boundary':
             self.event(s, ts, 'compact', N.shape(c.get('trigger'), N.ENUM),
-                       c.get('preTokens'), c.get('postTokens'),
-                       c.get('durationMs'))
+                       *(number(c.get(k), None) for k in (
+                           'preTokens', 'postTokens', 'durationMs')))
         elif d.get('subtype') == 'turn_duration':
-            self.event(s, ts, 'turn', d.get('durationMs'),
-                       d.get('messageCount'),
-                       d.get('pendingBackgroundAgentCount'), '')
+            self.event(s, ts, 'turn', *(number(d.get(k), None) for k in (
+                'durationMs', 'messageCount',
+                'pendingBackgroundAgentCount')), '')
 
     def attachment(self, d, s, ts):
         a = d.get('attachment') or {}
@@ -297,7 +304,7 @@ class Reader:
         loose = {N.verdict(x.group(0)) for x in LOOSE.finditer(self.last)}
         g = self.meta.get
         return [self.agent, self.sess, self.at, N.shape(g('effort'), N.ENUM),
-                N.shape(g('model'), N.ENUM), g('spawnDepth') or 0,
+                N.shape(g('model'), N.ENUM), number(g('spawnDepth')),
                 int(bool(g('isBuiltIn'))), len(self.reqs),
                 N.verdict(m.group(1)) if m else '/'.join(sorted(loose))[:60],
                 a.group(1).lower() if a else '', len(self.last)]
@@ -329,7 +336,7 @@ def advisor_model(u):
 
 def advisor_usage(u):
     it = advisor_calls(u)
-    return [len(it), *(sum(i.get(k) or 0 for i in it) for k in (
+    return [len(it), *(sum(number(i.get(k)) for i in it) for k in (
         'input_tokens', 'cache_read_input_tokens',
         'cache_creation_input_tokens', 'output_tokens'))]
 

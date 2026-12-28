@@ -94,6 +94,15 @@ class Case(unittest.TestCase):
         self.sh('git', 'add', '-f', '--', path)
         return self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
 
+    def refused(self, rule, *lines, path='docs/a.md'):
+        for line in lines:
+            said = self.check(path, line, 1)
+            self.assertIn(f'{path}:3 ({rule})', said, ascii(line))
+
+    def free(self, *lines, path='docs/a.md'):
+        for line in lines:
+            self.assertEqual(self.check(path, line, 0), '', ascii(line))
+
 
 class Rules(Case):
     def test_blocked_everywhere(self):
@@ -456,15 +465,6 @@ class Rules(Case):
 class BlindTrial(Case):
     """Shapes that reach a file by accident."""
 
-    def refused(self, rule, *lines, path='docs/a.md'):
-        for line in lines:
-            said = self.check(path, line, 1)
-            self.assertIn(f'{path}:3 ({rule})', said, ascii(line))
-
-    def free(self, *lines, path='docs/a.md'):
-        for line in lines:
-            self.assertEqual(self.check(path, line, 0), '', ascii(line))
-
     def test_a_prefix_in_brackets(self):
         self.refused('phone', '(+33) 6 ' + PAIRS, '(0033) 6 ' + PAIRS,
                      '(+33)6' + '12345678', '(+44) 20 ' + '7946 0958')
@@ -673,6 +673,69 @@ class BlindTrial(Case):
             self.refused('email', 'anna' + at + host)
             self.refused('url-credentials', url + host)
         self.refused('email', 'anna' + at + 'corp.tlds')
+
+
+class Gaps(Case):
+    """What the final gates found passing, or stopped for nothing."""
+
+    def test_a_session_with_literal_pathspecs_hides_no_line(self):
+        self.put('.gitattributes', '*.md -diff\n')
+        self.sh('git', 'commit', '-qm', 'attributes')
+        self.env['GIT_LITERAL_PATHSPECS'] = '1'
+        self.refused('session-id', f'session id {UUID}')
+        r = self.binary('nul.txt', f'\0\nsession id {UUID}\n'.encode())
+        self.assertIn('nul.txt:2 (session-id)', r.stderr)
+
+    def test_a_password_with_odd_signs_is_seen(self):
+        at, url = '@', 'https://bob:'
+        for word in ('pa$word', 'pa{w', 'pa}w', 'p<w', 'p>w', "p'w", 'p"w',
+                     '$PASS!', '${PASS}x', '<a>b', '{pass}'):
+            self.refused('url-credentials', url + word + at + 'intranet/x')
+        self.free(*(url + word + at + 'intranet/x' for word in (
+            '$PASS', '${PASS}', '${PASS:-}', '<password>', '****')))
+
+    def test_the_home_of_anybody(self):
+        root, mac = '/home/', '/Users/'
+        self.refused('home-path', 'cd ' + root + 'alice/x',
+                     mac + 'Bob-M/Desktop', 'file://' + root + 'carol',
+                     'HOME=' + root + 'dave', f'"{root}runner2/a"',
+                     root + 'user.name/a', root + '\u00e9lise')
+        self.assertIn('warning only, home-path x1', self.check(
+            'lib/tests/a.test.sh', root + 'alice/x', 0))
+        free = ('user', 'username', 'you', 'me', 'runner', 'node', 'ubuntu',
+                'vscode', 'app', 'circleci', '<name>', '$USER', '${USER}',
+                '\u2026', '...', '*')
+        self.free(*(f'{root}{name}/x' for name in free),
+                  f'as {root}me.', mac + 'Shared/x', 'src/home/index.ts',
+                  '$WORK/home/.claude', '${tmp}/home/x', './home/a',
+                  '~/home/a', '<dir>/home/a', '$(pwd)/home/a',
+                  'https://host.invalid/home/page')
+
+    def test_a_date_is_no_group_of_a_number(self):
+        date = '2026-12-28'
+        self.free('+1 ' + date, '+44 ' + date, f'+12 {date} and after')
+        self.refused('phone', UK + ' ' + date, '+1 202 ' + '555 1234')
+
+    def test_an_iban_inside_an_encoded_run_is_none(self):
+        iban = 'FR' + '7630006000011234567890189'
+        self.free('ab+' + iban, iban + '+cd', 'ab/' + iban, iban + '/cd',
+                  iban + '=', iban + '==', 'Ab1' * 10 + 'IBAN' + iban)
+        self.refused('iban', 'iban=' + iban, f'?iban={iban}&x=1',
+                     'beneficiaryAccountIban=' + iban, f'"{iban}"',
+                     'FR76 3000 6000 0112 ' + '3456 7890 189/2')
+        for path in (f'rib/{iban}.txt', f'rib+{iban}.txt'):
+            said = self.check(path, 'x', 1)
+            self.assertIn('by its name (iban)', said, path)
+
+    def test_key_wants_a_line_of_a_file(self):
+        self.put('a.md', 'x\n')
+        for where in ('a.md', 'none.md:1', 'a.md:2', 'a.md:9', 'a.md:0',
+                      'a.md:-1', 'a.md:x', ':1', '.:1'):
+            r = self.sh('bash', f'{LIB}/commit-check.sh', 'key', where,
+                        ok=False)
+            self.assertEqual((r.returncode, r.stdout, r.stderr.count('\n')),
+                             (2, '', 1), (where, r.stderr))
+            self.assertNotIn('Traceback', r.stderr, where)
 
 
 class Sessions(Case):

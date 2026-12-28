@@ -482,14 +482,16 @@ cd .. || exit 1
 newrepo plain; echo a>a; git add a; git commit -q -m a
 chk "T20f non-gitflow repo → silent, no .githooks created" '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ] && [ ! -d .githooks ]'
 
-echo "T20g — reconcile-hooks: a clone that asks for the content check and has no hook with it says so"
+echo "T20g — reconcile-hooks: a clone that asks for the check and lacks it"
 newrepo asks; echo '{"version": 1, "allow": []}' >.commit-check.json
 _gitflow_write_hook .githooks "$PWD"; git add -A; git commit -q -m a
 git clone -q "$WORK/asks" "$WORK/asks-clone"; cd "$WORK/asks-clone" || exit 1
 git config user.email t@t; git config user.name t
-_gitflow_write_hook "$WORK/machinehooks"    # the machine-wide set, as make link installs it
-git config core.hooksPath "$WORK/machinehooks"     # stands in for git's GLOBAL core.hooksPath
-unchecked="commit check: not active in this clone → bash ~/.claude/lib/gitflow.sh init"
+_gitflow_write_hook "$WORK/machinehooks"   # the set make link installs
+machine=(git config core.hooksPath "$WORK/machinehooks")  # stands in for global
+"${machine[@]}"
+unchecked="commit check: not active in this clone"
+unchecked="$unchecked → bash ~/.claude/lib/gitflow.sh init"
 chk "T20g machine-wide hook only → that line, alone" \
     '[ "$(gitflow_reconcile_hooks 2>/dev/null)" = "$unchecked" ]'
 chk "T20h the hooks are left as they are" \
@@ -497,7 +499,7 @@ chk "T20h the hooks are left as they are" \
 chmod -x .githooks/pre-commit; git config core.hooksPath .githooks
 chk "T20i a hook git will not run counts as none" \
     '[ "$(gitflow_reconcile_hooks 2>/dev/null)" = "$unchecked" ]'
-git config core.hooksPath "$WORK/machinehooks"
+"${machine[@]}"
 git config gitflow.protect false
 chk "T20l a foreign clone (gitflow.protect false) → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
@@ -505,7 +507,7 @@ git config --unset gitflow.protect
 GITFLOW_NO_PUSH=1 gitflow_init >/dev/null 2>&1
 chk "T20j after the named command → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
-newrepo loose; echo '{}' >.commit-check.json; git config core.hooksPath "$WORK/machinehooks"
+newrepo loose; echo '{}' >.commit-check.json; "${machine[@]}"
 chk "T20k the file untracked → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
 

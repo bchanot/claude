@@ -26,12 +26,12 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
-import extract  # noqa: E402
-import indicators  # noqa: E402
-import names  # noqa: E402
-import prices  # noqa: E402
-import project_policy  # noqa: E402
-import store  # noqa: E402
+import extract
+import indicators
+import names
+import prices
+import project_policy
+import store
 
 DAY = 86400
 # a pool from this many files on; seconds a reading may last
@@ -156,12 +156,13 @@ def next_auto(d, stamp='last-auto'):
     return t + BETWEEN if t <= time.time() < t + BETWEEN else 0
 
 
-def taken(lock):
-    """The one lock of what writes the store; a second caller gives way."""
+def taken(lock, out=None):
+    """The one lock of what writes the store; a second caller gives way, and
+    says so on out (stdout by default)."""
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        print('another reading is running, nothing done')
+        print('another reading is running, nothing done', file=out)
         return False
     return True
 
@@ -265,11 +266,11 @@ def print_split(rows, by):
               f'{out:9.0f} {think:9.0f}')
 
 
-def keep_personal(d, c):
+def keep_personal(d, c, out=None):
     """By the list of today, which can rewrite ids: under the collect lock,
     as purge. False when a reading holds it."""
     with open(os.path.join(d, 'lock'), 'w') as lock:
-        if not taken(lock):
+        if not taken(lock, out):
             return False
         where = store.Projects(d, extract.hasher(store.salt(d)), entries())
         where.refresh(c)
@@ -279,8 +280,10 @@ def keep_personal(d, c):
 
 def report(d, args):
     c = store.connect(d)
-    if args.share and not keep_personal(d, c):
-        return 0
+    # with --json a program reads stdout: no sentence there, and a failure
+    if args.share and not keep_personal(d, c,
+                                        sys.stderr if args.json else None):
+        return int(args.json)
     indicators.prepare(c, prices.load())
     lo = extract.stamp(args.since + 'T00:00:00+00:00') if args.since else 0
     if lo is None:

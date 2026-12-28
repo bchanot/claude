@@ -12,6 +12,8 @@ RESERVED = (r'(localhost(\.localdomain)?|127(\.\d{1,3}){3}'
             r'|([\w-]+\.)+(example|test|invalid|localhost))')
 # a password that hides one, or stands for one
 MASK = r'(?-i:[*xX\u2022\u2026]+|USER|PASSWORD|PASS|HOST)'
+# all that excuses a password, as a whole: a mask, $VAR, ${...}, <...>
+STAND_IN = rf'(?:{MASK}|\$\w+|\$\{{[^/\s@{{}}]*\}}|<[^/\s@<>]*>)'
 # space, dot, dash, slash, en dash
 SEP = r'[ .\-/\u2013]'
 # nothing glued before a number, a word and its dot or hyphen excepted
@@ -31,13 +33,17 @@ PHONE = (r'(?=[(+0])' + START + r'(?:'
 # any other country: "+", its code, then groups counted one by one
 ABROAD = re.compile(r'(?=[(+])' + START
                     + r'(\()?\+(?!33)([1-9]\d{0,2})(?(1)\))(?!\w)')
-# a date is no group of a number
+# a date is no group of a number, the ISO form neither
 GROUP = re.compile(
-    r'(?:~?\((\d{1,4})\))?(?:~|(?<=\)))(?!\d\d?/\d\d?/\d\d)(\d+)(?!\w)'
+    r'(?:~?\((\d{1,4})\))?(?:~|(?<=\)))(?!\d\d?/\d\d?/\d\d)'
+    r'(?!(?:19|20)\d\d-\d\d-\d\d(?!\d))(\d+)(?!\w)'
     .replace('~', SEP))
 # in groups split by spaces or by dashes, or compact, the word IBAN glued
 IBAN = (r'[A-Z]{2}\d{2}(?:(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?'
         r'|(?:-[A-Z0-9]{4}){2,7}(?:-[A-Z0-9]{1,3})?)\b')
+# base64 around a compact number; a "=" before it ends a key, it is no padding
+BEFORE = re.compile(r'[A-Za-z0-9+/]*\Z')
+AFTER = re.compile(r'[A-Za-z0-9+/=]{0,41}')
 HEX = '[0-9a-f]'
 HASH = re.compile(rf'(?i){HEX}{{32}}|{HEX}{{40}}')
 UUID = f'{HEX}{{8}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{12}}'
@@ -64,7 +70,7 @@ BLOCK = {
         rf'(?:<|&lt;)({TAGS})(?![\w-])[^<>]{{0,200}}?(?<![a-zA-Z])(id|from)='),
     'url-credentials': re.compile(
         r'://[^/\s:@"\'<>{}$]{0,99}:'
-        rf'(?!{MASK}@)[^/\s@"\'<>{{}}$]{{1,200}}@'
+        rf'(?!{STAND_IN}@)[^/\s@]{{1,200}}@'
         rf'(?!(?i:{RESERVED})(?!\.?[\w-]))'),
     # labels up to the depth of a real host: a cut one would look reserved
     'email': re.compile(r'(?i)\b[a-z0-9._%+-]{1,64}@'
@@ -135,9 +141,25 @@ def mod97(said):
     return int(digits) % 97 == 1
 
 
-def real_iban(text):
-    """Words read after the number are cut off before the mod-97 check."""
+def in_base64(text, m):
+    """A compact number that is a piece of an encoded blob: a sign of base64
+    beside it, or a run of more than 40 such characters around it."""
+    word = re.split('[ -]', m.group(1))[0]
+    if len(word) < 15:
+        return False
+    start, end = m.start(1), m.start(1) + len(word)
+    head = BEFORE.search(text[max(0, start - 41):start]).group(0)
+    tail = AFTER.match(text, end).group(0)
+    return head.endswith(('+', '/')) or tail.startswith(('+', '/', '=')) \
+        or len(head) + len(word) + len(tail) > 40
+
+
+def real_iban(text, encoded=True):
+    """Words read after the number are cut off before the mod-97 check.
+    encoded: the text may hold base64, whose pieces are no number."""
     for m in BLOCK['iban'].finditer(text):
+        if encoded and in_base64(text, m):
+            continue
         parts = re.split('[ -]', m.group(1))
         heads = (''.join(parts[:k]) for k in range(len(parts), 0, -1))
         # a bare MD5 is a hash, whatever its key says (SHA-1 is too long)
