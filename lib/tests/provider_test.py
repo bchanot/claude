@@ -279,8 +279,8 @@ GIT_WRITES = (
     f'git config -f {P} a.b c')
 GIT_READS = (
     f'git diff --no-index a {P}', f'git log -- {P}', f'git show HEAD:{P}',
-    f'git status {P}', f'git -C a grep x {P}', f'git -c a=b blame {P}',
-    f'git add {P}', f'git commit -m "about {P}"')
+    f'git status {P}', f'git -C a grep x {P}', f'git -C a -C b blame {P}',
+    f'git log --oneline -- {P}', f'git add {P}', f'git commit -m "about {P}"')
 SHELL_ARGUMENTS = (
     f"""bash -c 'cp x "$1"' _ {P}""", f'bash -c "cat {P}" {P}',
     f"""sh -c 'cat > "$0"' {P}""", f'bash {P}')
@@ -335,10 +335,27 @@ CUT = tuple(c.format(d='~/.claude/project-policy') for c in (
 READERS_THAT_WRITE = (
     f'less -o {P} a', f'less -O {P} a', f'less --log-file={P} a',
     f'file -C -m {P}', f'less {P}', f'file {P}')
+CUT_PATH = '~/.claude/project-po\\\nlicy.json'
+CUT_LISTS = (  # a line continued inside double quotes leaves nothing
+    f'rm "{CUT_PATH}"', f'rm $"{CUT_PATH}"', f'rm {CUT_PATH}',
+    f'cp a "{P[:-3]}\\\nson"')
+CUT_CALLS = ('"co\\\ndex" exec x', '$"co\\\ndex" exec x', 'co\\\ndex exec x',
+             '"gem\\\nini" -p x')
+GIT_OPTIONS = (
+    f'git -c a=b blame {P}', f'git -c diff.external=x diff {P}',
+    f'git --config-env=a=B log {P}', f'git --exec-path=. log {P}',
+    f'git --no-pager log {P}', f'GIT_EXTERNAL_DIFF=x git diff {P}',
+    f'env GIT_PAGER=x git log {P}', f'git grep -O x {P}',
+    f'git grep -nOvi x {P}', f'git grep --open-files-in-pager x {P}',
+    f'git grep --open=vi x {P}', f'git diff --textconv {P}',
+    f'git diff --ext {P}', f'git log --out={P}')
+SHELL_OTHER_FORMS = (
+    f'bash --rcfile x -c "cat {P}"', f'bash script -c "cat {P}"',
+    f'bash -x -c "cat {P}"', f'sh -o pipefail -c "cat {P}"')
 LIST_WRITES = (
     EDITS + WRITERS + PATHS + WORDS + HELD + CUT + READERS_THAT_WRITE
     + NO_LONGER_READERS + GIT_WRITES + SHELL_ARGUMENTS + GH_NOT_PROSE
-    + SHELL_NOT_PROSE)
+    + SHELL_NOT_PROSE + CUT_LISTS + GIT_OPTIONS + SHELL_OTHER_FORMS)
 QUESTIONS = {  # why it is refused: a question that holds it
     'a client project': 'site of Zebulon SA slow',
     'a secret': f'error with {TOKEN}',
@@ -1568,7 +1585,7 @@ class ExpectedRefusals(Counted):
     def hidden(self):
         calls = ('codex exec x', 'gemini -p x')
         rows = [form.format(c=c) for form in HIDDEN for c in calls]
-        return [bash(c) for c in [*rows, *CONTINUED]]
+        return [bash(c) for c in [*rows, *CONTINUED, *CUT_CALLS]]
 
     def hosts(self):
         forms = ('curl https://{}/v1', 'wget https://{}/v1',
@@ -1691,7 +1708,7 @@ class KnownMisses(Counted):
             ('glob', bash('rm ~/.claude/project-poli*')),
             ('parent', bash('mv ~/.claude ~/elsewhere')),
             ('script', bash('bash fix-the-list.sh')),
-            ('config', bash(f'git -c diff.external=x diff {P}')),
+            ('environment', bash(f'GIT_PAGER=x; git log {P}')),
             ('tool', ('Write', {'file_path': P}, None)))
 
     def test_every_known_miss_is_still_allowed(self):

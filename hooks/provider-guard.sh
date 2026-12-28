@@ -34,7 +34,9 @@ case "$input" in
     words="$words|huggingface|fal\\.run|genai|generativeai|litellm"
     words="$words|gbrain|benchmark|voyage|azure"
     words="$words|project-policy|provider\\.sh"
-    flat=$(printf '%s' "$input" | tr -d "\"'\\\\")
+    # without continued lines (`\` newline, as JSON writes it), then quotes
+    flat=$(printf '%s' "$input" \
+      | sed -e 's/\\\\\\n//g' -e "s/[\"'\\\\]//g")
     # an address is the same in any case; a program name is not
     hosts='api\.(openai|deepseek|moonshot|mistral|x|groq|together|cohere'
     hosts="$hosts|perplexity|replicate|voyageai)\\.|chatgpt\\.com|fal\\.run"

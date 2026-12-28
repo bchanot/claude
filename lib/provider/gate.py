@@ -20,6 +20,8 @@ INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
 READERS = set('''cat grep rg jq ls stat head tail wc diff test [ [[ echo
 printf realpath readlink sha256sum md5sum cmp'''.split())
 GIT_READS = set('diff log show status grep blame add commit'.split())
+GIT_ACTIONS = ('--output', '--ext-diff', '--open-files-in-pager',
+               '--textconv')
 GH_PROSE = {'pr', 'issue', 'release'}
 # an option, `@` or `<` before a path
 PREFIX = re.compile(r'^(-{0,2}[\w-]+=|-\w(?=[@</~$.]))?[@<]*')
@@ -73,28 +75,39 @@ def names_list(word, prose):
         or said.startswith(('/', '~', '$', '.'))
 
 
-def git_reads(words):
-    """A subcommand that reads, with no option that writes or runs."""
-    rest = shell.after_options(words[1:], 'Cc')
-    return rest[:1] != [] and rest[0] in GIT_READS and not any(
-        w.startswith(('-o', '--output', '--ext-diff')) for w in words[1:])
+def git_acts(word):
+    """An option of a subcommand that writes a file or starts a program; git
+    takes any beginning of a long one."""
+    name = word.split('=')[0]
+    if not name.startswith('--'):
+        return bool(re.match(r'-o|-[a-zA-Z]*O', name))
+    return len(name) > 2 and any(o.startswith(name) for o in GIT_ACTIONS)
+
+
+def git_reads(words, front):
+    """`git [-C <dir>] <read>`, and no more: no other option before the
+    subcommand, no variable set in front, nothing that writes or runs."""
+    rest = words[1:]
+    while rest[:1] == ['-C']:
+        rest = rest[2:]
+    return not any(map(shell.ASSIGN.match, front)) \
+        and ''.join(rest[:1]) in GIT_READS and not any(map(git_acts, rest))
 
 
 def in_c_text(words):
-    """The list is named in the -c text alone, which is judged by its own
-    commands: a word handed beside it can be anything's target."""
-    k = next((k for k, w in enumerate(words)
-              if k and re.fullmatch(r'-[a-z]*c[a-z]*', w)), 0)
-    return k > 0 and not any(
-        LIST.search(w) for j, w in enumerate(words) if j not in (0, k + 1))
+    """`<shell> -c <text>`, the list named in the text alone, which is judged
+    by its own commands."""
+    return shell.c_flag(words) == 1 and not any(
+        LIST.search(w) for j, w in enumerate(words) if j not in (0, 2))
 
 
-def only_reads(prog, words):
-    """Whether a command that names the private list only reads it."""
+def only_reads(prog, words, front):
+    """Whether a command that names the private list only reads it. front:
+    the words before the program."""
     if prog == 'find':
         return not any(w.startswith(ACTIONS) for w in words[1:])
     if prog == 'git':
-        return git_reads(words)
+        return git_reads(words, front)
     if prog in shell.SHELLS:
         return in_c_text(words)
     return prog in READERS
@@ -176,8 +189,9 @@ class Finder:
         if INTERPRETERS.match(prog) and any(map(LIST.search, c.bodies)):
             self.edits_list = True
         prose = takes_prose(words)
+        front = c.words[:len(c.words) - len(words)]
         if any(names_list(w, prose) for w in words[1:]) \
-                and not only_reads(prog, words):
+                and not only_reads(prog, words, front):
             self.edits_list = True
         self.launcher(words)
         if prog == 'find':

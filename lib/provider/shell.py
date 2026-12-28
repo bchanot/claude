@@ -145,7 +145,9 @@ class Splitter:
         self.add('')
         while self.i < self.n and self.t[self.i] != q:
             c = self.t[self.i]
-            if c == '\\' and (q == '"' or dollar):
+            if q == '"' and self.t.startswith('\\\n', self.i):
+                self.i += 2  # continued line: nothing stays
+            elif c == '\\' and (q == '"' or dollar):
                 self.add(self.t[self.i + 1:self.i + 2])
                 self.i += 2
             elif q == '"' and (c == '`' or self.t.startswith('$(', self.i)):
