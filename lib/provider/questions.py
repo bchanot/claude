@@ -28,7 +28,8 @@ CODE = re.compile(r'[A-Za-z_]\w*(\.\w+)*[\[(].*|'
                   r'[A-Za-z_]\w*(\.[A-Za-z_]\w*)+|(\.{0,2}|~)/.*')
 HOME = re.compile(
     r'(?:/home/|/Users/|C:\\+Users\\+)'
-    r'(?!(?:user|username|you|me|runner|<)\b)[\w.-]+')
+    r'(?!(?:user|username|you|me|runner|node|ubuntu|vscode|circleci|app)'
+    r'(?![\w-]|\.\w)|<)[\w.-]+')
 PRIVATE_IP = (r'(?:10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|'
               r'172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2})')
 # hosts every project names

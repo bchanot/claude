@@ -64,7 +64,10 @@ def cited(c, called=()):
 def takes_prose(words):
     """`gh pr|issue|release`, and our memory.sh, run directly or as the first
     word after a shell."""
-    prog, first = os.path.basename(words[0]), ''.join(words[1:2])
+    prog, rest = os.path.basename(words[0]), words[1:]
+    while prog == 'gh' and rest and rest[0].startswith(('-R', '--repo')):
+        rest = rest[2 if rest[0] in ('-R', '--repo') else 1:]
+    first = ''.join(rest[:1])
     if prog in shell.SHELLS:
         return os.path.basename(first) == 'memory.sh'
     return prog == 'memory.sh' or prog == 'gh' and first in GH_PROSE
@@ -151,6 +154,14 @@ def named_program(word):
     plain = '/' not in word or 'bin/' in word \
         or word.startswith(('/', '~', '$', './', '../'))
     return os.path.basename(word) if plain else ''
+
+
+def model_named(words, said):
+    """Where a program such as ollama takes a model: after its command, or
+    after --model. A prompt is no model."""
+    flagged = [w.split('=')[-1] for k, w in enumerate(words) if k and (
+        w.startswith('--model=') or words[k - 1] == '--model')]
+    return ' '.join(said[1:2] + flagged)
 
 
 def client_inside(entries, folder, root):
@@ -319,10 +330,12 @@ class Finder:
             self.apply(rule, words)
 
     def apply(self, rule, words):
-        said = [w for w in words[1:] if not w.startswith('-')]
+        said = [w for k, w in enumerate(words[1:], 1) if not w.startswith('-')
+                and words[k - 1] not in rule.get('valued', [])]
         first = said[0] if said else ''
         text = '\n'.join(words[1:])
-        if not re.search(rule.get('only', ''), text):
+        if 'only' in rule and not re.search(
+                rule['only'], model_named(words, said)):
             return
         q = rule.get('question')
         if q and first in q['calls']:
@@ -369,7 +382,8 @@ class Finder:
 
     def network(self, prog, words, bodies):
         """A provider's host, or its library in code given as text."""
-        texts = words[1:] + bodies
+        texts = outgoing.request_texts(prog, words, bodies) \
+            if prog in FETCHERS else words[1:] + bodies
         for host, p in self.cat['hosts'].items():
             rx = re.compile(rf'(?i)(?<!\w){re.escape(host)}(?![\w-])')
             if any(rx.search(t) for t in texts):

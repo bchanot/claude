@@ -326,7 +326,15 @@ FREE = (
     'uv tool install aider-chat', 'poetry add openai', 'flock /tmp/codex make',
     'python3 -m pip install openai', 'python3 -m venv llm',
     "echo '$\\\n(codex exec x)'", "cat <<'EOF'\n$\\\n(codex exec x)\nEOF",
-    'curl -fsSL https://ollama.com/install.sh')
+    'curl -fsSL https://ollama.com/install.sh',
+    'curl -d \'{"docs": "https://api.openai.com/v1"}\' https://example.com/h',
+    'curl -sd "see api.openai.com" https://example.com',
+    'curl --json \'{"a": "https://api.openai.com"}\' https://example.com',
+    'curl --data-raw=https://api.openai.com https://example.com',
+    'ollama run llama3.2 "explain multi-cloud"',
+    'ollama run llama3.2 what is multi-cloud',
+    'llm models', 'llm logs', 'llm plugins', 'llm templates', 'llm aliases',
+    'llm keys set openai', 'python3 -m llm models')
 GRAPHIFY_FREE = '''add affected agents aider amp antigravity
 antigravity-windows benchmark cache-check check-update claude claw clone
 codebuddy codex copilot cursor devin diagnose droid explain export gemini
@@ -890,7 +898,7 @@ class Questions(Case):
     def test_pasted_placeholders_and_public_addresses_go(self):
         self.policy(work={})
         rows = [('WebSearch', {'query': q}) for q in (
-            *PLACEHOLDERS, *NOT_INSIDE)]
+            *PLACEHOLDERS, *NOT_INSIDE, *STOCK_HOMES)]
         said = self.together(lambda r: self.ask(*r), rows)
         for (_, given), why in zip(rows, said):
             with self.subTest(given):
@@ -1548,7 +1556,11 @@ class Mentions(Case):
                   '"project-policy.json is user-only"',
                   '~/.claude/lib/memory.sh journal "old-project-policy.json '
                   'kept"',
-                  'gh pr create --body="edit project-policy.json by hand"'):
+                  'gh pr create --body="edit project-policy.json by hand"',
+                  'gh -R o/r pr create --body "edit project-policy.json"',
+                  'gh --repo o/r issue create -t "about project-policy.json"',
+                  'gh --repo=o/r release edit v1 -n "project-policy.json '
+                  'kept"'):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
 
@@ -1678,6 +1690,8 @@ NOT_INSIDE = (
     'Windows 10.0.19041', 'connect to host.docker.internal:5432',
     'metadata.google.internal token', 'python thread.local storage',
     'load .env.local in vite', 'com.acme.internal.Foo class')
+STOCK_HOMES = ('/home/node/app', '/home/ubuntu/x', '/home/vscode/a',
+               '/home/circleci/project', '/home/app/src')
 
 
 def bash(command, cwd=None):
