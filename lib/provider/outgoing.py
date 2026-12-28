@@ -3,7 +3,7 @@ prompt names."""
 import re
 
 # a path written in a sentence: absolute, from home, or from here
-NAMED = re.compile(r'(?<![^\s"\'`(\[{=@<,])(?:~|\.{1,2})?/'
+NAMED = re.compile(r'(?<![^\s"\'`(\[{=@<,])(?:~|\$HOME|\$\{HOME\}|\.{1,2})?/'
                    r'[^\s"\'`()\[\]{}<>,;:|*?]*')
 
 

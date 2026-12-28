@@ -1,5 +1,6 @@
 """Splits a shell command into simple commands. Not a full shell: nothing is
-expanded but a variable the command itself set to a literal. Text inside
+expanded, a variable stays as written, unless the reading is given the
+literal values the command sets (values.py). Text inside
 quotes, a heredoc written to a file or a comment is data; what $( ),
 backticks and a program that runs its text (runs.py) hold is code and is
 split in turn.
@@ -42,7 +43,7 @@ class Command:
 class Splitter:
     def __init__(self, text, out, depth=0, silent=False, known=None):
         """silent: the words are data, only the code nested in them counts.
-        known: the variables set so far."""
+        known: the Values of a second reading, None for the first one."""
         if depth > MAX_DEPTH:
             raise TooComplex
         self.t, self.n, self.i = text, len(text), 0
@@ -50,7 +51,7 @@ class Splitter:
         self.cmd, self.word, self.pending = Command(), None, []
         self.target, self.open, self.runs = '', 0, False
         self.cases, self.label = 0, False
-        self.known, self.feed = dict(known or {}), []
+        self.known, self.feed = known, []
 
     def run(self):
         while self.i < self.n:
@@ -112,7 +113,7 @@ class Splitter:
     def variable(self, split):
         """`$NAME` set above to a literal; split: unquoted, in words."""
         m = values.REF.match(self.t, self.i) if self.known else None
-        value = m and self.known.get(m.group(1) or m.group(2))
+        value = m and self.known.of(m.group(1) or m.group(2))
         if value is None:
             return False
         for k, part in enumerate(value.split() if split else [value]):
@@ -176,7 +177,8 @@ class Splitter:
         self.out.append(c)
         if len(self.out) > MAX_PARTS:
             raise TooComplex
-        values.remember(self.known, c.words)
+        if self.known:
+            self.known.remember(c.words)
         if not any(owner is c for _, owner, _ in self.pending):
             self.inner(c)
         return c.words
@@ -211,8 +213,9 @@ class Splitter:
         else:
             inside, self.i = self.balanced(self.i + 2)
         self.deeper(inside).run()
-        program = values.PROGRAM.fullmatch(inside)
+        program = self.known and values.PROGRAM.fullmatch(inside)
         if program:
+            self.known.used = True
             self.add(program.group(1))
         else:
             self.add(ROOT if TOPLEVEL.match(inside) else '$()')
@@ -337,5 +340,5 @@ def split_into(text, out, depth=0, known=None):
     return Splitter(joined.lines(text), out, depth, known=known).run()
 
 
-def split(text):
-    return split_into(text, [])
+def split(text, known=None):
+    return split_into(text, [], known=known)

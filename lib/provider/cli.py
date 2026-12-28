@@ -184,32 +184,36 @@ def told_by(path, full, base):
     return os.path.isfile(full)
 
 
-def held(full):
+def held(full, root_too):
     """Listed projects below a folder: who gets the folder gets them."""
     real = os.path.realpath(full)
-    if real == '/' or not os.path.isdir(real):
+    if not os.path.isdir(real) or real == '/' and not root_too:
         return []
+    below = real.rstrip('/') + '/'
     return [e['path'] for e in listed()
-            if e['path'].startswith(real + '/') and os.path.isdir(e['path'])]
+            if e['path'].startswith(below) and os.path.isdir(e['path'])]
 
 
-def behind(word, bases, handed_over):
-    """Existing folders behind a cited word, read from each base."""
+def behind(word, bases, handed):
+    """Existing folders behind a cited word, read from each base. handed: 0
+    for a word that hands nothing over, 1 for all but `/`, 2 for all."""
+    root_too = handed > 1 and not re.search(r'\s', word)
     for path in map(expanded, candidates(word)):
         for base in bases:
             full = os.path.join(base, path)
             if told_by(path, full, base):
                 yield from places(path, full)
-                yield from held(full) if handed_over else []
+                yield from held(full, root_too) if handed else []
 
 
 def cited_words(found, bases):
-    """(word, whether what it names is handed over). A `cd` only moves; a
-    path named in a prompt counts when it is a file that exists."""
-    seen = {word: False for word in found.moves}
-    seen.update({word: False for word in found.quoted if any(
+    """(word, how much of what it names is handed over). A `cd` only moves;
+    a path named in a prompt counts when it is a file that exists."""
+    seen = dict.fromkeys(found.moves, 0)
+    seen.update({word: 0 for word in found.quoted if any(
         os.path.isfile(os.path.join(b, expanded(word))) for b in bases)})
-    seen.update(dict.fromkeys(found.paths, True))
+    seen.update(dict.fromkeys(found.delimited, 1))
+    seen.update(dict.fromkeys(found.paths, 2))
     return sorted(seen.items())
 
 
@@ -220,8 +224,8 @@ def named_folders(found, cwd):
     if len(out) > MOST_FOLDERS:
         return out[:MOST_FOLDERS], False
     seen, bases = set(out), list(dict.fromkeys([cwd, *out]))
-    for word, handed_over in cited_words(found, bases):
-        for d in behind(word, bases, handed_over):
+    for word, handed in cited_words(found, bases):
+        for d in behind(word, bases, handed):
             if d in seen:
                 continue
             if len(seen) >= MOST_FOLDERS:
@@ -303,21 +307,23 @@ def judge_shell(command, cwd):
     if len(command) > MAX_COMMAND:
         return 'command too long to check: put the text in a file.'
     try:
-        found = gate.Finder(gate.catalog(), os.environ).read(command)
+        found = list(gate.readings(gate.catalog(), os.environ, command))
     except (shell.TooComplex, RecursionError):
         return 'command too nested to check: split it.'
-    if found.edits_list:
+    if any(f.edits_list for f in found):
         return 'the private project list is edited by the user only.'
-    if not found.calls:
-        return ''
-    return judge_named(found.calls, found, (cwd,))
+    calls = [c for f in found for c in f.calls]
+    return judge_named(calls, found, (cwd,)) if calls else ''
 
 
 def judge_named(calls, found, here, rules=gate.Policy):
-    """The calls, over the session folders and those the command names,
-    read from the last of them. A question goes on with a folder unread,
-    under the strictest reading of the list."""
-    dirs, whole = named_folders(found, here[-1])
+    """The calls, over the session folders and those each reading of the
+    command names, read from the last of them. A question goes on with a
+    folder unread, under the strictest reading of the list."""
+    dirs, whole = [], True
+    for reading in found:
+        named, all_read = named_folders(reading, here[-1])
+        dirs, whole = dirs + named, whole and all_read
     if not whole and any(c.family != 'question' for c in calls):
         return UNREADABLE
     return judge(calls, folders(*here, *dirs), not whole, rules)
@@ -390,7 +396,7 @@ def judge_run(args):
     for c in found.calls:
         if c.provider != args.provider:
             return f'the command calls {c.provider}, not {args.provider}'
-    return judge_named([own, *found.calls], found, here, rights.Launched)
+    return judge_named([own, *found.calls], [found], here, rights.Launched)
 
 
 def run(args):

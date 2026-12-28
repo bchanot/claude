@@ -13,6 +13,7 @@ import project_policy
 import questions
 import runs
 import shell
+import values
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HARMLESS = {'--version', '-V', '-v', '--help', '-h', 'help', 'version',
@@ -28,6 +29,7 @@ GIT_ACTIONS = ('--output', '--ext-diff', '--open-files-in-pager',
 GH_PROSE = {'pr', 'issue', 'release'}
 # an option, `@` or `<` before a path
 PREFIX = re.compile(r'^(-{0,2}[\w-]+=|-\w(?=[@</~$.]))?[@<]*')
+DELIMITING = {'cut', 'tr', 'sed', 'awk', 'sort', 'paste', 'column'}
 ACTIONS = ('-delete', '-exec', '-ok', '-fprint', '-fls')
 # their arguments are text or names, never a program they start
 PLAIN = set('''[ [[ apt awk basename brew cat cd cmp cp command diff
@@ -186,11 +188,16 @@ class Finder:
         self.cat, self.env = cat, set(env)
         self.calls, self.dirs, self.edits_list = [], [], False
         self.paths, self.here, self.design = [], set(), False
-        # words of a `cd`, and paths a prompt names
-        self.moves, self.quoted = [], []
+        # words of a `cd`, paths a prompt names, words of a program that
+        # takes `/` for a delimiter
+        self.moves, self.quoted, self.delimited = [], [], []
 
-    def read(self, text):
-        commands = shell.split(text)
+    def read(self, text, known=None):
+        commands = shell.split(text, known)
+        return self.judge(commands, text) \
+            if known is None or known.used else self
+
+    def judge(self, commands, text):
         self.here = set(HERE_ROOT.findall(text))
         self.design = self.cat['programs']['design']['path'] in text
         for c in commands:
@@ -244,6 +251,8 @@ class Finder:
         named = cited(c, run if len(self.calls) > before else ())
         if prog in ('cd', 'pushd'):
             self.moves += named
+        elif prog in DELIMITING:
+            self.delimited += named
         else:
             self.paths += named
 
@@ -393,6 +402,19 @@ class Finder:
         for lib, p in self.cat['libraries'].items():
             if outgoing.imports(code, lib):
                 self.calls.append(Call(p, 'model', ''))
+
+
+def readings(cat, env, text):
+    """The command as written, then with the values it sets put in, one
+    reading for each value: these only add to the first."""
+    yield Finder(cat, env).read(text)
+    choice, most = 0, 1 if values.worth(text) else 0
+    while choice < most:
+        known = values.Values(choice)
+        yield Finder(cat, env).read(text, known)
+        choice, most = choice + 1, known.most
+        if most > values.MOST:
+            raise shell.TooComplex
 
 
 def strings(value):

@@ -1,6 +1,6 @@
-"""The variables a command sets itself, to a plain literal, before it uses
-them. Nothing else is evaluated, and which branch runs is not known: a name
-set to nothing, to another expansion or to a second value is left unread."""
+"""The literal values a command gives its own variables, for a second reading
+of it. The first reading is the command as written; this one only adds what
+it shows. Which branch runs is not known: every value of a name is judged."""
 import re
 
 ASSIGN = re.compile(r'[A-Za-z_]\w*\+?=')
@@ -12,26 +12,38 @@ UNREAD = re.compile(r'`|\$(?!HOME\b|\{HOME\})')
 # words that may stand before an assignment
 AHEAD = {'export', 'declare', 'local', 'readonly', 'typeset', 'then', 'do',
          'else', '{'}
-LONGEST = 300
+LONGEST, MOST = 300, 10
 
 
-def remember(known, words):
-    """What a simple command, made of assignments only, sets; what `read`
-    and `for` take over."""
-    if words[:1] == ['read']:
-        known.update(dict.fromkeys(words[1:]))
-    elif words[:1] == ['for']:
-        known[''.join(words[1:2])] = None
-    said = [w for w in words if w not in AHEAD and not w.startswith('-')]
-    if said and all(map(ASSIGN.match, said)):
-        for word in said:
-            store(known, *word.split('=', 1))
+def worth(text):
+    """Whether a second reading could show anything more."""
+    return ('$' in text or '`' in text) and bool(
+        re.search(r'\w=|\bwhich\b|command\s+-v', text))
 
 
-def store(known, name, value):
-    """None: unread for the rest of the command."""
-    plain = value and not name.endswith('+') and len(value) <= LONGEST \
-        and not UNREAD.search(value)
-    name = name.rstrip('+')
-    known[name] = value if plain and known.get(name, value) == value \
-        else None
+class Values:
+    """One reading: the choice-th value of each name."""
+
+    def __init__(self, choice):
+        self.choice, self.seen = choice, {}
+        # the longest list a name was read from, whether anything was put in
+        self.most, self.used = 1, False
+
+    def remember(self, words):
+        """What a simple command made of assignments only sets."""
+        said = [w for w in words if w not in AHEAD and not w.startswith('-')]
+        if not said or not all(map(ASSIGN.match, said)):
+            return
+        for name, value in (w.split('=', 1) for w in said):
+            plain = value and not name.endswith('+') \
+                and len(value) <= LONGEST and not UNREAD.search(value)
+            if plain and value not in self.seen.setdefault(name, []):
+                self.seen[name].append(value)
+
+    def of(self, name):
+        """The value to put in for a name, None when it has none."""
+        found = self.seen.get(name)
+        if not found:
+            return None
+        self.most, self.used = max(self.most, len(found)), True
+        return found[min(self.choice, len(found) - 1)]

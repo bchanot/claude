@@ -234,6 +234,15 @@ CALLS = {  # command: provider that must be in the list to let it go
     '"$(command -v codex)" exec x': 'codex',
     '$(which codex) exec x': 'codex',
     '`which codex` exec x': 'codex',
+    # a value read in the command only adds: whatever else may set the name
+    'C=ls; [ -f x ] && C=codex; $C exec x': 'codex',
+    'C=codex; [ -f x ] && C=ls; $C exec x': 'codex',
+    'C=codex; (C=ls); $C exec x': 'codex',
+    'C=codex; read C; $C exec x': 'codex',
+    'read C; C=codex; $C exec x': 'codex',
+    'C=codex; C=$(pick); $C exec x': 'codex',
+    'C=codex; for C in ls; do $C exec x; done': 'codex',
+    'P=ls; A=x; [ -f y ] && P=codex; $P exec x': 'codex',
     # text handed to a program that runs it
     'tmux new-session -d -s a "codex exec x"': 'codex',
     'tmux new -d "codex exec x"': 'codex',
@@ -326,8 +335,7 @@ FREE = (
     'cmp /usr/bin/codex /usr/bin/gemini', 'less /usr/bin/codex x',
     'python3 -c "from huggingface_hub import hf_hub_download"',
     'python3 -c "from google import auth"',
-    'C=codex; echo "$C"', 'C=codex; C=$(pick); $C exec x',
-    'C=codex; for C in ls; do $C exec x; done',
+    'C=codex; echo "$C"', 'F=a.txt; F=b.txt; codex --version; cat "$F"',
     "C=codex; echo '$C exec x' > n.md",
     'which codex; ls -l "$(which codex)"',
     'tmux attach -t codex', 'tmux new -d -s codex "make test"',
@@ -601,7 +609,9 @@ class Projects(Case):
         self.assertIn('write it literally',
                       self.sh('cd "$X" && codex exec x'))
         for twice in ('D=; [ -n "$Q" ] && D=.',
-                      'D=sub; [ -n "$Q" ] && D=.'):
+                      'D=sub; [ -n "$Q" ] && D=.',
+                      'D=.; (D=../zebulon)', 'D=../zebulon; (D=.)',
+                      'D=$ALLOWED; (D=$CLIENT)'):
             self.assertIn('write it literally',
                           self.sh(twice + '; cd "$D" && codex exec x'), twice)
 
@@ -1781,7 +1791,14 @@ class Reach(Counted):
         self.policy(mine={'providers': ['codex']})
         for c in ('codex exec x sub', 'grep -r x . | codex exec -',
                   'cut -d / -f1 a | codex exec -',
-                  'cd sub && codex exec x'):
+                  'cd sub && codex exec x',
+                  'tr / _ < sub/x | codex exec -',
+                  'sed s,/,_,g sub/x | codex exec -',
+                  'awk -F / 1 sub/x | codex exec -',
+                  'sort -t / sub/x | codex exec -',
+                  'paste -d / sub/x | codex exec -',
+                  'column -s / sub/x | codex exec -',
+                  'codex exec "input, /, output"'):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
 
@@ -1839,10 +1856,13 @@ class ExpectedRefusals(Counted):
             'codex exec "read ../zebulon/src/a.py, then fix it"',
             'codex exec "open ./link.txt and sum it up"',
             'codex exec - <<EOF\nread ~/zebulon/src/a.py\nEOF',
+            'codex exec "read $HOME/zebulon/src/a.py"',
+            'codex exec "read ${HOME}/zebulon/src/a.py"',
             f'{API} -d \'{{"q": "see ../zebulon/a.txt"}}\'')
         holding = (
             'codex exec x notes/a', 'tar c .. | codex exec -',
-            'grep -r x . | codex exec -')
+            'grep -r x . | codex exec -', 'tar c / | codex exec -',
+            'grep -r x / | codex exec -', 'codex exec x --add-dir=/')
         return bare + [bash(c) for c in (
             *handed_forms(f), *moved_forms(self.work, f), *links,
             *prompts, *holding)]
@@ -1851,7 +1871,8 @@ class ExpectedRefusals(Counted):
         files = [f'~/{f}' for f in Private.KEPT]
         files += ['../private', '~/.claude/skills/../history.jsonl']
         rows = [f'codex exec - < {f}' for f in files]
-        rows += ['codex exec "summarise ~/.claude/history.jsonl"']
+        rows += ['codex exec "summarise ~/.claude/history.jsonl"',
+                 'codex exec "sum up $HOME/.claude/history.jsonl"']
         # from the folder itself, listed: the file alone refuses
         return [bash(c) for c in rows] + [bash(
             'cat history.jsonl | codex exec -', self.home + '/.claude')]
