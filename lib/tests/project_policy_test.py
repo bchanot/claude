@@ -202,6 +202,12 @@ class Lookup(Case):
                           ('acme', False), ('zedation', False)):
             self.assertEqual(bool(re.search(found, text)), hit, text)
         self.assertNotIn('deep', pp.names_pattern(e))
+        for name, text in (('Boulangerie Dupré', 'boulangerie dupre'),
+                           ('dupre', 'chez Dupré'), ('Façade', 'FACADE'),
+                           ('Dupré', 'Dupre\u0301')):
+            e = self.projects({'path': '/srv/web', 'class': 'client',
+                               'names': [name]})
+            self.assertTrue(re.search(pp.names_pattern(e), text), name)
         for name in ('two words', 'a--b--c', 'r&d-tool', '+plus+', '***'):
             e = self.projects({'path': '/srv/' + name, 'class': 'client'})
             self.assertTrue(re.search(pp.names_pattern(e), f'x {name} y'),
