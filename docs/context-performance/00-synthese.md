@@ -8,8 +8,9 @@ aperçu des lots (06).
 
 Le noyau est bon : contrats, contrôles indépendants, gitflow, hooks, registres.
 Trois choses coûtent sans rapporter assez : Advisor, le contexte transporté, et
-les reprises dues à des contrats imprécis. Une est dangereuse si on ne fait rien :
-aucune règle par projet ne protège l'accès aux fournisseurs externes.
+les reprises dues à des contrats imprécis. Une deviendra dangereuse le jour où
+Codex sera installé : aucune règle par projet ne protège l'accès aux fournisseurs
+externes.
 
 ## Causes
 
@@ -59,6 +60,10 @@ machine actuelle, apprendre automatiquement au-delà de l'observation.
 ## Limites de l'audit
 
 - Vingt sessions, une seule personne, cinq semaines : les moyennes sont fragiles.
+- **Les défauts découverts après fusion ne sont pas mesurés** : les données ne
+  relient pas une correction au chantier qui l'a causée. Ce suivi commence avec le
+  lot 3 ; d'ici là, le critère d'arrêt repose sur les défauts trouvés par les
+  contrôles.
 - Aucun essai payant, aucune commande de fournisseur essayée.
 - Deux commandes de lecture ont été refusées par le contrôle automatique et n'ont
   pas été relancées. Il manque la version exacte d'une correction d'affichage de

@@ -102,7 +102,8 @@ charge par Anthropic (BDR-156). Un vrai mode local suppose un autre outil : à
 
 1. **Rejeu gratuit** : toute règle est d'abord testée sur les mesures figées.
 2. **Avant et après, par chantier** : première passe, durée réelle, interruptions,
-   coût d'une fonctionnalité terminée, défauts après fusion.
+   coût d'une fonctionnalité terminée, défauts après fusion (sans référence
+   aujourd'hui : relevé à partir du lot 3).
 3. **Essais payants** : seulement sur accord, avec un plafond annoncé.
 4. **Critère d'arrêt** : une baisse des défauts trouvés annule le changement, même
    si le coût baisse.

@@ -84,7 +84,7 @@ besoin d'un conseiller. La consultation sert là où plus personne ne relit.
 | Second échec d'un contrôle | consultation |
 | Fin de chantier, contrôles non propres | relecture du diff, sans l'historique |
 | Diagnostic ou architecture hors workflow | consultation si le risque est moyen ou haut |
-| Chantier à risque haut | vérificateur d'un autre fournisseur, si le projet l'autorise |
+| Chantier à risque haut | relecture par un autre fournisseur, en plus du vérificateur, si le projet l'autorise (§ 8, étude Song) |
 
 ## 5. Contrat d'une consultation
 
@@ -166,7 +166,7 @@ aucune commande n'a été essayée.
 | `claude -p` | décompté de l'abonnement ; un changement annoncé est suspendu | idem | session séparée ; plafond de dépense approximatif ; Fable peut être facturé sans question | seulement si un délai strict ou un isolement est nécessaire |
 | Codex avec ChatGPT Plus | inclus, limité par tranche de 5 heures, limite hebdomadaire possible | le dossier envoyé, plus ce que l'outil lit | aucun plafond de tokens trouvé ; le contenu peut servir à l'entraînement si l'option du compte est active | **second conseiller**, projets personnels autorisés |
 | Codex avec clé d'API | facturé à l'usage | idem, sans entraînement par défaut | coût en plus | si l'usage automatique devient régulier |
-| Modèle local (Ollama, vLLM) | gratuit, matériel à fournir | rien, si le mode nuage d'Ollama est coupé | la machine actuelle est trop petite pour les modèles étudiés | reporté |
+| Modèle local (Ollama, vLLM) | gratuit, matériel à fournir | rien, si le mode nuage d'Ollama est coupé | il faut au moins 16 Go de mémoire graphique pour le plus petit modèle étudié, 24 à 32 pour un modèle de 27 milliards de paramètres ; la machine actuelle ne les a pas | reporté |
 | API DeepSeek, Kimi, Qwen, Mistral, Gemini | facturé à l'usage | tout le dossier | règles d'entraînement et de conservation variables ; DeepSeek traite en Chine et s'entraîne sauf refus | plus tard, un par un |
 
 Sources : [Agent SDK et abonnement](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan),
@@ -197,15 +197,22 @@ limites. À étudier comme moyen de transport, sans ce contrôle.
   n'apporte rien de plus. Un seul auteur, non relu par des pairs.
 - Aucune étude trouvée ne mesure la relecture de **plans**, notre cas principal.
 
-Conséquence : le contexte neuf fait l'essentiel du travail. Un second fournisseur
-ajoute de la couverture, à condition d'être fort. **On commence donc par l'agent
-Claude neuf, et Codex doit prouver son apport.**
+Conséquences :
+
+- Là où **personne ne relit** aujourd'hui, un agent Claude neuf est un bon début :
+  l'étude ne le montre pas moins bon, sans prouver qu'il est équivalent.
+- Là où **un contrôle Claude neuf existe déjà** (vérificateur, contradicteurs), le
+  seul écart significatif va dans l'autre sens : un second regard utile viendrait
+  d'un autre modèle, fort.
+
+Codex vient tard pour deux autres raisons : la règle par projet n'existe pas
+encore, et ses conditions d'usage restent à trancher.
 
 ## 9. Deux accès externes échappent déjà à la règle
 
 | Accès | Constat dans le code | Conséquence |
 |---|---|---|
-| Codex dans gstack | `/review` lance Codex sur chaque diff dès qu'il est installé et connecté. Le réglage `codex_reviews` est actif par défaut | **se connecter à Codex suffirait à envoyer le code d'un projet client** |
+| Codex dans gstack | `/review` lance Codex sur chaque diff dès qu'il est installé et connecté. Le réglage `codex_reviews` est actif. Dix autres skills gstack actives contiennent un appel à Codex ; je n'ai pas vérifié lesquelles demandent avant | **se connecter à Codex suffirait à envoyer le code d'un projet client** |
 | `deepseek-delegate` | seulement sur demande nommée, mais aucun contrôle du projet. Le dossier de départ est vide, sans empêcher de lire un chemin absolu, et le réseau est ouvert | l'interdiction par projet n'existe pas |
 
 Aucun des deux n'est actif aujourd'hui : ni Codex ni le programme DeepSeek ne sont
