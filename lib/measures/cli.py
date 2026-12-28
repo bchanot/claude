@@ -7,6 +7,7 @@ usage: measures.sh collect
        measures.sh overdue [--days N] [--paths]
        measures.sh purge [--apply]
        measures.sh auto   (detached collect, session-start hook)
+       measures.sh known  (internal: the banner's first mark, names on stdin)
 No verb deletes a transcript. purge lists what it would drop from the
 measures (older than 12 months, or above 800 MB); --apply drops it.
 """
@@ -20,6 +21,7 @@ import os
 import resource
 import signal
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -34,7 +36,7 @@ import store  # noqa: E402
 DAY = 86400
 # a pool from this many files on; seconds a reading may last
 POOL_AT, LIMIT = 200, 1800
-BETWEEN = DAY / 2  # from one automatic reading to the next
+BETWEEN = DAY // 2  # from one automatic reading to the next
 KEEP_DAYS, KEEP_BYTES = 366, 800 * 1000 * 1000
 
 
@@ -42,14 +44,54 @@ class Stopped(BaseException):
     """TERM or the time limit, wherever the reading stands."""
 
 
+def disarm():
+    signal.alarm(0)
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
+
+
+def arm():
+    """TERM, HUP and the time limit stop a reading. An HUP that nohup
+    ignores stays ignored: the detached reading outlives its terminal."""
+    for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGALRM):
+        if sig != signal.SIGHUP or signal.getsignal(sig) != signal.SIG_IGN:
+            signal.signal(sig, stop)
+    signal.alarm(LIMIT)
+
+
 def stop(signum, frame):
     """The pool workers go first: a parent that leaves them hangs them."""
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    signal.alarm(0)
+    disarm()
     for p in multiprocessing.active_children():
         p.kill()
         p.join(5)
     raise Stopped('time limit' if signum == signal.SIGALRM else 'interrupted')
+
+
+def failed(kind):
+    """The class only: a message or a traceback could hold a path, or a
+    line of a transcript."""
+    print(f'measures: failed ({kind.__name__})', file=sys.stderr)
+
+
+def hush_children():
+    """Workers and the resource tracker inherit fd 2: theirs goes nowhere,
+    ours keeps its way out. A thread that dies says its class only."""
+    sys.stderr = os.fdopen(os.dup(2), 'w', buffering=1)
+    null = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(null, 2)
+    os.close(null)
+    threading.excepthook = sys.unraisablehook = \
+        lambda a: failed(a.exc_type)
+
+
+def leave_with(parent):
+    """A pool worker stops soon after it loses its parent (KILL)."""
+    def watch():
+        while os.getppid() == parent:
+            time.sleep(1)
+        os._exit(1)
+    threading.Thread(target=watch, daemon=True).start()
 
 
 def transcripts():
@@ -98,25 +140,27 @@ def read_all(jobs):
     # this pool raises when a worker is killed, it never waits for it
     with concurrent.futures.ProcessPoolExecutor(
             min(8, os.cpu_count() or 1),
-            multiprocessing.get_context('spawn')) as pool:
+            multiprocessing.get_context('spawn'),
+            initializer=leave_with, initargs=(os.getpid(),)) as pool:
         yield from pool.map(read_one, jobs, chunksize=4)
 
 
 def next_auto(d):
-    """Time from which an automatic reading may start, 0 for now."""
+    """Time from which an automatic reading may start, 0 for now. A stamp
+    later than now (clock set ahead once) holds nothing back."""
     try:
-        t = os.stat(os.path.join(d, 'last-auto')).st_mtime + BETWEEN
-    except OSError:
+        with open(os.path.join(d, 'last-auto')) as h:
+            t = int(h.read())
+    except (OSError, ValueError):
         return 0
-    return t if t > time.time() else 0
+    return t + BETWEEN if t <= time.time() < t + BETWEEN else 0
 
 
 def collect(d, args):
     """One reading at a time, thirty minutes at most. --auto: the stamp is
     judged again under the lock, and written before anything is read."""
-    for sig in (signal.SIGTERM, signal.SIGALRM):
-        signal.signal(sig, stop)
-    signal.alarm(LIMIT)
+    hush_children()
+    arm()
     with open(os.path.join(d, 'lock'), 'w') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -127,7 +171,8 @@ def collect(d, args):
             if next_auto(d):
                 print('no automatic reading due, nothing done')
                 return 0
-            store.write_private(os.path.join(d, 'last-auto'), '')
+            store.write_private(os.path.join(d, 'last-auto'),
+                                str(int(time.time())))
         return collect_locked(d)
 
 
@@ -142,7 +187,9 @@ def spent(start):
 
 
 def collect_locked(d):
-    """The reading, and what it cost, however it ends."""
+    """The reading, and what it cost, however it ends. "unfinished" stays
+    when nothing lets it write the end."""
+    store.write_read(d, {'result': 'unfinished'})
     start, got = time.monotonic(), {'read': 0, 'unreadable': 0}
     got['result'] = 'failed'
     try:
@@ -159,8 +206,7 @@ def collect_locked(d):
         got['result'] = type(e).__name__  # a message could name a path
         raise
     finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        disarm()
         store.write_read(d, {**got, **spent(start)})
     return 0
 
@@ -293,23 +339,33 @@ def print_reading(got):
         print('last reading: not recorded')
         return
     print(f"last reading: {clock(got['end'])}, {got['result']}")
+    if 'wall' in got:
+        print_cost(got)
+    if got['result'] not in ('ok', 'unfinished'):
+        print(f"last error: {got['result']}")
+
+
+def print_cost(got):
     print(f"cost: {got['wall']:.1f} s wall, {got['cpu']:.1f} s CPU, "
           f"peak {got['peak'] / 1e6:.0f} MB")
     print(f"files: {got['read']} read, {got['unreadable']} unreadable; "
           f"store {got['store'] / 1e6:.1f} MB")
-    if got['result'] != 'ok':
-        print(f"last error: {got['result']}")
 
 
 def status(d, args):
     """The last reading and the next one. No path, no project name."""
-    if os.path.exists(os.path.join(d, 'measures.sqlite')):
-        print_reading(store.last_read(d))
+    got = store.last_read(d)
+    if got or os.path.exists(os.path.join(d, 'measures.sqlite')):
+        print_reading(got)
         due = next_auto(d)
         print('next automatic reading: '
               + (f'after {clock(due)}' if due else 'next session start'))
     else:
         print('no store yet: run measures.sh collect')
+    return print_late()
+
+
+def print_late():
     n = sum('/subagents/' not in p for _, p in late(7))
     print(f'late transcripts: {n} older than 7 days')
     return 0
@@ -366,16 +422,29 @@ def parse(argv):
     return p.parse_args(argv)
 
 
+def run(args):
+    """status also answers for a folder that nothing may be written in."""
+    try:
+        d = store.folder(os.environ.get('CLAUDE_MEASURES_DIR'))
+    except store.StoreError as e:
+        if args.verb != 'status':
+            raise
+        print(f'measures: {e}: nothing is read')
+        return print_late()
+    return {'collect': collect, 'report': report, 'overdue': overdue,
+            'purge': purge, 'status': status,
+            'known': known}[args.verb](d, args)
+
+
 def main(argv):
     args = parse(argv)
     try:
-        d = store.folder(os.environ.get('CLAUDE_MEASURES_DIR'))
-        return {'collect': collect, 'report': report, 'overdue': overdue,
-                'purge': purge, 'status': status,
-                'known': known}[args.verb](d, args)
+        return run(args)
     except store.StoreError as e:
         print(f'measures: {e}', file=sys.stderr)
-        return 1
+    except BaseException as e:
+        failed(type(e))
+    return 1
 
 
 if __name__ == '__main__':

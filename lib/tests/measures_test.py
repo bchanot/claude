@@ -127,6 +127,67 @@ class Case(unittest.TestCase):
         os.utime(path, (time.time() - seconds,) * 2)
 
 
+    def stamp(self, name, age):
+        p = f'{self.store}/{name}'
+        with open(p, 'w') as h:
+            h.write(str(int(time.time() - age)))
+        self.aged(p, age)
+
+    def logged(self):
+        """PATH with a `nice` that keeps what a detached reading says."""
+        d = self.tmp.name + '/bin'
+        os.makedirs(d, exist_ok=True)
+        with open(d + '/nice', 'w') as h:
+            h.write(f'#!/bin/sh\necho >>"{d}/started"\n'
+                    f'"$@" >>"{d}/said"\necho >>"{d}/ended"\n')
+        os.chmod(d + '/nice', 0o700)
+        return {'PATH': d + ':' + os.environ['PATH']}
+
+    def lines(self, name):
+        try:
+            with open(f'{self.tmp.name}/bin/{name}') as h:
+                return h.read().splitlines()
+        except FileNotFoundError:
+            return []
+
+    def settled(self, at_least):
+        """(detached runs, readings they made), once all have ended."""
+        time.sleep(1)
+        end = time.time() + 20
+        while time.time() < end and not (
+                at_least <= len(self.lines('started'))
+                == len(self.lines('ended'))):
+            time.sleep(.1)
+        return (len(self.lines('started')),
+                sum('files read' in x for x in self.lines('said')))
+
+    def stopped_for(self, days):
+        with open(self.store + '/last-read.json') as h:
+            d = json.load(h)
+        d['since'] = int(time.time() - days * 86400)
+        with open(self.store + '/last-read.json', 'w') as h:
+            json.dump(d, h)
+
+    def collected(self):
+        self.write('-x/s1.jsonl', self.reply())
+        self.run_cli('collect')
+
+    def spoil_store(self):
+        with open(self.store + '/measures.sqlite', 'w') as h:
+            h.write('not a database' * 100)
+
+    def last_read(self):
+        with open(self.store + '/last-read.json') as h:
+            return json.load(h)
+
+    def said_by(self, *args, **more):
+        """Output of a verb, whatever its exit."""
+        r = subprocess.run(['bash', f'{LIB}/measures.sh', *args],
+                           env=self.env(**more), capture_output=True,
+                           text=True)
+        return r.returncode, r.stdout + r.stderr
+
+
 class Privacy(Case):
     def assert_clean(self, blob, where):
         for w in WITNESS:
@@ -343,28 +404,13 @@ class Auto(Case):
             fcntl.flock(h, fcntl.LOCK_EX)
             self.assertIn('nothing done', self.run_cli('collect'))
 
-    def stopped_for(self, days):
-        with open(self.store + '/last-read.json') as h:
-            d = json.load(h)
-        d['since'] = int(time.time() - days * 86400)
-        with open(self.store + '/last-read.json', 'w') as h:
-            json.dump(d, h)
-
-    def collected(self):
-        self.write('-x/s1.jsonl', self.reply())
-        self.run_cli('collect')
-
-    def spoil_store(self):
-        with open(self.store + '/measures.sqlite', 'w') as h:
-            h.write('not a database' * 100)
-
     def test_the_banner_tells_when_the_readings_stopped(self):
         self.collected()
         self.assertEqual(self.run_cli('banner'), '')
         self.stopped_for(3)
         self.assertIn('no reading for 2 days', self.run_cli('banner'))
         self.assertEqual(self.run_cli('banner'), '')
-        self.aged(self.store + '/stale-said', 90000)
+        self.stamp('stale-said', 90000)
         self.assertIn('no reading for 2 days', self.run_cli('banner'))
 
     def test_a_failing_reading_does_not_count_as_one(self):
@@ -380,34 +426,6 @@ class Auto(Case):
         self.stopped_for(3)
         self.aged(old, 9 * 86400)
         self.assertEqual(self.run_cli('banner').count('\n'), 2)
-
-    def logged(self):
-        """PATH with a `nice` that keeps what a detached reading says."""
-        d = self.tmp.name + '/bin'
-        os.makedirs(d, exist_ok=True)
-        with open(d + '/nice', 'w') as h:
-            h.write(f'#!/bin/sh\necho >>"{d}/started"\n'
-                    f'"$@" >>"{d}/said"\necho >>"{d}/ended"\n')
-        os.chmod(d + '/nice', 0o700)
-        return {'PATH': d + ':' + os.environ['PATH']}
-
-    def lines(self, name):
-        try:
-            with open(f'{self.tmp.name}/bin/{name}') as h:
-                return h.read().splitlines()
-        except FileNotFoundError:
-            return []
-
-    def settled(self, at_least):
-        """(detached runs, readings they made), once all have ended."""
-        time.sleep(1)
-        end = time.time() + 20
-        while time.time() < end and not (
-                at_least <= len(self.lines('started'))
-                == len(self.lines('ended'))):
-            time.sleep(.1)
-        return (len(self.lines('started')),
-                sum('files read' in x for x in self.lines('said')))
 
     def test_auto_waits_for_a_first_collect(self):
         old = self.write('-x/s1.jsonl', self.reply())
@@ -446,7 +464,7 @@ class Auto(Case):
         self.assertEqual(self.settled(1), (1, 1))
         self.run_cli('auto', **path)
         self.assertEqual(self.settled(1), (1, 1))
-        self.aged(self.store + '/last-auto', 13 * 3600)
+        self.stamp('last-auto', 13 * 3600)
         self.run_cli('auto', **path)
         self.assertEqual(self.settled(2), (2, 2))
 
@@ -454,7 +472,7 @@ class Auto(Case):
         self.collected()
         self.assertIn('files read', self.run_cli('collect', '--auto'))
         self.assertNotIn('files read', self.run_cli('collect', '--auto'))
-        self.aged(self.store + '/last-auto', 13 * 3600)
+        self.stamp('last-auto', 13 * 3600)
         self.assertIn('files read', self.run_cli('collect', '--auto'))
 
     def test_a_manual_collect_always_runs(self):
@@ -475,14 +493,6 @@ class Auto(Case):
 
 
 class Cost(Case):
-    def last_read(self):
-        with open(self.store + '/last-read.json') as h:
-            return json.load(h)
-
-    def spoil_store(self):
-        with open(self.store + '/measures.sqlite', 'w') as h:
-            h.write('not a database' * 100)
-
     def test_a_reading_keeps_its_cost(self):
         self.write('-x/s1.jsonl', self.reply())
         before = int(time.time())
@@ -537,11 +547,16 @@ class Cost(Case):
 
 class Interrupted(Case):
     """A pool reading stopped while one file never ends (a named pipe)."""
-    DRIVER = ('import sys; sys.path.insert(0, sys.argv[1]); import cli; '
-              'cli.POOL_AT, cli.LIMIT = 2, int(sys.argv[2]); '
-              'sys.exit(cli.main(["collect"]))')
+    DRIVER = '''import signal, sys
+sys.path.insert(0, sys.argv[1])
+import cli
+if sys.argv[3:] == ['nohup']:
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+cli.POOL_AT, cli.LIMIT = 2, int(sys.argv[2])
+sys.exit(cli.main(['collect']))
+'''
 
-    def start(self, limit):
+    def start(self, limit, *more):
         for n in range(10):
             self.write(f'-x/s{n}.jsonl',
                        *(self.reply() for _ in range(3)))
@@ -550,7 +565,8 @@ class Interrupted(Case):
         with open(self.tmp.name + '/said', 'w') as out:
             run = subprocess.Popen(
                 ['python3', '-I', '-c', self.DRIVER, LIB + '/measures',
-                 str(limit)], env=self.env(), stdout=out, stderr=out,
+                 str(limit), *more], env=self.env(), stdout=out,
+                stderr=out,
                 start_new_session=True)
         self.addCleanup(self.stop_group, run)
         return run
@@ -568,8 +584,24 @@ class Interrupted(Case):
         except sqlite3.Error:
             return 0
 
-    def assert_no_child(self, run):
-        end = time.time() + 5
+    def members(self, run):
+        """Processes of the reading's group."""
+        out = subprocess.run(['ps', '-A', '-o', 'pgid='], check=True,
+                             capture_output=True, text=True).stdout
+        return out.split().count(str(run.pid))
+
+    def midway(self, limit, *more):
+        """A reading with rows stored and its workers at work."""
+        run = self.start(limit, *more)
+        end = time.time() + 30
+        while self.stored() < 8 and time.time() < end:
+            time.sleep(.1)
+        self.assertEqual(self.stored(), 8)
+        self.assertGreater(self.members(run), 1, 'no worker')
+        return run
+
+    def assert_no_child(self, run, within=5):
+        end = time.time() + within
         while time.time() < end:
             try:
                 os.killpg(run.pid, 0)
@@ -645,16 +677,173 @@ sys.exit(cli.main(['collect']))
         self.assertEqual(half, {f: whole[f] for f in half})
 
     def test_term_during_a_pool_reading(self):
-        run = self.start(600)
-        end = time.time() + 30
-        while self.stored() < 8 and time.time() < end:
-            time.sleep(.1)
-        self.assertEqual(self.stored(), 8)
+        run = self.midway(600)
         run.send_signal(signal.SIGTERM)
         self.assert_resumes(run, 'interrupted')
 
+    def test_hup_stops_a_reading_as_term_does(self):
+        run = self.midway(600)
+        run.send_signal(signal.SIGHUP)
+        self.assert_resumes(run, 'interrupted')
+
+    def test_hup_ignored_by_nohup_stays_ignored(self):
+        run = self.midway(600, 'nohup')
+        run.send_signal(signal.SIGHUP)
+        time.sleep(1)
+        self.assertIsNone(run.poll())
+
     def test_the_time_limit_during_a_pool_reading(self):
-        self.assert_resumes(self.start(4), 'time limit')
+        run = self.midway(8)
+        self.assert_resumes(run, 'time limit')
+
+    def test_workers_leave_when_the_parent_is_killed(self):
+        run = self.midway(600)
+        run.kill()
+        run.wait()
+        self.assert_no_child(run, 10)
+
+    def test_a_killed_first_reading_is_told(self):
+        run = self.midway(600)
+        run.kill()
+        run.wait()
+        self.assertIn('unfinished', self.run_cli('status'))
+        self.assertEqual(self.run_cli('banner'), '')
+        self.stopped_for(3)
+        self.assertIn('no reading for 2 days', self.run_cli('banner'))
+
+    def test_a_killed_reading_keeps_the_last_success(self):
+        self.write('-x/old.jsonl', self.reply())
+        self.run_cli('collect')
+        self.stopped_for(1)
+        since = self.last_read()['since']
+        run = self.start(600)
+        end = time.time() + 30
+        while self.stored() < 9 and time.time() < end:
+            time.sleep(.1)
+        run.kill()
+        run.wait()
+        d = self.last_read()
+        self.assertEqual((d['result'], d['since']), ('unfinished', since))
+
+
+class Failures(Case):
+    """A failed reading says the class of its error and nothing else."""
+    PRIVATE = ('Traceback', 'temoin', LIB)
+
+    def assert_one_line(self, text, kind):
+        self.assertEqual(text, f'measures: failed ({kind})\n')
+        for word in (*self.PRIVATE, self.tmp.name):
+            self.assertNotIn(word, text)
+
+    def test_the_error_file_of_auto_holds_one_line(self):
+        self.store = self.home + '/temoin-projet'
+        here = {'CLAUDE_MEASURES_DIR': self.store}
+        self.policy()
+        self.write('-temoin-projet/s1.jsonl', self.reply(
+            {'type': 'text', 'text': 'temoin phrase'}))
+        self.run_cli('collect', **here)
+        self.spoil_store()
+        self.run_cli('auto', **here, **self.logged())
+        self.settled(1)
+        with open(self.store + '/last-error') as h:
+            self.assert_one_line(h.read(), 'DatabaseError')
+
+    def test_an_error_in_a_pool_worker_says_its_class_only(self):
+        self.policy()
+        for n in range(3):
+            self.write(f'-temoin-projet/s{n}.jsonl', self.reply())
+        with open(self.tmp.name + '/boom.py', 'w') as h:
+            h.write("import sys\n"
+                    "def read_one(job):\n"
+                    "    print('temoin phrase', job[0], file=sys.stderr,\n"
+                    "          flush=True)\n"
+                    "    raise RuntimeError('temoin phrase ' + job[0])\n")
+        drv = ('import sys; sys.path[:0] = sys.argv[1:3]; import cli, boom; '
+               'cli.POOL_AT, cli.read_one = 2, boom.read_one; '
+               'sys.exit(cli.main(["collect"]))')
+        r = subprocess.run(
+            ['python3', '-I', '-c', drv, LIB + '/measures', self.tmp.name],
+            env=self.env(), capture_output=True, text=True, timeout=60)
+        self.assertEqual((r.returncode, r.stdout), (1, ''))
+        self.assert_one_line(r.stderr, 'RuntimeError')
+        self.assertEqual(self.last_read()['result'], 'RuntimeError')
+
+    def test_the_usage_names_the_internal_verb(self):
+        self.assertRegex(self.run_cli('-h'),
+                         r'measures.sh known .*internal')
+
+
+class Stamps(Case):
+    """A time later than now (clock set ahead once) counts as due."""
+
+    def test_a_future_stamp_does_not_hold_a_reading(self):
+        self.collected()
+        self.stamp('last-auto', -86400)
+        self.assertIn('next session start', self.run_cli('status'))
+        self.run_cli('auto', **self.logged())
+        self.assertEqual(self.settled(1), (1, 1))
+        self.stamp('last-auto', -86400)
+        self.assertIn('files read', self.run_cli('collect', '--auto'))
+
+    def test_a_future_date_does_not_hush_the_banner(self):
+        self.collected()
+        self.stopped_for(-3)
+        self.assertIn('no reading for 2 days', self.run_cli('banner'))
+        self.stamp('stale-said', -86400)
+        self.assertIn('no reading for 2 days', self.run_cli('banner'))
+
+
+class Folder(Case):
+    """The shell writes and starts only in a folder that is the user's own."""
+
+    def late(self, rel):
+        self.aged(self.write(rel, self.reply()), 9 * 86400)
+
+    def assert_left_alone(self):
+        self.late('-x/s9.jsonl')
+        self.stopped_for(3)
+        before = sorted(os.listdir(self.store))
+        self.assertIn('1 session(s)', self.run_cli('banner'))
+        self.assertEqual(self.run_cli('auto', **self.logged()), '')
+        self.assertEqual(self.settled(0), (0, 0))
+        self.assertEqual(sorted(os.listdir(self.store)), before)
+
+    def test_a_folder_open_to_others_is_left_alone(self):
+        self.collected()
+        for mode in (0o750, 0o705, 0o770):
+            os.chmod(self.store, mode)
+            code, out = self.said_by('status')
+            self.assertEqual(code, 0, out)
+            self.assertIn('must be yours alone', out)
+        os.chmod(self.store, 0o755)
+        self.assert_left_alone()
+
+    def test_a_folder_inside_a_repository_is_left_alone(self):
+        self.collected()
+        subprocess.run(['git', 'init', '-q', self.home + '/.local/share'],
+                       check=True)
+        self.assert_left_alone()
+        code, out = self.said_by('status')
+        self.assertEqual(code, 0, out)
+        self.assertIn('inside a git repository', out)
+
+    def test_a_mark_that_cannot_be_moved_leaves_no_file(self):
+        self.collected()
+        self.late('-x/s9.jsonl')
+        d = self.tmp.name + '/nomv'
+        os.mkdir(d)
+        with open(d + '/mv', 'w') as h:
+            h.write('#!/bin/sh\nexit 1\n')
+        os.chmod(d + '/mv', 0o700)
+        self.run_cli('banner', PATH=d + ':' + os.environ['PATH'])
+        self.assertEqual(
+            [f for f in os.listdir(self.store) if 'late' in f], [])
+
+    def test_an_unreadable_mark_shows_the_line(self):
+        self.late('-x/s1.jsonl')
+        self.run_cli('banner')
+        os.chmod(self.store + '/late-known', 0)
+        self.assertIn('1 session(s)', self.run_cli('banner'))
 
 
 class Retention(Case):
