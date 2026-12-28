@@ -25,6 +25,8 @@ def imports(code, lib):
 def only_asks(code, lib):
     """Whether code imports the library to say its version or its place, and
     nothing else of it: is it installed?"""
+    if not all(map(str.isidentifier, lib.split('.'))):
+        return False  # no Python module: there is no such question
     name = re.escape(lib)
     asked = rf'\b{name}\.__(?:version|file)__\b'
     plain = rf'(^|;)[ \t]*import[ \t]+{name}[ \t]*(?=;|$)'
@@ -32,7 +34,7 @@ def only_asks(code, lib):
     parent = re.escape(lib.rpartition('.')[0]) or name
     # `from` the library or its parent brings it in, however it is laid out
     taken = rf'\bfrom[\s\\]+({name}|{parent})[\s\\]+import\b'
-    return bool(re.search(asked, code)) \
+    return bool(re.search(asked, code)) and not imports(rest, lib) \
         and not re.search(rf'\b{name}\b|{taken}', rest)
 
 

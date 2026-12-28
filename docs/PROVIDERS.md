@@ -149,8 +149,7 @@ d'agent en `bypassPermissions`. Parent autorisé, il passe. Les agents cloud, un
 - Une commande que tu tapes avec `!` échappe au contrôle, c'est voulu.
 - Au-delà de 60 dossiers distincts ou de 6 s de contrôle, un appel à un modèle est refusé. Une
   commande de plus de 200 000 caractères ou trop imbriquée l'est aussi.
-- D'un nom de variable, dix valeurs sont jugées en entier. Si une autre nomme un fournisseur connu
-  ou la liste privée, la commande est refusée.
+- Une variable qui reçoit plus de dix valeurs littérales, puis sert, fait refuser la commande.
 - Une clé présente dans l'environnement reste utilisable par tout programme lancé sans le lanceur.
 
 Ce qui passe sans être vu, du plus ordinaire au plus rare :
@@ -168,7 +167,8 @@ Ce qui passe sans être vu, du plus ordinaire au plus rare :
 
 Refus à tort connus et gardés : l'adresse d'un fournisseur dans le corps d'un `curl` vers un autre
 hôte ou envoyée à `curl` par un tube ; un dossier parent de projets listés à côté d'un appel à un
-modèle ; un mot en `-cloud` sans guillemets après `ollama run` ; une copie de la liste privée.
+modèle ; un mot en `-cloud` sans guillemets après `ollama run` ; une copie de la liste privée ; une variable
+à plus de dix valeurs dans une commande sans appel.
 
 ## Raccordement et dépannage
 

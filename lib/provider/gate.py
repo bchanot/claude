@@ -427,34 +427,17 @@ def host_pattern(host):
     return re.compile(rf'(?i)(?<!\w){path}(?![\w-])')
 
 
-class ManyValues(Exception):
-    pass
-
-
-def names_a_provider(cat, values):
-    """Whether one of these texts holds, anywhere, a name of the catalogue
-    or the private list: searched for, not read as a command."""
-    design = cat['programs']['design']['path']
-    names = {*cat['programs'], *cat['packages'], *cat['libraries'],
-             design, 'graphify'} - {'design'}
-    words = re.compile(rf'(?<![\w-])({"|".join(map(re.escape, names))})'
-                       r'(?![\w-])')
-    patterns = [words, LIST, *map(host_pattern, cat['hosts'])]
-    return any(p.search(v) for p in patterns for v in values)
-
-
 def readings(cat, env, text):
     """The command as written, then with the values it sets put in, one
     reading for each value: these only add to the first."""
     yield Finder(cat, env).read(text)
-    choice, most, unjudged = 0, 1 if values.worth(text) else 0, set()
-    while choice < min(most, values.MOST):
+    choice, most = 0, 1 if values.worth(text) else 0
+    while choice < most:
         known = values.Values(choice)
         yield Finder(cat, env).read(text, known)
         choice, most = choice + 1, known.most
-        unjudged |= known.unjudged
-    if unjudged and names_a_provider(cat, unjudged):
-        raise ManyValues
+        if most > values.MOST:
+            raise shell.TooComplex
 
 
 def strings(value):

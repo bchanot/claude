@@ -320,6 +320,10 @@ CALLS = {  # command: provider that must be in the list to let it go
     'python3 -c "import google.generativeai; '
     'print(google.generativeai.__version__)\nif 1: from google import (\n'
     '    types,\n    generativeai)"': 'gemini',
+    # no Python module: never a presence check
+    'node -e "require(\'@google/genai\'); '
+    'log(\'v@google/genai.__version__\')"': 'gemini',
+    'node -e "require(\'openai\'); log(openai.__version__)"': 'openai',
     'function f { codex exec x; }; f': 'codex',
     # what follows the value of an option of uv is the program
     'uv run --with litellm python -c "import litellm; '
@@ -725,26 +729,6 @@ class Projects(Case):
                  f'&& codex exec "{prompt}"')
             with self.subTest(name):
                 self.assertEqual(self.sh(c), '')
-
-    def test_ten_values_of_a_name_are_judged(self):
-        def said(values, end='codex --version; $C --version'):
-            return self.sh(''.join(f'C={v}; ' for v in values) + end)
-        many = [f'a{n}' for n in range(11)]
-        self.assertEqual(said(many), '')
-        for values in (['codex', *many], [*many, 'codex']):
-            self.assertIn('codex (', said(values, '$C exec x'))
-
-    def test_the_values_past_ten_are_searched(self):
-        self.policy(mine={'providers': ['codex', 'openai']})
-        head = ''.join(f'C=a{n}; ' for n in range(9))
-        rows = [f'{head}C={v}; C=ls; $C -l' for v in (
-            'codex', '/usr/bin/gemini', '"npx @openai/codex"',
-            'https://API.openai.com/v1', P, '"x;codex"', 'litellm')]
-        for c, said in zip(rows, self.together(self.sh, rows)):
-            with self.subTest(c[-60:]):
-                self.assertIn('too many values', said)
-        free = f'{head}C=a9; C=a10; C=ls; $C -l'
-        self.assertEqual(self.sh(free), '')
 
     def test_moves_inside_the_project(self):
         self.policy(mine={'providers': ['codex']})
@@ -2243,7 +2227,9 @@ class FalseAlarms(Counted):
         ('bare word', 'ollama run llama3.2 what is multi-cloud',
          'not allowed'),
         ('parent folder', 'ls .. && codex exec x', '(client)'),
-        ('list copy', f'cp {P} /tmp/copy', 'edited by the user only'))
+        ('list copy', f'cp {P} /tmp/copy', 'edited by the user only'),
+        ('many values', ''.join(f'C=a{n}; ' for n in range(11))
+         + '$C -l; codex --version', 'too nested'))
 
     def test_every_false_alarm_is_still_refused(self):
         self.policy(mine={'providers': ['codex']})
