@@ -209,6 +209,9 @@ class Lookup(Case):
                            ('Škoda Shop', 'skoda-shop'),
                            ('Škoda Shop', 'S\u030ckoda shop'),
                            ('Łódź Dom', 'łódź-dom'),
+                           ('İstanbul Shop', 'istanbul-shop'),
+                           ('İstanbul Shop', 'İstanbul-shop'),
+                           ('Ax\u030c Shop', 'ax-shop'),
                            ('한국 상점', '한국-상점'),
                            ('Й Дом', 'й-дом')):
             e = self.projects({'path': '/srv/web', 'class': 'client',

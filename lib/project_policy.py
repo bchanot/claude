@@ -206,6 +206,7 @@ def public_names(entries, root):
 
 ACCENTS = {'a': 'àâäáãå', 'c': 'ç', 'e': 'éèêë', 'i': 'îïíì', 'n': 'ñ',
            'o': 'ôöóòõ', 'u': 'ùûüú', 'y': 'ÿý'}
+MARK = '[\u0300-\u036f]?'
 
 
 def letter(c):
@@ -217,20 +218,21 @@ def letter(c):
     if not rest and base not in ACCENTS:
         return re.escape(c)
     forms = sorted({c, base, *ACCENTS.get(base, '')})
-    return f'[{"".join(forms)}][\u0300-\u036f]?'
+    return f'[{"".join(forms)}]' + MARK
 
 
 def spelled(part):
     """Regex text of a part of a name, with or without its accents."""
-    return ''.join(map(letter, part.lower()))
+    return ''.join(map(letter, part))
 
 
 def word(name, declared):
     """A declared name is found whatever separates its parts ("Acme Shop",
     acme-shop, acmeshop). A folder name keeps a sign between them: with a
     space, `easy-read` would forbid two ordinary words."""
-    parts = [spelled(p) for p in re.split(
-        r'[\W_]+', unicodedata.normalize('NFC', name)) if p]
+    plain = ''.join(c for c in unicodedata.normalize('NFC', name.lower())
+                    if not unicodedata.combining(c))
+    parts = [spelled(p) for p in re.split(r'[\W_]+', plain) if p]
     loose = (r'[\W_]*' if declared else r'[-_.]').join(parts)
     return f'{re.escape(name)}|{loose}' if loose else re.escape(name)
 
