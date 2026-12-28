@@ -251,10 +251,9 @@ class Finder:
         """What leaves with the command: the address a request goes to, and
         the files its prompt names once it calls a model."""
         if prog in FETCHERS or INTERPRETERS.match(prog):
-            piped = []  # `curl -K -` takes its address from what is piped
-            if prog == 'curl' and any(
-                    re.match(r'-[a-zA-Z]*K|--config', w) for w in words):
-                piped = [runs.written(shell.bare(c.fed))]
+            # curl can take its address from what is piped to it
+            piped = [runs.written(shell.bare(c.fed))] \
+                if prog == 'curl' else []
             self.network(prog, words, c.bodies + piped)
         if any(x.family == 'model' for x in self.calls[before:]):
             self.quoted += outgoing.named_files(words, c.bodies)
@@ -407,7 +406,9 @@ class Finder:
         """A provider's host, or its library in code given as text."""
         texts = words[1:] + bodies
         for host, p in self.cat['hosts'].items():
-            path = re.escape(host).replace('/', r'(?::\d+)?/+')
+            # `*` in a host of the catalogue stands for a region
+            path = re.escape(host).replace('/', r'(?::\d+)?/+') \
+                .replace(r'\*', r'[\w-]+')
             rx = re.compile(rf'(?i)(?<!\w){path}(?![\w-])')
             if any(rx.search(t) for t in texts):
                 self.calls.append(Call(p, 'model', ''))

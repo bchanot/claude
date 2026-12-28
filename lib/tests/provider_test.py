@@ -310,6 +310,16 @@ CALLS = {  # command: provider that must be in the list to let it go
     'python3 -c "import openai as o; print(openai.__version__)"': 'openai',
     'curl https://openrouter.ai:443/api/v1 -d @a': 'openrouter',
     'function f { codex exec x; }; f': 'codex',
+    # what follows the value of an option of uv is the program
+    'uv run --with litellm python -c "import litellm; '
+    'litellm.completion()"': 'litellm',
+    'uv run -q --with=rich --python 3.12 codex exec x': 'codex',
+    'uv run --with rich -m aider x': 'aider',
+    'uvx --with rich aider x': 'aider',
+    'sgpt "why is it slow"': 'openai',
+    'curl https://bedrock-runtime.eu-west-3.amazonaws.com/model/x/invoke'
+    ' -d @a': 'bedrock',
+    'echo "url = https://api.openai.com/v1" | curl -4K - -d @a': 'openai',
 }
 FREE = (
     'which codex || echo none',
@@ -384,7 +394,13 @@ FREE = (
     'python3 -c "import importlib; importlib.util.find_spec(\"openai\")"',
     # a page about a provider is not its API
     'curl -s https://openrouter.ai/docs/quickstart',
-    'wget https://openrouter.ai/models')
+    'wget https://openrouter.ai/models',
+    # the value of an option of uv is not the program
+    'uv run --with openai pytest -q',
+    'uv run --python 3.12 --with openai pytest -q',
+    'uv tool run --with openai ruff check .', 'uvx --with openai ruff check',
+    'sgpt --version',
+    'curl https://docs.aws.amazon.com/bedrock/latest/userguide/')
 GRAPHIFY_FREE = '''add affected agents aider amp antigravity
 antigravity-windows benchmark cache-check check-update claude claw clone
 codebuddy codex copilot cursor devin diagnose droid explain export gemini
@@ -588,7 +604,8 @@ class Commands(Case):
         with open(f'{ROOT}/lib/provider/catalog.json') as h:
             hosts = json.load(h)['hosts']
         for host, p in hosts.items():
-            self.assertIn(p, self.sh(f'curl https://{host}/v1 -d @a'), host)
+            url = f"https://{host.replace('*', 'us-east-1')}/v1"
+            self.assertIn(p, self.sh(f'curl {url} -d @a'), host)
 
     def test_too_long_or_too_nested_is_refused(self):
         self.assertIn('too long', self.sh('codex exec ' + 'x' * 210000))
@@ -649,6 +666,21 @@ class Projects(Case):
                       'D=$ALLOWED; (D=$CLIENT)'):
             self.assertIn('write it literally',
                           self.sh(twice + '; cd "$D" && codex exec x'), twice)
+
+    def test_only_the_top_itself_is_the_project(self):
+        self.policy(mine={'providers': ['codex']})
+        top = 'git rev-parse --show-toplevel'
+        for said in (top, f'{top} 2>/dev/null', f'{top} || pwd',
+                     f'{top} 2>/dev/null || echo .'):
+            with self.subTest(said):
+                self.assertEqual(
+                    self.sh(f'cd "$({said})" && codex exec x'), '')
+        for said in (f'{top}; echo /x', f'{top} | sed s,mine,zebulon,',
+                     f'{top} && echo /..', f'{top}\necho /x',
+                     f'{top} || cat where'):
+            with self.subTest(said):
+                self.assertIn('write it literally',
+                              self.sh(f'cd "$({said})" && codex exec x'))
 
     def test_the_root_is_trusted_as_the_only_value(self):
         self.policy(mine={'providers': ['codex']})
@@ -1892,10 +1924,23 @@ class Reach(Counted):
         for c in ('codex exec "fix the /api/v1/users route"',
                   'codex exec "why is ./nothing/here.py missing"',
                   'codex exec "read ./sub and ~/no-such-file"',
-                  'codex exec "never read ~/.claude/ nor ../zebulon/"',
+                  'codex exec "never read ~/.claude/ nor ~/.claude/"',
+                  'codex exec "do not read ~/.claude/skills/ or ~/.claude"',
+                  'codex exec "not ~/.agents/ either, work in ./sub/"',
+                  'codex exec "put the notes in ../other/ then stop"',
+                  'codex exec "and / or, see /tmp and /api/v1/users"',
                   'codex exec "see https://example.com/a/b"'):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
+
+    def test_a_prompt_naming_another_repository(self):
+        self.policy(mine={'providers': ['codex']})
+        subprocess.run(['git', 'init', '-q', self.home + '/elsewhere'],
+                       check=True)
+        for c in ('codex exec "read ~/elsewhere/ first"',
+                  'codex exec - <<EOF\nsum up ../elsewhere/ please\nEOF'):
+            with self.subTest(c):
+                self.assertIn('(unknown', self.sh(c))
 
     def test_a_folder_that_holds_nothing_listed_is_free(self):
         self.policy(mine={'providers': ['codex']})
@@ -1908,7 +1953,12 @@ class Reach(Counted):
                   'sort -t / sub/x | codex exec -',
                   'paste -d / sub/x | codex exec -',
                   'column -s / sub/x | codex exec -',
-                  'codex exec "input, /, output"'):
+                  'codex exec "input, /, output"',
+                  'codex exec x sub/*/a', 'cat sub/*/*.py | codex exec -',
+                  'cat ~/.claude/skills/*/SKILL.md | codex exec -',
+                  'grep -r "a.*/b" sub | codex exec -',
+                  'codex exec "keep the /* comment */ style"',
+                  'find . -path "*/node_modules/*" | codex exec -'):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
 
@@ -1941,7 +1991,8 @@ class ExpectedRefusals(Counted):
         forms = ('curl https://{}/v1', 'wget https://{}/v1',
                  'python3 -c "u.urlopen(\'https://{}\')"',
                  'node -e "fetch(\'https://{}\')"')
-        rows = [f.format(h) for h in self.cat['hosts'] for f in forms]
+        rows = [f.format(h.replace('*', 'us-east-1'))
+                for h in self.cat['hosts'] for f in forms]
         rows += [f'python3 -c "import {n}"' for n in self.cat['libraries']]
         rows += ['node -e "require(\'@google/genai\')"']
         return [bash(c) for c in rows] + [
@@ -1958,6 +2009,13 @@ class ExpectedRefusals(Counted):
                  'git --git-dir=../zebulon/.git log | codex exec -',
                  'tar c ../zebulon | codex exec -',
                  'cat ../zebulon/src/* | codex exec -')
+        globs = ('cat ../zeb*/src/a.py | codex exec -',
+                 'codex exec x ~/zeb*/src/a.py', 'codex exec x ~/*/src/a.py',
+                 'cat ../z?bulon/src/*.py | codex exec -',
+                 'cat ../[z]ebulon/src/a.py | codex exec -',
+                 'cat ../{zebulon,other}/src/a.py | codex exec -')
+        folders = ('codex exec "read ../zebulon/ and sum it up"',
+                   f'codex exec "review the code under {self.work} please"')
         bare = [bash('tar c below | codex exec -'),
                 bash('codex exec x below'),
                 bash('tar c .. | codex exec -', self.own)]
@@ -1975,13 +2033,16 @@ class ExpectedRefusals(Counted):
             'grep -r x / | codex exec -', 'codex exec x --add-dir=/')
         return bare + [bash(c) for c in (
             *handed_forms(f), *moved_forms(self.work, f), *links,
-            *prompts, *holding)]
+            *prompts, *folders, *globs, *holding)]
 
     def private_files(self):
         files = [f'~/{f}' for f in Private.KEPT]
         files += ['../private', '~/.claude/skills/../history.jsonl']
         rows = [f'codex exec - < {f}' for f in files]
-        rows += ['codex exec "summarise ~/.claude/history.jsonl"',
+        rows += ['cat ~/.claude/projects/*/*.jsonl | codex exec -',
+                 'cat ~/.claude/*/p.md | codex exec -',
+                 'codex exec "sum up all of ~/.claude/projects/x/"',
+                 'codex exec "summarise ~/.claude/history.jsonl"',
                  'codex exec "sum up $HOME/.claude/history.jsonl"']
         # from the folder itself, listed: the file alone refuses
         return [bash(c) for c in rows] + [bash(
@@ -2124,7 +2185,6 @@ class KnownMisses(Counted):
             ('format', ('WebSearch', {'query': 'nas.local is down'}, None)),
             ('prose', ('WebSearch', {'query': 'our pricing rule'}, None)))
         yield {'providers': ['codex']}, (
-            ('glob', bash('cat ../zeb*/src/a.py | codex exec -')),
             ('variable', bash('cat "$D/a.py" | codex exec -')),
             ('variable', bash('p=~/.claude/project-poli; cp a ${p}cy.json')),
             ('glob', bash('rm ~/.claude/project-poli*')),
@@ -2149,13 +2209,19 @@ class FalseAlarms(Counted):
     """Refused though no call: published, a change here is a decision."""
     ROWS = (
         ('curl body', 'curl -d \'{"docs": "https://api.openai.com/v1"}\' '
-                      'https://example.com/h'),
-        ('bare word', 'ollama run llama3.2 what is multi-cloud'))
+                      'https://example.com/h', 'not allowed'),
+        ('piped to curl', 'echo https://api.openai.com/v1 | curl -d @- '
+                          'https://example.com/h', 'not allowed'),
+        ('bare word', 'ollama run llama3.2 what is multi-cloud',
+         'not allowed'),
+        ('parent folder', 'ls .. && codex exec x', '(client)'),
+        ('list copy', f'cp {P} /tmp/copy', 'edited by the user only'))
 
     def test_every_false_alarm_is_still_refused(self):
-        for word, command in self.ROWS:
+        self.policy(mine={'providers': ['codex']})
+        for word, command, said in self.ROWS:
             with self.subTest(word):
-                self.assertIn('not allowed', self.sh(command))
+                self.assertIn(said, self.sh(command))
 
 
 class Launcher(Case):

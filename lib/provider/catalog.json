@@ -17,6 +17,7 @@
     "vibe": {"provider": "mistral", "family": "model"},
     "grok": {"provider": "xai", "family": "model"},
     "chatgpt": {"provider": "openai", "family": "model"},
+    "sgpt": {"provider": "openai", "family": "model"},
     "openai": {"provider": "openai", "family": "model"},
     "aider": {"provider": "aider", "family": "model"},
     "opencode": {"provider": "opencode", "family": "model"},
@@ -60,7 +61,8 @@
     "api.perplexity.ai": "perplexity", "api.replicate.com": "replicate",
     "api-inference.huggingface.co": "huggingface",
     "api.voyageai.com": "voyage", "openai.azure.com": "azure",
-    "router.huggingface.co": "huggingface", "fal.run": "fal"
+    "router.huggingface.co": "huggingface", "fal.run": "fal",
+    "bedrock-runtime.*.amazonaws.com": "bedrock"
   },
   "libraries": {
     "openai": "openai", "google.generativeai": "gemini", "google.genai": "gemini",

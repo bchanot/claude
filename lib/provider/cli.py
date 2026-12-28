@@ -127,6 +127,8 @@ def place(path, full, folder):
 
 
 EDGES = string.whitespace + '"\''
+# `*`, `?`, `[` or a brace list; not the brace of `${NAME}`
+GLOB = re.compile(r'[*?\[]|(?<!\$)\{[^{}/]*,')
 
 
 def installed():
@@ -194,11 +196,21 @@ def held(full, root_too):
             if e['path'].startswith(below) and os.path.isdir(e['path'])]
 
 
+def before_glob(path):
+    """A glob in a folder part names folders that are not known here: the
+    folder before it is handed over. Prose that begins so is no path."""
+    m = GLOB.search(path)
+    if not m or '/' not in path[m.start():]:
+        return path
+    head = path[:path.rfind('/', 0, m.start()) + 1]
+    return head or (path if re.search(r'\s', path) else './')
+
+
 def behind(word, bases, handed):
     """Existing folders behind a cited word, read from each base. handed: 0
     for a word that hands nothing over, 1 for all but `/`, 2 for all."""
     root_too = handed > 1 and not re.search(r'\s', word)
-    for path in map(expanded, candidates(word)):
+    for path in map(before_glob, map(expanded, candidates(word))):
         for base in bases:
             full = os.path.join(base, path)
             if told_by(path, full, base):
@@ -206,12 +218,32 @@ def behind(word, bases, handed):
                 yield from held(full, root_too) if handed else []
 
 
+def another_project(path, full, base):
+    """A folder that holds the content of another project than the one at
+    hand. ~/.claude and its tools are named to be left alone."""
+    if not os.path.isdir(full) or inside(path, full, OWN_TOOLS) \
+            or os.path.realpath(full) == os.path.realpath(
+                os.path.expanduser('~/.claude')):
+        return False
+    if inside(path, full, PRIVATE):
+        return True
+    there = project_of(os.path.realpath(full))
+    return bool(there) and there != project_of(base)
+
+
+def prompted(word, bases):
+    """Whether a path named in a prompt counts: a file that exists, or a
+    folder of another project."""
+    path = expanded(word)
+    return any(os.path.isfile(full) or another_project(path, full, base)
+               for base in bases for full in [os.path.join(base, path)])
+
+
 def cited_words(found, bases):
     """(word, how much of what it names is handed over). A `cd` only moves;
-    a path named in a prompt counts when it is a file that exists."""
+    a path named in a prompt counts as prompted() says."""
     seen = dict.fromkeys(found.moves, 0)
-    seen.update({word: 0 for word in found.quoted if any(
-        os.path.isfile(os.path.join(b, expanded(word))) for b in bases)})
+    seen.update({w: 0 for w in found.quoted if prompted(w, bases)})
     seen.update(dict.fromkeys(found.delimited, 1))
     seen.update(dict.fromkeys(found.paths, 2))
     return sorted(seen.items())

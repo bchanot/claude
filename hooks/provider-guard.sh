@@ -34,7 +34,7 @@ case "$input" in
     words="$words|openrouter|groq|together|cohere|perplexity|replicate"
     words="$words|huggingface|fal\\.run|genai|generativeai|litellm"
     words="$words|gbrain|benchmark|voyage|azure|fal_client|generative-ai"
-    words="$words|project-policy|provider\\.sh"
+    words="$words|project-policy|provider\\.sh|sgpt|bedrock"
     # without continued lines (`\` newline, as JSON writes it), then quotes
     flat=$(printf '%s' "$input" \
       | sed -e 's/\\\\\\n//g' -e "s/[\"'\\\\]//g")
@@ -44,6 +44,7 @@ case "$input" in
     hosts="$hosts|googleapis\\.com|aliyuncs\\.com|openrouter\\.ai"
     hosts="$hosts|openai\\.azure\\.com|huggingface\\.co"
     hosts="$hosts|ollama\\.com|higgsfield\\.ai|codestral\\.mistral"
+    hosts="$hosts|bedrock-runtime"
     if ! printf '%s\n%s' "$input" "$flat" | grep -qE "$words"; then
       shopt -s nocasematch
       [[ $flat =~ $hosts ]] || exit 0

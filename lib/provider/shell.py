@@ -21,7 +21,9 @@ KEYWORDS = {'if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{',
 MAX_PARTS, MAX_DEPTH = 4000, 6
 
 
-TOPLEVEL = re.compile(r'\s*git rev-parse --show-toplevel\b')
+# the top of the project and nothing else: what follows could change it
+TOPLEVEL = re.compile(r'\s*git rev-parse --show-toplevel(\s+2>\s*/dev/null)?'
+                      r'(\s*\|\|\s*(pwd|echo \.))?\s*')
 ROOT = '$(root)'
 HEREDOC = re.compile(r'<<-?\s*["\'\\]?(\w+)["\']?')
 # a delimiter holding a quote or a backslash: its body is text. A backslash
@@ -218,7 +220,7 @@ class Splitter:
             self.known.used = True
             self.add(program.group(1))
         else:
-            self.add(ROOT if TOPLEVEL.match(inside) else '$()')
+            self.add(ROOT if TOPLEVEL.fullmatch(inside) else '$()')
 
     def balanced(self, start):
         """Text up to the closing parenthesis. A heredoc body is skipped: an
@@ -323,6 +325,17 @@ RUNNERS = {'npx', 'bunx', 'uvx', 'dlx', 'x', 'run', 'exec'}
 VALUES = {'xargs': 'IEdLnPs', 'sudo': 'ugpCh', 'nice': 'n', 'env': 'uC',
           'timeout': 'ks', 'stdbuf': 'ioe', 'ionice': 'cnp', 'exec': 'a'}
 RUNNER_PARENTS = {'pnpm', 'yarn', 'npm', 'bun', 'pipx', 'uv', 'poetry'}
+# options of `uv run` and `uvx` that take the next word
+UV_VALUED = {'-w', '-p', '--with', '--with-editable', '--with-requirements',
+             '--python', '--from', '--project', '--directory', '--env-file',
+             '--extra', '--group', '--package', '--index', '--index-url'}
+
+
+def after_uv(words):
+    k = 0
+    while k < len(words) and words[k][:1] == '-':
+        k += 2 if words[k] in UV_VALUED else 1
+    return words[k:]
 
 
 def bare(words):
@@ -334,12 +347,16 @@ def bare(words):
             words.pop(0)
         elif w == 'command' and words[1:2] and words[1] in ('-v', '-V'):
             return []
+        elif w == 'uvx':
+            words = after_uv(words[1:])
+        elif w == 'uv' and words[1:2] == ['run']:
+            words = after_uv(words[2:])
+        elif w == 'uv' and words[1:3] == ['tool', 'run']:
+            words = after_uv(words[3:])
         elif w in WRAPPERS or w in RUNNERS - {'x', 'run', 'exec'}:
             words = after_options(words[1:], VALUES.get(w, ''))
         elif w in RUNNER_PARENTS and words[1:2] and words[1] in RUNNERS:
             words = after_options(words[2:])
-        elif w == 'uv' and words[1:3] == ['tool', 'run']:
-            words = after_options(words[3:])
         elif w == 'function':
             words = words[2:]
         elif w == 'flock':
