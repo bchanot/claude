@@ -46,8 +46,9 @@ class Case(unittest.TestCase):
 class Trust(Case):
     def test_untrusted_lists(self):
         self.refused('absent')
-        self.put('{"version": 1,')
-        self.refused('unparsable')
+        self.refused('project-policy.sh init')
+        self.put('{"version": 1,\n"projects": [}')
+        self.refused('unparsable, line 2')
         for bad in ([], {'version': 2, 'projects': []}, {'version': 1}):
             self.put(bad)
             self.refused('version 1')
@@ -64,7 +65,7 @@ class Trust(Case):
                             ({'path': 'secretname'}, 'absolute'),
                             ({'provider': ['x']}, 'unknown key'),
                             ({'names': 'secretname'}, 'names must'),
-                            ({'names': ['ab']}, 'names must'),
+                            ({'names': ['ab']}, 'three characters'),
                             ({'public_names': 'yes'}, 'public_names')):
             self.put({'version': 1, 'projects': [{**good, **change}]})
             self.refused(why)
@@ -254,6 +255,20 @@ class Lookup(Case):
         free = pp.public_names(e, self.d + '/gamma/web')
         self.assertNotRegex('gamma', pp.names_pattern(e, free))
 
+    def test_a_technology_is_no_name_and_a_flag_drops_every_folder(self):
+        for r in ('clients/acme/wordpress', 'clients/acme/nextjs',
+                  'clients/acme/tracker'):
+            self.git('init', '-q', f'{self.d}/{r}')
+        one = {'path': self.d + '/clients', 'class': 'client'}
+        self.assertEqual(pp.private_names(self.projects(one)),
+                         ['acme', 'tracker'])
+        flag = {**one, 'generic_folder': True, 'names': ['Acme']}
+        e = self.projects(flag)
+        self.assertEqual(pp.private_names(e), ['Acme'])
+        self.assertEqual(pp.unnamed(e), [])
+        self.assertEqual(pp.unnamed(self.projects(
+            {**flag, 'names': []})), [1])
+
     def test_one_name_does_not_hide_another_client_without_one(self):
         for r in ('clients/web', 'clients/api', 'clients/delta'):
             self.git('init', '-q', f'{self.d}/{r}')
@@ -303,6 +318,13 @@ class Cli(Case):
         self.assertEqual((rc, 'WARNING' in out), (1, True))
         self.assertIn('entry 1: this folder does not exist', out)
         self.assertIn('WARNING', self.run_cli('class', self.d + '/web')[1])
+        os.makedirs(self.d + '/quokka')
+        with open(p, 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.d + '/quokka', 'class': 'client'}]}, h)
+        self.assertNotIn('quokka', self.run_cli('check')[1])
+        self.assertIn('entry 1 protects: quokka',
+                      self.run_cli('check', '--names')[1])
         self.assertEqual(self.run_cli('grant')[0], 2)
 
 

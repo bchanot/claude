@@ -337,13 +337,22 @@ def show(found, names):
     return 1 if blocks else 0
 
 
+def refusal(error):
+    """What to tell about an unusable list, its command named once: the
+    message of an absent one names it already."""
+    init = 'project-policy.sh init'
+    run = f'`bash ~/.claude/lib/{init}`'
+    said = str(error)
+    said = said.replace(init, run) if init in said \
+        else f'{said}. The user creates it with {run}'
+    return f'private project list: {said}, and lists their projects'
+
+
 def names_or_fail():
     try:
         entries = project_policy.load()
     except project_policy.PolicyError as e:
-        raise CheckError(f'private project list: {e}. The user creates it '
-                         'with `bash ~/.claude/lib/project-policy.sh init` '
-                         'and lists their projects') from e
+        raise CheckError(refusal(e)) from e
     if not entries:
         print('commit check: the private project list is empty, no client '
               'name is checked', file=sys.stderr)

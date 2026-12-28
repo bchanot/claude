@@ -9,7 +9,7 @@ refusé. Tant qu'aucun client n'est déclaré, chaque commit rappelle que la lis
 1. `bash ~/.claude/lib/project-policy.sh init` crée la liste, vide.
 2. Remplis `~/.claude/project-policy.json` à la main.
 3. `bash ~/.claude/lib/project-policy.sh check` dit si la liste est utilisable, et signale un dossier absent ou un
-   client dont un dépôt reste sans nom protégé.
+   client dont un dépôt reste sans nom protégé. Avec `--names`, il affiche les mots protégés.
 4. `bash ~/.claude/lib/measures.sh collect` fait la première lecture ; aucune lecture automatique ne démarre avant.
 
 Un clone neuf n'a pas le contrôle : lance `bash ~/.claude/lib/gitflow.sh init` (il veut une branche `main` locale et te
@@ -31,10 +31,10 @@ Le fichier est à toi seul (droits 600), hors de tout dépôt Git.
 - Un projet absent de la liste est traité comme un client. Une liste absente ou mal formée donne ce traitement à tous.
 - Les noms de `names` (trois caractères au moins) sont protégés, ceux d'un projet `personal` compris.
 - Pour un client, chaque dossier depuis celui de l'entrée jusqu'à un dépôt (deux niveaux au plus) protège aussi son
-  nom : avec `clients/acmecorp/website`, `acmecorp` est protégé. Les noms courants (`web`, `app`, `site`, `clients`),
-  ceux de moins de trois caractères ou sans lettre sont laissés de côté.
-- `"generic_folder": true` écarte le nom du dossier de l'entrée. Si un mot ordinaire se trouve ainsi protégé, donne à
-  chaque dépôt qui le porte, ou qui est rangé sous lui, sa propre entrée `client` avec `generic_folder` et `names`.
+  nom : avec `clients/acmecorp/website`, `acmecorp` est protégé. Les noms courants (`web`, `app`, `clients`), de
+  technologie (`wordpress`, `nextjs`), de moins de trois caractères ou sans lettre sont laissés de côté.
+- `"generic_folder": true` écarte tous les noms de dossier de l'entrée : ses noms sont alors ceux de `names`. Si un mot
+  ordinaire reste protégé, donne à chaque dépôt qui le porte, ou rangé sous lui, sa propre entrée `client` ainsi réglée.
 - `public_names` autorise les noms du client dans ses propres requêtes web filtrées, sans effet sur le contrôle avant
   commit. `project-policy.sh class [dossier]` donne la classe d'un projet.
 

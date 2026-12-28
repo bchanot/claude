@@ -1014,6 +1014,13 @@ class Hook(Case):
         self.assertIn('gitleaks found a secret', r.stderr)
         self.assertNotIn(token, r.stderr)
 
+    def test_an_absent_list_says_its_command_once(self):
+        os.unlink(self.home + '/.claude/project-policy.json')
+        said = self.run_hook('fine').stderr
+        self.assertEqual(said.count('the user creates it'), 1, said)
+        self.assertEqual(said.lower().count('creates it'), 1, said)
+        self.assertIn('`bash ~/.claude/lib/project-policy.sh init`', said)
+
     def test_a_list_that_cannot_be_read_refuses(self):
         self.policy(mode=0o644)
         r = self.run_hook('fine')
