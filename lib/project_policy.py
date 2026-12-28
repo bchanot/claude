@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 
 CLASSES = ('personal', 'client')
 LISTS = ('providers', 'connectors', 'deny', 'names')
@@ -203,11 +204,25 @@ def public_names(entries, root):
     return {*e.get('names', []), os.path.basename(root)}
 
 
+ACCENTS = {'a': 'àâäáãå', 'c': 'ç', 'e': 'éèêë', 'i': 'îïíì', 'n': 'ñ',
+           'o': 'ôöóòõ', 'u': 'ùûüú', 'y': 'ÿý'}
+
+
+def spelled(part):
+    """Regex text of a part, each letter found with or without its accent,
+    composed or followed by the accent alone."""
+    bare = ''.join(c for c in unicodedata.normalize('NFD', part.lower())
+                   if not unicodedata.combining(c))
+    return ''.join(f'[{c}{ACCENTS[c]}][\u0300-\u0327]?' if c in ACCENTS
+                   else re.escape(c) for c in bare)
+
+
 def word(name, declared):
     """A declared name is found whatever separates its parts ("Acme Shop",
     acme-shop, acmeshop). A folder name keeps a sign between them: with a
     space, `easy-read` would forbid two ordinary words."""
-    parts = [re.escape(p) for p in re.split(r'[\W_]+', name) if p]
+    parts = [spelled(p) for p in re.split(
+        r'[\W_]+', unicodedata.normalize('NFC', name)) if p]
     loose = (r'[\W_]*' if declared else r'[-_.]').join(parts)
     return f'{re.escape(name)}|{loose}' if loose else re.escape(name)
 
