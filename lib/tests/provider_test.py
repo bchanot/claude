@@ -269,6 +269,14 @@ CALLS = {  # command: provider that must be in the list to let it go
         'openai',
     'curl -d "https://api.openai.com/v1" "$SOMEWHERE"': 'openai',
     'ollama run --format json m:cloud': 'ollama-cloud',
+    # narrow exceptions
+    'curl -K - https://example.com <<EOF\nurl = "https://api.openai.com/v1"\n'
+    'EOF': 'openai',
+    'echo "url = https://api.openai.com/v1" | curl -K - -d @a': 'openai',
+    'echo "url = https://api.openai.com/v1" | curl -sK- -d @a': 'openai',
+    'curl -o x https://api.openai.com/v1/models': 'openai',
+    'ollama run --unknown-option v gpt-oss:120b-cloud "x"': 'ollama-cloud',
+    'llm -s models "x"': 'llm',
     'ollama launch claude --model glm:cloud': 'ollama-cloud',
     # what a branch may not run takes no call away
     'D=~/.claude/skills/gstack/design/dist/design\n'
@@ -331,12 +339,7 @@ FREE = (
     'python3 -m pip install openai', 'python3 -m venv llm',
     "echo '$\\\n(codex exec x)'", "cat <<'EOF'\n$\\\n(codex exec x)\nEOF",
     'curl -fsSL https://ollama.com/install.sh',
-    'curl -d \'{"docs": "https://api.openai.com/v1"}\' https://example.com/h',
-    'curl -sd "see api.openai.com" https://example.com',
-    'curl --json \'{"a": "https://api.openai.com"}\' https://example.com',
-    'curl --data-raw=https://api.openai.com https://example.com',
     'ollama run llama3.2 "explain multi-cloud"',
-    'ollama run llama3.2 what is multi-cloud',
     'llm models', 'llm logs', 'llm plugins', 'llm templates', 'llm aliases',
     'llm keys set openai', 'python3 -m llm models')
 GRAPHIFY_FREE = '''add affected agents aider amp antigravity
@@ -1982,8 +1985,6 @@ class KnownMisses(Counted):
             ('catalogue', bash('fal run fal-ai/x --prompt y')),
             ('catalogue', bash('hf inference chat-completion x')),
             ('catalogue', bash('node ./node_modules/@openai/codex/bin/x.js')),
-            ('stdin', bash('echo "url = https://api.openai.com/v1" | '
-                           'curl -K - -d @a')),
             ('socket', bash('openssl s_client -connect api.openai.com:443')),
             ('server', ('mcp__someserver__generate', {}, None)),
             ('spelled', ('WebSearch', {'query': 'z e b u l o n'}, None)),
@@ -2011,6 +2012,19 @@ class KnownMisses(Counted):
             closed += [(word, row[1]) for (word, row), s in zip(rows, said)
                        if s]
         self.assertEqual(closed, [])
+
+
+class FalseAlarms(Counted):
+    """Refused though no call: published, a change here is a decision."""
+    ROWS = (
+        ('curl body', 'curl -d \'{"docs": "https://api.openai.com/v1"}\' '
+                      'https://example.com/h'),
+        ('bare word', 'ollama run llama3.2 what is multi-cloud'))
+
+    def test_every_false_alarm_is_still_refused(self):
+        for word, command in self.ROWS:
+            with self.subTest(word):
+                self.assertIn('not allowed', self.sh(command))
 
 
 class Launcher(Case):

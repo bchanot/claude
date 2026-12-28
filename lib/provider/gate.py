@@ -156,14 +156,6 @@ def named_program(word):
     return os.path.basename(word) if plain else ''
 
 
-def model_named(words, said):
-    """Where a program such as ollama takes a model: after its command, or
-    after --model. A prompt is no model."""
-    flagged = [w.split('=')[-1] for k, w in enumerate(words) if k and (
-        w.startswith('--model=') or words[k - 1] == '--model')]
-    return ' '.join(said[1:2] + flagged)
-
-
 def client_inside(entries, folder, root):
     """A client folder listed inside a repository wins over it."""
     here = os.path.realpath(folder) + '/'
@@ -230,15 +222,19 @@ class Finder:
         self.direct(c, prog, words, names)
         if words[0] == '$()' and '-c' in words:
             prog = 'python3'  # "$(cat .graphify_python) -c": an interpreter
-        self.carried(prog, words, c.bodies, before)
+        self.carried(prog, words, c, before)
 
-    def carried(self, prog, words, bodies, before):
+    def carried(self, prog, words, c, before):
         """What leaves with the command: the address a request goes to, and
         the files its prompt names once it calls a model."""
         if prog in FETCHERS or INTERPRETERS.match(prog):
-            self.network(prog, words, bodies)
-        if any(c.family == 'model' for c in self.calls[before:]):
-            self.quoted += outgoing.named_files(words, bodies)
+            piped = []  # `curl -K -` takes its address from what is piped
+            if prog == 'curl' and any(
+                    re.match(r'-[a-zA-Z]*K|--config', w) for w in words):
+                piped = [runs.written(shell.bare(c.fed))]
+            self.network(prog, words, c.bodies + piped)
+        if any(x.family == 'model' for x in self.calls[before:]):
+            self.quoted += outgoing.named_files(words, c.bodies)
 
     def direct(self, c, prog, words, names):
         """The call of the command itself, then the paths it names."""
@@ -330,12 +326,13 @@ class Finder:
             self.apply(rule, words)
 
     def apply(self, rule, words):
-        said = [w for k, w in enumerate(words[1:], 1) if not w.startswith('-')
-                and words[k - 1] not in rule.get('valued', [])]
+        said = [w for w in words[1:] if not w.startswith('-')]
         first = said[0] if said else ''
         text = '\n'.join(words[1:])
-        if 'only' in rule and not re.search(
-                rule['only'], model_named(words, said)):
+        # a model name holds no white space, a prompt does
+        if 'only' in rule and not any(
+                re.search(rule['only'], w) for w in words[1:]
+                if not re.search(r'\s', w)):
             return
         q = rule.get('question')
         if q and first in q['calls']:
@@ -346,6 +343,7 @@ class Finder:
                 self.calls.append(
                     Call(rule['provider'], rule['family'], text))
         elif first not in rule.get('open', []) and '--help' not in words \
+                and ''.join(words[1:2]) not in rule.get('free_first', []) \
                 and not (len(words) > 1 and words[1] in HARMLESS):
             self.calls.append(Call(rule['provider'], rule['family'], text))
 
@@ -382,8 +380,7 @@ class Finder:
 
     def network(self, prog, words, bodies):
         """A provider's host, or its library in code given as text."""
-        texts = outgoing.request_texts(prog, words, bodies) \
-            if prog in FETCHERS else words[1:] + bodies
+        texts = words[1:] + bodies
         for host, p in self.cat['hosts'].items():
             rx = re.compile(rf'(?i)(?<!\w){re.escape(host)}(?![\w-])')
             if any(rx.search(t) for t in texts):

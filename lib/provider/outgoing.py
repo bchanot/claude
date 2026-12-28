@@ -1,27 +1,10 @@
-"""What a call takes with it: the address a request goes to, the libraries
-code brings in, the files a prompt names."""
+"""What a call takes with it: the libraries code brings in, the files a
+prompt names."""
 import re
 
-# curl options whose word is the body of the request, alone or attached
-BODY = r'(-[sSkLfvigGN]*[dF]|--(data[\w-]*|form(-string)?|json))'
-ALONE = re.compile(BODY)
-ATTACHED = re.compile(r'(-[sSkLfvigGN]*[dF]|--(data[\w-]*|form(-string)?|'
-                      r'json)=).+', re.S)
 # a path written in a sentence: absolute, from home, or from here
 NAMED = re.compile(r'(?<![^\s"\'`(\[{=@<,])(?:~|\.{1,2})?/'
                    r'[^\s"\'`()\[\]{}<>,;:|*?]*')
-
-
-def request_texts(prog, words, bodies):
-    """What says where a fetcher goes. The body of a curl to a written
-    address says where nothing goes."""
-    if prog == 'curl':
-        kept = [w for k, w in enumerate(words) if k
-                and not ALONE.fullmatch(w) and not ATTACHED.fullmatch(w)
-                and not ALONE.fullmatch(words[k - 1])]
-        if any(re.match(r'(--url=)?https?://', w) for w in kept):
-            return kept
-    return words[1:] + bodies
 
 
 def imports(code, lib):
