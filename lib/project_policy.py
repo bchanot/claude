@@ -221,7 +221,7 @@ def lacking(e, listed):
     """First folders of a client entry that no protected name covers: no
     repository found in them, or one whose folders are all usual words, and
     no declared name that looks like theirs. For `check`, which tells them."""
-    here, said = e['path'], [word(n, True) for n in e.get('names', [])]
+    here, said = e['path'], [whole(word(n, True)) for n in e.get('names', [])]
     if chain(e, here) or os.path.exists(os.path.join(here, '.git')):
         return []
     repos = covered(e, listed)
@@ -230,7 +230,7 @@ def lacking(e, listed):
         top = os.path.join(here, name)
         below = [r for r in repos if r == top or r.startswith(top + os.sep)]
         if top in listed or below and all(chain(e, r) for r in below) \
-                or any(re.search(rf'(?i){w}', name) for w in said):
+                or any(re.search(w, name) for w in said):
             continue
         out.append(name)
     return out
@@ -294,6 +294,11 @@ def word(name, declared):
     return f'{re.escape(name)}|{loose}' if loose else re.escape(name)
 
 
+def whole(body):
+    """The same text as a whole word, in any case."""
+    return rf'(?i)(?<![a-z0-9])({body})(?![a-z0-9])'
+
+
 def names_pattern(entries, free=(), roots=()):
     """Regex text that finds a private name as a whole word, '' if none.
     roots: the projects at hand, protected even when found too deep."""
@@ -305,7 +310,7 @@ def names_pattern(entries, free=(), roots=()):
     body = '|'.join(word(n, n in said)
                     for n in sorted({*private_names(entries), *here})
                     if n.lower() not in free)
-    return rf'(?i)(?<![a-z0-9])({body})(?![a-z0-9])' if body else ''
+    return whole(body) if body else ''
 
 
 def init():

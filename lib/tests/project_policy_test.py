@@ -285,6 +285,7 @@ class Lookup(Case):
                 ({}, ['acmecorp', 'gammacorp', 'web']),
                 ({'names': ['Beta']}, ['acmecorp', 'gammacorp', 'web']),
                 ({'names': ['Acme Corp']}, ['gammacorp', 'web']),
+                ({'names': ['Acme']}, ['acmecorp', 'gammacorp', 'web']),
                 ({'names': ['Gammacorp'], 'generic_folder': True},
                  ['acmecorp', 'betalab', 'web'])):
             e = self.projects({**one, **change}, own)
