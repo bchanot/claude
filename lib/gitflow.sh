@@ -1645,7 +1645,8 @@ if [ ! -f "$gd/MERGE_HEAD" ] \
   && { git cat-file -e HEAD:.commit-check.json 2>/dev/null \
     || git cat-file -e :.commit-check.json 2>/dev/null; }; then
   # only removals: nothing to read, so the way back needs no tool
-  if git diff --cached --quiet --no-renames --no-ext-diff --diff-filter=d; then
+  if git diff --cached --quiet --no-renames --no-ext-diff \
+    --ignore-submodules=none --diff-filter=d; then
     git cat-file -e :.commit-check.json 2>/dev/null \
       || echo "commit check: SWITCHED OFF by this commit" >&2
   else

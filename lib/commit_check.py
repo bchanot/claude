@@ -29,8 +29,9 @@ TRANSCRIPT_KEYS = re.compile(
 BLOCK = {
     'transcript-path': re.compile(r'\.claude/projects/-[A-Za-z0-9]'),
     'session-id': re.compile(rf'(?i)(session|transcript|resume)[\w-]{{0,6}}'
-                             rf'\W.{{0,12}}{UUID}|{UUID}\.jsonl'),
-    'agent-id': re.compile(rf'\b(agent-)?a{HEX}{{16}}\b'),
+                             rf'[\W_].{{0,12}}{UUID}|{UUID}\.jsonl'),
+    # [^\W_] is a letter or a digit: an underscore separates, as a sign does
+    'agent-id': re.compile(rf'(?<![^\W_])(agent-)?a{HEX}{{16}}(?![^\W_])'),
     'pasted-conversation': re.compile(
         r'<(system-reminder|pasted_content|task-notification|'
         r'cross-session-message|agent-message)\s+(id|from)='),
@@ -39,7 +40,7 @@ BLOCK = {
         rf'(?!(?i:{RESERVED})(?!\.?[\w-]))'),
     # labels up to the depth of a real host: a cut one would look reserved
     'email': re.compile(r'(?i)\b[a-z0-9._%+-]{1,64}@'
-                        r'([a-z0-9-]{1,63}\.){1,40}[a-z]{2,24}\b'),
+                        r'([a-z0-9-]{1,63}\.){1,40}[a-z]{2,24}(?![^\W_])'),
     'phone': re.compile(r'(?<![\w.+-])((\+33|0)[ .]?[1-9]([ .]\d\d){4}|'
                         r'\+33[1-9]\d{8})(?!\w)'),
     # every start is tried: a false candidate must not swallow the next one
@@ -51,14 +52,18 @@ SAFE_MAIL = re.compile(
     r'(?i)^(git|no-?reply)@|@users\.noreply\.|'
     rf'@({RESERVED}|([\w-]+\.)+local)$|'
     r'\.(service|timer|socket|mount|target|path|slice|scope)$|'
-    r'@\d+x\.(png|jpe?g|gif|webp|svg)$')
+    r'@\d+(\.\d+)?x(\.[a-z0-9]+)*'
+    r'\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?|ico|pdf)$')
 SOFT = re.compile(r'^\.claude/|(^|/)tests?/|[._-]test\.\w+$')
 DATA_FILE = re.compile(r'(?i)\.(sqlite3?|db|jsonl|csv\.gz|jsonl\.gz)$')
 PICTURE = re.compile(r'(?i)\.(png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf)$')
 WHOLE = 'file'
 # rules that judge the name of an added file too
 IN_NAMES = ('email', 'session-id', 'agent-id')
-CONTROL = re.compile(r'[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f-\x9f]')
+# what breaks a line of a NUL file: controls, and bytes that are not UTF-8
+UNREADABLE = re.compile(r'[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]+')
+# between the runs of such a line, a byte no kept run can hold
+RUNS, RUN = '\0', 16
 
 
 class CheckError(Exception):
@@ -77,26 +82,26 @@ def git(*args):
     return git_bytes(*args).decode('utf-8', 'replace')
 
 
-def readable(raw):
-    """A line of text: UTF-8 without control characters."""
-    try:
-        text = raw.decode('utf-8')
-    except UnicodeDecodeError:
-        return False
-    return not CONTROL.search(text)
+def readable_runs(raw):
+    """A line of text as it is. Of another one, its printable runs long
+    enough to mean something: noise of a compressed file reads as anything."""
+    parts = UNREADABLE.split(raw.decode('utf-8', 'surrogateescape'))
+    if len(parts) == 1:
+        return parts[0]
+    return RUNS.join(p for p in parts if len(p) >= RUN)
 
 
 def texts_only(diff):
-    """The same diff, each added line that is no text emptied, so that line
-    numbers stay: noise of a compressed file reads as anything."""
+    """The same diff, each added line cut to its readable runs; line numbers
+    stay."""
     hunk, out = False, []
     for line in diff.split(b'\n'):
         if line.startswith(b'diff --git '):
             hunk = False
         elif line.startswith(b'@@ '):
             hunk = True
-        elif hunk and line.startswith(b'+') and not readable(line[1:]):
-            line = b'+'
+        elif hunk and line.startswith(b'+'):
+            line = b'+' + readable_runs(line[1:]).encode()
         out.append(line)
     return b'\n'.join(out).decode('utf-8', 'replace')
 
@@ -198,10 +203,13 @@ def line_findings(diff, names):
         if fresh and len(seen | fresh) > 1:
             yield 'block', 'transcript-record', path, n, text
         seen |= fresh
-        for rule in blocking(text, names):
+        runs = text.split(RUNS)
+        for rule in dict.fromkeys(r for run in runs
+                                  for r in blocking(run, names)):
             yield 'block', rule, path, n, text
         soft = 'warn' if SOFT.search(path) else 'block'
-        for rule in ordinary(text, home):
+        for rule in dict.fromkeys(r for run in runs
+                                  for r in ordinary(run, home)):
             yield soft, rule, path, n, text
 
 
@@ -317,7 +325,8 @@ def names_or_fail():
     return names_rule(entries)
 
 
-DIFF = ('--no-color', '--no-ext-diff', '--no-textconv', '--no-renames')
+DIFF = ('--no-color', '--no-ext-diff', '--no-textconv', '--no-renames',
+        '--ignore-submodules=none')
 LINES = (*DIFF, '-U0', '--inter-hunk-context=0', '--src-prefix=a/',
          '--dst-prefix=b/')
 
@@ -399,8 +408,11 @@ def history(span):
 
 def key(where):
     path, _, n = where.rpartition(':')
-    with open(path, encoding='utf-8', errors='replace') as h:
-        print(line_key(h.read().split('\n')[int(n) - 1]))
+    with open(path, 'rb') as h:
+        data = h.read()
+    line = data.split(b'\n')[int(n) - 1]
+    print(line_key(readable_runs(line) if b'\0' in data
+                   else line.decode('utf-8', 'replace')))
     return 0
 
 

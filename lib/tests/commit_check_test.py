@@ -214,6 +214,20 @@ class Rules(Case):
         r = self.binary('blob.zip', noise + f'\n{MAIL}\r\n'.encode())
         self.assertIn('(email)', r.stderr)
 
+    def test_a_coloured_line_hides_nothing(self):
+        line = f'\x1b[31msession id {UUID}\x1b[0m'
+        r = self.binary('nul.log', b'\0\n' + line.encode() + b'\xff\n')
+        self.assertIn('nul.log:2 (session-id)', r.stderr)
+        key = self.sh('bash', f'{LIB}/commit-check.sh', 'key',
+                      'nul.log:2').stdout.strip()
+        self.sh('git', 'reset', '-q')
+        self.config({'rule': 'session-id', 'path': 'nul.log', 'key': key,
+                     'why': 'dummy'})
+        self.sh('git', 'commit', '-qm', 'allow')
+        self.sh('git', 'add', '-f', 'nul.log')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
     def test_range_reads_hidden_lines_too(self):
         self.put('.gitattributes', '*.md -diff\n')
         self.put('docs/a.md', f'session id {UUID}\n')
@@ -236,6 +250,31 @@ class Rules(Case):
             said = self.check(path, f'tel 06 12 ' + '34 56 78', 1)
             self.assertIn('a file with a private name:3 (phone)', said)
         self.assertEqual(self.check('img/logo' + '@2x.png', 'x', 0), '')
+
+    def test_scaled_image_names_are_no_address(self):
+        for name in ('bg' + '@1.5x.png', 'i' + '@3x.pdf', 'i' + '@2x.avif',
+                     'bg' + '@2x.min.png'):
+            self.assertEqual(self.check(f'img/{name}', f'see {name}', 0), '',
+                             name)
+        self.assertIn('(email)', self.check(f'img/{MAIL}.png', 'x', 1))
+
+    def test_an_underscore_separates(self):
+        for line, rule in ((f'{MAIL}_notes', 'email'),
+                           (f'agent-{AGENT}_x', 'agent-id'),
+                           (f'run_{AGENT}', 'agent-id'),
+                           (f'session_{UUID}', 'session-id')):
+            self.assertIn(f'a.md:3 ({rule})', self.check('a.md', line, 1))
+            said = self.check(f'docs/{line}.md', 'x', 1)
+            self.assertIn(f'a file, by its name ({rule})', said)
+
+    def test_a_submodule_is_not_ignored(self):
+        self.sh('git', 'config', 'diff.ignoreSubmodules', 'all')
+        tip = self.sh('git', 'rev-parse', 'HEAD').stdout.strip()
+        self.sh('git', 'update-index', '--add', '--cacheinfo',
+                f'160000,{tip},zebulon-site/mod')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn('(private-name)', r.stderr)
 
     def test_an_old_file_name_is_not_judged_again(self):
         self.put(f'docs/{MAIL}.md', 'x\n')
@@ -477,6 +516,15 @@ class Hook(Case):
         self.sh('git', 'rm', '-q', 'docs/old.md')
         r = self.sh('sh', self.path, ok=False)
         self.assertEqual((r.returncode, r.stderr.count('SWITCHED')), (0, 0))
+
+    def test_the_hook_does_not_ignore_a_submodule(self):
+        self.sh('git', 'config', 'diff.ignoreSubmodules', 'all')
+        tip = self.sh('git', 'rev-parse', 'HEAD').stdout.strip()
+        self.sh('git', 'update-index', '--add', '--cacheinfo',
+                f'160000,{tip},zebulon-site/mod')
+        r = self.sh('sh', self.path, ok=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn('(private-name)', r.stderr)
 
     def test_a_list_that_cannot_be_read_refuses(self):
         self.policy(mode=0o644)
