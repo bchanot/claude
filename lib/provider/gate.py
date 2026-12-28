@@ -16,8 +16,11 @@ HARMLESS = {'--version', '-V', '-v', '--help', '-h', 'help', 'version',
             'completion', 'login', 'logout', 'whoami'}
 FETCHERS = {'curl', 'wget', 'http', 'https', 'xh', 'httpie'}
 INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
-WRITERS = {'cp', 'mv', 'tee', 'rm', 'ln', 'install', 'truncate', 'rsync',
-           'vi', 'vim', 'nano', 'ed'}
+# the only programs that may name the private list; default deny
+READERS = set('''cat grep rg jq ls stat head tail wc diff git test [ [[ echo
+printf eval'''.split())
+IN_PLACE = re.compile(r'-[a-zA-Z]*i|--in-place|--include')
+ACTIONS = ('-delete', '-exec', '-ok', '-fprint', '-fls')
 # their arguments are text or names, never a program they start
 PLAIN = set('''[ [[ apt awk basename brew cat cd cmp cp command diff
 dirname du echo false file gh git grep hash head jq kill less ls make man
@@ -44,6 +47,32 @@ def cited(c, called=()):
     skip = len(c.words) - len(called) if called else -1
     named = [w for k, w in enumerate(c.words) if '/' in w and k != skip]
     return [p for p in named + c.reads if len(p) < 400]
+
+
+def only_reads(prog, words):
+    """Whether a command that names the private list only reads it. What a
+    shell is given with -c is judged command by command."""
+    if prog in ('sed', 'awk'):
+        return not any(map(IN_PLACE.match, words[1:]))
+    if prog == 'find':
+        return not any(w.startswith(ACTIONS) for w in words[1:])
+    if prog in shell.SHELLS:
+        return any(re.fullmatch(r'-[a-z]*c[a-z]*', w) for w in words[1:])
+    return prog in READERS
+
+
+def owners(keys, name, default):
+    """A key may serve several providers; an unknown variable stays."""
+    said = keys.get(name, default)
+    return said if isinstance(said, list) else [said]
+
+
+def dropped(cat, provider, names):
+    """Of the variables named, those the launcher keeps from the command of
+    this provider: the keys of others, and AWS_* unless it is bedrock."""
+    return {k for k in names
+            if provider != 'bedrock' and k.startswith('AWS_')
+            or provider not in owners(cat['keys'], k, provider)}
 
 
 def as_module(words):
@@ -107,9 +136,7 @@ class Finder:
         self.folder(prog, words)
         if INTERPRETERS.match(prog) and any(LIST in b for b in c.bodies):
             self.edits_list = True
-        if any(LIST in w for w in words[1:]) and (
-                prog in WRITERS or INTERPRETERS.match(prog)
-                or prog == 'sed' and any(w.startswith('-i') for w in words)):
+        if any(LIST in w for w in words[1:]) and not only_reads(prog, words):
             self.edits_list = True
         self.launcher(words)
         if prog == 'find':
@@ -164,7 +191,15 @@ class Finder:
                 p = LAUNCHERS[name] or ''.join(words[k + 2:k + 3])
                 self.calls.append(Call(p, family_of(self.cat, p)))
                 if '--' in words:
-                    self.given(words[words.index('--') + 1:])
+                    self.launched(name, p, words[words.index('--') + 1:])
+
+    def launched(self, name, provider, words):
+        """The command after `--`, with the variables it will be given."""
+        outer = self.env
+        if name == 'provider.sh':
+            self.env = outer - dropped(self.cat, provider, outer)
+        self.given(words)
+        self.env = outer
 
     def given(self, words):
         """A command held as a list of words: what `run` starts."""
@@ -250,7 +285,7 @@ class Finder:
         """A provider's host, or its library in code given as text."""
         texts = words[1:] + bodies
         for host, p in self.cat['hosts'].items():
-            rx = re.compile(rf'(?<!\w){re.escape(host)}(?![\w-])')
+            rx = re.compile(rf'(?i)(?<!\w){re.escape(host)}(?![\w-])')
             if any(rx.search(t) for t in texts):
                 self.calls.append(Call(p, 'model', ''))
         if prog in FETCHERS:
@@ -344,6 +379,14 @@ def question_problem(text, names, own_site=False):
         decode(text), decode(bare), names, own_site)
 
 
+def host_of(url):
+    """Host a page is read from, '' when the address names none."""
+    try:
+        return urllib.parse.urlsplit(url).hostname or ''
+    except ValueError:
+        return ''
+
+
 def family_of(cat, provider):
     """A name the catalogue does not know is held for a model."""
     if provider in ('websearch', 'webfetch'):
@@ -403,9 +446,9 @@ class Policy:
         public = not self.unread and all(
             e and e.get('public_names') for e in self.found)
         names = '' if public else project_policy.names_pattern(self.entries)
-        host = re.match(r'\w+://([^/?#]+)', call.text)
-        own = call.provider == 'webfetch' and host and any(
-            n.lower() in host.group(1).lower()
+        host = host_of(call.text)
+        own = call.provider == 'webfetch' and any(
+            n.lower() in host
             for n in project_policy.private_names(self.entries))
         why = question_problem(call.text, names, own)
         return f'{call.provider} question refused: {why}' if why else ''

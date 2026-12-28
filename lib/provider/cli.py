@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import signal
+import string
 import subprocess
 import sys
 
@@ -94,6 +95,9 @@ def own_tool(path, full):
     return real.startswith(tuple(os.path.realpath(t) + '/' for t in OWN_TOOLS))
 
 
+EDGES = string.whitespace + '"\''
+
+
 def candidates(word):
     """The paths a word may hand over: after `=` or a leading `@`, or after
     its last `@` or `<` (`-sd@f`, `a=<f`). curl also takes a suffix after
@@ -102,7 +106,7 @@ def candidates(word):
     for part in (word, *re.split('[;,]', word)):
         first = re.sub(r'^-\w(?=@)', '', part.split('=')[-1]).lstrip('@')
         found |= {first, re.split('[@<]', part)[-1]}
-    return {p.strip('"\'') for p in found} - {''}
+    return {p.strip(EDGES) for p in found} - {''}
 
 
 def behind(word, bases):
@@ -212,23 +216,13 @@ def check(args):
 
 
 def dropped(provider):
-    """Names of the variables the command of this provider does not get:
-    the keys of others, and the AWS settings unless it is bedrock."""
-    cat = gate.catalog()
-    aws = () if provider == 'bedrock' else cat['graphify']['aws']
-    return {k for k in os.environ if k in aws
-            or provider not in owners(cat['keys'], k, provider)}
+    """Names of the variables the command of this provider does not get."""
+    return gate.dropped(gate.catalog(), provider, os.environ)
 
 
 def clean_env(provider):
     gone = dropped(provider)
     return {k: v for k, v in os.environ.items() if k not in gone}
-
-
-def owners(keys, name, default):
-    """A key may serve several providers; an unknown variable stays."""
-    said = keys.get(name, default)
-    return said if isinstance(said, list) else [said]
 
 
 def judge_run(args):

@@ -17,6 +17,8 @@ MAX_PARTS, MAX_DEPTH = 4000, 6
 TOPLEVEL = re.compile(r'\s*git rev-parse --show-toplevel\b')
 ROOT = '$(root)'
 HEREDOC = re.compile(r'<<-?\s*["\'\\]?(\w+)["\']?')
+# a delimiter holding a quote or a backslash: its body is text
+QUOTED = re.compile(r'[ \t]*[^\s;|&<>()\'"\\]*[\'"\\]')
 
 
 class TooComplex(Exception):
@@ -37,7 +39,7 @@ class Splitter:
         self.t, self.n, self.i = text, len(text), 0
         self.out, self.depth, self.silent = out, depth, silent
         self.cmd, self.word, self.pending = Command(), None, []
-        self.target, self.open = '', 0
+        self.target, self.open, self.runs = '', 0, False
         self.cases, self.label = 0, False
 
     def run(self):
@@ -101,7 +103,7 @@ class Splitter:
             return
         if self.target:
             if self.target == '<<':
-                self.pending.append((self.word, self.cmd))
+                self.pending.append((self.word, self.cmd, self.runs))
             elif self.target.startswith('>'):
                 self.cmd.writes.append(self.word)
             elif self.target == '<<<':
@@ -129,7 +131,7 @@ class Splitter:
         self.out.append(c)
         if len(self.out) > MAX_PARTS:
             raise TooComplex
-        if not any(owner is c for _, owner in self.pending):
+        if not any(owner is c for _, owner, _ in self.pending):
             self.inner(c)
 
     def quote(self, two):
@@ -209,18 +211,33 @@ class Splitter:
         elif self.t[self.i:self.i + 1] != '(':
             self.target = '<<' if op.startswith('<<') and op != '<<<' \
                 else '>' if '>' in op else op
+            self.runs = self.target == '<<' \
+                and not QUOTED.match(self.t, self.i)
 
     def heredocs(self):
         """Bodies follow the line that announced them, in order."""
         waiting, self.pending = self.pending, []
-        for k, (mark, owner) in enumerate(waiting):
+        for k, (mark, owner, runs) in enumerate(waiting):
             m = re.compile(rf'^\t*{re.escape(mark)}$', re.M).search(
                 self.t, self.i)
             end = m.start() if m else self.n
             owner.bodies.append(self.t[self.i:end])
+            if runs:
+                Splitter(owner.bodies[-1], self.out,
+                         self.depth + 1).expansions()
             self.i = m.end() + 1 if m else self.n
-            if not any(o is owner for _, o in waiting[k + 1:]):
+            if not any(o is owner for _, o, _ in waiting[k + 1:]):
                 self.inner(owner)
+
+    def expansions(self):
+        """A heredoc with a bare delimiter is read as text between double
+        quotes: only what it runs counts."""
+        while self.i < self.n:
+            c = self.t[self.i]
+            if c == '`' or self.t.startswith('$(', self.i):
+                self.nested()
+            else:
+                self.i += 2 if c == '\\' else 1
 
     def inner(self, c):
         """Code a shell is given as text: -c, eval, a heredoc on stdin."""

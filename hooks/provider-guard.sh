@@ -35,7 +35,16 @@ case "$input" in
     words="$words|gbrain|benchmark|voyage|azure"
     words="$words|project-policy|provider\\.sh"
     flat=$(printf '%s' "$input" | tr -d "\"'\\\\")
-    printf '%s\n%s' "$input" "$flat" | grep -qE "$words" || exit 0 ;;
+    # an address is the same in any case; a program name is not
+    hosts='api\.(openai|deepseek|moonshot|mistral|x|groq|together|cohere'
+    hosts="$hosts|perplexity|replicate|voyageai)\\.|chatgpt\\.com|fal\\.run"
+    hosts="$hosts|googleapis\\.com|aliyuncs\\.com|openrouter\\.ai"
+    hosts="$hosts|openai\\.azure\\.com|huggingface\\.co"
+    if ! printf '%s\n%s' "$input" "$flat" | grep -qE "$words"; then
+      shopt -s nocasematch
+      [[ $flat =~ $hosts ]] || exit 0
+      shopt -u nocasematch
+    fi ;;
 esac
 
 deny() {

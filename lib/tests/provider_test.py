@@ -535,6 +535,78 @@ class Projects(Case):
         self.assertNotIn('zebulon', said.lower())
 
 
+class Review(Case):
+    """Gaps found by the security review of the first commits."""
+
+    def test_an_unquoted_heredoc_runs_what_it_holds(self):
+        for body in ('$(codex exec x)', '`codex exec x`',
+                     'a $(echo "$(codex exec x)") b'):
+            for mark in ('EOF', '-EOF'):
+                c = f'cat <<{mark}\n{body}\nEOF'
+                with self.subTest(c):
+                    self.assertIn('codex (', self.sh(c))
+        for mark in ("'EOF'", '"EOF"', '\\EOF', "E'O'F"):
+            c = f'cat <<{mark}\n$(codex exec x)\nEOF'
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+        self.assertEqual(self.sh('cat <<EOF\n\\$(codex exec x)\nEOF'), '')
+
+    def test_a_host_counts_in_any_case(self):
+        with open(f'{ROOT}/lib/provider/catalog.json') as h:
+            hosts = json.load(h)['hosts']
+        for host, p in hosts.items():
+            c = f'curl https://{host.upper()}/v1 -d @a'
+            self.assertIn(p, self.sh(c), host)
+
+    def test_only_a_reader_may_name_the_list(self):
+        p = '~/.claude/project-policy.json'
+        for c in (f"awk -i inplace '1' {p}", f'dd if=a of={p}',
+                  f"perl -i -pe 's/a/b/' {p}", f'sed -ni p {p}',
+                  f'sed --in-place p {p}', f'sort -o {p} a',
+                  f'chmod 644 {p}', f'find {p} -delete',
+                  f"bash script.sh {p}", f'sh -c "rm {p}"'):
+            with self.subTest(c):
+                self.assertIn('edited by the user only', self.sh(c))
+        for c in (f'cat {p}', f'grep a {p}', f'rg a {p}', f'jq . {p}',
+                  f'ls -l {p}', f'stat {p}', f'head {p}', f'tail {p}',
+                  f'wc -l {p}', f'diff a {p}', f'git diff --no-index a {p}',
+                  f'test -f {p}', f'[ -f {p} ]', f'[[ -f {p} ]]',
+                  f'echo {p}', f"printf '%s' {p}", f"awk '1' {p}",
+                  f'sed -n 1p {p}', f'if [ -f {p} ]; then cat {p}; fi',
+                  f'bash -c "cat {p}"'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+
+    def test_the_login_part_of_an_address_frees_nothing(self):
+        for url in ('https://zebulon@other.example/',
+                    'https://zebulon:x@other.example/'):
+            with self.subTest(url):
+                said = self.ask('WebFetch', {'url': url}, self.work)
+                self.assertIn('names a client', said)
+        self.assertNotEqual(
+            self.ask('WebFetch', {'url': 'https://[zebulon'}), '')
+
+    def test_white_space_around_a_handed_file(self):
+        self.policy(mine={'providers': ['openai']})
+        os.makedirs(self.work + '/src')
+        api, f = 'curl https://api.openai.com/v1', '../zebulon/src/a.py'
+        for c in (f"{api} -F 'a=@ {f}'", f"{api} -F 'a=@sub/x, {f}'",
+                  f"{api} -F 'a=@ {f} ;type=text/plain'"):
+            with self.subTest(c):
+                self.assertIn('(client)', self.sh(c))
+
+    def test_the_hook_reads_run_with_the_keys_run_keeps(self):
+        self.policy(mine={'providers': ['openai']})
+        env = {'AWS_REGION': 'r', 'OPENAI_API_KEY': 'k'}
+        run = 'bash ~/.claude/lib/provider.sh run openai -- '
+        self.assertEqual(self.sh(run + 'graphify extract .', **env), '')
+        self.assertIn('bedrock', self.sh('graphify extract .', **env))
+        inside = run + 'env AWS_REGION=r graphify extract .'
+        self.assertIn('bedrock', self.sh(inside))
+        after = run + 'graphify extract .; graphify extract .'
+        self.assertIn('bedrock', self.sh(after, **env))
+
+
 class Questions(Case):
     def test_open_from_every_project(self):
         for cwd in (self.mine, self.work, self.other):
@@ -773,6 +845,18 @@ class Launcher(Case):
         self.policy(mine={'providers': ['bedrock']})
         r = self.go('run', 'bedrock', '--', 'env', AWS_PROFILE='p')
         self.assertIn('AWS_PROFILE=p', r.stdout)
+
+    def test_no_aws_name_reaches_another_provider(self):
+        names = ('AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY',
+                 'AWS_SESSION_TOKEN', 'AWS_ROLE_ARN')
+        self.policy(mine={'providers': ['openai', 'bedrock']})
+        given = {n: 'x' for n in names}
+        r = self.go('run', 'openai', '--', 'env', **given)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn('\nAWS_', '\n' + r.stdout)
+        r = self.go('run', 'bedrock', '--', 'env', **given)
+        for n in names:
+            self.assertIn(f'{n}=x', r.stdout)
 
     def test_run_is_bounded_and_leaves_nothing(self):
         self.policy(mine={'providers': ['codex']})
