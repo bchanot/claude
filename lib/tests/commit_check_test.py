@@ -582,6 +582,13 @@ class BlindTrial(Case):
             self.refused('url-credentials', url + word + at + 'db.corp.fr')
         self.refused('email', url + 'PASS' + at + 'x.fr then ' + MAIL)
 
+    def test_a_mail_as_a_login_is_still_seen(self):
+        for at in ('%40', '\\u0040', '@'):
+            for word in ('****', '$PASS', 'PASSWORD'):
+                url = 'scheme://' + MAIL.replace('@', at) + ':' + word
+                self.refused('email', url + '@' + 'db.corp.fr')
+        self.free('scheme://bob:****' + '@' + 'db.corp.fr')
+
     def test_reserved_addresses_pass(self):
         at, url = '@', 'https://bob:' + 'pw' + '@'
         for host in ('api.example.com', 'a.b.example.org', 'x.example.net',

@@ -70,7 +70,8 @@ BLOCK = {
 }
 # the at sign as an address or a JSON string writes it
 AT = re.compile(r'%40|\\+u0040')
-MASKED_LOGIN = re.compile(rf'://[^/\s@]*:(?:{MASK}|\$\w+)@')
+# the masked password of a login; the user name stays, it can be a mail
+MASKED_LOGIN = re.compile(rf'(://[^/\s]*):(?:{MASK}|\$\w+)@')
 MONTHS = ('janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|'
           'septembre|octobre|novembre|d[eé]cembre|january|february|march|'
           'april|may|june|july|august|september|october|november|december')
@@ -100,7 +101,8 @@ def named(text, names):
 
 
 def real_mail(text):
-    text = AT.sub('@', MASKED_LOGIN.sub('://', text))
+    # '#' belongs to no address: the host after it is read as none
+    text = MASKED_LOGIN.sub(r'\1:#', AT.sub('@', text))
     return any(not SAFE_MAIL.search(x.group(0))
                for x in BLOCK['email'].finditer(text))
 
