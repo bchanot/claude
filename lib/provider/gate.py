@@ -459,8 +459,7 @@ class Policy:
         """Protected names a site carries in its own address."""
         known = [*project_policy.private_names(self.entries),
                  *map(os.path.basename, self.roots)]
-        return {n for n in known if n and re.search(
-            project_policy.word(n, True), host, re.I)}
+        return {n for n in known if n and n.lower() in host}
 
     def question(self, call):
         free = self.free_names()

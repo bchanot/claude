@@ -792,11 +792,12 @@ class Names(Case):
         def fetch(url):
             return self.ask('WebFetch', {'url': url})
         for url in ('https://www.zebulon.fr/contact',
-                    'https://zebulon-sa.fr/', 'https://orion.io/?q=orion'):
+                    'https://orion.io/?q=orion'):
             with self.subTest(url):
                 self.assertEqual(fetch(url), '')
+        # the host contains the declared name, or it is not freed
         for url in ('https://zebulon.fr/?q=orion',
-                    'https://orion.io/zebulon'):
+                    'https://orion.io/zebulon', 'https://zebulon-sa.fr/'):
             with self.subTest(url):
                 self.assertIn('a client project', fetch(url))
 
