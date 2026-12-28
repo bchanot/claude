@@ -406,12 +406,20 @@ def history(span):
     return 0
 
 
+def binary_to_git(path, data):
+    """As git decides: the diff attribute, else a NUL in the first 8000
+    bytes."""
+    said = git('check-attr', '-z', 'diff', '--', path).split('\0')[2]
+    return said == 'unset' or said != 'set' and b'\0' in data[:8000]
+
+
 def key(where):
     path, _, n = where.rpartition(':')
     with open(path, 'rb') as h:
         data = h.read()
     line = data.split(b'\n')[int(n) - 1]
-    print(line_key(readable_runs(line) if b'\0' in data
+    cut = b'\0' in data and binary_to_git(path, data)
+    print(line_key(readable_runs(line) if cut
                    else line.decode('utf-8', 'replace')))
     return 0
 

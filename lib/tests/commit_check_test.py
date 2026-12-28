@@ -228,6 +228,29 @@ class Rules(Case):
         r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
         self.assertEqual(r.returncode, 0, r.stderr)
 
+    def exempted(self, path, n, data):
+        """Refused at line n, then let through by the key of that line."""
+        self.assertIn(f'{path}:{n} (session-id)',
+                      self.binary(path, data).stderr)
+        key = self.sh('bash', f'{LIB}/commit-check.sh', 'key',
+                      f'{path}:{n}').stdout.strip()
+        self.sh('git', 'reset', '-q')
+        self.config({'rule': 'session-id', 'path': path, 'key': key,
+                     'why': 'dummy'})
+        self.sh('git', 'commit', '-qm', 'allow')
+        self.sh('git', 'add', '-f', '--', path)
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_key_follows_git_on_what_is_binary(self):
+        line = f'\x1b[31msession id {UUID}\x1b[0m\n'.encode()
+        late = (b'x' * 79 + b'\n') * 101 + b'\0\n'
+        self.exempted('late.log', 103, late + line)
+        self.put('.gitattributes', '*.off -diff\n*.on diff\n')
+        self.sh('git', 'commit', '-qm', 'attributes')
+        self.exempted('late.off', 103, late + line)
+        self.exempted('early.on', 2, b'\0\n' + line)
+
     def test_range_reads_hidden_lines_too(self):
         self.put('.gitattributes', '*.md -diff\n')
         self.put('docs/a.md', f'session id {UUID}\n')
