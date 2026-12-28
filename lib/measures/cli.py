@@ -156,16 +156,23 @@ def next_auto(d):
     return t + BETWEEN if t <= time.time() < t + BETWEEN else 0
 
 
+def taken(lock):
+    """The one lock of what writes the store; a second caller gives way."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print('another reading is running, nothing done')
+        return False
+    return True
+
+
 def collect(d, args):
     """One reading at a time, thirty minutes at most. --auto: the stamp is
     judged again under the lock, and written before anything is read."""
     hush_children()
     arm()
     with open(os.path.join(d, 'lock'), 'w') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            print('another reading is running, nothing done')
+        if not taken(lock):
             return 0
         if args.auto:
             if next_auto(d):
@@ -395,6 +402,12 @@ def shrink(c, old):
 
 
 def purge(d, args):
+    """Under the collect lock, the dry run too: it drops, then rolls back."""
+    with open(os.path.join(d, 'lock'), 'w') as lock:
+        return purge_locked(d, args) if taken(lock) else 0
+
+
+def purge_locked(d, args):
     c = store.connect(d)
     old = time.time() - KEEP_DAYS * DAY
     n = sum(c.execute(f'select count(*) from {t}_raw where {col} < ?',

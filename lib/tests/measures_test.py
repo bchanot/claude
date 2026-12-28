@@ -975,6 +975,16 @@ class Retention(Case):
                       self.shrunk('--apply'))
         self.assertEqual(self.report()['requetes'], 1)
 
+    def test_purge_gives_way_to_a_reading(self):
+        self.write('-x/s1.jsonl', self.reply(t=time.time() - 400 * 86400))
+        self.run_cli('collect')
+        with open(self.store + '/lock', 'w') as h:
+            fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            for args in (('purge',), ('purge', '--apply')):
+                self.assertEqual(self.run_cli(*args),
+                                 'another reading is running, nothing done\n')
+        self.assertEqual(self.report()['requetes'], 1)
+
 
 class Published(Case):
     """Names written in clear are the ones the repository tracks."""

@@ -5,6 +5,8 @@ of this repository (its active hook is the one of the main checkout)."""
 import gzip
 import json
 import os
+import random
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -186,7 +188,7 @@ class Rules(Case):
         self.assertIn('req.csv.gz (data-file)', r.stderr)
         r = self.binary('odd.bin', b'\0\1')
         self.assertEqual(r.returncode, 0)
-        self.assertIn('binary-not-read x1', r.stderr)
+        self.assertIn('binary-text-lines-only x1', r.stderr)
         self.assertEqual(self.binary('a.png', b'\0\1').stderr, '')
 
     def test_lines_git_would_hide_are_read(self):
@@ -197,12 +199,20 @@ class Rules(Case):
             self.sh('git', 'commit', '-qm', attribute)
             said = self.check('docs/a.md', leak, 1)
             self.assertIn('docs/a.md:3 (session-id)', said)
-            self.assertNotIn('binary-not-read', said)
+            self.assertNotIn('binary-text-lines-only', said)
             self.assertEqual(self.check('docs/a.md', 'fine', 0), '')
             self.assertEqual(self.binary('a.png', b'\0\1').stderr, '')
         r = self.binary('nul.txt', b'\0\n' + leak.encode() + b'\n')
         self.assertIn('nul.txt:2 (session-id)', r.stderr)
-        self.assertIn('binary-not-read x1', r.stderr)
+        self.assertIn('binary-text-lines-only x1', r.stderr)
+
+    def test_noise_of_a_compressed_file_is_no_text(self):
+        noise = random.Random(3).randbytes(4_000_000)
+        r = self.binary('blob.zip', noise)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('binary-text-lines-only x1', r.stderr)
+        r = self.binary('blob.zip', noise + f'\n{MAIL}\r\n'.encode())
+        self.assertIn('(email)', r.stderr)
 
     def test_range_reads_hidden_lines_too(self):
         self.put('.gitattributes', '*.md -diff\n')
@@ -215,6 +225,24 @@ class Rules(Case):
         said = self.check('docs/zebulon-site.md', 'x', 1)
         self.assertIn('by its name (private-name)', said)
         self.assertNotIn('zebulon', said)
+
+    def test_the_name_of_an_added_file(self):
+        for path, rule in ((f'docs/{MAIL}.md', 'email'),
+                           (f'session-{UUID}.md', 'session-id'),
+                           (f'log/agent-{AGENT}.txt', 'agent-id')):
+            said = self.check(path, 'x', 1)
+            self.assertIn(f'a file, by its name ({rule})', said)
+            self.assertNotIn(os.path.basename(path), said)
+            said = self.check(path, f'tel 06 12 ' + '34 56 78', 1)
+            self.assertIn('a file with a private name:3 (phone)', said)
+        self.assertEqual(self.check('img/logo' + '@2x.png', 'x', 0), '')
+
+    def test_an_old_file_name_is_not_judged_again(self):
+        self.put(f'docs/{MAIL}.md', 'x\n')
+        self.sh('git', 'commit', '-qm', 'old')
+        self.put(f'docs/{MAIL}.md', 'y\n')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_an_empty_list_says_so(self):
         self.policy()
@@ -275,6 +303,13 @@ class Rules(Case):
         self.sh('git', 'config', 'color.diff', 'always')
         said = self.check('docs/é a.md', MAIL, 1)
         self.assertIn('docs/é a.md:3 (email)', said)
+        self.sh('git', 'config', 'diff.interHunkContext', '9')
+        self.sh('git', 'reset', '-q')
+        self.put('b.md', 'a\nb\nc\nd\ne\n')
+        self.sh('git', 'commit', '-qm', 'base')
+        self.put('b.md', f'A\nb\nc\nd\n{MAIL}\n')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+        self.assertIn('b.md:5 (email)', r.stderr)
 
 
 class Allowing(Case):
@@ -396,6 +431,52 @@ class Hook(Case):
         r = self.run_hook(MAIL)
         self.assertEqual(r.returncode, 1)
         self.assertIn('docs/a.md:1 (email)', r.stderr)
+
+    def test_the_first_commit_of_an_orphan_branch_is_checked(self):
+        # the index is kept: a reset would empty it, the switch with it
+        self.sh('git', 'checkout', '-q', '--orphan', 'fresh')
+        self.put('docs/a.md', MAIL + '\n')
+        r = self.sh('sh', self.path, ok=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn('docs/a.md:1 (email)', r.stderr)
+        self.put('docs/a.md', 'fine\n')
+        r = self.sh('sh', self.path, ok=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def without_gitleaks(self):
+        """A PATH that holds what the hook calls, gitleaks excepted."""
+        d = self.home + '/bin'
+        os.makedirs(d)
+        for tool in ('git', 'sh', 'bash', 'python3', 'dirname', 'grep'):
+            os.symlink(shutil.which(tool), f'{d}/{tool}')
+        self.env['PATH'] = d
+
+    def without_lib(self):
+        os.unlink(self.home + '/.claude/lib')
+
+    def assert_way_back(self, lose):
+        lose()
+        r = self.run_hook('fine')
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.sh('git', 'reset', '-q')
+        self.sh('git', 'rm', '-q', '--cached', '.commit-check.json')
+        r = self.sh('sh', self.path, ok=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('SWITCHED OFF', r.stderr)
+
+    def test_the_way_back_without_gitleaks(self):
+        self.assert_way_back(self.without_gitleaks)
+
+    def test_the_way_back_without_the_lib(self):
+        self.assert_way_back(self.without_lib)
+
+    def test_another_removal_passes_without_a_word(self):
+        self.put('docs/old.md', 'x\n')
+        self.sh('git', 'commit', '-qm', 'old')
+        self.without_lib()
+        self.sh('git', 'rm', '-q', 'docs/old.md')
+        r = self.sh('sh', self.path, ok=False)
+        self.assertEqual((r.returncode, r.stderr.count('SWITCHED')), (0, 0))
 
     def test_a_list_that_cannot_be_read_refuses(self):
         self.policy(mode=0o644)

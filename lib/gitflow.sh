@@ -1638,15 +1638,23 @@ _gitflow_content_check_block() {
     || git -C "$1" cat-file -e HEAD:.commit-check.json 2>/dev/null || return 0
   cat <<'CHECK'
 
-# Content check (lib/commit_check.py), any branch: private measure data is
-# refused. HEAD is asked too: removing the switch does not skip the check.
-if git cat-file -e HEAD:.commit-check.json 2>/dev/null \
-  || git cat-file -e :.commit-check.json 2>/dev/null; then
-  command -v gitleaks >/dev/null 2>&1 || {
-    echo "gitflow pre-commit: BLOCKED — gitleaks is required in this repository." >&2
-    exit 1
-  }
-  bash "$HOME/.claude/lib/commit-check.sh" staged || exit 1
+# Content check (lib/commit_check.py), any branch and the first commit of an
+# orphan one: private measure data is refused. Merges are not checked. HEAD is
+# asked too: removing the switch does not skip the check.
+if [ ! -f "$gd/MERGE_HEAD" ] \
+  && { git cat-file -e HEAD:.commit-check.json 2>/dev/null \
+    || git cat-file -e :.commit-check.json 2>/dev/null; }; then
+  # only removals: nothing to read, so the way back needs no tool
+  if git diff --cached --quiet --no-renames --no-ext-diff --diff-filter=d; then
+    git cat-file -e :.commit-check.json 2>/dev/null \
+      || echo "commit check: SWITCHED OFF by this commit" >&2
+  else
+    command -v gitleaks >/dev/null 2>&1 || {
+      echo "gitflow pre-commit: BLOCKED — gitleaks is required in this repository." >&2
+      exit 1
+    }
+    bash "$HOME/.claude/lib/commit-check.sh" staged || exit 1
+  fi
 fi
 CHECK
 }
@@ -1662,7 +1670,7 @@ cat <<HOOK
 # Mirrors gitflow_protected_base (lib/gitflow.sh). Drift caught by T10.
 gd=\$(git rev-parse --git-dir)
 br=\$(git symbolic-ref --short -q HEAD 2>/dev/null)
-
+$(_gitflow_content_check_block "${1:-}")
 git rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0   # root commit — allow
 [ -f "\$gd/MERGE_HEAD" ] && exit 0                          # merge in progress — allow
 
@@ -1683,7 +1691,7 @@ if command -v gitleaks >/dev/null 2>&1; then
 else
   echo "gitflow pre-commit: gitleaks not installed — secret scan skipped (https://github.com/gitleaks/gitleaks)." >&2
 fi
-$(_gitflow_content_check_block "${1:-}")
+
 # Per-repo opt-out of the branch model (a clone of a foreign project):
 #   git config gitflow.protect false
 [ "\$(git config --bool --default true gitflow.protect)" = false ] && exit 0

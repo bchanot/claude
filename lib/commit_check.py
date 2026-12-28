@@ -50,23 +50,55 @@ CLOCK = re.compile(r'\b20\d\d-\d\d-\d\d[T _]\d\d:\d\d')
 SAFE_MAIL = re.compile(
     r'(?i)^(git|no-?reply)@|@users\.noreply\.|'
     rf'@({RESERVED}|([\w-]+\.)+local)$|'
-    r'\.(service|timer|socket|mount|target|path|slice|scope)$')
+    r'\.(service|timer|socket|mount|target|path|slice|scope)$|'
+    r'@\d+x\.(png|jpe?g|gif|webp|svg)$')
 SOFT = re.compile(r'^\.claude/|(^|/)tests?/|[._-]test\.\w+$')
 DATA_FILE = re.compile(r'(?i)\.(sqlite3?|db|jsonl|csv\.gz|jsonl\.gz)$')
 PICTURE = re.compile(r'(?i)\.(png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf)$')
 WHOLE = 'file'
+# rules that judge the name of an added file too
+IN_NAMES = ('email', 'session-id', 'agent-id')
+CONTROL = re.compile(r'[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f-\x9f]')
 
 
 class CheckError(Exception):
     """The check could not run: the commit is refused."""
 
 
-def git(*args):
+def git_bytes(*args):
     r = subprocess.run(['git', '-c', 'core.quotePath=false', *args],
                        capture_output=True)
     if r.returncode:
         raise CheckError(f'git {args[0]} failed')
-    return r.stdout.decode('utf-8', 'replace')
+    return r.stdout
+
+
+def git(*args):
+    return git_bytes(*args).decode('utf-8', 'replace')
+
+
+def readable(raw):
+    """A line of text: UTF-8 without control characters."""
+    try:
+        text = raw.decode('utf-8')
+    except UnicodeDecodeError:
+        return False
+    return not CONTROL.search(text)
+
+
+def texts_only(diff):
+    """The same diff, each added line that is no text emptied, so that line
+    numbers stay: noise of a compressed file reads as anything."""
+    hunk, out = False, []
+    for line in diff.split(b'\n'):
+        if line.startswith(b'diff --git '):
+            hunk = False
+        elif line.startswith(b'@@ '):
+            hunk = True
+        elif hunk and line.startswith(b'+') and not readable(line[1:]):
+            line = b'+'
+        out.append(line)
+    return b'\n'.join(out).decode('utf-8', 'replace')
 
 
 def added(diff):
@@ -123,9 +155,13 @@ def real_iban(text):
 JUDGES = {'email': real_mail, 'iban': real_iban}
 
 
+def holds(rule, text):
+    return JUDGES.get(rule, BLOCK[rule].search)(text)
+
+
 def blocking(text, names):
-    for rule, rx in BLOCK.items():
-        if JUDGES.get(rule, rx.search)(text):
+    for rule in BLOCK:
+        if holds(rule, text):
             yield rule
     if names and names.search(text):
         yield 'private-name'
@@ -139,15 +175,19 @@ def ordinary(text, home):
 
 
 def file_findings(files, names):
-    """(level, rule, path, 0): what the path alone tells. A file git holds
-    for binary shows no line: it is named, never taken for read."""
-    for path, binary in files:
+    """(level, rule, path, 0): what the path alone tells. Of a file with a
+    NUL byte only the lines of text are read: it is named, never taken for
+    read whole."""
+    for path, binary, new in files:
         if DATA_FILE.search(path):
             yield 'block', 'data-file', path, 0
         elif binary and not PICTURE.search(path):
-            yield 'warn', 'binary-not-read', path, 0
+            yield 'warn', 'binary-text-lines-only', path, 0
         if names and names.search(path):
             yield 'block', 'private-name', path, 0
+        for rule in IN_NAMES if new else ():
+            if holds(rule, path):
+                yield 'block', rule, path, 0
 
 
 def line_findings(diff, names):
@@ -192,10 +232,14 @@ def config_at(where):
         return ''
 
 
+def private(path, names):
+    """Whether a path carries what must not be printed."""
+    return bool(names and names.search(path)) \
+        or any(holds(rule, path) for rule in IN_NAMES)
+
+
 def shown(path, names):
-    """A path is not printed when it carries a private name."""
-    return 'a file with a private name' if names and names.search(path) \
-        else path
+    return 'a file with a private name' if private(path, names) else path
 
 
 def committed(old):
@@ -238,8 +282,10 @@ def exemptions(files, names):
 def show(found, names):
     blocks = [f for f in found if f[0] == 'block']
     for _, rule, path, n in blocks[:20]:
-        where = shown(path, names) + (f':{n}' if n else '')
-        if not n and rule == 'private-name':
+        where = shown(path, names)
+        if n:
+            where += f':{n}'
+        elif where != path:
             where = 'a file, by its name'
         print(f'commit check: REFUSED {where} ({rule})', file=sys.stderr)
     if len(blocks) > 20:
@@ -272,7 +318,8 @@ def names_or_fail():
 
 
 DIFF = ('--no-color', '--no-ext-diff', '--no-textconv', '--no-renames')
-LINES = (*DIFF, '-U0', '--src-prefix=a/', '--dst-prefix=b/')
+LINES = (*DIFF, '-U0', '--inter-hunk-context=0', '--src-prefix=a/',
+         '--dst-prefix=b/')
 
 
 def changed_files(text):
@@ -282,18 +329,33 @@ def changed_files(text):
 
 
 def read_change(base, rev=()):
-    """(files, diff) of the index, or of the commit in rev. A file git holds
-    for binary (attribute, NUL byte) has its lines read too, pictures
-    excepted; it stays binary only when nothing could be a text there."""
+    """([(path, has a NUL, added)], diff) of the index, or of the commit in
+    rev. A file git holds for binary (attribute, NUL byte) has its lines read
+    too, pictures excepted: all of them, or those of text when it holds a
+    NUL."""
     files = changed_files(git(*base, *DIFF, '--numstat', '-z', *rev))
-    diff = git(*base, *LINES, *rev)
-    hidden = {p for p, binary in files if binary and not PICTURE.search(p)}
-    if hidden:
-        paths = [f':(top,literal){p}' for p in sorted(hidden)]
-        diff += git(*base, *LINES, '--text', *rev, '--', *paths)
+    new = added_names(base, rev)
     at = ''.join(rev)
-    return [(p, binary and (p not in hidden or has_nul(f'{at}:{p}')))
+    hidden = {p for p, binary in files if binary and not PICTURE.search(p)}
+    nul = {p for p in hidden if has_nul(f'{at}:{p}')}
+    diff = git(*base, *LINES, *rev)
+    if hidden - nul:
+        diff += git(*base, *LINES, *as_text(rev, hidden - nul))
+    if nul:
+        diff += texts_only(git_bytes(*base, *LINES, *as_text(rev, nul)))
+    return [(p, p in nul or binary and bool(PICTURE.search(p)), p in new)
             for p, binary in files], diff
+
+
+def added_names(base, rev):
+    out = git(*base[:-1], '--diff-filter=A', *DIFF, '--name-only', '-z', *rev)
+    return {p.lstrip('\n') for p in out.split('\0')}
+
+
+def as_text(rev, paths):
+    """Arguments that read these paths, and no other, as text."""
+    return ('--text', *rev, '--',
+            *(f':(top,literal){p}' for p in sorted(paths)))
 
 
 def has_nul(blob):
@@ -323,7 +385,7 @@ def history(span):
         files, diff = read_change(base, (rev,))
         for level, rule, path, _ in findings(files, diff, names, set()):
             top = path.split('/')[0]
-            if names and names.search(path):
+            if private(path, names):
                 top = '(private)'
             by[level, rule, top].add(rev)
     print(f'{total} commits, private names '
