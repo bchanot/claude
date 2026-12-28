@@ -1,13 +1,14 @@
 # Mesures locales, conservation et contrôle avant commit
 
-Python 3 et Git suffisent, plus gitleaks pour le contrôle avant commit.
+Il faut Git 2.31 ou plus, Python 3.9 ou plus, et gitleaks pour le contrôle avant commit.
 
 ## Premier usage
 
+Le contrôle est actif dès la fusion : lance `project-policy.sh init` tout de suite, sinon chaque commit de ce dépôt est
+refusé. Tant qu'aucun client n'est déclaré, chaque commit rappelle que la liste est vide.
 1. `bash ~/.claude/lib/project-policy.sh init` crée la liste, vide.
 2. Remplis `~/.claude/project-policy.json` à la main.
-3. `bash ~/.claude/lib/project-policy.sh check` dit si la liste est utilisable et combien de noms protège chaque
-   client. Il signale un client qui n'en protège aucun.
+3. `bash ~/.claude/lib/project-policy.sh check` dit si la liste est utilisable et signale un client sans nom protégé.
 4. `bash ~/.claude/lib/measures.sh collect` fait la première lecture. Avant elle, aucune lecture automatique ne
    démarre. La bannière signale quand même les transcripts en retard.
 
@@ -29,8 +30,8 @@ Le fichier est à toi seul (droits 600), hors de tout dépôt Git.
   dépôt trouvé au chemin ou jusqu'à deux niveaux en dessous.
 - Les noms de dossier courants (`web`, `app`, `site`) sont toujours laissés de côté. `"generic_folder": true` écarte
   aussi le nom du dossier de l'entrée.
-- `public_names` libère les noms du client lui-même dans les requêtes web (`docs/PROVIDERS.md`). Il ne change rien au
-  contrôle avant commit.
+- `public_names` autorise les noms de ce client dans ses propres requêtes web, quand un outil les filtre. Il ne change
+  rien au contrôle avant commit.
 - `project-policy.sh class [dossier]` donne la classe d'un projet.
 
 ## Les mesures
@@ -58,10 +59,9 @@ retirés pour la taille et cède la place à une lecture en cours.
 Après une première `collect` lancée à la main, l'ouverture d'une session relance la lecture en arrière-plan, au plus
 une fois par 12 heures, même si la lecture échoue ou ne trouve rien. Seuls les fichiers nouveaux ou modifiés sont lus.
 La bannière signale un transcript en retard une seule fois, à partir de 8 jours pleins : un jour de marge pour la
-purge native. `overdue` et `status` disent toujours tout, dès 7 jours. L'absence de lecture réussie depuis 2 jours est
-signalée une fois par jour au plus. Si le dossier privé ne peut pas être écrit, ces lignes reviennent à chaque
-ouverture. La bannière d'une session SDK n'affiche et ne marque rien.
-
+purge native. `overdue` et `status` disent toujours tout, dès 7 jours. Des lectures tentées sans succès depuis 2 jours
+sont signalées une fois par jour au plus ; une machine au repos ne signale rien. Si le dossier privé ne peut pas être
+écrit, ces lignes reviennent à chaque ouverture. La bannière d'une session SDK n'affiche et ne marque rien.
 Coût mesuré à l'ouverture d'une session, avec 2 000 transcripts factices, le 28 décembre 2026 : +14 à +29 ms sur la
 médiane, deux lignes affichées au plus.
 
@@ -80,8 +80,8 @@ lus et des résultats d'outils : sans le sel, rangé à côté, elles ne se reli
 chemin contient `/tmp` ou `/.cache/` ne comptent pas dans les indicateurs.
 
 Le dossier `~/.local/share/claude-measures` contient `measures.sqlite`, `salt`, `projects.json`, `lock`, `last-auto`,
-`last-read.json`, `last-error`, `late-known` et `stale-said`. Il est à toi seul (droits 700) et refusé à l'intérieur
-d'un dépôt Git. La lecture automatique ne démarre qu'à ces deux conditions.
+`last-read.json`, `last-error`, `late-known`, `stale-said` et `unread-since`. Il est à toi seul (droits 700) et
+refusé à l'intérieur d'un dépôt Git. La lecture automatique ne démarre qu'à ces deux conditions.
 
 Les prix viennent de `lib/measures/prices.json`, qui porte la date de leur lecture. Un modèle absent de la table n'a
 pas de prix : il est signalé et laissé hors des coûts. Un appel d'Advisor a le prix du modèle qui a servi.
