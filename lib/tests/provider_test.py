@@ -330,6 +330,13 @@ CALLS = {  # command: provider that must be in the list to let it go
     'aws --region r bedrock-runtime converse --model-id m': 'bedrock',
     'aws bedrock-runtime converse-stream --model-id m': 'bedrock',
     'aws bedrock-runtime invoke-model-with-response-stream o': 'bedrock',
+    'aws bedrock-runtime apply-guardrail --guardrail-identifier g': 'bedrock',
+    'aws bedrock-runtime --region r start-async-invoke': 'bedrock',
+    'aws bedrock-runtime "$OP" --model-id m': 'bedrock',
+    'aws bedrock-agent-runtime retrieve-and-generate --input x': 'bedrock',
+    'aws bedrock-agent-runtime --profile list-x invoke-agent o': 'bedrock',
+    # a tenant chooses the first label of these hosts
+    'curl https://docs.openai.azure.com/openai -d @a': 'azure',
     # what follows the value of an option of uv is the program
     'uv run --with litellm python -c "import litellm; '
     'litellm.completion()"': 'litellm',
@@ -417,6 +424,10 @@ FREE = (
     'wget https://openrouter.ai/models',
     'curl -s https://docs.ollama.com/api/introduction',
     'aws s3 ls', 'aws bedrock list-foundation-models',
+    'aws bedrock-runtime list-async-invokes', 'aws bedrock-runtime help',
+    'aws --region r bedrock-runtime --output json get-async-invoke',
+    'aws bedrock-agent-runtime get-session --session-identifier x',
+    'aws bedrock-agent-runtime list-sessions',
     # the value of an option of uv is not the program
     'uv run --with openai pytest -q',
     'uv run --python 3.12 --with openai pytest -q',

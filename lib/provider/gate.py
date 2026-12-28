@@ -45,6 +45,9 @@ LAUNCHERS = {'deepseek-delegate.sh': 'deepseek', 'provider.sh': ''}
 # -m alone or last of a group of python's flags, and its options with a value
 MODULE_FLAG = re.compile(r'-[bBdEhiIOPqsSuvVx]*m(.*)', re.S)
 PYTHON_VALUED = ('-W', '-X', '--check-hash-based-pycs')
+AWS_VALUED = {'--region', '--profile', '--output', '--endpoint-url', '--query',
+              '--ca-bundle', '--color', '--cli-read-timeout',
+              '--cli-connect-timeout', '--cli-binary-format'}
 
 
 def catalog():
@@ -191,6 +194,16 @@ def client_inside(entries, folder, root):
              and e['path'].startswith(root.rstrip('/') + '/')
              and here.startswith(e['path'] + '/')]
     return max(below, key=len, default=root)
+
+
+def operation(words, services):
+    """What is asked of one of these services of `aws`, '' for nothing: the
+    first word after it, global options and their values apart."""
+    k = next((k for k, w in enumerate(words) if w in services), len(words))
+    rest = words[k + 1:]
+    while rest and rest[0].startswith('-'):
+        rest = rest[2 if rest[0] in AWS_VALUED else 1:]
+    return ''.join(rest[:1])
 
 
 def graphify_command(words, known):
@@ -369,6 +382,13 @@ class Finder:
                 re.search(rule['only'], w) for w in words[1:]
                 if not re.search(r'\s', w)):
             return
+        if 'services' in rule:
+            asked = operation(words, rule['services'])
+            if asked and '--help' not in words \
+                    and not re.fullmatch(rule['reads'], asked):
+                self.calls.append(
+                    Call(rule['provider'], rule['family'], text))
+            return
         q = rule.get('question')
         if q and first in q['calls']:
             self.calls.append(Call(q['provider'], 'question', text))
@@ -435,9 +455,9 @@ def host_pattern(host):
     `*` stands for a region."""
     path = re.escape(host).replace('/', r'(?::\d+)?/+') \
         .replace(r'\*', r'[\w-]+')
-    # behind a `docs.` label it is a website about the provider
-    return re.compile(
-        rf'(?i)(?<!\w)(?<!(?<![\w-])docs\.){path}(?![\w-])')
+    # docs.ollama.com is a website; elsewhere a tenant may choose the label
+    site = r'(?<!(?<![\w.-])docs\.)' if host.startswith('ollama.com') else ''
+    return re.compile(rf'(?i)(?<!\w){site}{path}(?![\w-])')
 
 
 def readings(cat, env, text):

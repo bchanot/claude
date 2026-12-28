@@ -29,10 +29,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
-import gate  # noqa: E402
-import project_policy  # noqa: E402
-import rights  # noqa: E402
-import shell  # noqa: E402
+import gate
+import project_policy
+import rights
+import shell
 
 MAX_COMMAND = 200_000
 WHY = ' `bash ~/.claude/lib/provider.sh show` says why.'
