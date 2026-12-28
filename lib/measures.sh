@@ -4,8 +4,8 @@
 # two for the session-start hook, which never fail. auto: a detached collect,
 # one in 12 hours at most, inert before a first `collect` created the store.
 # banner: a line when a session newly outlives the retention target, one a
-# day at most when no reading has succeeded for 2 days, else nothing. Nobody
-# reads an SDK session's banner: it says and marks nothing.
+# day at most when attempts have not succeeded for 2 days, else nothing.
+# Nobody reads an SDK session's banner: it says and marks nothing.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 dir="${CLAUDE_MEASURES_DIR:-$HOME/.local/share/claude-measures}"
 
@@ -36,15 +36,17 @@ auto() {
   ! young "$(cat "$dir/last-auto" 2>/dev/null)" 43200 || return 0
   writable || return 0
   ( umask 077
+    # kept until a reading succeeds, even one that dies before its lock
+    [ -s "$dir/unread-since" ] || date +%s >"$dir/unread-since"
     nohup nice python3 -I "$here/measures/cli.py" collect --auto \
       </dev/null >/dev/null 2>"$dir/last-error" & )
   return 0
 }
 
+# judged by attempts: a machine left idle has nothing to tell
 stopped() {
   local since
-  since=$(sed -n 's/.*"since": *\([0-9]*\).*/\1/p' "$dir/last-read.json" \
-    2>/dev/null)
+  since=$(cat "$dir/unread-since" 2>/dev/null)
   [ -n "$since" ] || return 0
   ! young "$since" 172800 || return 0
   ! young "$(cat "$dir/stale-said" 2>/dev/null)" 86400 || return 0

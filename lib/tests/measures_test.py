@@ -168,6 +168,25 @@ class Case(unittest.TestCase):
         with open(self.store + '/last-read.json', 'w') as h:
             json.dump(d, h)
 
+    def elapse(self, days):
+        """Time passes: every date the store keeps goes back by that much."""
+        for name in ('last-auto', 'stale-said', 'unread-since'):
+            try:
+                with open(f'{self.store}/{name}') as h:
+                    at = int(h.read())
+            except FileNotFoundError:
+                continue
+            with open(f'{self.store}/{name}', 'w') as h:
+                h.write(str(at - days * 86400))
+        d = self.last_read()
+        d.update({k: d[k] - days * 86400 for k in ('since', 'end')})
+        with open(self.store + '/last-read.json', 'w') as h:
+            json.dump(d, h)
+
+    def failing_for(self, days):
+        """No reading has succeeded since an attempt made that long ago."""
+        self.stamp('unread-since', days * 86400)
+
     def collected(self):
         self.write('-x/s1.jsonl', self.reply())
         self.run_cli('collect')
@@ -274,6 +293,19 @@ class Projects(Case):
         self.policy({'path': mine, 'class': 'client'})
         self.assertEqual(self.report('--share')['sessions'], 0)
         self.assertEqual([i[:2] for i in self.ids()], ['c-'])
+
+    def test_share_writes_nothing_while_a_reading_runs(self):
+        self.collected()
+        self.policy({'path': self.repo, 'class': 'personal'})
+        with open(self.store + '/projects.json') as h:
+            before = h.read()
+        with open(self.store + '/lock', 'w') as h:
+            fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(self.run_cli('report', '--share'),
+                             'another reading is running, nothing done\n')
+        with open(self.store + '/projects.json') as h:
+            self.assertEqual(h.read(), before)
+        self.assertEqual(self.report('--share')['sessions'], 1)
 
     def test_personal_and_share(self):
         mine = '/srv/mine'
@@ -404,26 +436,50 @@ class Auto(Case):
             fcntl.flock(h, fcntl.LOCK_EX)
             self.assertIn('nothing done', self.run_cli('collect'))
 
-    def test_the_banner_tells_when_the_readings_stopped(self):
+    def test_an_idle_machine_is_no_stopped_reading(self):
         self.collected()
+        self.elapse(3)
         self.assertEqual(self.run_cli('banner'), '')
-        self.stopped_for(3)
-        self.assertIn('no reading for 2 days', self.run_cli('banner'))
+        # the reading a new session starts has not ended yet
+        path = self.logged()
+        with open(self.tmp.name + '/bin/nice', 'w') as h:
+            h.write('#!/bin/sh\nexit 0\n')
+        self.run_cli('auto', **path)
         self.assertEqual(self.run_cli('banner'), '')
-        self.stamp('stale-said', 90000)
-        self.assertIn('no reading for 2 days', self.run_cli('banner'))
 
-    def test_a_failing_reading_does_not_count_as_one(self):
+    def test_readings_that_fail_are_told_once_a_day(self):
         self.collected()
-        self.stopped_for(3)
         self.spoil_store()
         self.run_cli('collect', code=1)
+        self.assertEqual(self.run_cli('banner'), '')
+        self.elapse(3)
+        self.run_cli('collect', code=1)
         self.assertIn('no reading for 2 days', self.run_cli('banner'))
+        self.assertEqual(self.run_cli('banner'), '')
+        self.elapse(1)
+        self.assertIn('no reading for 2 days', self.run_cli('banner'))
+
+    def test_a_reading_that_fails_before_its_lock_is_told(self):
+        self.collected()
+        path = self.logged()
+        with open(self.tmp.name + '/bin/nice', 'w') as h:
+            h.write('#!/bin/sh\nexit 1\n')
+        self.run_cli('auto', **path)
+        self.assertEqual(self.run_cli('banner'), '')
+        self.elapse(3)
+        self.run_cli('auto', **path)
+        self.assertIn('no reading for 2 days', self.run_cli('banner'))
+
+    def test_a_success_ends_the_count(self):
+        self.collected()
+        self.failing_for(3)
+        self.run_cli('collect')
+        self.assertEqual(self.run_cli('banner'), '')
 
     def test_the_banner_prints_two_lines_at_most(self):
         old = self.write('-x/s1.jsonl', self.reply())
         self.run_cli('collect')
-        self.stopped_for(3)
+        self.failing_for(3)
         self.aged(old, 9 * 86400)
         self.assertEqual(self.run_cli('banner').count('\n'), 2)
 
@@ -711,7 +767,7 @@ sys.exit(cli.main(['collect']))
         run.wait()
         self.assertIn('unfinished', self.run_cli('status'))
         self.assertEqual(self.run_cli('banner'), '')
-        self.stopped_for(3)
+        self.elapse(3)
         self.assertIn('no reading for 2 days', self.run_cli('banner'))
 
     def test_a_killed_reading_keeps_the_last_success(self):
@@ -802,7 +858,7 @@ class Stamps(Case):
 
     def test_a_future_date_does_not_hush_the_banner(self):
         self.collected()
-        self.stopped_for(-3)
+        self.failing_for(-3)
         self.assertIn('no reading for 2 days', self.run_cli('banner'))
         self.stamp('stale-said', -86400)
         self.assertIn('no reading for 2 days', self.run_cli('banner'))
@@ -816,7 +872,7 @@ class Folder(Case):
 
     def assert_left_alone(self):
         self.late('-x/s9.jsonl')
-        self.stopped_for(3)
+        self.failing_for(3)
         before = sorted(os.listdir(self.store))
         self.assertIn('1 session(s)', self.run_cli('banner'))
         self.assertEqual(self.run_cli('auto', **self.logged()), '')

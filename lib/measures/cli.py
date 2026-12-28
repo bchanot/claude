@@ -193,14 +193,25 @@ def spent(start):
             'peak': max(u.ru_maxrss for u in used) * unit}
 
 
+def attempted(d):
+    """The banner's mark, also set by measures.sh auto: the first attempt no
+    success has followed."""
+    mark = os.path.join(d, 'unread-since')
+    if not os.path.exists(mark):
+        store.write_private(mark, str(int(time.time())))
+    return mark
+
+
 def collect_locked(d):
     """The reading, and what it cost, however it ends. "unfinished" stays
     when nothing lets it write the end."""
+    mark = attempted(d)
     store.write_read(d, {'result': 'unfinished'})
     start, got = time.monotonic(), {'read': 0, 'unreadable': 0}
     got['result'] = 'failed'
     try:
         read_changes(d, got)
+        os.unlink(mark)
         got['result'] = 'ok'
     except Stopped as e:
         got['result'] = str(e)
@@ -254,13 +265,22 @@ def print_split(rows, by):
               f'{out:9.0f} {think:9.0f}')
 
 
+def keep_personal(d, c):
+    """By the list of today, which can rewrite ids: under the collect lock,
+    as purge. False when a reading holds it."""
+    with open(os.path.join(d, 'lock'), 'w') as lock:
+        if not taken(lock):
+            return False
+        where = store.Projects(d, extract.hasher(store.salt(d)), entries())
+        where.refresh(c)
+    indicators.only_personal(c, where.personal())
+    return True
+
+
 def report(d, args):
     c = store.connect(d)
-    if args.share:
-        ids = extract.hasher(store.salt(d))
-        where = store.Projects(d, ids, entries())
-        where.refresh(c)
-        indicators.only_personal(c, where.personal())
+    if args.share and not keep_personal(d, c):
+        return 0
     indicators.prepare(c, prices.load())
     lo = extract.stamp(args.since + 'T00:00:00+00:00') if args.since else 0
     if lo is None:
