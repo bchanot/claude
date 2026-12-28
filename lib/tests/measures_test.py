@@ -223,7 +223,7 @@ class Privacy(Case):
     def test_store_inside_a_repository_is_refused(self):
         os.makedirs(self.home + '/.local/share')
         subprocess.run(['git', 'init', '-q', self.home + '/.local/share'],
-                       check=True)
+                       env=self.env(), check=True)
         self.run_cli('collect', code=1)
         self.assertIn('inside a git repository', self.said)
         self.assertFalse(os.path.exists(self.store))
@@ -249,7 +249,7 @@ class Projects(Case):
         """A real folder: a temporary one, so only its id is judged."""
         p = f'{self.home}/{name}'
         os.makedirs(p + '/lib/deep')
-        subprocess.run(['git', 'init', '-q', p], check=True)
+        subprocess.run(['git', 'init', '-q', p], env=self.env(), check=True)
         return p
 
     def test_a_subfolder_belongs_to_its_repository(self):
@@ -552,6 +552,8 @@ sys.path.insert(0, sys.argv[1])
 import cli
 if sys.argv[3:] == ['nohup']:
     signal.signal(signal.SIGHUP, signal.SIG_IGN)
+else:  # under nohup the suite itself hands an ignored HUP down
+    signal.signal(signal.SIGHUP, signal.SIG_DFL)
 cli.POOL_AT, cli.LIMIT = 2, int(sys.argv[2])
 sys.exit(cli.main(['collect']))
 '''
@@ -597,7 +599,8 @@ sys.exit(cli.main(['collect']))
         while self.stored() < 8 and time.time() < end:
             time.sleep(.1)
         self.assertEqual(self.stored(), 8)
-        self.assertGreater(self.members(run), 1, 'no worker')
+        # the parent and the resource tracker are two without a worker
+        self.assertGreater(self.members(run), 2, 'no worker')
         return run
 
     def assert_no_child(self, run, within=5):
@@ -773,6 +776,18 @@ class Failures(Case):
                          r'measures.sh known .*internal')
 
 
+class Session(Case):
+    def test_git_variables_of_the_session_do_not_stop_a_reading(self):
+        """A session may carry GIT_DIR: it says nothing of the store."""
+        self.collected()
+        other = self.tmp.name + '/session'
+        subprocess.run(['git', 'init', '-q', other], env=self.env(),
+                       check=True)
+        self.stamp('last-auto', 86400)
+        self.run_cli('auto', GIT_DIR=other + '/.git', **self.logged())
+        self.assertEqual(self.settled(1), (1, 1))
+
+
 class Stamps(Case):
     """A time later than now (clock set ahead once) counts as due."""
 
@@ -821,7 +836,7 @@ class Folder(Case):
     def test_a_folder_inside_a_repository_is_left_alone(self):
         self.collected()
         subprocess.run(['git', 'init', '-q', self.home + '/.local/share'],
-                       check=True)
+                       env=self.env(), check=True)
         self.assert_left_alone()
         code, out = self.said_by('status')
         self.assertEqual(code, 0, out)

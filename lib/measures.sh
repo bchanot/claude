@@ -24,7 +24,11 @@ writable() {
   [ -d "$dir" ] && [ -O "$dir" ] || return 1
   [ -n "$(find "$dir/." -prune ! -perm -040 ! -perm -020 ! -perm -010 \
     ! -perm -004 ! -perm -002 ! -perm -001 2>/dev/null)" ] || return 1
-  ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1
+  # the session's own GIT_* would answer for another repository
+  ! (
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    git -C "$dir" rev-parse --git-dir >/dev/null 2>&1
+  )
 }
 
 auto() {
