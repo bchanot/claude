@@ -120,6 +120,47 @@ class Lookup(Case):
         self.assertEqual(pp.project_root(self.d + '/link'), main)
         self.assertEqual(pp.project_root(''), '')
 
+    def test_core_worktree_cannot_name_another_project(self):
+        listed = self.d + '/listed'
+        self.git('init', '-q', listed)
+        for name, extra in (('plain', ()),
+                            ('apart', ('--separate-git-dir',
+                                       self.d + '/store'))):
+            mine = f'{self.d}/{name}'
+            self.git('init', '-q', *extra, mine)
+            self.git('config', 'core.worktree', listed, cwd=mine)
+            self.assertNotEqual(pp.project_root(mine), listed, name)
+            e = self.projects({'path': listed, 'class': 'personal'})
+            self.assertIsNone(pp.entry_for(e, pp.project_root(mine)), name)
+
+    def test_core_worktree_of_the_listed_project_itself(self):
+        listed, fake = self.d + '/listed', self.d + '/fake'
+        self.git('init', '-q', listed)
+        self.git('config', 'core.worktree', listed, cwd=listed)
+        self.assertEqual(pp.project_root(listed), listed)
+        os.makedirs(fake)
+        with open(fake + '/.git', 'w') as h:
+            h.write(f'gitdir: {listed}/.git\n')
+        self.assertNotEqual(pp.project_root(fake), listed)
+
+    def test_a_bare_repository_cannot_name_another_project(self):
+        listed, bare = self.d + '/listed', self.d + '/client/data'
+        self.git('init', '-q', listed)
+        self.git('init', '-q', '--bare', bare)
+        self.git('config', 'core.bare', 'false', cwd=bare)
+        self.git('config', 'core.worktree', listed, cwd=bare)
+        self.assertNotEqual(pp.project_root(bare), listed)
+
+    def test_a_submodule_is_its_own_project(self):
+        main, sub = self.d + '/main', self.d + '/lib'
+        for r in (main, sub):
+            self.git('init', '-q', r)
+            self.git('commit', '-q', '--allow-empty', '-m', 'x', cwd=r)
+        self.git('-c', 'protocol.file.allow=always', 'submodule', 'add',
+                 '-q', sub, 'dep', cwd=main)
+        os.makedirs(main + '/dep/deep')
+        self.assertEqual(pp.project_root(main + '/dep/deep'), main + '/dep')
+
     def test_git_variables_cannot_move_the_project(self):
         a, b = self.d + '/a', self.d + '/b'
         self.git('init', '-q', a)
@@ -148,6 +189,19 @@ class Lookup(Case):
             {'path': '/srv/mine', 'class': 'personal', 'names': ['Mine']})
         self.assertEqual(pp.private_names(e), ['Acme', 'acme-site'])
         self.assertEqual(pp.unnamed_warning(e), '')
+
+    def test_a_name_is_found_in_its_usual_spellings(self):
+        e = self.projects(
+            {'path': '/srv/easy-read', 'class': 'client',
+             'names': ['Acme Shop']},
+            {'path': '/srv/all', 'class': 'client', 'names': ['Zed']})
+        found = pp.names_pattern(e, roots=['/srv/all/a/b/c/deep-one'])
+        for text, hit in (('acme-shop', True), ('AcmeShop', True),
+                          ('ACME  shop', True), ('easy_read', True),
+                          ('an easy read', False), ('deep-one', True),
+                          ('acme', False), ('zedation', False)):
+            self.assertEqual(bool(re.search(found, text)), hit, text)
+        self.assertNotIn('deep', pp.names_pattern(e))
 
     def test_public_names_free_one_project_only(self):
         for r in ('all/acme', 'all/other'):

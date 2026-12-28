@@ -48,6 +48,12 @@ def recorded(top):
         os.path.realpath(r[9:]) for r in rows if r.startswith('worktree ')}
 
 
+def same_repository(top, common):
+    """`core.worktree` can name any folder: ask that folder."""
+    own = git(top, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    return os.path.realpath(own) == os.path.realpath(common)
+
+
 def project_root(cwd):
     """Main checkout of the repository holding cwd, '' outside of one."""
     said = git(cwd, 'rev-parse', '--path-format=absolute',
@@ -57,9 +63,11 @@ def project_root(cwd):
     common, top = said.split('\n')
     main = os.path.realpath(os.path.dirname(common))
     top = os.path.realpath(top)
+    if os.path.commonpath([os.path.realpath(cwd), top]) != top:
+        return ''
     if os.path.basename(common) == '.git' and (main == top or recorded(top)):
         return main
-    return top
+    return top if same_repository(top, common) else ''
 
 
 def check_file(path):
@@ -141,17 +149,23 @@ def repositories(folder, depth=2):
     return [r for b in below for r in repositories(b, depth - 1)]
 
 
+def folder_name(path):
+    """Name of a folder, '' when it is too common to be a forbidden word."""
+    name = os.path.basename(path)
+    return '' if name.lower() in GENERIC or len(name) < 3 else name
+
+
 def names_of(e, listed):
     """Protected names of one client entry: the declared ones, and the folder
-    name of each repository covered. "generic_folder" leaves out the folder
-    name of the entry; the usual ones (`web`, `site`) are always left out."""
+    name of each repository found, two levels down at most. "generic_folder"
+    leaves out the folder name of the entry; the usual ones (`web`, `site`)
+    are always left out."""
     here = e['path']
     found = repositories(here) if os.path.isdir(here) else [here]
     return set(e.get('names', [])) | {
-        os.path.basename(r) for r in found
-        if os.path.basename(r).lower() not in GENERIC
-        and len(os.path.basename(r)) > 2
-        and (not e.get('generic_folder') if r == here else r not in listed)}
+        folder_name(r) for r in found
+        if (not e.get('generic_folder') if r == here
+            else r not in listed)} - {''}
 
 
 def private_names(entries):
@@ -186,10 +200,25 @@ def public_names(entries, root):
     return {*e.get('names', []), os.path.basename(root)}
 
 
-def names_pattern(entries, free=()):
-    """Regex text that finds a private name as a whole word, '' if none."""
+def word(name, declared):
+    """A declared name is found whatever separates its parts ("Acme Shop",
+    acme-shop, acmeshop). A folder name keeps a sign between them: with a
+    space, `easy-read` would forbid two ordinary words."""
+    parts = [re.escape(p) for p in re.split(r'[\W_]+', name) if p]
+    return (r'[\W_]*' if declared else r'[-_.]').join(parts) \
+        or re.escape(name)
+
+
+def names_pattern(entries, free=(), roots=()):
+    """Regex text that finds a private name as a whole word, '' if none.
+    roots: the projects at hand, protected even when found too deep."""
     free = {n.lower() for n in free}
-    body = '|'.join(re.escape(n) for n in private_names(entries)
+    said = {n for e in entries if e['class'] == 'client'
+            for n in e.get('names', [])}
+    here = {folder_name(r) for r in roots
+            if (entry_for(entries, r) or {}).get('class') == 'client'}
+    body = '|'.join(word(n, n in said)
+                    for n in sorted({*private_names(entries), *here} - {''})
                     if n.lower() not in free)
     return rf'(?i)(?<![a-z0-9])({body})(?![a-z0-9])' if body else ''
 
@@ -215,8 +244,13 @@ def check():
     except PolicyError as err:
         print(f'refused: {err}. Until it is fixed, every project is unknown')
         return 1
+    listed = {e['path'] for e in entries}
     n = sum(e['class'] == 'client' for e in entries)
     print(f'usable: {len(entries) - n} personal, {n} client')
+    for k, e in enumerate(entries, 1):
+        if e['class'] == 'client':
+            print(f'entry {k}, client: {len(names_of(e, listed))} protected '
+                  'names')
     missing = unnamed_warning(entries)
     if missing:
         print(f'WARNING {missing}')
@@ -243,7 +277,8 @@ def main(argv):
         return check()
     if argv[:1] == ['class'] and len(argv) < 3:
         return show(argv[1] if len(argv) == 2 else os.getcwd())
-    print('usage: project-policy.sh init | check | class [folder]', file=sys.stderr)
+    print('usage: project-policy.sh init | check | class [folder]',
+          file=sys.stderr)
     return 2
 
 
