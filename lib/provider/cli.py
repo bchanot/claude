@@ -1,5 +1,9 @@
 """External providers: who may be called from which project.
 
+Holds the folders a call counts for (what a command moves to, hands over or
+names, within a time budget), the PreToolUse hook and the verbs of the
+launcher. What a call reaches and what is allowed: gate.py.
+
 usage: provider.sh check <provider> [--dir <folder>] [--file <path>]...
        provider.sh show [<folder>]
        provider.sh run <provider> [--dir <folder>] [--timeout <s>] -- <cmd...>
@@ -340,6 +344,9 @@ def judge_shell(command, cwd):
         return 'command too long to check: put the text in a file.'
     try:
         found = list(gate.readings(gate.catalog(), os.environ, command))
+    except shell.ManyValues:
+        return ('a variable takes too many values to check: split the '
+                'command.')
     except (shell.TooComplex, RecursionError):
         return 'command too nested to check: split it.'
     if any(f.edits_list for f in found):
@@ -405,13 +412,13 @@ def check(args):
     return 3 if why else 0
 
 
-def dropped(provider):
+def left_out(provider):
     """Names of the variables the command of this provider does not get."""
     return gate.dropped(gate.catalog(), provider, os.environ)
 
 
 def clean_env(provider):
-    gone = dropped(provider)
+    gone = left_out(provider)
     return {k: v for k, v in os.environ.items() if k not in gone}
 
 
@@ -432,6 +439,10 @@ def judge_run(args):
 
 
 def run(args):
+    if not os.path.isdir(args.dir):
+        print('provider: the folder given with --dir is missing',
+              file=sys.stderr)
+        return 2
     why = judge_run(args)
     if why:
         print(f'provider: {why}', file=sys.stderr)
@@ -439,7 +450,7 @@ def run(args):
     if not args.command:
         print(__doc__, file=sys.stderr)
         return 2
-    gone = sorted(dropped(args.provider))
+    gone = sorted(left_out(args.provider))
     if gone:
         print('provider: keys left out: ' + ', '.join(gone), file=sys.stderr)
     try:
@@ -475,21 +486,11 @@ def wait(p, limit):
 
 def listing(args):
     cat = gate.catalog()
+    known = rights.catalogue_names(cat)
     for family, what in cat['families'].items():
-        names = {r['provider'] for r in cat['programs'].values()
-                 if r.get('family') == family}
-        names |= {r['question']['provider'] for r in
-                  cat['programs'].values() if 'question' in r
-                  and family == 'question'}
-        if family == 'model':
-            names |= set(cat['hosts'].values())
-        if family == 'question':
-            names |= {'websearch', 'webfetch'}
-        if family == 'connector':
-            names |= set(cat['connectors'])
         print(f'{family}: {what}')
-        print('  ' + (', '.join(sorted(names)) or
-                      'claude.ai connectors, by their name'))
+        print('  ' + ', '.join(sorted(
+            n for n in known if gate.family_of(cat, n) == family)))
     return 0
 
 

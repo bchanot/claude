@@ -36,6 +36,10 @@ class TooComplex(Exception):
     pass
 
 
+class ManyValues(TooComplex):
+    """A name takes more literal values than are judged."""
+
+
 class Command:
     def __init__(self):
         self.words, self.writes, self.bodies = [], [], []

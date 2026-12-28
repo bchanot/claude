@@ -77,19 +77,24 @@ class Launched(gate.Policy):
         return 'hooks' if self.off else super().step(call)
 
 
+def catalogue_names(cat):
+    """Every provider, connector and service the catalogue names."""
+    rules = cat['programs'].values()
+    names = gate.models(cat) | {r.get('provider') for r in rules} | {
+        r.get('question', {}).get('provider') for r in rules}
+    return names - {None} | {*cat['connectors'], 'websearch', 'webfetch'}
+
+
 def names_by_family(cat, policy):
     """The catalogue's names, and those this project lists itself."""
     found = [e for e in policy.found if e]
     out = {f: set() for f in FAMILIES}
-    rules = cat['programs'].values()
-    known = gate.models(cat) | {r.get('provider') for r in rules} | {
-        r.get('question', {}).get('provider') for r in rules}
-    known |= {*cat['connectors'], 'websearch', 'webfetch'}
+    known = catalogue_names(cat)
     for e in found:
         known |= set(map(gate.dashed, [
             *e.get('providers', []), *e.get('connectors', []),
             *e.get('deny', [])]))
-    for name in known - {None}:
+    for name in known:
         out[policy.family(cat, name)].add(name)
     for names in out.values():
         names.add(OTHER)

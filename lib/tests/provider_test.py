@@ -325,6 +325,11 @@ CALLS = {  # command: provider that must be in the list to let it go
     'log(\'v@google/genai.__version__\')"': 'gemini',
     'node -e "require(\'openai\'); log(openai.__version__)"': 'openai',
     'function f { codex exec x; }; f': 'codex',
+    'curl https://mydocs.ollama.com/api/chat -d @a': 'ollama-cloud',
+    'aws bedrock-runtime invoke-model --model-id m out.json': 'bedrock',
+    'aws --region r bedrock-runtime converse --model-id m': 'bedrock',
+    'aws bedrock-runtime converse-stream --model-id m': 'bedrock',
+    'aws bedrock-runtime invoke-model-with-response-stream o': 'bedrock',
     # what follows the value of an option of uv is the program
     'uv run --with litellm python -c "import litellm; '
     'litellm.completion()"': 'litellm',
@@ -410,6 +415,8 @@ FREE = (
     # a page about a provider is not its API
     'curl -s https://openrouter.ai/docs/quickstart',
     'wget https://openrouter.ai/models',
+    'curl -s https://docs.ollama.com/api/introduction',
+    'aws s3 ls', 'aws bedrock list-foundation-models',
     # the value of an option of uv is not the program
     'uv run --with openai pytest -q',
     'uv run --python 3.12 --with openai pytest -q',
@@ -635,10 +642,12 @@ class Commands(Case):
                                         h.read()))
         rx = re.compile(words.replace('\\\\', '\\'))
         known = [n for k in ('programs', 'packages', 'hosts', 'libraries')
-                 for n in cat[k] if n != 'design']
+                 for n in cat[k] if n not in ('design', 'aws')]
         self.assertGreater(len(known), 40)
         for n in known:
             self.assertTrue(rx.search(n + ' '), n)
+        # `aws` is read for its service, whose name starts the check
+        self.assertTrue(rx.search('aws bedrock-runtime '))
 
     def test_a_long_command_is_read_fast(self):
         def seconds(unit):
@@ -649,7 +658,8 @@ class Commands(Case):
                  'find -exec a ', 'x=(a) ', 'case a in ')
         with concurrent.futures.ThreadPoolExecutor(4) as ex:
             for unit, took in ex.map(seconds, units):
-                self.assertLess(took, 8, unit)  # the hook has 10 s
+                # well before the hook's own 6 s, to see a slowdown
+                self.assertLess(took, 3, unit)
 
     def test_a_failed_check_refuses(self):
         for name, code in (('python3', 'exit 1'), ('python3', 'kill $$')):
@@ -1173,6 +1183,8 @@ class Connectors(Case):
     def test_own_and_local_servers_stay_open(self):
         for t in ('mcp__claude_ai_Claude_Docs__create', 'mcp__memory__find',
                   'mcp__claude_ai_Gmail__authenticate',
+                  'mcp__claude_ai_Higgsfield_AI__authenticate',
+                  'mcp__claude_ai_higgsfield__complete_authentication',
                   'mcp__plugin_claude-platform_docs__search_docs'):
             self.assertEqual(self.ask(t, {}, self.other), '')
 
@@ -1461,6 +1473,7 @@ class Show(Case):
                 word = rule['calls'][0] if 'calls' in rule else 'x'
                 calls[rule['provider']] = f'{name} {word}'
         calls['ollama-cloud'] = 'ollama run m:cloud'
+        calls['bedrock'] = 'aws bedrock-runtime converse'
         calls = {p: ('Bash', {'command': c}) for p, c in calls.items()}
         for n in CONNECTORS:
             server = n.title().replace('-', '_')
@@ -1727,6 +1740,19 @@ class Mentions(Case):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
 
+    def test_a_merge_or_a_tag_message_may_name_the_list(self):
+        for c in (f'git merge -m "about {self.FILE}" develop',
+                  'git merge --no-ff -m "keep project-policy.json" x',
+                  f'git -C a tag -a v1 -m "about {self.FILE}"',
+                  'git tag v1 --message="project-policy.json kept"'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+        for c in (f'git merge {self.FILE}', f'git tag v1 -F {self.FILE}',
+                  f'git merge -m x {self.FILE}',
+                  f'git tag -m x v1 {self.FILE}'):
+            with self.subTest(c):
+                self.assertIn('edited by the user only', self.sh(c))
+
     def test_a_path_to_the_list_is_still_a_path(self):
         for c in PATHS:
             with self.subTest(c):
@@ -1983,7 +2009,9 @@ class ExpectedRefusals(Counted):
             rule = rules[rule.get('same', name)]
             if rule['family'] == 'model' and name != 'design':
                 word = rule['calls'][0] if 'calls' in rule else 'x'
-                verbs[name] = 'run m:cloud' if name == 'ollama' else word
+                said = {'ollama': 'run m:cloud',
+                        'aws': 'bedrock-runtime converse'}
+                verbs[name] = said.get(name, word)
         rows = [form.format(f'{n} {v}') for n, v in verbs.items()
                 for form in ('{}', '/usr/local/bin/{}', 'timeout 5 {}')]
         rows += [f'npx -y {pkg} {verbs[n]}' for pkg, n in
@@ -2177,6 +2205,7 @@ class KnownMisses(Counted):
             ('socket', bash('exec 3<>/dev/tcp/api.example.com/443')),
             ('socket', bash('websocat wss://api.example.com/v1')),
             ('address', bash('curl https://ollama.com -d @a')),
+            ('catalogue', bash('gh copilot suggest "x"')),
             ('address', bash('python3 -c "u.urlopen('
                              '\'https://openrouter.ai/x\')"')),
             ('encoding', bash('echo Y29kZXggZXhlYyB4 | base64 -d | sh')),
@@ -2229,7 +2258,7 @@ class FalseAlarms(Counted):
         ('parent folder', 'ls .. && codex exec x', '(client)'),
         ('list copy', f'cp {P} /tmp/copy', 'edited by the user only'),
         ('many values', ''.join(f'C=a{n}; ' for n in range(11))
-         + '$C -l; codex --version', 'too nested'))
+         + '$C -l; codex --version', 'takes too many values to check'))
 
     def test_every_false_alarm_is_still_refused(self):
         self.policy(mine={'providers': ['codex']})
@@ -2374,6 +2403,20 @@ class Launcher(Case):
         r = self.go('run', 'bedrock', '--', 'env', **given)
         for n in names:
             self.assertIn(f'{n}=x', r.stdout)
+
+    def test_list_names_what_show_names(self):
+        said = self.go('list').stdout
+        for name in ('bedrock', 'cohere', 'litellm', 'voyage', 'ctx7',
+                     'websearch', 'gmail'):
+            self.assertRegex(said, rf'[ ,]{name}(,|\n)')
+
+    def test_run_says_that_the_folder_given_is_missing(self):
+        self.policy(mine={'providers': ['codex']})
+        r = self.go('run', 'codex', '--dir', self.home + '/gone', '--',
+                    'codex', 'exec', 'x')
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('--dir is missing', r.stderr)
+        self.assertNotIn(self.home, r.stderr)
 
     def test_run_is_bounded_and_leaves_nothing(self):
         self.policy(mine={'providers': ['codex']})

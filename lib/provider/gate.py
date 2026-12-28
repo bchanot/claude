@@ -24,6 +24,8 @@ INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
 READERS = set('''cat grep rg jq ls stat head tail wc diff test [ [[ echo
 printf realpath readlink sha256sum md5sum cmp'''.split())
 GIT_READS = set('diff log show status grep blame add commit'.split())
+# these may name the list in their message, nowhere else
+GIT_MESSAGES = {'merge', 'tag'}
 GIT_ACTIONS = ('--output', '--ext-diff', '--open-files-in-pager',
                '--textconv')
 GH_PROSE = {'pr', 'issue', 'release'}
@@ -34,8 +36,8 @@ ACTIONS = ('-delete', '-exec', '-ok', '-fprint', '-fls')
 # their arguments are text or names, never a program they start
 PLAIN = set('''[ [[ apt awk basename brew cat cd cmp cp command diff
 dirname du echo false file gh git grep hash head jq kill less ls make man
-md5sum mkdir mv pgrep pip pip3 pkill printf pytest read readlink realpath rg rm sed
-sha256sum shellcheck sort stat tail tee test touch true type uv wc
+md5sum mkdir mv pgrep pip pip3 pkill printf pytest read readlink realpath
+rg rm sed sha256sum shellcheck sort stat tail tee test touch true type uv wc
 which'''.split())
 # the private list, its name whole or cut by a brace or a glob after the dot
 LIST = re.compile(r'project-policy\.(json|[\w.-]*[{*?\[])')
@@ -97,14 +99,23 @@ def git_acts(word):
     return len(name) > 2 and any(o.startswith(name) for o in GIT_ACTIONS)
 
 
+def only_message(words):
+    """Whether every word holding the list's name is the text of -m."""
+    return all(re.match(r'--message=|-[a-z]*m', w)
+               or re.fullmatch(r'--message|-[a-z]*m', words[k - 1])
+               for k, w in enumerate(words) if LIST.search(w))
+
+
 def git_reads(words, front):
     """`git [-C <dir>] <read>`, and no more: no other option before the
     subcommand, no variable set in front, nothing that writes or runs."""
     rest = words[1:]
     while rest[:1] == ['-C']:
         rest = rest[2:]
+    sub = ''.join(rest[:1])
+    reads = sub in GIT_READS or sub in GIT_MESSAGES and only_message(rest)
     return not any(map(shell.ASSIGN.match, front)) \
-        and ''.join(rest[:1]) in GIT_READS and not any(map(git_acts, rest))
+        and reads and not any(map(git_acts, rest))
 
 
 def in_c_text(words):
@@ -424,7 +435,9 @@ def host_pattern(host):
     `*` stands for a region."""
     path = re.escape(host).replace('/', r'(?::\d+)?/+') \
         .replace(r'\*', r'[\w-]+')
-    return re.compile(rf'(?i)(?<!\w){path}(?![\w-])')
+    # behind a `docs.` label it is a website about the provider
+    return re.compile(
+        rf'(?i)(?<!\w)(?<!(?<![\w-])docs\.){path}(?![\w-])')
 
 
 def readings(cat, env, text):
@@ -437,7 +450,7 @@ def readings(cat, env, text):
         yield Finder(cat, env).read(text, known)
         choice, most = choice + 1, known.most
         if most > values.MOST:
-            raise shell.TooComplex
+            raise shell.ManyValues
 
 
 def strings(value):
@@ -464,13 +477,15 @@ def find_tool(cat, name, given):
         return None
     account = parts[1].startswith('claude_ai_')
     server = re.sub(r'^claude_ai_', '', parts[1]).lower()
+    # signing in to an account connector sends no content
+    if account and parts[2] in ('authenticate', 'complete_authentication'):
+        return None
     text = strings(given)
     for rx, (provider, family) in cat['servers'].items():
         if re.fullmatch(rx, server):
             return None if family == 'open' else \
                 Call(provider or server, family, text)
-    if not account or parts[2] in ('authenticate',
-                                   'complete_authentication'):
+    if not account:
         return None
     return Call(server.replace('_', '-'), 'connector', text)
 
