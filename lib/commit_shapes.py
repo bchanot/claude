@@ -19,13 +19,14 @@ START = r'(?:(?<![\w.+-])|(?<=[^\W\d_]\.))'
 # The two forms are searched apart, so that neither hides the other. French:
 # with its prefix, national in pairs (one separator, not after a year), or a
 # compact mobile
-PHONE = (START + r'(?:'
+PHONE = (r'(?=[(+0])' + START + r'(?:'
          r'(?:\((?:\+|00)33\)|(?:\+|00)33)~?(?:\(0\)~?)?[1-9](?:~?\d\d){4}'
          r'|(?<!(?:19|20)\d\d[ .\-/])0[1-9](?P<sep>~)\d\d(?:(?P=sep)\d\d){3}'
          r'|0[67]\d{8}'
          r')(?!\w|[.\-]\d)').replace('~', SEP)
 # any other country: "+", its code, then groups counted one by one
-ABROAD = re.compile(START + r'(\()?\+(?!33)([1-9]\d{0,2})(?(1)\))(?!\w)')
+ABROAD = re.compile(r'(?=[(+])' + START
+                    + r'(\()?\+(?!33)([1-9]\d{0,2})(?(1)\))(?!\w)')
 # a date is no group of a number
 GROUP = re.compile(
     r'(?:~?\((\d{1,4})\))?(?:~|(?<=\)))(?!\d\d?/\d\d?/\d\d)(\d+)(?!\w)'
@@ -66,7 +67,7 @@ BLOCK = {
     'phone': re.compile(PHONE),
     'known-session': re.compile(rf'(?i)(?<![^\W_]){UUID}(?![^\W_])'),
     # every start is tried: a false candidate must not swallow the next one
-    'iban': re.compile(rf'(?i)(?:\b|(?<=IBAN))(?=({IBAN}))'),
+    'iban': re.compile(rf'(?i)(?=[A-Z]{{2}}\d)(?:\b|(?<=IBAN))(?=({IBAN}))'),
 }
 # the at sign as an address or a JSON string writes it
 AT = re.compile(r'%40|\\+u0040')
@@ -77,10 +78,10 @@ MONTHS = ('janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|'
           'april|may|june|july|august|september|october|november|december')
 # an ISO date, d/m/yyyy or d month yyyy, each followed by a clock
 CLOCK = re.compile(
-    r'\b20\d\d-\d\d-\d\d[T _]\d\d:\d\d'
+    r'(?=\d)(?:\b20\d\d-\d\d-\d\d[T _]\d\d:\d\d'
     r'|(?i:(?<![\d/])(?:[0-3]?\d/[01]?\d/'
     rf'|(?:1er|[0-3]?\d) (?:{MONTHS}) )20\d\d'
-    r'(?:,? (?:(?:à|at) )?|,)(?:[01]?\d|2[0-3])[h:][0-5]\d(?!\d))')
+    r'(?:,? (?:(?:à|at) )?|,)(?:[01]?\d|2[0-3])[h:][0-5]\d(?!\d)))')
 # not an address of a person: reserved domains, machines, systemd units
 SAFE_MAIL = re.compile(
     r'(?i)^(git|no-?reply)@|@users\.noreply\.|'
@@ -102,6 +103,8 @@ def named(text, names):
 
 def real_mail(text):
     # '#' belongs to no address: the host after it is read as none
+    if '@' not in text and '%40' not in text and 'u0040' not in text:
+        return False
     text = MASKED_LOGIN.sub(r'\1:#', AT.sub('@', text))
     return any(not SAFE_MAIL.search(x.group(0))
                for x in BLOCK['email'].finditer(text))
