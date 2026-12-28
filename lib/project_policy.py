@@ -208,13 +208,21 @@ ACCENTS = {'a': 'àâäáãå', 'c': 'ç', 'e': 'éèêë', 'i': 'îïíì', 'n'
            'o': 'ôöóòõ', 'u': 'ùûüú', 'y': 'ÿý'}
 
 
+def letter(c):
+    """A letter as written, or its base letter with any accent. A plain one
+    that takes no usual accent stays alone: the pattern must stay quick."""
+    base, *rest = unicodedata.normalize('NFD', c)
+    if not all(map(unicodedata.combining, rest)):
+        return re.escape(c)
+    if not rest and base not in ACCENTS:
+        return re.escape(c)
+    forms = sorted({c, base, *ACCENTS.get(base, '')})
+    return f'[{"".join(forms)}][\u0300-\u036f]?'
+
+
 def spelled(part):
-    """Regex text of a part, each letter found with or without its accent,
-    composed or followed by the accent alone."""
-    bare = ''.join(c for c in unicodedata.normalize('NFD', part.lower())
-                   if not unicodedata.combining(c))
-    return ''.join(f'[{c}{ACCENTS[c]}][\u0300-\u0327]?' if c in ACCENTS
-                   else re.escape(c) for c in bare)
+    """Regex text of a part of a name, with or without its accents."""
+    return ''.join(map(letter, part.lower()))
 
 
 def word(name, declared):

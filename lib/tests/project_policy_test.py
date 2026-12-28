@@ -204,7 +204,13 @@ class Lookup(Case):
         self.assertNotIn('deep', pp.names_pattern(e))
         for name, text in (('Boulangerie Dupré', 'boulangerie dupre'),
                            ('dupre', 'chez Dupré'), ('Façade', 'FACADE'),
-                           ('Dupré', 'Dupre\u0301')):
+                           ('Dupré', 'Dupre\u0301'),
+                           ('Škoda Shop', 'škoda-shop'),
+                           ('Škoda Shop', 'skoda-shop'),
+                           ('Škoda Shop', 'S\u030ckoda shop'),
+                           ('Łódź Dom', 'łódź-dom'),
+                           ('한국 상점', '한국-상점'),
+                           ('Й Дом', 'й-дом')):
             e = self.projects({'path': '/srv/web', 'class': 'client',
                                'names': [name]})
             self.assertTrue(re.search(pp.names_pattern(e), text), name)
