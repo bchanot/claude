@@ -491,7 +491,7 @@ _gitflow_write_hook "$WORK/machinehooks"   # the set make link installs
 machine=(git config core.hooksPath "$WORK/machinehooks")  # stands in for global
 "${machine[@]}"
 unchecked="commit check: not active in this clone"
-unchecked="$unchecked → bash ~/.claude/lib/gitflow.sh init"
+unchecked="$unchecked → bash ~/.claude/lib/gitflow.sh install-hook"
 chk "T20g machine-wide hook only → that line, alone" \
     '[ "$(gitflow_reconcile_hooks 2>/dev/null)" = "$unchecked" ]'
 chk "T20h the hooks are left as they are" \
@@ -504,9 +504,21 @@ git config gitflow.protect false
 chk "T20l a foreign clone (gitflow.protect false) → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
 git config --unset gitflow.protect
-GITFLOW_NO_PUSH=1 gitflow_init >/dev/null 2>&1
+# the named command, from a subdirectory, then a real commit under a HOME of
+# its own: the lib linked there, an empty private list
+rm -f .githooks/pre-commit; mkdir -p sub "$WORK/h/.claude"
+ln -s "$HERE" "$WORK/h/.claude/lib"
+echo '{"version": 1, "projects": []}' >"$WORK/h/.claude/project-policy.json"
+chmod 600 "$WORK/h/.claude/project-policy.json"
+(cd sub && bash "$HERE/gitflow.sh" install-hook) >/dev/null 2>&1
 chk "T20j after the named command → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
+chk "T20m run from a subdirectory → the root's hooks, none beside" \
+    '[ -x .githooks/pre-commit ] && [ ! -e sub/.githooks ]'
+printf '%s@%s\n' jeanne.martin orange.fr >private.txt; git add private.txt
+refused=$(HOME="$WORK/h" GITFLOW_NO_PUSH=1 git commit -qm private 2>&1); rc=$?
+chk "T20n then a private value is refused" \
+    '[ "$rc" != 0 ] && grep -qF "private.txt:1 (email)" <<<"$refused"'
 newrepo loose; echo '{}' >.commit-check.json; "${machine[@]}"
 chk "T20k the file untracked → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'

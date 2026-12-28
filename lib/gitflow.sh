@@ -1945,7 +1945,9 @@ gitflow_activate_hook() {
 
 # convenience: write + activate in one call (re-install / CLI 'install-hook').
 gitflow_install_hook() {
-  _gitflow_write_hook .githooks . && gitflow_activate_hook
+  local root
+  root=$(git rev-parse --show-toplevel 2>/dev/null) || root=.
+  _gitflow_write_hook "$root/.githooks" "$root" && gitflow_activate_hook
 }
 
 # gitflow_reconcile_hooks → refresh a repo's .githooks/ when it lags the lib
@@ -1975,7 +1977,7 @@ _gitflow_note_unchecked() {
     hook=$(git rev-parse --git-path hooks/pre-commit) || exit 0
     [ -x "$hook" ] && grep -qF commit-check.sh "$hook" && exit 0
     echo "commit check: not active in this clone" \
-      "→ bash ~/.claude/lib/gitflow.sh init"
+      "→ bash ~/.claude/lib/gitflow.sh install-hook"
   )
 }
 

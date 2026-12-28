@@ -12,8 +12,8 @@ refusé. Tant qu'aucun client n'est déclaré, chaque commit rappelle que la lis
    client dont un dépôt reste sans nom protégé. Avec `--names`, il affiche les mots protégés.
 4. `bash ~/.claude/lib/measures.sh collect` fait la première lecture ; aucune lecture automatique ne démarre avant.
 
-Un clone neuf n'a pas le contrôle : lance `bash ~/.claude/lib/gitflow.sh init` (il veut une branche `main` locale et te
-laisse dessus). D'ici là, chaque session le dit, sauf avec `gitflow.protect false`.
+Un clone neuf n'a pas le contrôle : lance `bash ~/.claude/lib/gitflow.sh install-hook`, qui écrit et active les hooks
+sans toucher aux branches. D'ici là, chaque session le dit, sauf avec `gitflow.protect false`.
 
 ## La liste privée des projets
 
