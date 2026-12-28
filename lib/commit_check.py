@@ -17,6 +17,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import project_policy  # noqa: E402
 
 CONFIG = '.commit-check.json'
+# whole hosts that reach nobody: reserved names, this machine
+RESERVED = (r'(localhost|127(\.\d{1,3}){3}|example\.(com|org|net)'
+            r'|([\w-]+\.)+(example|test|invalid|localhost))')
 HEX = '[0-9a-f]'
 UUID = f'{HEX}{{8}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{12}}'
 TRANSCRIPT_KEYS = re.compile(
@@ -32,9 +35,10 @@ BLOCK = {
         r'cross-session-message|agent-message)\s+(id|from)='),
     'url-credentials': re.compile(
         r'://[^/\s:@"\'<>{}$]{1,99}:[^/\s@"\'<>{}$]{1,200}@'
-        r'(?!localhost|127\.|example\.|[\w.-]+\.(invalid|example|test)\b)'),
+        rf'(?!(?i:{RESERVED})(?!\.?[\w-]))'),
+    # labels up to the depth of a real host: a cut one would look reserved
     'email': re.compile(r'(?i)\b[a-z0-9._%+-]{1,64}@'
-                        r'([a-z0-9-]{1,63}\.){1,4}[a-z]{2,24}\b'),
+                        r'([a-z0-9-]{1,63}\.){1,40}[a-z]{2,24}\b'),
     'phone': re.compile(r'(?<![\w.+-])((\+33|0)[ .]?[1-9]([ .]\d\d){4}|'
                         r'\+33[1-9]\d{8})(?!\w)'),
     'iban': re.compile(r'\b[A-Z]{2}\d{2}( ?[A-Z0-9]{4}){4,7}\b'),
@@ -43,7 +47,7 @@ CLOCK = re.compile(r'\b20\d\d-\d\d-\d\d[T _]\d\d:\d\d')
 # not an address of a person: reserved domains, machines, systemd units
 SAFE_MAIL = re.compile(
     r'(?i)^(git|no-?reply)@|@users\.noreply\.|'
-    r'@([\w-]+\.)*(example|test|invalid|localhost|local)(\.[a-z]{2,6})?$|'
+    rf'@({RESERVED}|([\w-]+\.)+local)$|'
     r'\.(service|timer|socket|mount|target|path|slice|scope)$')
 SOFT = re.compile(r'^\.claude/|(^|/)tests?/|[._-]test\.\w+$')
 DATA_FILE = re.compile(r'(?i)\.(sqlite3?|db|jsonl|csv\.gz|jsonl\.gz)$')
@@ -226,12 +230,30 @@ def changed_files(text):
     return [(r[2], r[0] == '-') for r in rows if len(r) == 3]
 
 
+def read_change(base, rev=()):
+    """(files, diff) of the index, or of the commit in rev. A file git holds
+    for binary (attribute, NUL byte) has its lines read too, pictures
+    excepted; it stays binary only when nothing could be a text there."""
+    files = changed_files(git(*base, *DIFF, '--numstat', '-z', *rev))
+    diff = git(*base, *LINES, *rev)
+    hidden = {p for p, binary in files if binary and not PICTURE.search(p)}
+    if hidden:
+        paths = [f':(top,literal){p}' for p in sorted(hidden)]
+        diff += git(*base, *LINES, '--text', *rev, '--', *paths)
+    at = ''.join(rev)
+    return [(p, binary and (p not in hidden or has_nul(f'{at}:{p}')))
+            for p, binary in files], diff
+
+
+def has_nul(blob):
+    return '\0' in git('cat-file', 'blob', blob)
+
+
 def staged():
     base = ('diff', '--cached', '--diff-filter=d')
-    files = changed_files(git(*base, *DIFF, '--numstat', '-z'))
+    files, diff = read_change(base)
     allow = exemptions(files)
     names = names_or_fail()
-    diff = git(*base, *LINES)
     return show(list(findings(files, diff, names, allow)))
 
 
@@ -245,9 +267,8 @@ def history(span):
     for rev in git('rev-list', '--no-merges', span).split():
         total += 1
         base = ('show', '--format=', '--diff-filter=d')
-        files = changed_files(git(*base, *DIFF, '--numstat', '-z', rev))
-        for level, rule, path, _ in findings(
-                files, git(*base, *LINES, rev), names, set()):
+        files, diff = read_change(base, (rev,))
+        for level, rule, path, _ in findings(files, diff, names, set()):
             by[level, rule, path.split('/')[0]].add(rev)
     print(f'{total} commits, private names '
           + ('checked' if names else 'NOT checked'))

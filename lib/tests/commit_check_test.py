@@ -112,6 +112,28 @@ class Rules(Case):
         for line in ('getty@tty1.service', 'a@db.test', 'x@example.org'):
             self.assertEqual(self.check('a.md', line, 0), '', line)
 
+    def test_only_the_whole_host_is_excused(self):
+        at = '@'
+        url = 'https://bob:' + 'pw' + at
+        for host in ('localhost.other.tld', 'example.other.tld',
+                     'example.com.other.tld', '127.corp.fr',
+                     '127.0.0.1.other.tld', 'db.test.corp.fr',
+                     'x.localhost.corp.fr', 'db.local'):
+            self.assertIn('(url-credentials)',
+                          self.check('a.md', url + host + '/x', 1), host)
+        for host in ('localhost', 'LOCALHOST:5432', '127.0.0.1:80',
+                     'example.com/x', 'example.net.', 'db.example',
+                     'a.test', 'x.invalid', 'app.localhost'):
+            self.assertEqual(self.check('a.md', url + host, 0), '', host)
+        for host in ('test.fr', 'example.fr', 'local.fr', 'mail.local.fr',
+                     'x.invalid.io', 'p.q.r.s.test.com'):
+            self.assertIn('(email)',
+                          self.check('a.md', 'anna' + at + host, 1), host)
+        for host in ('x.example', 'db.test', 'host.local', 'x.localhost',
+                     'x.invalid', 'example.net'):
+            self.assertEqual(self.check('a.md', 'anna' + at + host, 0), '',
+                             host)
+
     def test_ordinary_marks_warn_under_claude_only(self):
         for line, rule in ((f'see {self.home}/x', 'home-path'),
                            (f'at {STAMP}', 'clock-time')):
@@ -166,6 +188,28 @@ class Rules(Case):
         self.assertEqual(r.returncode, 0)
         self.assertIn('binary-not-read x1', r.stderr)
         self.assertEqual(self.binary('a.png', b'\0\1').stderr, '')
+
+    def test_lines_git_would_hide_are_read(self):
+        leak = f'session id {UUID}'
+        for attribute in ('-diff', 'binary'):
+            self.sh('git', 'reset', '-q')
+            self.put('.gitattributes', f'*.md {attribute}\n')
+            self.sh('git', 'commit', '-qm', attribute)
+            said = self.check('docs/a.md', leak, 1)
+            self.assertIn('docs/a.md:3 (session-id)', said)
+            self.assertNotIn('binary-not-read', said)
+            self.assertEqual(self.check('docs/a.md', 'fine', 0), '')
+            self.assertEqual(self.binary('a.png', b'\0\1').stderr, '')
+        r = self.binary('nul.txt', b'\0\n' + leak.encode() + b'\n')
+        self.assertIn('nul.txt:2 (session-id)', r.stderr)
+        self.assertIn('binary-not-read x1', r.stderr)
+
+    def test_range_reads_hidden_lines_too(self):
+        self.put('.gitattributes', '*.md -diff\n')
+        self.put('docs/a.md', f'session id {UUID}\n')
+        self.sh('git', 'commit', '-qm', 'hidden')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'range', 'HEAD~1..HEAD')
+        self.assertIn('1 block session-id docs', r.stdout)
 
     def test_a_private_name_in_a_path(self):
         said = self.check('docs/zebulon-site.md', 'x', 1)
@@ -280,6 +324,19 @@ class Hook(Case):
             self.assertEqual(h.read(), self.hook)
         r = self.sh('bash', f'{LIB}/gitflow.sh', 'reconcile-hooks')
         self.assertEqual(r.stdout, '')
+
+    def test_init_keeps_the_check(self):
+        self.sh('git', 'branch', 'main')
+        self.sh('bash', f'{LIB}/gitflow.sh', 'init')
+        with open(self.repo + '/.githooks/pre-commit') as h:
+            self.assertEqual(h.read(), self.hook)
+        other = self.home + '/other'
+        self.sh('git', 'init', '-q', other, cwd=self.home)
+        self.sh('git', 'config', 'user.email', 't@t', cwd=other)
+        self.sh('git', 'config', 'user.name', 't', cwd=other)
+        self.sh('bash', f'{LIB}/gitflow.sh', 'init', cwd=other)
+        with open(other + '/.githooks/pre-commit') as h:
+            self.assertNotIn('commit-check', h.read())
 
     def test_removing_the_switch_does_not_skip_the_check(self):
         self.sh('git', 'rm', '-q', '--cached', '.commit-check.json')

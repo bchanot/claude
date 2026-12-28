@@ -1599,7 +1599,7 @@ gitflow_init() {
   { [ -n "$(git config user.name)" ] && [ -n "$(git config user.email)" ]; } \
     || { echo "gitflow_init: git identity unset (user.name/user.email) — set it first" >&2; return 1; }
   gitflow_reconcile_gitignore || return $?   # socle into .gitignore BEFORE any commit
-  _gitflow_write_hook || return $?           # write .githooks/pre-commit (inactive)
+  _gitflow_write_hook .githooks . || return $?  # write .githooks/ (inactive)
   if ! git rev-parse --verify -q HEAD >/dev/null 2>&1; then
     _gitflow_init_fresh "$@" || return $?     # root commit embeds scaffold + socle + hook
   else
