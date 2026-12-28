@@ -14,10 +14,12 @@ import unicodedata
 CLASSES = ('personal', 'client')
 LISTS = ('providers', 'connectors', 'deny', 'names')
 # folder names too common to be forbidden words
-GENERIC = set('''admin api app apps back backend blog client clients code core
-dashboard demo dev docs front frontend infra landing lib main mobile platform
-portfolio project projects repo server shop site sites src static store test
-tests tools web webapp website work www'''.split())
+GENERIC = set('''admin api app apps archive archives assets back backend blog
+client clients code common commun config core current dashboard demo dev docs
+documents front frontend infra landing lib main misc mobile modules old perso
+platform portfolio project projects projets repo repos scripts server services
+shared shop site sites src static store test tests theme themes tmp tools web
+webapp website websites work www'''.split())
 FLAGS = ('public_names', 'generic_folder')
 KEYS = {'path', 'class', *FLAGS, *LISTS}
 
@@ -156,34 +158,49 @@ def repositories(folder, depth=2):
 def folder_name(path):
     """Name of a folder, '' when it is too common to be a forbidden word."""
     name = os.path.basename(path)
-    return '' if name.lower() in GENERIC or len(name) < 3 else name
+    common = name.lower() in GENERIC or not re.search(r'[^\W\d_]', name)
+    return '' if common or len(name) < 3 else name
+
+
+def chain(e, repository):
+    """Folder names from an entry down to a repository it covers. Its own is
+    left out by "generic_folder", the usual ones (`web`, `site`) always."""
+    down = os.path.relpath(repository, e['path']).split(os.sep)
+    own = [] if e.get('generic_folder') else [e['path']]
+    return {folder_name(n) for n in own + down} - {''}
+
+
+def covered(e, listed):
+    """Repositories of a client entry, two levels down at most, those with
+    an entry of their own left out; the folder itself when there is none."""
+    here = e['path']
+    found = repositories(here) if os.path.isdir(here) else []
+    return [r for r in found if r == here or r not in listed] or [here]
 
 
 def names_of(e, listed):
-    """Protected names of one client entry: the declared ones, and the folder
-    name of each repository found, two levels down at most. "generic_folder"
-    leaves out the folder name of the entry; the usual ones (`web`, `site`)
-    are always left out."""
-    here = e['path']
-    found = repositories(here) if os.path.isdir(here) else [here]
-    return set(e.get('names', [])) | {
-        folder_name(r) for r in found
-        if (not e.get('generic_folder') if r == here
-            else r not in listed)} - {''}
+    """Protected names of one client entry: the declared ones, and those of
+    the folders down to each repository."""
+    return set(e.get('names', [])).union(
+        *(chain(e, r) for r in covered(e, listed)))
 
 
 def private_names(entries):
-    """Names of client projects to keep out of a public text."""
+    """Names to keep out of a public text: those of the clients, and what
+    the user declared for a project of their own."""
     listed = {e['path'] for e in entries}
-    return sorted({n for e in entries if e['class'] == 'client'
-                   for n in names_of(e, listed)})
+    return sorted({n for e in entries for n in (
+        names_of(e, listed) if e['class'] == 'client'
+        else e.get('names', []))})
 
 
 def unnamed(entries):
-    """Rank in the list of each client entry that protects no name."""
+    """Rank in the list of each client entry that leaves a repository without
+    a protected name: more nameless folders than names declared."""
     listed = {e['path'] for e in entries}
-    return [n for n, e in enumerate(entries, 1)
-            if e['class'] == 'client' and not names_of(e, listed)]
+    return [n for n, e in enumerate(entries, 1) if e['class'] == 'client'
+            and len(e.get('names', [])) < sum(
+                not chain(e, r) for r in covered(e, listed))]
 
 
 def unnamed_warning(entries):
@@ -201,7 +218,7 @@ def public_names(entries, root):
     e = entry_for(entries, root)
     if not e or not e.get('public_names'):
         return set()
-    return {*e.get('names', []), os.path.basename(root)}
+    return {*e.get('names', []), os.path.basename(root), *chain(e, root)}
 
 
 ACCENTS = {'a': 'àâäáãå', 'c': 'ç', 'e': 'éèêë', 'i': 'îïíì', 'n': 'ñ',
@@ -241,12 +258,12 @@ def names_pattern(entries, free=(), roots=()):
     """Regex text that finds a private name as a whole word, '' if none.
     roots: the projects at hand, protected even when found too deep."""
     free = {n.lower() for n in free}
-    said = {n for e in entries if e['class'] == 'client'
-            for n in e.get('names', [])}
-    here = {folder_name(r) for r in roots
-            if (entry_for(entries, r) or {}).get('class') == 'client'}
+    said = {n for e in entries for n in e.get('names', [])}
+    own = ((entry_for(entries, r), r) for r in roots)
+    here = {n for e, r in own if e and e['class'] == 'client'
+            for n in chain(e, r)}
     body = '|'.join(word(n, n in said)
-                    for n in sorted({*private_names(entries), *here} - {''})
+                    for n in sorted({*private_names(entries), *here})
                     if n.lower() not in free)
     return rf'(?i)(?<![a-z0-9])({body})(?![a-z0-9])' if body else ''
 
@@ -279,10 +296,12 @@ def check():
         if e['class'] == 'client':
             print(f'entry {k}, client: {len(names_of(e, listed))} protected '
                   'names')
-    missing = unnamed_warning(entries)
-    if missing:
-        print(f'WARNING {missing}')
-    return 1 if missing else 0
+    said = [f'entry {k}: this folder does not exist' for k, e
+            in enumerate(entries, 1) if not os.path.isdir(e['path'])]
+    said += [unnamed_warning(entries)] if unnamed(entries) else []
+    for line in said:
+        print(f'WARNING {line}')
+    return 1 if said else 0
 
 
 def show(cwd):

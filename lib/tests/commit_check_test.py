@@ -346,7 +346,7 @@ class Rules(Case):
         self.assertIn('no client name is checked', self.check('a', 'x', 0))
 
     def test_a_client_without_a_protected_name_is_told(self):
-        folder = self.home + '/bigcorp'
+        folder = self.home + '/bigcorp/clients'
         for sub in ('web', 'api'):
             os.makedirs(f'{folder}/{sub}')
         self.policy({'path': folder, 'class': 'client'})
