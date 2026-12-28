@@ -19,59 +19,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import project_policy  # noqa: E402
+from commit_shapes import (ALONE, BLOCK, CLOCK, TRANSCRIPT_KEYS,  # noqa: E402
+                           named, plain, real_iban, real_mail, real_phone,
+                           real_session)
 
 CONFIG = '.commit-check.json'
-# whole hosts that reach nobody: reserved names, this machine
-RESERVED = (r'(localhost|127(\.\d{1,3}){3}|example\.(com|org|net)'
-            r'|([\w-]+\.)+(example|test|invalid|localhost))')
-# space, dot, dash, narrow or no-break space
-SEP = r'[ .\-\xa0\u2009\u202f]'
-# The two forms are searched apart, so that neither hides the other. French:
-# with its prefix, national in pairs (one separator, not after a year), or a
-# compact mobile
-PHONE = (r'(?<![\w.+-])(?:'
-         r'(?:\+|00)33~?(?:\(0\)~?)?[1-9](?:~?\d\d){4}'
-         r'|(?<!(?:19|20)\d\d[ .\-])0[1-9](?P<sep>~)\d\d(?:(?P=sep)\d\d){3}'
-         r'|0[67]\d{8}'
-         r')(?!\w|[.\-]\d)').replace('~', SEP)
-# any other country: "+", its code, then groups counted one by one
-ABROAD = re.compile(r'(?<![\w.+-])\+(?!33)([1-9]\d{0,2})(?!\w)')
-GROUP = re.compile(r'(?:~?\((\d{1,4})\))?(?:~|(?<=\)))(\d+)(?!\w)'
-                   .replace('~', SEP))
-IBAN = r'[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b'
-HEX = '[0-9a-f]'
-UUID = f'{HEX}{{8}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{12}}'
-TRANSCRIPT_KEYS = re.compile(
-    r'\\?"(parentUuid|isSidechain|toolUseResult|requestRef|promptId|'
-    r'attributionSkill|sessionId|leafUuid|logicalParentUuid)\\?"\s*:')
-BLOCK = {
-    'transcript-path': re.compile(r'\.claude/projects/-[A-Za-z0-9]'),
-    'session-id': re.compile(rf'(?i)(session|transcript|resume)[\w-]{{0,6}}'
-                             rf'[\W_].{{0,12}}{UUID}|{UUID}\.jsonl'),
-    # [^\W_] is a letter or a digit: an underscore separates, as a sign does
-    'agent-id': re.compile(rf'(?<![^\W_])(agent-)?a{HEX}{{16}}(?![^\W_])'),
-    'pasted-conversation': re.compile(
-        r'<(system-reminder|pasted_content|task-notification|'
-        r'cross-session-message|agent-message)\s+(id|from)='),
-    'url-credentials': re.compile(
-        r'://[^/\s:@"\'<>{}$]{1,99}:[^/\s@"\'<>{}$]{1,200}@'
-        rf'(?!(?i:{RESERVED})(?!\.?[\w-]))'),
-    # labels up to the depth of a real host: a cut one would look reserved
-    'email': re.compile(r'(?i)\b[a-z0-9._%+-]{1,64}@'
-                        r'([a-z0-9-]{1,63}\.){1,40}[a-z]{2,24}(?![^\W_])'),
-    'phone': re.compile(PHONE),
-    'known-session': re.compile(rf'(?i)(?<![^\W_]){UUID}(?![^\W_])'),
-    # every start is tried: a false candidate must not swallow the next one
-    'iban': re.compile(rf'\b(?=({IBAN}))'),
-}
-CLOCK = re.compile(r'\b20\d\d-\d\d-\d\d[T _]\d\d:\d\d')
-# not an address of a person: reserved domains, machines, systemd units
-SAFE_MAIL = re.compile(
-    r'(?i)^(git|no-?reply)@|@users\.noreply\.|'
-    rf'@({RESERVED}|([\w-]+\.)+local)$|'
-    r'\.(service|timer|socket|mount|target|path|slice|scope)$|'
-    r'@\d+(\.\d+)?x(\.[a-z0-9]+)*'
-    r'\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?|ico|pdf)$')
 SOFT = re.compile(r'^\.claude/|(^|/)tests?/|[._-]test\.\w+$')
 DATA_FILE = re.compile(r'(?i)\.(sqlite3?|db|jsonl|csv\.gz|jsonl\.gz)$')
 PICTURE = re.compile(r'(?i)\.(png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf)$')
@@ -83,6 +35,8 @@ IN_NAMES = ('email', 'session-id', 'agent-id', 'phone', 'iban',
 UNREADABLE = re.compile(r'[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]+')
 # between the runs of such a line, a byte no kept run can hold
 RUNS, RUN = '\0', 16
+# first bytes of a SQLite file, whatever its name
+SQLITE = b'SQLite format 3\0'
 
 
 class CheckError(Exception):
@@ -155,44 +109,6 @@ def home_rule():
     return re.compile(rf'/(home|Users)/{re.escape(me)}\b')
 
 
-def real_mail(text):
-    return any(not SAFE_MAIL.search(x.group(0))
-               for x in BLOCK['email'].finditer(text))
-
-
-def mod97(said):
-    digits = ''.join(str(int(c, 36)) for c in said[4:] + said[:4])
-    return int(digits) % 97 == 1
-
-
-def real_iban(text):
-    """Words read after the number are cut off before the mod-97 check."""
-    for m in BLOCK['iban'].finditer(text):
-        parts = m.group(1).split(' ')
-        heads = (''.join(parts[:k]) for k in range(len(parts), 0, -1))
-        if any(len(h) >= 15 and mod97(h) for h in heads):
-            return True
-    return False
-
-
-def abroad(text):
-    """A foreign number: 9 to 15 digits reached at the end of a group."""
-    for start in ABROAD.finditer(text):
-        count, at = len(start[1]), start.end()
-        while count < 9:
-            group = GROUP.match(text, at)
-            if not group:
-                break
-            count, at = count + len(group[1] or '') + len(group[2]), group.end()
-        if 9 <= count <= 15:
-            return True
-    return False
-
-
-def real_phone(text):
-    return bool(BLOCK['phone'].search(text)) or abroad(text)
-
-
 def listed(folder):
     """Names in a folder, none when it cannot be read."""
     try:
@@ -247,7 +163,7 @@ def known_session(text):
 
 # rules whose shape alone is not enough
 JUDGES = {'email': real_mail, 'iban': real_iban, 'phone': real_phone,
-          'known-session': known_session}
+          'session-id': real_session, 'known-session': known_session}
 
 
 def holds(rule, text):
@@ -258,7 +174,7 @@ def blocking(text, names):
     for rule in BLOCK:
         if holds(rule, text):
             yield rule
-    if names and names.search(text):
+    if named(text, names):
         yield 'private-name'
 
 
@@ -272,6 +188,7 @@ def ordinary(text, home):
 def in_name(path):
     """Rules a file name breaks. An underscore separates the groups of a
     phone or of an IBAN there."""
+    path = plain(path)
     spaced = path.replace('_', ' ')
     return [r for r in IN_NAMES
             if holds(r, spaced if r in ('phone', 'iban') else path)]
@@ -281,12 +198,12 @@ def file_findings(files, names):
     """(level, rule, path, 0): what the path alone tells. Of a file with a
     NUL byte only the lines of text are read: it is named, never taken for
     read whole."""
-    for path, binary, new in files:
-        if DATA_FILE.search(path):
+    for path, binary, new, sqlite in files:
+        if sqlite or DATA_FILE.search(path):
             yield 'block', 'data-file', path, 0
         elif binary and not PICTURE.search(path):
             yield 'warn', 'binary-text-lines-only', path, 0
-        if names and names.search(path):
+        if named(path, names):
             yield 'block', 'private-name', path, 0
         for rule in in_name(path) if new else ():
             yield 'block', rule, path, 0
@@ -297,10 +214,10 @@ def line_findings(diff, names):
     for path, n, text, hunk in added(diff):
         seen = keys[hunk]
         fresh = set(TRANSCRIPT_KEYS.findall(text)) - seen
-        if fresh and len(seen | fresh) > 1:
+        if fresh and (fresh & ALONE or len(seen | fresh) > 1):
             yield 'block', 'transcript-record', path, n, text
         seen |= fresh
-        runs = text.split(RUNS)
+        runs = plain(text).split(RUNS)
         for rule in dict.fromkeys(r for run in runs
                                   for r in blocking(run, names)):
             yield 'block', rule, path, n, text
@@ -340,7 +257,7 @@ def config_at(where):
 
 def private(path, names):
     """Whether a path carries what must not be printed."""
-    return bool(names and names.search(path) or in_name(path))
+    return bool(named(path, names) or in_name(path))
 
 
 def shown(path, names):
@@ -436,22 +353,24 @@ def changed_files(text):
 
 
 def read_change(base, rev=()):
-    """([(path, has a NUL, added)], diff) of the index, or of the commit in
-    rev. A file git holds for binary (attribute, NUL byte) has its lines read
-    too, pictures excepted: all of them, or those of text when it holds a
-    NUL."""
+    """([(path, has a NUL, added, SQLite)], diff) of the index, or of the
+    commit in rev. A file git holds for binary (attribute, NUL byte) has its
+    lines read too, pictures excepted: all of them, or those of text when it
+    holds a NUL."""
     files = changed_files(git(*base, *DIFF, '--numstat', '-z', *rev))
     new = added_names(base, rev)
     at = ''.join(rev)
     hidden = {p for p, binary in files if binary and not PICTURE.search(p)}
     nul = {p for p in hidden if has_nul(f'{at}:{p}')}
+    sqlite = {p for p, binary in files
+              if binary and starts_with(f'{at}:{p}', SQLITE)}
     diff = git(*base, *LINES, *rev)
     if hidden - nul:
         diff += git(*base, *LINES, *as_text(rev, hidden - nul))
     if nul:
         diff += texts_only(git_bytes(*base, *LINES, *as_text(rev, nul)))
-    return [(p, p in nul or binary and bool(PICTURE.search(p)), p in new)
-            for p, binary in files], diff
+    return [(p, p in nul or binary and bool(PICTURE.search(p)), p in new,
+             p in sqlite) for p, binary in files], diff
 
 
 def added_names(base, rev):
@@ -467,6 +386,15 @@ def as_text(rev, paths):
 
 def has_nul(blob):
     return '\0' in git('cat-file', 'blob', blob)
+
+
+def starts_with(blob, mark):
+    """Only the first bytes are read: a picture can be large."""
+    with subprocess.Popen(['git', 'cat-file', 'blob', blob],
+                          stdout=subprocess.PIPE) as p:
+        head = p.stdout.read(len(mark))
+        p.kill()
+    return head == mark
 
 
 def staged():

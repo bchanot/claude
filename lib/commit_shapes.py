@@ -1,0 +1,137 @@
+"""The shapes lib/commit_check.py looks for, and the judges of those whose
+shape alone is not enough. Text only: nothing here reads the machine."""
+import re
+
+# no-break and narrow spaces of a text copied from a page
+ODD_SPACES = re.compile(r'[\xa0\u2000-\u200a\u202f\u205f\u3000]')
+# where a camelCase word changes word
+HUMP = re.compile(r'(?<=[^\W_A-Z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])')
+# whole hosts that reach nobody: reserved names, this machine
+RESERVED = (r'(localhost|127(\.\d{1,3}){3}|example\.(com|org|net)'
+            r'|([\w-]+\.)+(example|test|invalid|localhost))')
+# space, dot, dash, slash, en dash
+SEP = r'[ .\-/\u2013]'
+# nothing glued before a number, a word and its dot excepted
+START = r'(?:(?<![\w.+-])|(?<=[^\W\d_]\.))'
+# The two forms are searched apart, so that neither hides the other. French:
+# with its prefix, national in pairs (one separator, not after a year), or a
+# compact mobile
+PHONE = (START + r'(?:'
+         r'(?:\((?:\+|00)33\)|(?:\+|00)33)~?(?:\(0\)~?)?[1-9](?:~?\d\d){4}'
+         r'|(?<!(?:19|20)\d\d[ .\-/])0[1-9](?P<sep>~)\d\d(?:(?P=sep)\d\d){3}'
+         r'|0[67]\d{8}'
+         r')(?!\w|[.\-]\d)').replace('~', SEP)
+# any other country: "+", its code, then groups counted one by one
+ABROAD = re.compile(START + r'(\()?\+(?!33)([1-9]\d{0,2})(?(1)\))(?!\w)')
+# a date is no group of a number
+GROUP = re.compile(
+    r'(?:~?\((\d{1,4})\))?(?:~|(?<=\)))(?!\d\d?/\d\d?/\d\d)(\d+)(?!\w)'
+    .replace('~', SEP))
+# in groups split by spaces or by dashes, or compact, the word IBAN glued
+IBAN = (r'[A-Z]{2}\d{2}(?:(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?'
+        r'|(?:-[A-Z0-9]{4}){2,7}(?:-[A-Z0-9]{1,3})?)\b')
+HEX = '[0-9a-f]'
+UUID = f'{HEX}{{8}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{12}}'
+# an id made of one repeated digit is a placeholder
+REPEATED = re.compile(
+    rf'(?i)(?<!{HEX})({HEX})\1{{7}}-\1{{4}}-\1{{4}}-\1{{4}}-\1{{12}}')
+ID_WORD = '(session|transcript|resume)'
+TRANSCRIPT_KEYS = re.compile(
+    r'\\?"(parentUuid|isSidechain|toolUseResult|requestRef|promptId|'
+    r'attributionSkill|sessionId|leafUuid|logicalParentUuid)\\?"\s*:')
+# keys no other format uses: one is enough, else two are asked
+ALONE = {'leafUuid', 'toolUseResult'}
+TAGS = ('system-reminder|pasted_content|task-notification|'
+        'cross-session-message|agent-message|teammate-message|channel')
+BLOCK = {
+    'transcript-path': re.compile(r'\.claude/projects/-[A-Za-z0-9]'),
+    'session-id': re.compile(
+        rf'(?i){ID_WORD}[\w-]{{0,6}}[\W_].{{0,12}}{UUID}|{UUID}\.jsonl'
+        rf'|{UUID}[\W_].{{0,6}}{ID_WORD}'),
+    # [^\W_] is a letter or a digit: an underscore separates, as a sign does
+    'agent-id': re.compile(rf'(?<![^\W_])(agent-)?a{HEX}{{16}}(?![^\W_])'),
+    'pasted-conversation': re.compile(
+        rf'(?:<|&lt;)({TAGS})(?![\w-])[^<>]{{0,200}}?(?<![a-zA-Z])(id|from)='),
+    'url-credentials': re.compile(
+        r'://[^/\s:@"\'<>{}$]{1,99}:[^/\s@"\'<>{}$]{1,200}@'
+        rf'(?!(?i:{RESERVED})(?!\.?[\w-]))'),
+    # labels up to the depth of a real host: a cut one would look reserved
+    'email': re.compile(r'(?i)\b[a-z0-9._%+-]{1,64}@'
+                        r'((?:-|[^\W_]){1,63}\.){1,40}[^\W\d_]{2,24}'
+                        r'(?![^\W_])'),
+    'phone': re.compile(PHONE),
+    'known-session': re.compile(rf'(?i)(?<![^\W_]){UUID}(?![^\W_])'),
+    # every start is tried: a false candidate must not swallow the next one
+    'iban': re.compile(rf'(?i)(?:\b|(?<=IBAN))(?=({IBAN}))'),
+}
+# the at sign as an address or a JSON string writes it
+AT = re.compile(r'%40|\\+u0040')
+MONTHS = ('janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|'
+          'septembre|octobre|novembre|d[eé]cembre|january|february|march|'
+          'april|may|june|july|august|september|october|november|december')
+# an ISO date, d/m/yyyy or d month yyyy, each followed by a clock
+CLOCK = re.compile(
+    r'\b20\d\d-\d\d-\d\d[T _]\d\d:\d\d'
+    r'|(?i:(?<![\d/])(?:[0-3]?\d/[01]?\d/'
+    rf'|(?:1er|[0-3]?\d) (?:{MONTHS}) )20\d\d'
+    r'(?:,? (?:(?:à|at) )?|,)(?:[01]?\d|2[0-3])[h:][0-5]\d(?!\d))')
+# not an address of a person: reserved domains, machines, systemd units
+SAFE_MAIL = re.compile(
+    r'(?i)^(git|no-?reply)@|@users\.noreply\.|'
+    rf'@({RESERVED}|([\w-]+\.)+local)$|'
+    r'\.(service|timer|socket|mount|target|path|slice|scope)$|'
+    r'@\d+(\.\d+)?x(\.[a-z0-9]+)*'
+    r'\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?|ico|pdf)$')
+
+
+def plain(text):
+    return ODD_SPACES.sub(' ', text)
+
+
+def named(text, names):
+    """A private name, as written or with its camelCase words apart."""
+    return bool(names and (names.search(text)
+                           or names.search(HUMP.sub(' ', text))))
+
+
+def real_mail(text):
+    text = AT.sub('@', text)
+    return any(not SAFE_MAIL.search(x.group(0))
+               for x in BLOCK['email'].finditer(text))
+
+
+def mod97(said):
+    digits = ''.join(str(int(c, 36)) for c in said[4:] + said[:4])
+    return int(digits) % 97 == 1
+
+
+def real_iban(text):
+    """Words read after the number are cut off before the mod-97 check."""
+    for m in BLOCK['iban'].finditer(text):
+        parts = re.split('[ -]', m.group(1))
+        heads = (''.join(parts[:k]) for k in range(len(parts), 0, -1))
+        if any(len(h) >= 15 and mod97(h) for h in heads):
+            return True
+    return False
+
+
+def abroad(text):
+    """A foreign number: 9 to 15 digits reached at the end of a group."""
+    for start in ABROAD.finditer(text):
+        count, at = len(start[2]), start.end()
+        while count < 9:
+            group = GROUP.match(text, at)
+            if not group:
+                break
+            count, at = count + len(group[1] or '') + len(group[2]), group.end()
+        if 9 <= count <= 15:
+            return True
+    return False
+
+
+def real_phone(text):
+    return bool(BLOCK['phone'].search(text)) or abroad(text)
+
+
+def real_session(text):
+    return bool(BLOCK['session-id'].search(REPEATED.sub('0', text)))

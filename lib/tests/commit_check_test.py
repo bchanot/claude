@@ -19,6 +19,18 @@ UUID = '-'.join(['0a1b2c3d', '1111', '4222', '8333', '444455556666'])
 AGENT = 'a' + '0123456789abcdef'
 STAMP = '-'.join(['2026', '12', '03']) + 'T10:4' + '1:07'
 MAIL = '@'.join(['jeanne.martin', 'orange.fr'])
+PAIRS = ' '.join(['12', '34', '56', '78'])
+UK = '+44 20 ' + '7946 0958'
+# (path, line, expected code) -> code seen, for the line the suite prints
+CASES = {}
+
+
+def tearDownModule():
+    due = [seen for (_, _, code), seen in CASES.items() if code == 1]
+    fine = [seen for (_, _, code), seen in CASES.items() if code == 0]
+    print(f'\ncommit check cases: {len(due)} refusals expected, '
+          f'{due.count(1)} refused; {len(fine)} ordinary contents, '
+          f'{fine.count(0)} passed', flush=True)
 
 
 class Case(unittest.TestCase):
@@ -71,8 +83,16 @@ class Case(unittest.TestCase):
         self.sh('git', 'reset', '-q')
         self.put(path, f'one\ntwo\n{line}\nfour\n')
         r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+        CASES[path, line, code] = r.returncode
         self.assertEqual(r.returncode, code, (line[:80], r.stderr))
         return r.stderr
+
+    def binary(self, path, data):
+        self.sh('git', 'reset', '-q')
+        with open(f'{self.repo}/{path}', 'wb') as h:
+            h.write(data)
+        self.sh('git', 'add', '-f', '--', path)
+        return self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
 
 
 class Rules(Case):
@@ -168,13 +188,6 @@ class Rules(Case):
     def test_data_files_are_blocked(self):
         for p in ('m.sqlite', 'x/s.jsonl', 'req.csv.gz'):
             self.assertIn(f'REFUSED {p} (data-file)', self.check(p, 'x', 1))
-
-    def binary(self, path, data):
-        self.sh('git', 'reset', '-q')
-        with open(f'{self.repo}/{path}', 'wb') as h:
-            h.write(data)
-        self.sh('git', 'add', '-f', '--', path)
-        return self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
 
     def test_real_binary_files(self):
         c = sqlite3.connect(self.home + '/real')
@@ -440,6 +453,125 @@ class Rules(Case):
         self.assertIn('b.md:5 (email)', r.stderr)
 
 
+class BlindTrial(Case):
+    """Shapes that reach a file by accident."""
+
+    def refused(self, rule, *lines, path='docs/a.md'):
+        for line in lines:
+            said = self.check(path, line, 1)
+            self.assertIn(f'{path}:3 ({rule})', said, ascii(line))
+
+    def free(self, *lines, path='docs/a.md'):
+        for line in lines:
+            self.assertEqual(self.check(path, line, 0), '', ascii(line))
+
+    def test_a_prefix_in_brackets(self):
+        self.refused('phone', '(+33) 6 ' + PAIRS, '(0033) 6 ' + PAIRS,
+                     '(+33)6' + '12345678', '(+44) 20 ' + '7946 0958')
+        self.free('(+3) 4 5', '(+33) 1 2')
+
+    def test_a_phone_after_a_word_and_a_dot(self):
+        self.refused('phone', 'T\u00e9l.06 ' + PAIRS, 'Tel.06' + '12345678',
+                     'tel.+33 6 ' + PAIRS, 'tel.' + UK,
+                     'T\u00e9l.(+33) 6 ' + PAIRS)
+        self.free('0.0612345678', '1.06 ' + PAIRS, 'v2.+33612345678',
+                  '...0612345678')
+
+    def test_slashes_and_dashes_between_groups(self):
+        pairs = PAIRS.split()
+        self.refused('phone', '/'.join(['06', *pairs]),
+                     '\u2013'.join(['06', *pairs]),
+                     '+33/6/' + '/'.join(pairs),
+                     '+44 20/7946/' + '0958')
+        self.free('01/02/2026', 'from 06/12/2026 to 08/12/2026',
+                  '+5 then 12/12/2026', '+12 31/12/2026',
+                  'pages 06\u201308',
+                  '06/12-34/56/78')
+
+    def test_odd_spaces_are_spaces(self):
+        for gap in ('\xa0', '\u2007', '\u2009', '\u202f'):
+            self.refused('iban', gap.join(['FR76', '3000', '6000', '0112',
+                                           '3456', '7890', '189']))
+        self.refused('email', 'mail\xa0' + MAIL)
+
+    def test_iban_dashes_small_letters_and_the_word(self):
+        parts = ['FR76', '3000', '6000', '0112', '3456', '7890', '189']
+        iban = ''.join(parts)
+        self.refused('iban', '-'.join(parts), iban.lower(),
+                     ' '.join(parts).lower(), 'IBAN' + iban,
+                     'iban' + iban.lower())
+        self.free('-'.join(parts[:-1] + ['188']), iban.lower()[:-1] + '8',
+                  'IBAN' + iban[:-1] + '8', UUID, 'ab12cdef-' + UUID[9:])
+        said = self.check('rib-' + '-'.join(parts) + '.txt', 'x', 1)
+        self.assertIn('by its name (iban)', said)
+
+    def test_a_date_with_its_clock(self):
+        dates = ('28/12/' + '2026', '3/1/' + '2026',
+                 '28 d\u00e9cembre ' + '2026', '1er janvier ' + '2026',
+                 '28 December ' + '2026', '5 ao\u00fbt ' + '2026')
+        for date in dates:
+            for between in (' ', ', ', ' \u00e0 ', ' at '):
+                self.refused('clock-time', date + between + '14:32')
+            self.refused('clock-time', date + ' \u00e0 ' + '14h32')
+        said = dates[0] + ' 14:32'
+        self.assertIn('warning only, clock-time x1',
+                      self.check('lib/tests/a.test.sh', said, 0))
+        self.free(*dates, 'at 14h32', '28/12 14:32', '28 others 2026 14:32',
+                  '28/12/2026 10-30', '28/12/2026 then 14:32',
+                  'v1/2/2026 14:3')
+
+    def test_a_mail_with_an_encoded_at_or_an_accent(self):
+        self.refused('email', MAIL.replace('@', '%40'),
+                     MAIL.replace('@', '\\u0040'),
+                     '@'.join(['jeanne', 'soci\u00e9t\u00e9-g\u00e9n.fr']),
+                     '@'.join(['jeanne', 'exemple.r\u00e9seau']))
+        self.free('registry/%40types/node', 'bg%402x.png',
+                  'a\\u0040example.com')
+
+    def test_the_word_after_the_id(self):
+        self.refused('session-id', f'{UUID} session', f'{UUID} (transcript)',
+                     f'`{UUID}`, la session', f'{UUID}: resume')
+        nil = '-'.join(['0' * 8] + ['0' * 4] * 3 + ['0' * 12])
+        ones = nil.replace('0', 'f')
+        self.free(f'session {nil}', f'{nil} session', f'session_id: {ones}',
+                  f'{nil}.jsonl', f'{UUID} was seen by the other session',
+                  f'{UUID}\nsession')
+
+    def test_one_key_of_a_record_is_enough(self):
+        for key in ('leaf' + 'Uuid', 'toolUse' + 'Result'):
+            self.refused('transcript-record', '{"' + key + '": "x"}',
+                         '{\\"' + key + '\\": 1}')
+        self.free('{"parent' + 'Uuid": null}', 'the leaf' + 'Uuid field')
+
+    def test_tags(self):
+        rem = 'system-' + 'reminder'
+        self.refused('pasted-conversation', f'&lt;{rem} id="x"&gt;',
+                     f'<{rem} kind="a" from="x">',
+                     '<teammate-' + 'message teammate_id="a">',
+                     '<chan' + 'nel source="s" chat_id="1">',
+                     f'&lt;{rem} id=&quot;x&quot;&gt;')
+        self.free('<channel>', '<channel-list id="1">', f'<{rem}> id=1',
+                  '<teammate-message>', '<channel valid="1">')
+
+    def test_a_sqlite_file_under_any_name(self):
+        data = b'SQLite format 3\0' + bytes(84)
+        for path in ('cache.bin', 'logo.png', 'notes'):
+            r = self.binary(path, data)
+            self.assertEqual(r.returncode, 1, r.stderr)
+            self.assertIn(f'REFUSED {path} (data-file)', r.stderr)
+        self.assertEqual(self.binary('a.png', b'SQLite\0').stderr, '')
+
+    def test_a_name_in_camel_case(self):
+        self.policy({'path': '/srv/web', 'class': 'client',
+                     'names': ['Quokka Shop']})
+        self.refused('private-name', 'class QuokkaShopController:',
+                     'getQuokkaShop()', 'XMLQuokkaShop', 'quokkaShop = 1',
+                     'QUOKKAShopView')
+        self.free('class QuokkaShopping:', 'MyQuokkaria shop')
+        said = self.check('src/QuokkaShopView.py', 'x', 1)
+        self.assertIn('by its name (private-name)', said)
+
+
 class Sessions(Case):
     """A bare id is refused only when this machine knows the session."""
     OTHER = '-'.join(['9f8e7d6c', '2222', '4333', '8444', '555566667777'])
@@ -703,6 +835,18 @@ class Hook(Case):
     def test_the_hook_says_nothing_when_all_is_well(self):
         r = self.run_hook('fine')
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, '', ''))
+
+    def test_gitleaks_refuses_a_token(self):
+        self.assertIsNotNone(
+            shutil.which('gitleaks'), 'gitleaks is not installed: the hook '
+            'requires it here, and this case cannot run without it')
+        pool = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+        token = 'gh' + 'p_' + ''.join(random.Random(7).choices(pool, k=36))
+        r = self.run_hook(f'token = "{token}"')
+        CASES['gitleaks', 'token', 1] = r.returncode
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn('gitleaks found a secret', r.stderr)
+        self.assertNotIn(token, r.stderr)
 
     def test_a_list_that_cannot_be_read_refuses(self):
         self.policy(mode=0o644)
