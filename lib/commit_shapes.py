@@ -7,8 +7,11 @@ ODD_SPACES = re.compile(r'[\xa0\u2000-\u200a\u202f\u205f\u3000]')
 # where a camelCase word changes word
 HUMP = re.compile(r'(?<=[^\W_A-Z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])')
 # whole hosts that reach nobody: reserved names, this machine
-RESERVED = (r'(localhost|127(\.\d{1,3}){3}|example\.(com|org|net)'
+RESERVED = (r'(localhost(\.localdomain)?|127(\.\d{1,3}){3}'
+            r'|([\w-]+\.)*example\.(com|org|net)'
             r'|([\w-]+\.)+(example|test|invalid|localhost))')
+# a password that hides one, or stands for one
+MASK = r'(?-i:[*xX\u2022\u2026]+|USER|PASSWORD|PASS|HOST)'
 # space, dot, dash, slash, en dash
 SEP = r'[ .\-/\u2013]'
 # nothing glued before a number, a word and its dot excepted
@@ -53,7 +56,8 @@ BLOCK = {
     'pasted-conversation': re.compile(
         rf'(?:<|&lt;)({TAGS})(?![\w-])[^<>]{{0,200}}?(?<![a-zA-Z])(id|from)='),
     'url-credentials': re.compile(
-        r'://[^/\s:@"\'<>{}$]{1,99}:[^/\s@"\'<>{}$]{1,200}@'
+        r'://[^/\s:@"\'<>{}$]{1,99}:'
+        rf'(?!{MASK}@)[^/\s@"\'<>{{}}$]{{1,200}}@'
         rf'(?!(?i:{RESERVED})(?!\.?[\w-]))'),
     # labels up to the depth of a real host: a cut one would look reserved
     'email': re.compile(r'(?i)\b[a-z0-9._%+-]{1,64}@'
@@ -66,6 +70,7 @@ BLOCK = {
 }
 # the at sign as an address or a JSON string writes it
 AT = re.compile(r'%40|\\+u0040')
+MASKED_LOGIN = re.compile(rf'://[^/\s@]*:(?:{MASK}|\$\w+)@')
 MONTHS = ('janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|'
           'septembre|octobre|novembre|d[eé]cembre|january|february|march|'
           'april|may|june|july|august|september|october|november|december')
@@ -78,7 +83,7 @@ CLOCK = re.compile(
 # not an address of a person: reserved domains, machines, systemd units
 SAFE_MAIL = re.compile(
     r'(?i)^(git|no-?reply)@|@users\.noreply\.|'
-    rf'@({RESERVED}|([\w-]+\.)+local)$|'
+    rf'@({RESERVED}|([\w-]+\.)+local)$|\.tld$|'
     r'\.(service|timer|socket|mount|target|path|slice|scope)$|'
     r'@\d+(\.\d+)?x(\.[a-z0-9]+)*'
     r'\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?|ico|pdf)$')
@@ -95,7 +100,7 @@ def named(text, names):
 
 
 def real_mail(text):
-    text = AT.sub('@', text)
+    text = AT.sub('@', MASKED_LOGIN.sub('://', text))
     return any(not SAFE_MAIL.search(x.group(0))
                for x in BLOCK['email'].finditer(text))
 

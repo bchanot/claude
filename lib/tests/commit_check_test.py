@@ -571,6 +571,29 @@ class BlindTrial(Case):
         said = self.check('src/QuokkaShopView.py', 'x', 1)
         self.assertIn('by its name (private-name)', said)
 
+    def test_a_masked_password_passes(self):
+        at, url = '@', 'https://bob:'
+        for word in ('*' * 6, 'x' * 8, '\u2022' * 4, '\u2026', '$PASS',
+                     '${PASS}', '<password>', 'USER', 'PASSWORD', 'PASS',
+                     'HOST'):
+            self.free(url + word + at + 'db.corp.fr/x')
+        self.free('postgres://USER:PASSWORD' + at + 'HOST/db')
+        for word in ('pw', 'xx1', '**a', 'PASSWORD1', 'MYPASS'):
+            self.refused('url-credentials', url + word + at + 'db.corp.fr')
+        self.refused('email', url + 'PASS' + at + 'x.fr then ' + MAIL)
+
+    def test_reserved_addresses_pass(self):
+        at, url = '@', 'https://bob:' + 'pw' + '@'
+        for host in ('api.example.com', 'a.b.example.org', 'x.example.net',
+                     'localhost.localdomain'):
+            self.free(url + host + '/x', 'anna' + at + host)
+        self.free('anna' + at + 'societe.tld')
+        for host in ('api.example.com.corp.fr', 'notexample.com',
+                     'localhost.localdomain.fr'):
+            self.refused('email', 'anna' + at + host)
+            self.refused('url-credentials', url + host)
+        self.refused('email', 'anna' + at + 'corp.tlds')
+
 
 class Sessions(Case):
     """A bare id is refused only when this machine knows the session."""
