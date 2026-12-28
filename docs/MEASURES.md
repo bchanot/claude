@@ -100,10 +100,10 @@ changent pas, par choix. Un clone neuf n'a le contrôle qu'une fois son propre `
 | `private-name` | noms protégés des clients, avec ou sans accents, aussi dans un mot en camelCase | refus |
 | `email`, `phone` | adresse réelle (`%40` et `\u0040` lus comme `@`, accents dans le domaine), numéro | refus |
 | `known-session` | un UUID seul qui est une session de cette machine | refus |
-| `iban` | compact, espacé ou à tirets, majuscules ou non, avec sa clé (mod 97) | refus |
-| `url-credentials` | mot de passe dans une adresse, hors masque ou substitut | refus |
+| `iban` | compact, espacé ou à tirets, majuscules ou non, avec sa clé (mod 97) ; un MD5 n'en est pas un | refus |
+| `url-credentials` | mot de passe dans une adresse, même sans nom d'utilisateur, hors masque ou substitut | refus |
 | `data-file` | `.sqlite`, `.db`, `.sqlite3`, `.jsonl`, `.csv.gz`, `.jsonl.gz` par le nom, SQLite aussi par l'en-tête | refus |
-| `home-path`, `clock-time` | ton dossier personnel complet, date et heure (ISO, `j/m/aaaa`, `j mois aaaa` en français ou en anglais) | avertissement dans `.claude/` et les tests, refus ailleurs |
+| `home-path`, `clock-time` | ton dossier personnel complet, date et heure : ISO, `j/m/aaaa`, `j.m.aaaa`, mois en toutes lettres ou abrégé (français, anglais), journaux Git, mail, serveur web et syslog | avertissement dans `.claude/` et les tests, refus ailleurs |
 | `binary-text-lines-only` | fichier binaire pour git qui contient des octets NUL | avertissement |
 
 - Un avertissement n'arrête pas un commit. Un refus donne fichier, ligne et règle, jamais la valeur, même en chemin.
@@ -115,18 +115,19 @@ changent pas, par choix. Un clone neuf n'a le contrôle qu'une fois son propre `
 - `_` sépare les identifiants et les adresses, et dans un nom de fichier les groupes d'un numéro ou d'un IBAN. Le nom
   d'un fichier ajouté est jugé aussi. Les sous-modules ne sont jamais ignorés.
 - Numéros : français en `0`, `+33`, `0033` ou `(0)`, préfixe entre parenthèses compris. Entre les groupes : espace,
-  point, tiret, barre oblique ou tiret demi-cadratin. Mobile `06`/`07` collé, mot et point devant (`Tél.`) compris.
-  Autres pays : `+`, indicatif et groupes dès 9 à 15 chiffres, longue suite comprise. Les espaces insécables et fines
-  sont lues comme des espaces. Un identifiant fait d'un seul chiffre répété n'est pas une session.
+  point, tiret, barre oblique ou tiret demi-cadratin. Mobile `06`/`07` collé, mot suivi d'un point ou d'un tiret
+  devant (`Tél.`, `sms-`) compris. Autres pays : `+`, indicatif et groupes dès 9 à 15 chiffres, longue suite comprise.
+  Les numéros réservés à la fiction passent : `01 99 00`, `02 61 91`, `03 53 01`, `04 65 71`, `05 36 49`, `06 39 98`
+  suivis de quatre chiffres, et `+1` suivi de `555-01XX`. Les espaces insécables et fines sont lues comme des espaces.
+  Un identifiant fait d'un seul chiffre répété n'est pas une session.
 - `known-session` : `<uuid>.jsonl` existe sous `~/.claude/projects/*/`, ou la base des mesures connaît son empreinte.
   Aucun transcript n'est ouvert. Une source illisible ne fait rien refuser ; l'autre reste consultée.
 - Les fichiers que git tient pour binaires sont lus, sauf les images, PDF et polices, reconnus à leur extension. Dans
   un fichier à octets NUL, une ligne qui n'est pas du texte simple est lue par suites imprimables de 16 caractères au
   moins. Une suite plus courte n'est pas vue.
 - Un client sans nom protégé, ou une liste vide, donne un avertissement. Une liste inutilisable refuse le commit.
-- Coût par commit : +51 ms en médiane (172 ms contre 121 avec le hook simple), 95e centile 185 ms contre 126. Mesuré
-  le 28 décembre 2026 sur cette machine, 40 commits de chaque. Mémoire : 20 Mo suffisent pour un petit commit. Un
-  fichier de 20 Mo contenant des octets NUL peut en demander environ 320.
+- Coût par commit : +52 ms en médiane (154 ms contre 102 avec le hook simple), 95e centile 186 ms contre 122. Mesuré
+  le 28 décembre 2026, 40 commits de chaque. Mémoire : 20 Mo, ou 110 à 320 Mo pour un fichier de 20 Mo.
 
 ### Autoriser une ligne légitime
 
@@ -136,9 +137,9 @@ données, `key` vaut `file`. Un refus qui vient du nom lui-même (nom protégé,
 session) ne se déroge jamais : renomme le fichier.
 
 L'entrée se commite seule, avant la ligne qu'elle autorise, et le hook l'annonce (`NEW EXEMPTION`). Elle vaut pour
-cette règle et ce texte de ligne dans ce fichier, aux espaces de début et de fin près.
-`git log -p -- .commit-check.json` en donne la trace. Un `.commit-check.json` mal formé se répare en commitant seul un
-fichier valide. Ses dérogations valent à partir du commit suivant.
+cette règle et ce texte de ligne dans ce fichier, aux espaces de début et de fin près. `git log -p --
+.commit-check.json` en donne la trace. Un fichier mal formé se répare en commitant seul un fichier valide. Ses
+dérogations valent à partir du commit suivant.
 
 ### Arrêter le contrôle
 
@@ -173,22 +174,21 @@ anciens sans apparaître. La décision de supprimer reste la tienne.
 
 - Une conversation recopiée sans ses balises, un client ou un projet absent de la liste, une information
   confidentielle en langage courant, un nom de personne, une adresse postale. Un numéro collé qui n'est pas un mobile
-  `06`/`07`, précédé d'un tiret ou d'un chiffre et d'un point, étranger sans `+` ou écrit collé, en `0` après une
-  année. Ces cas reposent sur la relecture.
+  `06`/`07`, précédé d'un chiffre puis d'un point ou d'un tiret, étranger sans `+` ou écrit collé, en `0` après une
+  année. Ces cas reposent sur la relecture. Un nom de client écrit en partie passe aussi : listez chaque forme courte
+  dans `names`.
 - Un mot de session et son identifiant sur deux lignes (tableau CSV compris), le texte d'un PDF, une heure écrite
-  `10-30`, une date anglaise qui commence par le mois, une date ISO séparée de l'heure par une virgule.
+  `10-30`, une date à tirets hors forme ISO (`14-01-2027`).
 - Un UUID seul d'une session que cette machine ne connaît pas (autre machine, transcript purgé et jamais mesuré)
   passe. Un enregistrement brut qui ne montre qu'une autre clé que `leafUuid` ou `toolUseResult` passe aussi.
 - Le texte en UTF-16, les accents d'un fichier en Latin-1, les messages de commit, le nom de branche, le contenu déjà
   publié, `cherry-pick`, `rebase` et un commit fait avec `--no-verify`.
-- Les commits de fusion. Ce qu'ils apportent a été contrôlé commit par commit, mais pas le texte écrit en résolvant un
-  conflit.
+- Les commits de fusion : leur apport est contrôlé commit par commit, pas le texte écrit en résolvant un conflit.
 - Les branches parties avant l'arrivée du contrôle. Le premier commit d'une branche orpheline est contrôlé si
   `.commit-check.json` s'y trouve, mais sans gitleaks.
 
 Avant de fusionner une telle branche, `bash ~/.claude/lib/commit-check.sh range develop..<branche>` compte les commits
 qui seraient arrêtés ou avertis, par règle et par dossier. Il ignore les dérogations et ne lance pas gitleaks.
-
 Sur environ 340 commits depuis le 20 novembre 2026, sans noms de clients (pas de liste) : 3 arrêtés, 22 avertis.
 
 ### Les dérogations ne prouvent pas ton accord
