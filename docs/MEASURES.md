@@ -52,7 +52,7 @@ Le fichier est à toi seul (droits 600), hors de tout dépôt Git.
 
 `status` montre la dernière lecture (date, résultat, durée, temps CPU, mémoire du plus gros processus, fichiers lus,
 taille), la prochaine lecture automatique, la dernière erreur et le nombre de transcripts en retard. Aucun chemin ni
-nom de projet. `unfinished` signifie : lecture en cours, ou arrêtée brutalement. `report --share` suit la liste du jour ;
+nom de projet. `unfinished` signifie : lecture en cours ou arrêtée brutalement. `report --share` suit la liste du jour ;
 avec `--json`, pendant une lecture, il échoue sur la sortie d'erreur. `overdue --paths` affiche des chemins, donc des
 noms de projets : ne le colle pas dans un texte partagé. Rien n'est purgé tout seul ; `purge` compte les lignes de plus
 de 12 mois, nomme les mois retirés pour la taille et cède la place à une lecture en cours.
