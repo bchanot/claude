@@ -46,10 +46,11 @@ class Call:
 
 
 def cited(c, called=()):
-    """Paths a command names. called: the words from the program on, when
-    that program is a call, its own path being no content."""
+    """Words of a command that may name a file. called: the words from the
+    program on, when that program is a call, its own path being no
+    content."""
     skip = len(c.words) - len(called) if called else -1
-    named = [w for k, w in enumerate(c.words) if '/' in w and k != skip]
+    named = [w for k, w in enumerate(c.words) if k != skip]
     return [p for p in named + c.reads if len(p) < 400]
 
 

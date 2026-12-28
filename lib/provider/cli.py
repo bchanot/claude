@@ -167,7 +167,10 @@ def behind(word, bases):
     """Existing folders behind a cited word, read from each base."""
     for path in map(expanded, candidates(word)):
         for base in bases:
-            yield from places(path, os.path.join(base, path))
+            full = os.path.join(base, path)
+            # a bare word counts when it is a file or a link, else it is text
+            if '/' in path or os.path.isfile(full) or os.path.islink(full):
+                yield from places(path, full)
 
 
 def named_folders(found, cwd):

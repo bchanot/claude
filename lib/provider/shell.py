@@ -252,11 +252,12 @@ class Splitter:
         texts = []
         if name == 'eval':
             texts = [' '.join(words[1:])]
-        elif name in SHELLS:
-            flags = [k for k, w in enumerate(words) if k and re.fullmatch(
-                r'-[a-z]*c[a-z]*', w)]
-            texts = words[flags[0] + 1:flags[0] + 2] if flags else \
-                [b for b in c.bodies]
+        elif name == 'watch':
+            texts = [' '.join(after_options(words[1:], 'n'))]
+        elif name in SHELLS or name == 'script':
+            k = c_flag(words)
+            texts = words[k + 1:k + 2] if k else \
+                c.bodies if name in SHELLS else []
         for t in texts:
             Splitter(t, self.out, self.depth + 1).run()
 
@@ -272,6 +273,13 @@ RUNNER_PARENTS = {'pnpm', 'yarn', 'npm', 'bun', 'pipx', 'uv'}
 ASSIGN = re.compile(r'[A-Za-z_]\w*\+?=')
 FILLER = re.compile(r'-.*|\d+(\.\d+)?[smhd]?|[A-Za-z_]\w*=.*|\{\}|--',
                     re.S)
+
+
+def c_flag(words):
+    """Place of the word that gives a program its text with -c, alone or in
+    a group of letters; 0 when there is none."""
+    return next((k for k, w in enumerate(words)
+                 if k and re.fullmatch(r'-[a-z]*c[a-z]*', w)), 0)
 
 
 def bare(words):
