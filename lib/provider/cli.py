@@ -17,6 +17,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
@@ -37,11 +38,13 @@ NEXT = {
               '~/.claude/project-policy.json: go on as if this provider were '
               'not installed.'}
 UNREADABLE = ('a folder of this call to a provider cannot be read: write '
-              'it literally, without a variable.')
+              'it literally, without a variable, or split a command that '
+              'names many.')
 
 
 MOST_FOLDERS = 60
-MOST_LOOKS = 500_000  # paths x folders: past it the hook would time out
+# the hook is given 10 s, and a hook that runs out of them refuses nothing
+STARTED, BUDGET = time.monotonic(), 6
 # skills and tools a command runs: they are no project's content
 OWN_TOOLS = tuple(map(os.path.expanduser, ('~/.claude/', '~/.nvm/')))
 
@@ -57,10 +60,9 @@ def expanded(path):
     return os.path.expanduser(re.sub(r'^\$(HOME\b|\{HOME\})', '~', path))
 
 
-def moved_to(found, cwd, lax):
-    """Folders the command moves to. None when one cannot be read, unless
-    lax: it is then left out."""
-    out, here = [], cwd
+def moved_to(found, cwd):
+    """(folders the command moves to, whether each could be read)."""
+    out, here, whole = [], cwd, True
     for d in found.dirs:
         var = re.fullmatch(r'\$\{?(\w+)\}?', d)
         if d == shell.ROOT or var and var.group(1) in found.here:
@@ -68,40 +70,59 @@ def moved_to(found, cwd, lax):
             continue
         d = expanded(d)
         if '$' in d:
-            if lax:
-                continue
-            return None
+            whole = False
+            continue
         here = next((p for p in (os.path.join(here, d), os.path.join(cwd, d))
                      if os.path.isdir(p)), os.path.join(cwd, d))
         out.append(os.path.normpath(here))
-    return out
+    return list(dict.fromkeys(out)), whole
+
+
+def own_tool(path, full):
+    """One of our tools, by its real place: `..` can leave their folders.
+    Without it, a link of ~/.claude to this configuration is one too."""
+    if '..' not in path.split('/') and full.startswith(OWN_TOOLS):
+        return True
+    real = os.path.realpath(full) + '/'
+    return real.startswith(tuple(os.path.realpath(t) + '/' for t in OWN_TOOLS))
+
+
+def candidates(word):
+    """The paths a word may hand over: after `=` or a leading `@`, or after
+    its last `@` or `<` (`-sd@f`, `a=<f`)."""
+    first = re.sub(r'^-\w(?=@)', '', word.split('=')[-1]).lstrip('@')
+    return {first, re.split('[@<]', word)[-1]} - {''}
 
 
 def behind(word, bases):
-    """Repository folders behind a cited path, read from each base."""
-    path = re.sub(r'^-\w(?=@)', '', word.split('=')[-1]).lstrip('@')
-    for base in bases:
-        p = os.path.join(base, expanded(path))
-        if p.startswith(OWN_TOOLS):
-            continue
-        d = p if os.path.isdir(p) else os.path.dirname(p)
-        if os.path.isdir(d) and belongs(d):
-            yield d
+    """Existing folders behind a cited word, read from each base."""
+    for path in map(expanded, candidates(word)):
+        for base in bases:
+            full = os.path.join(base, path)
+            d = full if os.path.isdir(full) else os.path.dirname(full)
+            if os.path.isdir(d) and not own_tool(path, full):
+                yield os.path.realpath(d)
 
 
-def named_folders(found, cwd, lax=False):
-    """Folders a command names. None when they cannot all be read."""
-    out = moved_to(found, cwd, lax)
-    if out is None:
-        return None
-    bases, words = list(dict.fromkeys([cwd, *out])), set(found.paths)
-    if len(bases) * len(words) > MOST_LOOKS:
-        return out if lax else None
-    for word in sorted(words):
-        out += [d for d in dict.fromkeys(behind(word, bases)) if d not in out]
-        if len(out) > MOST_FOLDERS:
-            return out if lax else None
-    return out
+def named_folders(found, cwd):
+    """(folders a command names, whether all of them were read). Reading
+    stops at the limit of folders handed to git, and at the deadline."""
+    out, whole = moved_to(found, cwd)
+    if len(out) > MOST_FOLDERS:
+        return out[:MOST_FOLDERS], False
+    seen, bases = set(out), list(dict.fromkeys([cwd, *out]))
+    for word in sorted(set(found.paths)):
+        if time.monotonic() - STARTED > BUDGET:
+            return out, False
+        for d in behind(word, bases):
+            if d in seen:
+                continue
+            if len(seen) >= MOST_FOLDERS:
+                return out, False
+            seen.add(d)
+            if belongs(d):
+                out.append(d)
+    return out, whole
 
 
 @functools.lru_cache(None)
@@ -117,8 +138,8 @@ def refuse(reason):
     return 0
 
 
-def judge(calls, dirs):
-    policy = gate.Policy(dirs)
+def judge(calls, dirs, unread=False):
+    policy = gate.Policy(dirs, unread=unread)
     for c in calls:
         why = policy.allows(c)
         if why:
@@ -138,12 +159,17 @@ def judge_shell(command, cwd):
         return 'the private project list is edited by the user only.'
     if not found.calls:
         return ''
-    # a question goes anyway: an unreadable folder does not stop it
-    lax = all(c.family == 'question' for c in found.calls)
-    dirs = named_folders(found, cwd, lax)
-    if dirs is None:
+    return judge_named(found.calls, found, (cwd,))
+
+
+def judge_named(calls, found, here):
+    """The calls, over the session folders and those the command names,
+    read from the last of them. A question goes on with a folder unread,
+    under the strictest reading of the list."""
+    dirs, whole = named_folders(found, here[-1])
+    if not whole and any(c.family != 'question' for c in calls):
         return UNREADABLE
-    return judge(found.calls, folders(cwd, *dirs))
+    return judge(calls, folders(*here, *dirs), not whole)
 
 
 def hook():
@@ -190,10 +216,7 @@ def judge_run(args):
     for c in found.calls:
         if c.provider != args.provider:
             return f'the command calls {c.provider}, not {args.provider}'
-    dirs = named_folders(found, args.dir, own.family == 'question')
-    if dirs is None:
-        return UNREADABLE
-    return judge([own, *found.calls], folders(*here, *dirs))
+    return judge_named([own, *found.calls], found, here)
 
 
 def run(args):

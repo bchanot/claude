@@ -84,14 +84,20 @@
     "HIGGSFIELD_API_KEY": "higgsfield"
   },
   "graphify": {
-    "local": ["query", "path", "explain", "affected", "update", "tree",
-      "export", "merge-graphs", "merge-driver", "clone", "global", "hook",
-      "install", "uninstall", "claude", "codex", "gemini", "cursor",
-      "opencode", "aider", "copilot", "benchmark", "save-result",
-      "check-update", "help"],
-    "by_key": ["gemini", "openai", "kimi", "deepseek", "azure", "bedrock"],
-    "by_env": {"AWS_PROFILE": "bedrock", "AWS_REGION": "bedrock",
-      "AWS_DEFAULT_REGION": "bedrock"},
+    "calls": ["extract", "label", "cluster-only"],
+    "free": ["add", "affected", "agents", "aider", "amp", "antigravity",
+      "antigravity-windows", "benchmark", "cache-check", "check-update",
+      "claude", "claw", "clone", "codebuddy", "codex", "copilot", "cursor",
+      "devin", "diagnose", "droid", "explain", "export", "gemini", "global",
+      "god-nodes", "god_nodes", "help", "hermes", "hook", "hook-check",
+      "hook-guard", "install", "kilo", "kimi", "kiro", "merge-chunks",
+      "merge-driver", "merge-graphs", "merge-semantic", "opencode", "path",
+      "pi", "provider", "prs", "query", "reflect", "save-result", "skills",
+      "trae", "trae-cn", "tree", "uninstall", "update", "vscode", "watch",
+      "windows"],
+    "by_key": ["gemini", "openai", "kimi", "deepseek", "azure"],
+    "claude_keys": ["ANTHROPIC_API_KEY"],
+    "aws": ["AWS_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION"],
     "own": ["claude", "claude-cli", "ollama"]
   }
 }

@@ -37,19 +37,46 @@ class Call:
         self.provider, self.family, self.text = provider, family, text
 
 
-def cited(c, words):
-    """Paths a command names, its program word apart."""
-    skip = len(c.words) - len(words) if words else -1
+def cited(c, run, programs):
+    """Paths a command names. A program word is left out only when it is the
+    provider program itself."""
+    own = run and os.path.basename(run[0]) in programs
+    skip = len(c.words) - len(run) if own else -1
     named = [w for k, w in enumerate(c.words) if '/' in w and k != skip]
     return [p for p in named + c.reads if len(p) < 400]
 
 
 def as_module(words):
-    """`python -m graphify ...` is graphify."""
-    for k, w in enumerate(words[1:-1], 1):
-        if w == '-m' and words[k + 1].split('.')[0] == 'graphify':
-            return ['graphify', *words[k + 2:]]
+    """`python -m graphify ...` and `-mgraphify` are graphify."""
+    for k, w in enumerate(words[1:], 1):
+        if w.startswith('-m'):
+            rest = words[k + 1:]
+            module = w[2:] or ''.join(rest[:1])
+            if module.split('.')[0] == 'graphify':
+                return ['graphify', *(rest if w[2:] else rest[1:])]
     return words
+
+
+def named_program(word):
+    """The program a word handed to a wrapper names; another relative path
+    names none (`pytest tests/llm`)."""
+    plain = '/' not in word or 'bin/' in word \
+        or word.startswith(('/', '~', '$', './', '../'))
+    return os.path.basename(word) if plain else ''
+
+
+def graphify_command(words, known):
+    """The command word of graphify: the first known one, so that an option
+    and its value do not hide it; else the first that can be it."""
+    maybe = []
+    for k, w in enumerate(words[1:], 1):
+        if w.startswith('-') or words[k - 1] == '--backend':
+            continue
+        maybe.append(w)
+        before = words[k - 1]
+        if not before.startswith('-') or '=' in before:
+            break
+    return next((w for w in maybe if w in known), ''.join(maybe[:1]))
 
 
 class Finder:
@@ -73,10 +100,11 @@ class Finder:
         names = {w.split('=')[0] for w in c.words if shell.ASSIGN.match(w)}
         if any(LIST in w for w in c.writes):
             self.edits_list = True
-        self.paths += cited(c, words)
+        prog = os.path.basename(words[0]) if words else ''
+        run = self.started(prog, words) if words else []
+        self.paths += cited(c, run, self.cat['programs'])
         if not words:
             return
-        prog = os.path.basename(words[0])
         self.folder(prog, words)
         if INTERPRETERS.match(prog) and any(LIST in b for b in c.bodies):
             self.edits_list = True
@@ -87,7 +115,7 @@ class Finder:
         self.launcher(words)
         if prog == 'find':
             return self.find(words)
-        self.program(prog, self.started(prog, words), names)
+        self.program(prog, run, names)
         if words[0] == '$()' and '-c' in words:
             prog = 'python3'  # "$(cat .graphify_python) -c": an interpreter
         if prog in FETCHERS or INTERPRETERS.match(prog):
@@ -113,11 +141,11 @@ class Finder:
     def started(self, prog, words):
         """What an unknown program is given to start: a shell function such
         as `_with_timeout 330 codex exec` hides nothing."""
-        if prog in PLAIN or prog in self.cat['programs'] \
+        if prog in PLAIN or prog in self.cat['programs'] or prog == 'graphify' \
                 or INTERPRETERS.match(prog) or prog in shell.SHELLS:
             return words
         rest = shell.after_options(words[1:])
-        inner = rest[0] if rest else ''  # a bare name, never a path
+        inner = named_program(rest[0]) if rest else ''
         return rest if inner in self.cat['programs'] and len(rest) > 1 \
             and inner != 'design' else words
 
@@ -181,26 +209,36 @@ class Finder:
             self.calls.append(Call(rule['provider'], rule['family'], text))
 
     def graphify(self, words, names):
-        said = [w for w in words[1:] if not w.startswith('-')]
+        rule = self.cat['graphify']
+        word = graphify_command(words, {*rule['free'], *rule['calls']})
+        if word in rule['free'] and not (
+                word == 'prs' and '--triage' in words):
+            return
         m = re.search(r'--backend[= ](\S+)', ' '.join(words))
-        # any other first word is extract, or a path rewritten to it
-        if m or (said and said[0] not in self.cat['graphify']['local']
-                 and '--code-only' not in words):
+        # any other first word is a path, which graphify takes as extract
+        if m or (word and '--code-only' not in words):
             self.backend(m, names)
 
     def backend(self, named, names=()):
-        """graphify's own rule: the backend named, else any key or AWS
-        setting present. An unknown backend counts as a provider."""
-        if named:
-            found = {named.group(1).strip('"\'')}
-        else:
-            rule, seen = self.cat['graphify'], self.env | set(names)
-            keys = {**self.cat['keys'], **rule['by_env']}
-            found = {p for k, who in keys.items()
-                     for p in ([who] if isinstance(who, str) else who)
-                     if k in seen and p in rule['by_key']}
+        """graphify's own rule: the backend named, else what the environment
+        opens. An unknown backend counts as a provider."""
+        found = {named.group(1).strip('"\'')} if named \
+            else self.opened(self.env | set(names))
         for p in sorted(found - set(self.cat['graphify']['own'])):
             self.calls.append(Call(p, 'model', ''))
+
+    def opened(self, seen):
+        """Every backend a visible key opens. graphify comes to AWS settings
+        only without a key of a backend it prefers."""
+        rule, keys = self.cat['graphify'], self.cat['keys']
+        found = set()
+        for k in seen & set(keys):
+            who = [keys[k]] if isinstance(keys[k], str) else keys[k]
+            found |= set(who) & set(rule['by_key'])
+        if not found and not seen & set(rule['claude_keys']) \
+                and seen & set(rule['aws']):
+            found = {'bedrock'}
+        return found
 
     def network(self, prog, words, bodies):
         """A provider's host, or its library in code given as text."""
@@ -273,10 +311,9 @@ INSIDE = re.compile(
 LONGEST = 1000
 
 
-def private_part(text, names, own_site):
-    """What this reading of a question holds that must stay, or ''."""
-    """Why this question must not leave as it is, '' when it may."""
-    bare = re.sub(r'https?://[^\s?#]+', ' ', text)
+def private_part(text, bare, names, own_site):
+    """What this reading of a question holds that must stay, or ''. bare: the
+    same without the address of its URLs, for the personal paths."""
     for what, rx, where in (('a secret', SECRET, text),
                             ('a personal path', HOME, bare),
                             ('an internal address', INSIDE, text)):
@@ -294,8 +331,11 @@ def question_problem(text, names, own_site=False):
     written and as a URL decodes it."""
     if len(text) > LONGEST:
         return f'longer than {LONGEST} characters, probably code or a file'
-    return private_part(text, names, own_site) or private_part(
-        urllib.parse.unquote_plus(text), names, own_site)
+    # URLs come off first: decoding would cut them short
+    bare = re.sub(r'https?://[^\s?#]+', ' ', text)
+    decode = urllib.parse.unquote_plus
+    return private_part(text, bare, names, own_site) or private_part(
+        decode(text), decode(bare), names, own_site)
 
 
 def family_of(cat, provider):
@@ -313,8 +353,9 @@ def family_of(cat, provider):
 class Policy:
     """Strictest answer over every project the call touches."""
 
-    def __init__(self, folders, path=None):
-        self.why = ''
+    def __init__(self, folders, path=None, unread=False):
+        """unread: a folder of the call is missing from folders."""
+        self.why, self.unread = '', unread
         try:
             self.entries = project_policy.load(path)
         except project_policy.PolicyError as e:
@@ -331,8 +372,10 @@ class Policy:
             else 'personal'
 
     def denied(self, call):
+        """A question with a folder left unread obeys every deny."""
+        wide = self.unread and call.family == 'question'
         return any(e and call.provider in e.get('deny', [])
-                   for e in self.found)
+                   for e in (self.entries if wide else self.found))
 
     def allows(self, call):
         """'' when allowed, else the reason, without any private name."""
@@ -351,7 +394,8 @@ class Policy:
         return f'{p} ({what}) is not allowed for this project ({kind})'
 
     def question(self, call):
-        public = all(e and e.get('public_names') for e in self.found)
+        public = not self.unread and all(
+            e and e.get('public_names') for e in self.found)
         names = '' if public else project_policy.names_pattern(self.entries)
         host = re.match(r'\w+://([^/?#]+)', call.text)
         own = call.provider == 'webfetch' and host and any(

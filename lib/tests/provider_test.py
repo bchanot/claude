@@ -177,6 +177,16 @@ CALLS = {  # command: provider that must be in the list to let it go
     'find . -name a -exec true {} \\;\n$D variants --brief x': 'openai',
     'gbrain put notes/a "text"': 'gbrain',
     'gbrain put_page a b': 'gbrain',
+    '_with_timeout 330 /usr/local/bin/codex exec x': 'codex',
+    '_with_timeout 330 ~/.nvm/bin/codex exec x': 'codex',
+    '_with_timeout 330 "$HOME/.nvm/bin/codex" exec x': 'codex',
+    '_with_timeout 330 ./codex exec x': 'codex',
+    '_with_timeout 330 node_modules/.bin/codex exec x': 'codex',
+    'GEMINI_API_KEY=k graphify prs --triage': 'gemini',
+    'GEMINI_API_KEY=k graphify --budget 100 extract .': 'gemini',
+    'GEMINI_API_KEY=k graphify --force .': 'gemini',
+    'GEMINI_API_KEY=k graphify --backend gemini .': 'gemini',
+    'GEMINI_API_KEY=k python3 -mgraphify .': 'gemini',
 }
 FREE = (
     'which codex || echo none',
@@ -210,7 +220,16 @@ FREE = (
     'GEMINI_API_KEY=k python3 -m graphify path a b',
     'GEMINI_API_KEY=k graphify hook install',
     'pytest tests/llm -q', '[[ codex == "$x" ]] && echo y',
-    'hash codex gemini', 'diff codex gemini')
+    'hash codex gemini', 'diff codex gemini',
+    'GEMINI_API_KEY=k graphify --budget 100 query "how"',
+    'GEMINI_API_KEY=k graphify --no-viz query "how"')
+GRAPHIFY_FREE = '''add affected agents aider amp antigravity
+antigravity-windows benchmark cache-check check-update claude claw clone
+codebuddy codex copilot cursor devin diagnose droid explain export gemini
+global god-nodes god_nodes help hermes hook hook-check hook-guard install kilo
+kimi kiro merge-chunks merge-driver merge-graphs merge-semantic opencode path
+pi provider query reflect save-result skills trae trae-cn tree uninstall
+update vscode watch windows prs'''.split()
 
 
 class Commands(Case):
@@ -294,12 +313,6 @@ class Commands(Case):
             for unit, took in ex.map(seconds, units):
                 self.assertLess(took, 8, unit)  # the hook has 10 s
 
-    def test_reading_paths_from_every_folder_is_bounded(self):
-        # a hook that runs out of time lets the call go
-        c = ''.join(f'cd x{i}; ' for i in range(58)) + 'cat ' + ' '.join(
-            f'p{i}/x' for i in range(18000)) + '; codex exec x'
-        self.assertIn('cannot be read', self.sh(c))
-
     def test_a_failed_check_refuses(self):
         for name, code in (('python3', 'exit 1'), ('python3', 'kill $$')):
             with open(f'{self.bin}/{name}', 'w') as h:
@@ -348,6 +361,7 @@ class Projects(Case):
         self.policy(mine={'providers': ['codex', 'openai']})
         os.makedirs(self.work + '/src')
         os.makedirs(self.mine + '/sub')
+        os.makedirs(self.work + '/bin')
         f = self.work + '/src/a.py'
         api = 'curl https://api.openai.com/v1'
         for c in ('codex exec - < ../zebulon/src/a.py',
@@ -357,7 +371,11 @@ class Projects(Case):
                   'codex exec "$HOME/zebulon/src/a.py"',
                   'codex exec x "${HOME}/zebulon/src/a.py"',
                   'cd "$HOME/zebulon" && codex exec x',
-                  'cd sub && cat ../../zebulon/src/a.py | codex exec -'):
+                  'cd sub && cat ../../zebulon/src/a.py | codex exec -',
+                  '../zebulon/bin/dump | codex exec -',
+                  f'{api} -sd@{f}', f'{api} -sd@../zebulon/src/a.py',
+                  f'{api} -F "a=<../zebulon/src/a.py"',
+                  f'{api} --data-urlencode n@../zebulon/src/a.py'):
             with self.subTest(c):
                 self.assertIn('(client)', self.sh(c))
 
@@ -372,6 +390,91 @@ class Projects(Case):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
         self.assertIn('unknown', self.sh('cat ~/tools/bin/a | codex exec -'))
+
+    def test_every_free_graphify_command_stays_free(self):
+        for word in GRAPHIFY_FREE:
+            with self.subTest(word):
+                c = f'GEMINI_API_KEY=k graphify {word} x'
+                self.assertEqual(self.sh(c), '')
+
+    def test_bedrock_only_without_an_earlier_key(self):
+        for key in ('GEMINI_API_KEY', 'GOOGLE_API_KEY', 'MOONSHOT_API_KEY',
+                    'KIMI_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY',
+                    'DEEPSEEK_API_KEY', 'AZURE_OPENAI_API_KEY'):
+            with self.subTest(key):
+                c = f'{key}=k AWS_REGION=r graphify extract .'
+                self.assertNotIn('bedrock', self.sh(c))
+                self.assertIn('bedrock', self.sh(c + ' --backend bedrock'))
+
+    def test_own_tools_are_judged_where_they_are(self):
+        self.policy(mine={'providers': ['codex']})
+        os.makedirs(self.work + '/src')
+        os.makedirs(self.home + '/.nvm')
+        subprocess.run(['git', 'init', '-q', self.home + '/tools'],
+                       check=True)
+        os.makedirs(self.home + '/tools/lib')
+        os.symlink(self.home + '/tools/lib', self.home + '/.claude/lib')
+        for c in ('cat ~/.claude/../zebulon/src/a.py | codex exec -',
+                  'cat ~/.nvm/../zebulon/src/a.py | codex exec -',
+                  'cat ~/.claude/lib/../a | codex exec -'):
+            with self.subTest(c):
+                self.assertIn('not allowed', self.sh(c))
+        self.assertEqual(self.sh('cat ~/.claude/lib/a.sh | codex exec -'), '')
+
+    def test_a_move_into_own_tools_hides_nothing(self):
+        x = self.home + '/.claude/x'
+        os.makedirs(x)
+        os.makedirs(self.work + '/src')
+        with open(self.home + '/.claude/project-policy.json', 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': p, 'class': k, 'providers': ['codex']}
+                for p, k in ((self.mine, 'personal'), (x, 'personal'))] + [
+                {'path': self.work, 'class': 'client'}]}, h)
+        c = 'cd ~/.claude/x && codex exec x < ../../zebulon/src/a.py'
+        self.assertIn('(client)', self.sh(c))
+
+    def many_folders(self):
+        """Paths into more folders than git is asked about."""
+        for i in range(61):
+            os.makedirs(f'{self.other}/d{i}')
+        return ' '.join(f'{self.other}/d{i}/x' for i in range(61))
+
+    def test_too_many_folders_are_refused(self):
+        self.policy(mine={'providers': ['codex']})
+        c = f'cat {self.many_folders()} | codex exec -'
+        self.assertIn('cannot be read', self.sh(c))
+
+    def test_the_checker_gives_up_before_the_hook_does(self):
+        self.policy(mine={'providers': ['codex']})
+        code = ('import sys; sys.path.insert(0, sys.argv[1]); import cli\n'
+                'cli.BUDGET = 0\n'
+                'print(cli.judge_shell("cat a/b | codex exec -", "."))')
+        r = subprocess.run(['python3', '-I', '-c', code,
+                            f'{ROOT}/lib/provider'], cwd=self.mine,
+                           env=self.env, capture_output=True, text=True)
+        self.assertIn('cannot be read', r.stdout, r.stderr)
+
+    def test_an_unread_folder_takes_the_public_names_away(self):
+        self.policy(work={'public_names': True})
+        many = self.many_folders()
+        for c in ('cd "$X" && ctx7 docs /a "zebulon"',
+                  f'cat {many} | ctx7 docs /a "zebulon"'):
+            with self.subTest(c[:40]):
+                self.assertIn('client', self.sh(c, self.work))
+
+    def test_an_unread_folder_keeps_every_deny(self):
+        self.policy(mine={'deny': ['ctx7']})
+        many = self.many_folders()
+        for c in ('cd "$X" && ctx7 docs /a b', f'ctx7 docs /a b {many}'):
+            with self.subTest(c[:40]):
+                self.assertIn('denied', self.sh(c, self.work))
+        self.assertEqual(self.sh('ctx7 docs /a b', self.work), '')
+
+    def test_a_url_path_is_not_a_personal_path(self):
+        for url in ('https://ex.com/a+b/home/start',
+                    'https://ex.com/a%20b/home/start'):
+            with self.subTest(url):
+                self.assertEqual(self.ask('WebFetch', {'url': url}), '')
 
     def test_a_question_passes_an_unreadable_folder(self):
         self.assertEqual(self.sh('cd "$X" && ctx7 docs /a/b "use effect"'), '')
@@ -641,6 +744,12 @@ class Launcher(Case):
                     OPENAI_API_KEY='k1', GEMINI_API_KEY='k2')
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertTrue(self.reached())
+
+    def test_run_is_not_refused_for_an_aws_setting(self):
+        self.policy(mine={'providers': ['openai']})
+        r = self.go('run', 'openai', '--', 'graphify', 'extract', '.',
+                    OPENAI_API_KEY='k1', AWS_REGION='r')
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_run_is_bounded_and_leaves_nothing(self):
         self.policy(mine={'providers': ['codex']})
