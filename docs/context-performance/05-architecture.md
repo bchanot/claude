@@ -1,6 +1,6 @@
 # Architecture cible
 
-Proposition à valider. Rien n'est commencé.
+Validée le 28 décembre 2026. Rien n'est commencé.
 
 ## Principe
 
@@ -41,6 +41,9 @@ flowchart TB
 | Contrôle et consultation | un contrôle est obligatoire et peut bloquer ; il ne dépend d'aucun fournisseur en plus de Claude. Une consultation donne un avis : son absence ne bloque pas, sauf à poser une question quand le risque est haut |
 | Source et index | les registres Markdown font foi ; tout index s'efface et se reconstruit |
 | Détail et agrégat | le détail reste local ; seuls des agrégats relus peuvent être versionnés |
+
+Tout rejet d'un constat majeur par la session principale est un contrôle
+obligatoire, borné : une relecture par constat (`08-orchestrate.md`).
 
 ## Composants
 
@@ -103,7 +106,8 @@ charge par Anthropic (BDR-156). Un vrai mode local suppose un autre outil : à
 1. **Rejeu gratuit** : toute règle est d'abord testée sur les mesures figées.
 2. **Avant et après, par chantier** : première passe, durée réelle, interruptions,
    coût d'une fonctionnalité terminée, défauts après fusion (sans référence
-   aujourd'hui : relevé à partir du lot 3).
+   aujourd'hui : relevé à partir du lot 4).
 3. **Essais payants** : seulement sur accord, avec un plafond annoncé.
-4. **Critère d'arrêt** : une baisse des défauts trouvés annule le changement, même
-   si le coût baisse.
+4. **Critère d'arrêt** : une baisse des défauts connus retrouvés sur le banc annule
+   le changement, une hausse des défauts après fusion le suspend, même si le coût
+   baisse (`09-qualite.md`).

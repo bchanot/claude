@@ -89,5 +89,57 @@ demandé, et le système affirmait le contraire.
 **Recommandation : A, B et D ensemble, C seulement là où un niveau haut est
 nécessaire.** Un lot court suffit : le gain est la véracité, pas le coût.
 
-Vérification : rejouer ce relevé après le lot. Cible : au moins 60 % des demandes
-appliquées, et aucune réponse annonçant un effet qui n'a pas lieu.
+## Demandé et réellement utilisé, par contexte
+
+**Modèle.** Aucun écart : 2 809 agents sur 2 809 ont tourné sur le modèle demandé,
+et la session principale aussi. Aucun agent n'a changé de modèle en route.
+
+**Effort.**
+
+| Contexte | Demandes | Résultat | Nature |
+|---|---|---|---|
+| Agents typés | effort fixé dans leur définition | respecté | immédiat, fiable |
+| Agents génériques, effort indiqué au lancement | 991 | 991 respectées | immédiat, fiable |
+| Agents génériques, effort non indiqué | 166 | `medium` pour 150, un autre niveau pour 16 | **non maîtrisé** : consigne de lancement incomplète |
+| Session principale, `/ship-feature` | 116 changements | 25 appliqués (22 %) | surtout impossible ou effacé |
+| Session principale, `/feat` | 80 | 10 (13 %) | idem |
+| Session principale, `/bugfix` | 39 | 6 (15 %) | idem |
+| Session principale, `/orchestrate` | 20 | 7 (35 %) | petit nombre, deux sessions |
+
+Les agents d'un chantier `/orchestrate` suivent la règle des agents. Seul le chef
+de chantier a le problème de la session principale.
+
+## Immédiat, différé, impossible
+
+Même relevé, en regardant ce qui suit chaque demande jusqu'à la suivante (277
+demandes ; l'écart d'une unité avec le tableau précédent vient de la méthode).
+
+| Classe | Nombre | Part |
+|---|---|---|
+| Appliqué dans le tour | 54 | 19 % |
+| **Différé possible** : un rapport d'agent est arrivé ensuite, mais notre routeur avait effacé la demande | 150 | 54 % |
+| Du texte est arrivé dans le tour, sans effet | 20 | 7 %, **inexpliqué** |
+| Le texte suivant est un nouveau message de l'utilisateur | 22 | 8 %, la demande n'a plus d'objet |
+| Aucun texte nouveau avant la demande suivante | 31 | 11 %, **impossible nativement** |
+
+**Plafond réaliste : 74 %** si l'on garde la demande jusqu'au réveil par un agent,
+**81 %** si les 20 cas inexpliqués sont corrigés. Le reste ne s'obtient pas dans la
+session principale.
+
+Deux pistes ont été vérifiées dans les données :
+
+- un texte ajouté par un hook **ne suffit pas** : 1 changement sur 57 ;
+- le chargement d'une skill est une vraie entrée nouvelle : l'effort a changé 55
+  fois sur 110. C'est le meilleur moment pour fixer un niveau dans la session.
+
+Conséquence : un niveau **indispensable** se confie à un agent, fiable à 100 %. Un
+niveau seulement souhaité passe par le chargement d'une skill ou par le réveil.
+
+## Cibles
+
+| Indicateur | Aujourd'hui | Étape | Cible |
+|---|---|---|---|
+| Annonces conformes à la réalité | fausses dans la plupart des cas | 100 % | 100 % |
+| Demandes appliquées, session principale | 19 % | 60 % | 75 à 80 % |
+| Agents lancés avec un effort explicite | 86 % des génériques | 100 % | 100 % |
+| Cas inexpliqués | 20 à 22 | cause trouvée ou limite documentée | 0 sans explication |

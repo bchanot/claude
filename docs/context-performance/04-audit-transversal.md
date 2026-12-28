@@ -40,11 +40,11 @@ relire ce contexte coûte 23 % du total, contre 5 % pour les réponses.
 | Constat | Statut |
 |---|---|
 | Un agent générique démarre à 58 600 tokens, un agent typé vers 30 000. L'écart, 28 000 tokens, se répète sur 1 150 lancements | démontré |
-| Cause de l'écart : liste des skills et des agents, instructions globales complètes | probable |
+| Cause de l'écart : liste des skills et des agents. Les instructions globales, elles, vont à tous les agents | démontré pour l'essentiel |
 | 53 % des sorties d'outils sont des lectures de fichiers faites par `sed`, `cat`, `git`, `grep` | démontré |
 | Les relectures identiques par un même agent sont un faux problème (0,1 %) | démontré |
 | Une requête au-delà de 600 000 tokens coûte 1,6 à 2 fois plus qu'une requête entre 200 000 et 300 000 | estimé |
-| Baisser le seuil de compactage réduirait le coût sans nuire | hypothèse : un compactage perd de l'information et réécrit le cache |
+| Entre 200 000 et 400 000 tokens, le seuil de compaction change peu le coût ; à un million, il l'augmente | estimé par rejeu (`07-contexte.md`), effet sur la qualité inconnu |
 
 **Propositions**
 
@@ -84,8 +84,8 @@ C'est déjà la règle, elle reste obligatoire.
    touchés et tout ce que la correction peut atteindre, puis fait une passe
    complète finale. La profondeur suit le risque, jamais en dessous du minimum.
 
-Cible : première passe de 48 % à 65 %, sans baisse du nombre de vrais défauts
-trouvés. Contrôle : défauts découverts après la fusion.
+Cible : première passe de 48 % à 65 %, sans baisse sur le banc de cas
+(`09-qualite.md`) ni hausse des défauts découverts après la fusion.
 
 ## 4. Autonomie
 
@@ -177,6 +177,8 @@ Règle : un agent externe ou délégué propose, le chef décide, un contrôle t
 vérifie. Aucun message d'agent ne vaut autorisation.
 
 ## 7. Infrastructure
+
+Processus, délais et reprise : `08-orchestrate.md`.
 
 | Sujet | Constat | Proposition |
 |---|---|---|

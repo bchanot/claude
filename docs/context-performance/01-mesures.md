@@ -113,6 +113,9 @@ critère modifié sans accord noté.
 
 | Poste | Appels | Temps cumulé |
 |---|---|---|
+| **Attente d'une approbation de commande, agents** | 747 | **436 h**, dont 370 h pour 61 attentes de plus d'une heure |
+| Attente d'une réponse à une question | 380 | 287 h |
+| Attente d'une approbation, boucle principale | 427 | 110 h |
 | Attente d'Advisor dans les agents | 1 191 | 66,7 h |
 | Attentes et `sleep` | 1 872 | 48,3 h |
 | Tests des projets | 3 579 | 17,5 h |
@@ -122,6 +125,9 @@ critère modifié sans accord noté.
 | Tous les hooks réunis | plus de 28 000 | moins de 0,5 h |
 
 Les temps des agents se recouvrent : ils ne s'additionnent pas en durée réelle.
+Les attentes d'approbation des agents couvrent 312 h réelles. Une partie tombe la
+nuit ou pendant une absence : c'est du temps où le travail aurait pu avancer, pas
+toujours du temps perdu pour l'utilisateur.
 
 ## Ce que ces données permettent d'apprendre
 
@@ -131,7 +137,7 @@ Les temps des agents se recouvrent : ils ne s'additionnent pas en durée réelle
 | Chantier vérifié | 141 | comparaisons grossières |
 | Agent | 2 794 | comparer des réglages, à tâche comparable |
 | Décision de routage | 529 | suffisant pour établir une cause |
-| Appel d'Advisor | 1 342 | suffisant pour coût, durée et pannes |
+| Appel d'Advisor facturé (1 617 lancés, 161 en échec) | 1 342 | suffisant pour coût, durée et pannes |
 
 Les agents d'un même chantier se ressemblent : ils partagent projet, plan et
 difficulté. Le nombre d'observations indépendantes est plus proche de 141 que de

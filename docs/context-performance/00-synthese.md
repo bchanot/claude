@@ -2,13 +2,14 @@
 
 Phase 1 : audit et conception. Rien n'a été développé, installé ni réglé.
 Détail : mesures (01), routage (02), Advisor (03), audit (04), architecture (05),
-aperçu des lots (06).
+roadmap (06), contexte (07), `/orchestrate` (08), qualité (09), chemins externes (10).
 
 ## En bref
 
 Le noyau est bon : contrats, contrôles indépendants, gitflow, hooks, registres.
-Trois choses coûtent sans rapporter assez : Advisor, le contexte transporté, et
-les reprises dues à des contrats imprécis. Une deviendra dangereuse le jour où
+Quatre choses coûtent sans rapporter assez : l'attente des approbations (312 heures
+d'horloge en cinq semaines), Advisor, les reprises dues à des contrats imprécis, et
+le contexte transporté. Une deviendra dangereuse le jour où
 Codex sera installé : aucune règle par projet ne protège l'accès aux fournisseurs
 externes.
 
@@ -20,9 +21,10 @@ externes.
 | Advisor pèse 29 % du coût estimé | il relit tout l'historique, sans cache | démontré |
 | Advisor améliore les résultats | aucune baisse visible sans lui, groupes non comparables | **non établi** |
 | 52 % des premières vérifications échouent | surtout de vrais défauts, parfois un critère invérifiable | probable, une cinquantaine lus |
-| Les agents génériques partent avec 28 000 tokens de trop | listes et instructions complètes | écart démontré, cause probable |
+| Les agents génériques partent avec 28 000 tokens de trop | liste des skills et des agents | démontré pour l'essentiel |
+| Des agents attendent des heures | une approbation demandée, personne devant l'écran | attente démontrée, absence probable |
 | Le rappel mémoire manque sa cible | demandes en français, registres en anglais | probable, 36 cas |
-| Compacter plus tôt ferait gagner | aucune mesure | hypothèse |
+| Un seuil de compaction d'un million coûte plus cher | rejeu : environ 30 % de plus pour la session principale qu'au seuil natif | estimé ; effet sur la qualité inconnu |
 
 ## Redondances et incompatibilités
 
@@ -36,6 +38,9 @@ externes.
 | Route `apply` de la boucle principale | elle n'écrit pas le code | retirer |
 
 ## Propositions classées
+
+Classement de l'audit. L'ordre d'exécution et les numéros de lots sont dans
+`06-roadmap.md`.
 
 | Rang | Proposition | Preuve | Bénéfice | Contrainte | Complexité | Vérification |
 |---|---|---|---|---|---|---|
@@ -62,8 +67,8 @@ machine actuelle, apprendre automatiquement au-delà de l'observation.
 - Vingt sessions, une seule personne, cinq semaines : les moyennes sont fragiles.
 - **Les défauts découverts après fusion ne sont pas mesurés** : les données ne
   relient pas une correction au chantier qui l'a causée. Ce suivi commence avec le
-  lot 3 ; d'ici là, le critère d'arrêt repose sur les défauts trouvés par les
-  contrôles.
+  lot 4. D'ici là, on juge avec le banc de `09-qualite.md`, jamais sur le seul
+  nombre de défauts trouvés.
 - Aucun essai payant, aucune commande de fournisseur essayée.
 - Deux commandes de lecture ont été refusées par le contrôle automatique et n'ont
   pas été relancées. Il manque la version exacte d'une correction d'affichage de

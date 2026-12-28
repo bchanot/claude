@@ -212,7 +212,7 @@ encore, et ses conditions d'usage restent à trancher.
 
 | Accès | Constat dans le code | Conséquence |
 |---|---|---|
-| Codex dans gstack | `/review` lance Codex sur chaque diff dès qu'il est installé et connecté. Le réglage `codex_reviews` est actif. Dix autres skills gstack actives contiennent un appel à Codex ; je n'ai pas vérifié lesquelles demandent avant | **se connecter à Codex suffirait à envoyer le code d'un projet client** |
+| Codex dans gstack | `/review` lance Codex sur chaque diff dès qu'il est installé et connecté. Le réglage `codex_reviews` est actif. Dix autres skills gstack sont concernées, classées dans `10-chemins-externes.md` | **se connecter à Codex suffirait à envoyer le code d'un projet client** |
 | `deepseek-delegate` | seulement sur demande nommée, mais aucun contrôle du projet. Le dossier de départ est vide, sans empêcher de lire un chemin absolu, et le réseau est ouvert | l'interdiction par projet n'existe pas |
 
 Aucun des deux n'est actif aujourd'hui : ni Codex ni le programme DeepSeek ne sont

@@ -1,0 +1,452 @@
+# Roadmap détaillée
+
+Proposition à valider. Rien n'est commencé.
+
+**Effort** : S, un `/feat` ou `/bugfix` ; M, un `/ship-feature` ou deux à trois
+petits chantiers ; L, plusieurs chantiers.
+**Preuve** : démontrée (mesurée ici), probable (indices), à prouver (hypothèse).
+
+## Vue d'ensemble
+
+| Lot | Vague | Priorité | Effort | Dépend de | Bénéfice principal | Preuve |
+|---|---|---|---|---|---|---|
+| 1. Référence avant changement | 0 | haute | S | rien | comparaisons possibles | démontrée |
+| 2. Fin d'Advisor, constats rejetés | 1 | haute | M | 1 | jusqu'à 29 % du coût, un trou de contrôle fermé | coût démontré, qualité à prouver |
+| 3. Barrière des fournisseurs | 1 | haute | M | rien | aucune fuite vers un tiers | risque démontré |
+| 4. Mesures et conservation | 1 | haute | M | rien | juger chaque lot | démontrée |
+| 5. Banc de qualité | 2 | haute | M | 1, 2, 4 | voir une baisse du contrôle | à prouver |
+| 6. Attentes et approbations | 2 | haute | M | 4 | premier gaspillage de temps | démontrée |
+| 7. Routage exact | 2 | moyenne | S | 2 | annonces vraies | démontrée |
+| 8. Règle d'autonomie | 3 | haute | M | 2, 7 | moins de questions | probable |
+| 9. Contrats vérifiés avant exécution | 4 | haute | M | 5, 8 | moins de reprises | probable |
+| 10. Contexte : départ des agents | 3 | moyenne | M | 4, 5, 7 | 1 à 3 % du coût | probable |
+| 11. Contexte : compaction et session | 4 | moyenne | M | 4, 5, 10 | consignes gardées, coût maîtrisé | probable |
+| 12. Orchestrate : processus et ressources | 3 | haute | M | 4 | plus de commande bloquée | démontrée |
+| 13. Orchestrate : reprise et preuves | 4 | haute | L | 6, 8, 12 | reprise sûre, moins d'attente | probable |
+| 14. Mémoire : banc et recherche | 5 | moyenne | M | 4 | meilleur rappel | probable |
+| 15. Mémoire : niveaux et hygiène | 6 | moyenne | L | 14 | mémoire entre projets, sans fuite | à prouver |
+| 16. Consultation facultative | 5 | moyenne | M | 2, 3, 4, 8, 11 | second regard là où il manque | à prouver |
+| 17. Adaptateurs externes, sans activation | 6 | basse | M | 3, 16 | ouverture à d'autres modèles | à prouver |
+| 18. Configuration figée par session | 5 | moyenne | M | 3, 4 | une fusion ne change plus les sessions ouvertes | probable |
+| 19. Observation adaptative | 6 | basse | S | 4, 5, 9 | données pour choisir plus tard | à prouver |
+| 20. Vitesse et mémoire de floor-guard | libre | moyenne | S | rien | 2,6 h de calcul, mémoire | démontrée |
+
+```mermaid
+flowchart LR
+  L1[1 Référence] --> L2[2 Fin d'Advisor]
+  L2 --> L5[5 Banc]
+  L4[4 Mesures] --> L5
+  L4 --> L6[6 Attentes]
+  L2 --> L7[7 Routage]
+  L7 --> L8[8 Autonomie]
+  L5 --> L9[9 Contrats]
+  L8 --> L9
+  L5 --> L10[10 Départ des agents]
+  L7 --> L10
+  L10 --> L11[11 Compaction]
+  L4 --> L12[12 Processus]
+  L6 --> L13[13 Reprise et preuves]
+  L8 --> L13
+  L12 --> L13
+  L4 --> L14[14 Recherche mémoire]
+  L14 --> L15[15 Niveaux mémoire]
+  L3[3 Barrière] --> L16[16 Consultation]
+  L8 --> L16
+  L11 --> L16
+  L16 --> L17[17 Adaptateurs]
+  L3 --> L18[18 Version figée]
+  L4 --> L18
+  L9 --> L19[19 Observation]
+  L20[20 floor-guard]
+```
+
+Le schéma montre les liens principaux ; le tableau fait foi.
+
+## Parallélisation et fichiers partagés
+
+| Fichiers | Lots qui les modifient | Règle |
+|---|---|---|
+| `CLAUDE.global.md` | 2, 7, 8, 10, 16 | un seul à la fois, dans cet ordre |
+| `lib/effort-shift.md` | 2, 7 | 7 après la fusion de 2 |
+| `lib/challenge-plan.md`, `lib/verify-secure-loop.md` | 2, 8, 9 | un seul à la fois |
+| `agents/*` | 2, 9, 10, 12 | 10 et 12 : fichiers répartis avant le départ |
+| Skills de workflow | 2, 8, 9, 11 | un seul à la fois |
+| `skills/orchestrate`, `lib/orchestration.sh` | 12, 13 | 13 après la fusion de 12 |
+| `mods/memory`, `lib/memory.sh` | 14, 15 | 15 après la fusion de 14 |
+| `settings.json` | 3, 4, 6, 11, 18 | modification proposée, appliquée avec ton accord ; tes réglages locaux restent |
+
+La règle « un seul à la fois » prime sur les vagues. En vague 3, le lot 10 attend
+donc la fusion du lot 8 pour toucher `CLAUDE.global.md` ; en vague 4, le lot 11
+attend la fusion du lot 9 pour toucher les skills.
+
+Trois lots en parallèle au plus. Le facteur limitant sera ta relecture.
+
+## Conditions d'intégration, communes à tous les lots
+
+1. Une branche et un worktree par lot, à jour avec `develop`.
+2. `make test` vert sur le résultat assemblé.
+3. Vérificateur et contrôle de sécurité rendus sur le dernier commit de la branche.
+4. Comparaison avant et après jointe au bilan.
+5. Aucune donnée privée dans le dépôt.
+6. Fusion entre deux sessions, sur ton accord explicite.
+
+**Retour arrière commun** : annuler la fusion par un nouveau commit, sans réécrire
+l'historique. Les fiches ne citent que ce qui s'y ajoute.
+
+---
+
+## Lot 1. Référence avant changement
+
+| | |
+|---|---|
+| Objectif | geler l'état actuel avant de toucher à quoi que ce soit |
+| Problème résolu | après le retrait d'Advisor, plus aucun « avant » ne pourra être recréé |
+| Contenu | dernier relevé des indicateurs (coût, durée, interruptions, première passe, reprises) ; mise à jour des 116 rapports de contrôle déjà mis de côté, pour ce dépôt seulement |
+| Priorité | haute : les transcripts expirent après 7 jours |
+| Parallèle | non, il est court et ouvre la suite |
+| Risques | données privées : tout reste local, droits réservés à l'utilisateur |
+| Acceptation | indicateurs recalculés deux fois à l'identique ; empreinte des fichiers notée |
+| Validation | comparaison aux chiffres de `01-mesures.md` |
+| Retour arrière | sans objet, rien n'est modifié |
+| Ta décision | aucune en plus du départ |
+
+## Lot 2. Fin d'Advisor et contrôle des constats rejetés
+
+| | |
+|---|---|
+| Objectif | retirer Advisor proprement, fermer le trou de contrôle qu'il masquait |
+| Problème résolu | six consignes fausses dès le 5 janvier ; la session principale peut écarter seule un constat majeur |
+| Contenu | retrait des consignes, du hook d'information et des tests liés ; révision de BDR-150, 155, 158 et 165 ; relecture bornée (`08-orchestrate.md`) ; budget de lecture des contradicteurs revu |
+| Priorité | haute. Le 5 janvier ne bloque rien, mais les consignes deviennent fausses |
+| Parallèle | avec 3, 4 et 20 |
+| Bénéfices | jusqu'à 29 % du coût notionnel (démontré), moins les relectures ajoutées ; deux minutes d'attente en moins par appel de la session principale |
+| Risques | défauts manqués : au plus 35 vérifications sur 154 ont pu dépendre d'Advisor ; mention oubliée |
+| Acceptation | aucune mention active hors historique ; chaque rejet majeur a une trace et un verdict ; les bornes tiennent dans des essais forcés (agent en échec, indécidable, troisième relecture) |
+| Validation | coût, durée, interruptions et première passe comparés au lot 1 ; cas historiques rejoués sans Advisor au lot 5 |
+| Retour arrière | possible jusqu'au 5 janvier. Ensuite, un défaut de qualité se corrige en renforçant le contrôle, pas en rétablissant Advisor |
+| Ta décision | accord sur la fusion |
+
+## Lot 3. Barrière des fournisseurs externes
+
+| | |
+|---|---|
+| Objectif | aucun envoi à un fournisseur non autorisé pour le projet |
+| Problème résolu | installer et connecter Codex suffirait à envoyer du code client (`10-chemins-externes.md`) |
+| Contenu | inventaire exhaustif, dont les skills gstack ; liste privée hors des dépôts ; hook qui refuse les appels directs ; lanceur commun, sans fournisseur réel ; étude du filtrage réseau natif |
+| Priorité | haute, avant toute installation |
+| Parallèle | avec 2, 4 et 20 |
+| Bénéfices | confidentialité (risque démontré par lecture du code) |
+| Risques | refus d'un usage légitime ; fausse impression de sécurité, car un hook lit le texte des commandes et ne voit pas ce qu'un script appelle |
+| Acceptation | projet inconnu, client ou sans accord : refusé ; un dépôt ne peut pas s'autoriser lui-même ; chaque chemin de l'inventaire a un sort et une preuve ; liste des trous restants publiée |
+| Validation | faux programmes et faux serveur locaux : rien reçu en cas de refus, appel reçu quand il est autorisé |
+| Retour arrière | commun ; tant que rien n'est installé, l'annuler n'ouvre aucun accès |
+| Ta décision | liste des projets clients, dans le fichier privé ; plus tard, filtrage réseau ou non |
+
+Le filtrage réseau natif existe sous Linux et s'applique aussi aux agents. Sa
+documentation précise qu'il n'est pas une frontière de sécurité absolue. Il peut
+aussi gêner `git push` et les installations : à essayer avant de le proposer.
+
+## Lot 4. Mesures durables et conservation
+
+| | |
+|---|---|
+| Objectif | des mesures fiables, sans texte, conservées |
+| Problème résolu | l'historique disparaît après 7 jours ; deux calculs de coût divergent |
+| Contenu | extracteur unique sans texte ; prix à jour ; suivi des défauts après fusion ; contrôle de confidentialité des agrégats ; purge des mesures par âge et par taille ; rapport local à la demande |
+| Priorité | haute : tous les autres lots s'y comparent |
+| Parallèle | avec 2, 3 et 20 |
+| Bénéfices | indirects ; environ 8 Mo pour cinq semaines (démontré) |
+| Risques | fuite de texte, de nom de projet ou d'horaire ; purge trop large |
+| Acceptation | chiffres de `01-mesures.md` retrouvés ; phrases témoins absentes de toute sortie ; purge limitée à ses propres fichiers, simulée d'abord ; `/bugfix` note le commit d'origine |
+| Validation | double calcul sur les données figées |
+| Retour arrière | arrêt de l'extracteur ; les mesures restent lisibles |
+| Ta décision | passage des transcripts de 7 à 30 jours ; règle des projets clients |
+
+| Donnée | Projets personnels | Projets clients, proposition |
+|---|---|---|
+| Transcripts bruts, locaux | 30 jours | 7 jours, réglable par projet |
+| Mesures sans texte, locales | 12 mois | 12 mois, sous un identifiant aléatoire |
+| Agrégats anonymisés | durables, sous plafond de taille | exclus sauf accord |
+
+Le réglage natif est accepté dans les paramètres d'un projet. Il reste à vérifier
+qu'il ne purge alors que les transcripts de ce projet.
+
+## Lot 5. Banc de qualité
+
+| | |
+|---|---|
+| Objectif | distinguer une meilleure production d'un contrôle affaibli |
+| Problème résolu | compter les défauts trouvés ne prouve rien (`09-qualite.md`) |
+| Contenu | 40 cas : 20 réels, 10 défauts injectés, 10 sains ; un tiers caché ; cas historiques d'Advisor |
+| Priorité | haute : les lots 9, 10 et 11 en dépendent |
+| Parallèle | avec 6 et 7 |
+| Bénéfices | à prouver ; voit seulement les baisses de 25 à 30 points |
+| Risques | consignes réglées pour le banc ; cas trop faciles |
+| Acceptation | verdict attendu écrit avant chaque passage ; un contrôle volontairement affaibli est détecté ; fausses alertes comptées |
+| Validation | premier passage : le contrôle sans Advisor, face aux résultats déjà figés |
+| Retour arrière | banc hors des workflows, sans effet sur eux |
+| Ta décision | consommation : environ 1 % des cinq semaines mesurées par passage |
+
+## Lot 6. Attentes et approbations des agents
+
+| | |
+|---|---|
+| Objectif | ne plus laisser un agent attendre des heures une réponse évitable |
+| Problème résolu | 312 heures d'horloge avec au moins un agent en attente d'accord, en cinq semaines |
+| Contenu | classement des demandes (évitable, utile, protégée) ; formes de commandes déjà permises dans les briefs ; accords demandés avant ton départ ; alerte ; travail indépendant poursuivi ; refus remonté avec sa règle |
+| Priorité | haute : premier gaspillage de temps |
+| Parallèle | avec 5 et 7 |
+| Bénéfices | fort sur la durée réelle (attente démontrée, part évitable à établir) |
+| Risques | élargir une permission pour gagner du temps |
+| Acceptation | aucune demande protégée supprimée ; attentes évitables divisées par deux à charge comparable ; aucune attente de plus d'une heure sans alerte |
+| Validation | semaine du 21 décembre comme référence (54 h), car les règles trop larges étaient alors déjà corrigées |
+| Retour arrière | commun, règle par règle |
+| Ta décision | chaque règle de permission, présentée en liste avec son risque |
+
+## Lot 7. Routage exact
+
+| | |
+|---|---|
+| Objectif | dire vrai, et appliquer tout ce qui peut l'être |
+| Problème résolu | 19 % des changements d'effort aboutissent dans la session principale, alors que l'outil annonce un effet immédiat |
+| Contenu | réponse exacte (appliqué, différé, impossible) ; demande gardée jusqu'au réveil par un agent ; effort fixé au chargement d'une skill ; effort toujours explicite pour les agents génériques ; phase `apply` retirée ; enquête sur les 20 cas inexpliqués |
+| Priorité | moyenne : le gain est la fiabilité, moins de 0,3 % du coût |
+| Parallèle | avec 5 et 6, après la fusion de 2 |
+| Risques | un niveau gardé trop longtemps après la phase |
+| Acceptation | annonces vraies à 100 % ; 60 % appliqués en étape, 75 à 80 % en cible ; chaque écart classé : limite native, défaut du routeur ou erreur de mesure |
+| Validation | demandé et utilisé, relevés à part pour la session principale, les agents, les workflows et `/orchestrate` |
+| Retour arrière | commun ; réponse exacte conservée même si le report est annulé |
+| Ta décision | aucune |
+
+Un niveau indispensable passe par un agent : c'est fiable à 100 % aujourd'hui.
+
+## Lot 8. Règle d'autonomie
+
+| | |
+|---|---|
+| Objectif | une seule règle pour savoir quand décider seul |
+| Problème résolu | questions sur de simples ajustements, critères différents selon le workflow |
+| Contenu | trois catégories (ajustement, décision, confirmation protégée) ; journal des ajustements ; questions groupées ; compteur d'échecs identiques |
+| Priorité | haute |
+| Parallèle | avec 12 |
+| Bénéfices | moins d'interruptions (probable) |
+| Risques | décision présentée comme un ajustement |
+| Acceptation | sur 30 situations passées et classées par toi, aucune décision classée à tort en ajustement ; le vérificateur relit le journal ; arrêt au deuxième échec identique |
+| Validation | questions par chantier et ajustements contestés, avant et après |
+| Retour arrière | commun |
+| Ta décision | classer les 30 situations, en une fois |
+
+## Lot 9. Contrats vérifiés avant exécution
+
+| | |
+|---|---|
+| Objectif | des critères vérifiables dès le départ |
+| Problème résolu | 52 % des chantiers échouent à la première vérification |
+| Contenu | contrôle par script de chaque critère (commande, résultat attendu, lieu d'exécution) ; liste de sortie de l'exécutant ; reprise ciblée, puis passe complète finale |
+| Priorité | haute |
+| Parallèle | avec 13, si les fichiers sont répartis |
+| Bénéfices | première passe de 48 à 65 % (objectif, probable) |
+| Risques | critères rendus plus faciles au lieu de plus clairs |
+| Acceptation | aucune exigence abaissée ; banc stable ; contrats défectueux connus refusés avant l'exécution |
+| Validation | tableau de lecture de `09-qualite.md` : le nombre de défauts trouvés ne décide jamais seul |
+| Retour arrière | contrôle en simple avertissement d'abord, bloquant ensuite |
+| Ta décision | passage de l'avertissement au blocage |
+
+## Lot 10. Contexte : départ des agents
+
+| | |
+|---|---|
+| Objectif | un agent reçoit ce qui lui sert, et ses règles obligatoires |
+| Problème résolu | un agent générique démarre avec 28 000 tokens de plus qu'un agent typé |
+| Contenu | agents typés pour les tâches fréquentes ; briefs sans doublon ; taille visée des rapports ; essai d'agents en lecture seule sans instructions globales, avec un socle obligatoire |
+| Priorité | moyenne |
+| Parallèle | avec 12, fichiers d'agents répartis |
+| Bénéfices | 1 à 3 % du coût (probable) |
+| Risques | règle de sécurité absente du contexte ; agent trop spécialisé |
+| Acceptation | départ typé proche de 30 000 tokens ; socle de sécurité contrôlé par un test ; banc et première passe stables |
+| Validation | un type d'agent à la fois, à tâche comparable |
+| Retour arrière | par type : retour à l'agent générique |
+| Ta décision | l'essai sans instructions globales |
+
+## Lot 11. Contexte : compaction et session principale
+
+| | |
+|---|---|
+| Objectif | garder les décisions et les consignes, au meilleur seuil |
+| Problème résolu | la fin des skills longues peut disparaître après une compaction ; un seuil d'un million rend la session principale environ 30 % plus chère |
+| Contenu | skills de workflow sous 5 000 tokens ; point de reprise à chaque phase ; sorties de commandes bornées ; comparaison de seuils |
+| Priorité | moyenne ; le test de seuil peut partir dès la fin des lots 4 et 5 |
+| Parallèle | avec 13 pour le test de seuil ; les skills après la fusion de 9 |
+| Bénéfices | fiabilité après compaction (risque documenté), 1 à 2 % du coût hors seuil (estimation) |
+| Risques | détail perdu en compactant plus tôt ; consigne oubliée en découpant une skill |
+| Acceptation | dix décisions sur dix retrouvées après compaction ; étapes et règles d'échec toujours présentes ; toute coupure annoncée |
+| Validation | 200 000, 400 000 et 1 000 000 comparés sur les mêmes tâches |
+| Retour arrière | réglage remis à sa valeur, skill par skill |
+| Ta décision | le seuil, qui est un réglage personnel ; la consommation des essais |
+
+## Lot 12. Orchestrate : processus, délais et ressources
+
+| | |
+|---|---|
+| Objectif | aucune commande sans délai, aucun processus sans propriétaire |
+| Problème résolu | 12 commandes bloquées, 23 heures ; au délai natif, une commande peut continuer en arrière-plan |
+| Contenu | registre des processus par lot et session ; délai par type de tâche ; entrée fermée par défaut ; plafonds selon mémoire et charge ; état des lieux des worktrees et branches |
+| Priorité | haute |
+| Parallèle | avec 8 et 10 |
+| Bénéfices | moins de blocages (démontré), machine plus stable |
+| Risques | arrêter un processus légitime ou celui d'une autre session |
+| Acceptation | un processus étranger n'est jamais arrêté, même si son identifiant a été réutilisé ; une commande interactive échoue vite avec sa raison ; aucune suppression sans preuve de contenu intégré |
+| Validation | pannes simulées : boucle, invite, arrêt brutal, mémoire basse |
+| Retour arrière | observation seule d'abord, arrêt automatique ensuite |
+| Ta décision | passage de l'observation à l'arrêt automatique |
+
+## Lot 13. Orchestrate : reprise, preuves et communication
+
+| | |
+|---|---|
+| Objectif | reprendre sans refaire ni perdre, prouver le commit réellement intégré |
+| Problème résolu | un seul agent actif 56 % du temps ; reprise après arrêt brutal jamais vue ; alerte autorisée lue comme un échec |
+| Contenu | trois chantiers : reprise et dossier de travail ; preuves et assemblage ; rapports communs, refus et travail préparatoire |
+| Priorité | haute, après le premier essai supervisé |
+| Parallèle | avec 9, si les fichiers sont répartis |
+| Bénéfices | attente réduite (part récupérable à prouver) |
+| Risques | travail préparé puis périmé ; autorisation trop large à l'assemblage |
+| Acceptation | arrêt forcé à chaque étape, puis reprise correcte ; preuve refusée si le commit diffère ; autorisation limitée au lot, au fichier et au texte ; un refus n'arrête que son lot |
+| Validation | essai réel à deux lots, puis comparaison du temps actif |
+| Retour arrière | par chantier ; ancien format d'état toujours lisible |
+| Ta décision | projet et moment de l'essai supervisé |
+
+## Lot 14. Mémoire : banc et recherche
+
+| | |
+|---|---|
+| Objectif | retrouver la bonne entrée, avec la solution la plus simple |
+| Problème résolu | la bonne entrée est dans les dix premières 42 % du temps ; demandes en français, registres en anglais |
+| Contenu | banc d'au moins 100 demandes ; comparaison de cinq voies : actuelle, lexicale bilingue, BM25, vecteurs locaux, hybride |
+| Priorité | moyenne |
+| Parallèle | avec 16 et 18 |
+| Bénéfices | meilleur rappel (probable) |
+| Risques | modèle local lourd ; banc trop petit |
+| Acceptation | pertinence, rappel, latence, mémoire et contexte ajouté mesurés pour chaque voie ; à moins de 10 points d'écart, la plus simple gagne ; index effacé puis reconstruit à l'identique |
+| Validation | un tiers des demandes caché |
+| Retour arrière | recherche actuelle gardée en secours |
+| Ta décision | étiqueter les demandes ; toute installation d'un modèle local |
+
+## Lot 15. Mémoire : niveaux et hygiène
+
+| | |
+|---|---|
+| Objectif | séparer global, personnel, projet et client ; garder une mémoire juste |
+| Problème résolu | aucune mémoire entre projets ; entrées périmées, contraires ou en double |
+| Contenu | trois chantiers : magasin privé et promotion ; provenance, date de fin, contradictions, doublons ; budget de contexte |
+| Priorité | moyenne |
+| Parallèle | avec 17 et 19 |
+| Bénéfices | à prouver |
+| Risques | fuite entre projets |
+| Acceptation | aucune promotion sans accord individuel ; un projet client n'est jamais lu comme source ; contradiction signalée, jamais tranchée en silence ; budget de contexte jamais dépassé |
+| Validation | projets fictifs avec phrases témoins, puis banc du lot 14 |
+| Retour arrière | magasin privé coupé, registres des projets intacts |
+| Ta décision | politique de promotion, puis chaque entrée |
+
+## Lot 16. Consultation facultative
+
+| | |
+|---|---|
+| Objectif | un second avis là où personne ne relit |
+| Problème résolu | diagnostics et choix d'architecture hors workflow |
+| Contenu | contrat demande et réponse, budget, agent Claude neuf seul ; distinct du contrôle du lot 2 |
+| Priorité | moyenne |
+| Parallèle | avec 14 et 18 |
+| Bénéfices | à prouver ; un dossier est estimé 15 à 20 fois moins cher qu'un appel d'Advisor par la session principale |
+| Risques | recréer Advisor sous un autre nom |
+| Acceptation | position écrite avant l'avis ; plafonds tenus : 2 par chantier, 10 par jour, 20 000 tokens par dossier ; l'absence d'avis ne bloque pas |
+| Validation | après 30 consultations d'un type, suppression si aucun changement justifié |
+| Retour arrière | interrupteur ; aucun contrôle n'en dépend |
+| Ta décision | plafonds, après les premières mesures |
+
+## Lot 17. Adaptateurs externes, sans activation
+
+| | |
+|---|---|
+| Objectif | pouvoir accueillir Codex, DeepSeek, Qwen, Kimi ou un modèle hébergé chez toi |
+| Problème résolu | chaque fournisseur aurait sinon son propre chemin |
+| Contenu | contrat d'adaptateur ; adaptateurs essayés avec de faux fournisseurs ; `deepseek-delegate` replacé derrière le lanceur ; fiche par fournisseur : données, conditions, coût |
+| Priorité | basse |
+| Parallèle | avec 15 et 19 |
+| Bénéfices | à prouver |
+| Risques | croire qu'un agent externe hérite des protections de Claude Code |
+| Acceptation | une garantie manquante entraîne un refus ; délai, réponse vide et panne traités ; aucun appel réel |
+| Validation | mêmes essais pour tous les adaptateurs |
+| Retour arrière | adaptateur retiré, lanceur toujours fermé par défaut |
+| Ta décision | l'activation, une par une, dans une demande séparée |
+
+## Lot 18. Configuration figée par session
+
+| | |
+|---|---|
+| Objectif | une session ouverte garde sa version |
+| Problème résolu | une fusion change aussitôt toutes les sessions ouvertes |
+| Contenu | étude de deux voies : lien vers une version figée, ou dossier de configuration par session ; essai hors configuration active |
+| Priorité | moyenne |
+| Parallèle | avec 14 et 16 |
+| Bénéfices | stabilité (probable), fusions possibles pendant le travail |
+| Risques | touche tout Claude Code : connexion, mémoire, plugins, hooks |
+| Acceptation | deux sessions sur deux versions sans interférence ; protections identiques ; ancienne version gardée tant qu'une session l'utilise |
+| Validation | essai complet dans un environnement jetable |
+| Retour arrière | lien actuel remis en place, testé avant la bascule |
+| Ta décision | la voie retenue, puis la bascule |
+
+## Lot 19. Observation adaptative
+
+| | |
+|---|---|
+| Objectif | savoir quel réglage réussit pour quelle tâche, sans rien changer seul |
+| Problème résolu | les réglages actuels reposent sur des impressions |
+| Contenu | journal local : réglage, type de tâche, résultat, durée, coût |
+| Priorité | basse |
+| Parallèle | avec 15 et 17 |
+| Bénéfices | à prouver ; conclusions possibles après 30 chantiers par réglage |
+| Risques | conclusion trop rapide |
+| Acceptation | aucune écriture dans un réglage ; réussite prouvée par un contrôle indépendant ; sécurité, permissions et contrôles exclus |
+| Validation | recalcul depuis les mesures du lot 4 |
+| Retour arrière | arrêt du journal |
+| Ta décision | tout passage à la recommandation |
+
+## Lot 20. Vitesse et mémoire de floor-guard
+
+| | |
+|---|---|
+| Objectif | un garde rapide, sans changer ce qu'il détecte |
+| Problème résolu | ligne très longue qui bloque ; 2,2 Go pour 8 worktrees ; contenu déchiffré écrit dans un fichier temporaire |
+| Contenu | expression lente corrigée ; lecture par flux ou en mémoire |
+| Priorité | moyenne ; la fuite du contenu déchiffré est déjà prioritaire dans le TODO |
+| Parallèle | avec tous, sauf une modification du même script |
+| Bénéfices | durée et mémoire (démontré) |
+| Risques | détection perdue |
+| Acceptation | mêmes résultats sur les commits réels déjà rejoués ; aucun contenu déchiffré sur disque après un arrêt brutal ; mémoire bornée |
+| Validation | rejeu de l'historique, avant et après |
+| Retour arrière | commun |
+| Ta décision | aucune |
+
+---
+
+## Quand s'arrêter
+
+La roadmap n'est pas un engagement à tout faire. Un point est prévu après chaque
+vague. Les lots 1 à 6, 8, 9, 12 et 20 portent l'essentiel de la valeur démontrée ou
+probable. Les lots 15, 16, 17 et 19 doivent encore prouver leur utilité : ils
+s'annulent si les mesures ne les justifient pas.
+
+## Décisions
+
+**Pour commencer**
+
+| Décision | Recommandation |
+|---|---|
+| Ordre et départ | lot 1, puis 2, 3 et 4 en parallèle |
+| Projets clients | 7 jours de transcripts, mesures anonymes, aucun agrégat, aucune promotion |
+| Banc de qualité | un passage après le lot 2, puis un avant et un après les lots 9, 10 et 11, chacun annoncé avec son coût |
+
+**Plus tard, au moment du lot** : règles de permission (6), seuil de compaction (11),
+arrêt automatique des processus (12), modèle local de recherche (14), politique de
+promotion (15), activation d'un fournisseur (17), bascule de version (18).
