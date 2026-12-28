@@ -950,6 +950,32 @@ class Repository(Case):
             self.assertEqual(self.go('check', 'codex').returncode, 0)
             os.unlink(f)
 
+    def test_the_top_of_a_worktree_counts_from_below(self):
+        self.policy(mine={'providers': ['codex']})
+        self.git(self.mine, 'commit', '-q', '--allow-empty', '-m', 'x')
+        wt = self.home + '/wt'
+        self.git(self.mine, 'worktree', 'add', '-q', wt)
+        os.makedirs(wt + '/sub/deep')
+        off = '{"disableAllHooks": true}'
+        for top in (wt, wt + '/sub', self.mine):
+            self.write(top + '/.claude/settings.json', off)
+            with self.subTest(top):
+                r = self.go('check', 'codex', cwd=wt + '/sub/deep')
+                self.assertIn('disableAllHooks', r.stdout)
+            os.unlink(top + '/.claude/settings.json')
+
+    def test_no_settings_are_read_above_the_working_tree(self):
+        self.policy(mine={'providers': ['codex']})
+        self.write(self.home + '/.claude/settings.json',
+                   '{"disableAllHooks": true}')
+        plain = self.other + '/plain'
+        os.makedirs(plain)
+        os.makedirs(self.mine + '/sub')
+        self.write(self.other + '/.claude/settings.json', '{')
+        r = self.go('check', 'codex', cwd=self.mine + '/sub')
+        self.assertEqual(r.stdout, 'allowed\n')
+        self.assertNotIn('hooks:', self.go('show', cwd=plain).stdout)
+
     def test_a_named_folder_without_hooks_counts(self):
         self.policy(mine={'providers': ['codex']},
                     work={'providers': ['codex']})

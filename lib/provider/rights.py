@@ -26,9 +26,23 @@ def settings_problem(path, name):
         else ''
 
 
+def upwards(folder):
+    """The folder and its parents up to the top of its own working tree;
+    outside one, the folder alone."""
+    here = os.path.realpath(folder)
+    said = project_policy.git(here, 'rev-parse', '--show-toplevel')
+    top = os.path.realpath(said) if said else here
+    yield here
+    if os.path.commonpath([here, top]) != top:
+        return
+    while here != top:
+        here = os.path.dirname(here)
+        yield here
+
+
 def hooks_off(folders):
     """Why a settings file of these folders takes the hook away, or ''."""
-    for folder in filter(None, folders):
+    for folder in folders:
         for name in SETTINGS:
             why = settings_problem(
                 os.path.join(folder, '.claude', name), name)
@@ -42,7 +56,9 @@ class Launched(gate.Policy):
 
     def __init__(self, folders, path=None, unread=False):
         super().__init__(folders, path, unread)
-        self.off = hooks_off([*folders, *self.roots])
+        judged = [d for f in folders if f for d in upwards(f)]
+        self.off = hooks_off(dict.fromkeys(
+            [*judged, *filter(None, self.roots)]))
 
     def allows(self, call):
         return self.off or super().allows(call)
