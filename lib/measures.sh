@@ -1,34 +1,55 @@
 #!/usr/bin/env bash
 # lib/measures.sh — local, text-free measures of Claude Code sessions.
-# Verbs: collect, report, overdue, purge (see lib/measures/cli.py), and two
-# for the session-start hook, which never fail. auto: a detached collect, at
-# most twice a day, inert before a first `collect` created the store. banner:
-# one line when transcripts outlive the retention target, one when the
-# readings stopped, else nothing.
+# Verbs: collect, status, report, overdue, purge (lib/measures/cli.py), and
+# two for the session-start hook, which never fail. auto: a detached collect,
+# one in 12 hours at most, inert before a first `collect` created the store.
+# banner: a line when a session newly outlives the retention target, one a
+# day at most when no reading has succeeded for 2 days, else nothing. Nobody
+# reads an SDK session's banner: it says and marks nothing.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+dir="${CLAUDE_MEASURES_DIR:-$HOME/.local/share/claude-measures}"
 
 auto() {
-  local dir="${CLAUDE_MEASURES_DIR:-$HOME/.local/share/claude-measures}"
   [ -f "$dir/measures.sqlite" ] || return 0
-  [ -n "$(find "$dir/measures.sqlite" -mmin +720 2>/dev/null)" ] || return 0
+  [ -z "$(find "$dir/last-auto" -mmin -720 2>/dev/null)" ] || return 0
   ( umask 077
-    nohup nice python3 -I "$here/measures/cli.py" collect \
+    nohup nice python3 -I "$here/measures/cli.py" collect --auto \
       </dev/null >/dev/null 2>"$dir/last-error" & )
   return 0
 }
 
-banner() {
-  local n db="${CLAUDE_MEASURES_DIR:-$HOME/.local/share/claude-measures}"
-  db="$db/measures.sqlite"
-  if [ -n "$(find "$db" -mtime +1 2>/dev/null)" ]; then
-    echo "measures: no reading for 2 days or more" \
-      "→ bash ~/.claude/lib/measures.sh collect"
+stopped() {
+  local since
+  [ -f "$dir/measures.sqlite" ] || return 0
+  since=$(sed -n 's/.*"since": *\([0-9]*\).*/\1/p' "$dir/last-read.json" \
+    2>/dev/null)
+  [ -n "$since" ] && [ $(($(date +%s) - since)) -ge 172800 ] || return 0
+  [ -z "$(find "$dir/stale-said" -mmin -1440 2>/dev/null)" ] || return 0
+  ( umask 077; : >"$dir/stale-said" ) 2>/dev/null
+  echo "measures: no reading for 2 days or more" \
+    "→ bash ~/.claude/lib/measures.sh status"
+}
+
+late() {
+  local all new
+  all=$(find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 \
+    -name '*.jsonl' -mtime +7 2>/dev/null | sed 's|.*/||')
+  [ -n "$all" ] || return 0
+  new="$all"
+  if [ -f "$dir/late-known" ]; then
+    new=$(printf '%s\n' "$all" | grep -vxFf "$dir/late-known")
   fi
-  n=$(find "$HOME/.claude/projects" -mindepth 2 -maxdepth 2 -name '*.jsonl' \
-    -mtime +7 2>/dev/null | wc -l | tr -d ' ')
-  [ "${n:-0}" -gt 0 ] || return 0
-  echo "transcripts: $n session(s) older than 7 days, not swept" \
-    "→ bash ~/.claude/lib/measures.sh overdue"
+  [ -n "$new" ] || return 0
+  echo "transcripts: $(printf '%s\n' "$all" | wc -l | tr -d ' ') session(s)" \
+    "older than 7 days, not swept → bash ~/.claude/lib/measures.sh overdue"
+  printf '%s\n' "$all" | python3 -I "$here/measures/cli.py" known \
+    >/dev/null 2>&1 || true
+}
+
+banner() {
+  case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk*) return 0 ;; esac
+  stopped
+  late
 }
 
 command -v python3 >/dev/null 2>&1 \

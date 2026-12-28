@@ -51,6 +51,26 @@ def write_private(path, text):
     os.replace(tmp, path)
 
 
+def last_read(d):
+    """What the last reading cost, {} when none was written."""
+    try:
+        with open(os.path.join(d, 'last-read.json')) as h:
+            got = json.load(h)
+    except (OSError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def write_read(d, got):
+    """"since": the last success, else the first attempt of a failing run."""
+    got['end'] = int(time.time())
+    got['since'] = got['end'] if got['result'] == 'ok' \
+        else last_read(d).get('since', got['end'])
+    db = os.path.join(d, 'measures.sqlite')
+    got['store'] = os.path.getsize(db) if os.path.exists(db) else 0
+    write_private(os.path.join(d, 'last-read.json'), json.dumps(got))
+
+
 def salt(d):
     p = os.path.join(d, 'salt')
     if not os.path.exists(p):

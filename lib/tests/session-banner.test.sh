@@ -231,6 +231,17 @@ os.utime(sys.argv[1], (time.time() - 9 * 86400,) * 2)' "$late/s.jsonl" \
   || exit 1
 out="$(banner h6 pfull)"
 check SB14-late-line "$(grep -c '^transcripts: 1 session(s)' <<<"$out")" 1
+# a known delay is not said again; an SDK session is read by nobody
+out="$(banner h6 pfull)"
+check SB15-said-once "$(grep -c '^transcripts:' <<<"$out")" 0
+: >"$late/t.jsonl" || exit 1
+python3 -c 'import os, sys, time
+os.utime(sys.argv[1], (time.time() - 9 * 86400,) * 2)' "$late/t.jsonl" \
+  || exit 1
+out="$(CLAUDE_CODE_ENTRYPOINT=sdk-cli banner h6 pfull)"
+check SB16-sdk-silent "$(grep -c '^transcripts:' <<<"$out")" 0
+out="$(banner h6 pfull)"
+check SB17-new-late "$(grep -c '^transcripts: 2 session(s)' <<<"$out")" 1
 
 printf 'session-banner: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

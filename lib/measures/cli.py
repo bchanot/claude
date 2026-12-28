@@ -1,6 +1,7 @@
 """Local measures of Claude Code sessions: numbers only, kept on this machine.
 
 usage: measures.sh collect
+       measures.sh status
        measures.sh report [--since YYYY-MM-DD] [--json] [--share]
                           [--by model|agent|skill|effort]
        measures.sh overdue [--days N] [--paths]
@@ -16,6 +17,7 @@ import glob
 import json
 import multiprocessing
 import os
+import resource
 import signal
 import sys
 import time
@@ -30,7 +32,24 @@ import project_policy  # noqa: E402
 import store  # noqa: E402
 
 DAY = 86400
+# a pool from this many files on; seconds a reading may last
+POOL_AT, LIMIT = 200, 1800
+BETWEEN = DAY / 2  # from one automatic reading to the next
 KEEP_DAYS, KEEP_BYTES = 366, 800 * 1000 * 1000
+
+
+class Stopped(BaseException):
+    """TERM or the time limit, wherever the reading stands."""
+
+
+def stop(signum, frame):
+    """The pool workers go first: a parent that leaves them hangs them."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.alarm(0)
+    for p in multiprocessing.active_children():
+        p.kill()
+        p.join(5)
+    raise Stopped('time limit' if signum == signal.SIGALRM else 'interrupted')
 
 
 def transcripts():
@@ -73,7 +92,7 @@ def read_one(job):
 
 def read_all(jobs):
     """A pool only for a first reading: thousands of files."""
-    if len(jobs) < 200:
+    if len(jobs) < POOL_AT:
         yield from map(read_one, jobs)
         return
     # this pool raises when a worker is killed, it never waits for it
@@ -83,19 +102,70 @@ def read_all(jobs):
         yield from pool.map(read_one, jobs, chunksize=4)
 
 
+def next_auto(d):
+    """Time from which an automatic reading may start, 0 for now."""
+    try:
+        t = os.stat(os.path.join(d, 'last-auto')).st_mtime + BETWEEN
+    except OSError:
+        return 0
+    return t if t > time.time() else 0
+
+
 def collect(d, args):
-    """One reading at a time, thirty minutes at most."""
-    signal.alarm(1800)
+    """One reading at a time, thirty minutes at most. --auto: the stamp is
+    judged again under the lock, and written before anything is read."""
+    for sig in (signal.SIGTERM, signal.SIGALRM):
+        signal.signal(sig, stop)
+    signal.alarm(LIMIT)
     with open(os.path.join(d, 'lock'), 'w') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             print('another reading is running, nothing done')
             return 0
+        if args.auto:
+            if next_auto(d):
+                print('no automatic reading due, nothing done')
+                return 0
+            store.write_private(os.path.join(d, 'last-auto'), '')
         return collect_locked(d)
 
 
+def spent(start):
+    """Wall and CPU seconds, peak memory of the largest process in bytes."""
+    used = [resource.getrusage(w) for w in (resource.RUSAGE_SELF,
+                                            resource.RUSAGE_CHILDREN)]
+    unit = 1 if sys.platform == 'darwin' else 1024
+    return {'wall': round(time.monotonic() - start, 3),
+            'cpu': round(sum(u.ru_utime + u.ru_stime for u in used), 3),
+            'peak': max(u.ru_maxrss for u in used) * unit}
+
+
 def collect_locked(d):
+    """The reading, and what it cost, however it ends."""
+    start, got = time.monotonic(), {'read': 0, 'unreadable': 0}
+    got['result'] = 'failed'
+    try:
+        read_changes(d, got)
+        got['result'] = 'ok'
+    except Stopped as e:
+        got['result'] = str(e)
+        print(f'measures: reading stopped ({e})', file=sys.stderr)
+        return 1
+    except store.StoreError as e:
+        got['result'] = str(e)
+        raise
+    except Exception as e:
+        got['result'] = type(e).__name__  # a message could name a path
+        raise
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        store.write_read(d, {**got, **spent(start)})
+    return 0
+
+
+def read_changes(d, got):
     if not all(names.published()):
         raise store.StoreError('published names not found, nothing read')
     c, salt = store.connect(d, new=True), store.salt(d)
@@ -104,24 +174,24 @@ def collect_locked(d):
     where = store.Projects(d, ids, entries())
     where.refresh(c)
     info = {p: (s, m) for p, s, m in todo}
-    at, lost = extract.FIELDS['req'].index('proj'), 0
+    at = extract.FIELDS['req'].index('proj')
     for path, rows in read_all([(p, salt) for p, _, _ in todo]):
         if rows is None:
-            lost += 1
+            got['unreadable'] += 1
             continue
         for r in rows['req']:
             r[at] = where(r[at])
         where.save()
         store.replace(c, ids(path), *info[path], rows)
-    print(f'{len(todo) - lost} files read, {lost} unreadable')
-    return odd(c)
+        got['read'] += 1
+    print(f"{got['read']} files read, {got['unreadable']} unreadable")
+    odd(c)
 
 
 def odd(c):
     for ver, what, n in c.execute('select ver, what, count(*) from odd '
                                   'group by 1, 2 order by 3 desc limit 10'):
         print(f'unknown shape: {what} ({n}, version {ver or "?"})')
-    return 0
 
 
 def print_split(rows, by):
@@ -175,24 +245,32 @@ def first_cwd(path):
     return ''
 
 
-def overdue(d, args):
-    limit, now, listed = args.days * DAY, time.time(), entries()
-    agents = 0
-    found = {'client': [], 'personal': [], 'unknown': []}
+def late(days):
+    """(age in seconds, path) of each transcript older than days."""
+    now = time.time()
     for p in glob.glob(transcripts() + '/**/*.jsonl', recursive=True):
         try:
             age = now - os.stat(p).st_mtime
-            if '/subagents/' in p:
-                agents += age > limit
-                continue
-            if age > limit:
-                cwd = first_cwd(p)
-                e = project_policy.entry_for(
-                    listed, project_policy.project_root(cwd) or cwd)
-                kind = e['class'] if e else 'unknown'
-                found[kind].append((age, p))
         except OSError:
             continue
+        if age > days * DAY:
+            yield age, p
+
+
+def overdue(d, args):
+    listed, agents = entries(), 0
+    found = {'client': [], 'personal': [], 'unknown': []}
+    for age, p in late(args.days):
+        if '/subagents/' in p:
+            agents += 1
+            continue
+        try:
+            cwd = first_cwd(p)
+        except OSError:
+            continue
+        e = project_policy.entry_for(
+            listed, project_policy.project_root(cwd) or cwd)
+        found[e['class'] if e else 'unknown'].append((age, p))
     for kind, rows in found.items():
         old = max(rows)[0] / DAY if rows else 0
         print(f'{kind}: {len(rows)} sessions older than {args.days} days'
@@ -203,6 +281,43 @@ def overdue(d, args):
           'still in use keeps its own)')
     print('Nothing was deleted. The retention setting is a target: Claude '
           'Code sweeps only while an interactive session stays open.')
+    return 0
+
+
+def clock(t):
+    return time.strftime('%Y-%m-%d %H:%M', time.localtime(t))
+
+
+def print_reading(got):
+    if not got:
+        print('last reading: not recorded')
+        return
+    print(f"last reading: {clock(got['end'])}, {got['result']}")
+    print(f"cost: {got['wall']:.1f} s wall, {got['cpu']:.1f} s CPU, "
+          f"peak {got['peak'] / 1e6:.0f} MB")
+    print(f"files: {got['read']} read, {got['unreadable']} unreadable; "
+          f"store {got['store'] / 1e6:.1f} MB")
+    if got['result'] != 'ok':
+        print(f"last error: {got['result']}")
+
+
+def status(d, args):
+    """The last reading and the next one. No path, no project name."""
+    if os.path.exists(os.path.join(d, 'measures.sqlite')):
+        print_reading(store.last_read(d))
+        due = next_auto(d)
+        print('next automatic reading: '
+              + (f'after {clock(due)}' if due else 'next session start'))
+    else:
+        print('no store yet: run measures.sh collect')
+    n = sum('/subagents/' not in p for _, p in late(7))
+    print(f'late transcripts: {n} older than 7 days')
+    return 0
+
+
+def known(d, args):
+    """For the banner: the late transcripts it has just told."""
+    store.write_private(os.path.join(d, 'late-known'), sys.stdin.read())
     return 0
 
 
@@ -236,7 +351,9 @@ def purge(d, args):
 def parse(argv):
     p = argparse.ArgumentParser(prog='measures.sh', usage=__doc__)
     sub = p.add_subparsers(dest='verb', required=True)
-    sub.add_parser('collect')
+    sub.add_parser('collect').add_argument('--auto', action='store_true')
+    sub.add_parser('status')
+    sub.add_parser('known')
     r = sub.add_parser('report')
     r.add_argument('--since')
     r.add_argument('--json', action='store_true')
@@ -254,7 +371,8 @@ def main(argv):
     try:
         d = store.folder(os.environ.get('CLAUDE_MEASURES_DIR'))
         return {'collect': collect, 'report': report, 'overdue': overdue,
-                'purge': purge}[args.verb](d, args)
+                'purge': purge, 'status': status,
+                'known': known}[args.verb](d, args)
     except store.StoreError as e:
         print(f'measures: {e}', file=sys.stderr)
         return 1

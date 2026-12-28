@@ -3,6 +3,8 @@ private value would: none may reach the store, the report or the output."""
 import fcntl
 import json
 import os
+import shutil
+import signal
 import sqlite3
 import subprocess
 import tempfile
@@ -34,8 +36,11 @@ class Case(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_cli(self, *args, code=0):
-        env = {'PATH': os.environ['PATH'], 'HOME': self.home}
+    def env(self, **more):
+        return {'PATH': os.environ['PATH'], 'HOME': self.home, **more}
+
+    def run_cli(self, *args, code=0, **more):
+        env = self.env(**more)
         r = subprocess.run(['bash', f'{LIB}/measures.sh', *args], env=env,
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
@@ -116,6 +121,10 @@ class Case(unittest.TestCase):
         with open(p[:-6] + '.meta.json', 'w') as h:
             json.dump({'agentType': 'temoin-agent',
                        'description': 'temoin phrase'}, h)
+
+
+    def aged(self, path, seconds):
+        os.utime(path, (time.time() - seconds,) * 2)
 
 
 class Privacy(Case):
@@ -334,34 +343,318 @@ class Auto(Case):
             fcntl.flock(h, fcntl.LOCK_EX)
             self.assertIn('nothing done', self.run_cli('collect'))
 
-    def test_the_banner_tells_when_the_readings_stopped(self):
+    def stopped_for(self, days):
+        with open(self.store + '/last-read.json') as h:
+            d = json.load(h)
+        d['since'] = int(time.time() - days * 86400)
+        with open(self.store + '/last-read.json', 'w') as h:
+            json.dump(d, h)
+
+    def collected(self):
         self.write('-x/s1.jsonl', self.reply())
         self.run_cli('collect')
+
+    def spoil_store(self):
+        with open(self.store + '/measures.sqlite', 'w') as h:
+            h.write('not a database' * 100)
+
+    def test_the_banner_tells_when_the_readings_stopped(self):
+        self.collected()
         self.assertEqual(self.run_cli('banner'), '')
-        os.utime(self.store + '/measures.sqlite',
-                 (time.time() - 3 * 86400,) * 2)
+        self.stopped_for(3)
+        self.assertIn('no reading for 2 days', self.run_cli('banner'))
+        self.assertEqual(self.run_cli('banner'), '')
+        self.aged(self.store + '/stale-said', 90000)
         self.assertIn('no reading for 2 days', self.run_cli('banner'))
 
+    def test_a_failing_reading_does_not_count_as_one(self):
+        self.collected()
+        self.stopped_for(3)
+        self.spoil_store()
+        self.run_cli('collect', code=1)
+        self.assertIn('no reading for 2 days', self.run_cli('banner'))
+
+    def test_the_banner_prints_two_lines_at_most(self):
+        old = self.write('-x/s1.jsonl', self.reply())
+        self.run_cli('collect')
+        self.stopped_for(3)
+        self.aged(old, 9 * 86400)
+        self.assertEqual(self.run_cli('banner').count('\n'), 2)
+
+    def logged(self):
+        """PATH with a `nice` that keeps what a detached reading says."""
+        d = self.tmp.name + '/bin'
+        os.makedirs(d, exist_ok=True)
+        with open(d + '/nice', 'w') as h:
+            h.write(f'#!/bin/sh\necho >>"{d}/started"\n'
+                    f'"$@" >>"{d}/said"\necho >>"{d}/ended"\n')
+        os.chmod(d + '/nice', 0o700)
+        return {'PATH': d + ':' + os.environ['PATH']}
+
+    def lines(self, name):
+        try:
+            with open(f'{self.tmp.name}/bin/{name}') as h:
+                return h.read().splitlines()
+        except FileNotFoundError:
+            return []
+
+    def settled(self, at_least):
+        """(detached runs, readings they made), once all have ended."""
+        time.sleep(1)
+        end = time.time() + 20
+        while time.time() < end and not (
+                at_least <= len(self.lines('started'))
+                == len(self.lines('ended'))):
+            time.sleep(.1)
+        return (len(self.lines('started')),
+                sum('files read' in x for x in self.lines('said')))
+
     def test_auto_waits_for_a_first_collect(self):
-        self.write('-x/s1.jsonl', self.reply())
+        old = self.write('-x/s1.jsonl', self.reply())
         self.assertEqual(self.run_cli('auto'), '')
         self.assertFalse(os.path.exists(self.store))
+        self.aged(old, 9 * 86400)
+        self.run_cli('banner')
+        self.assertEqual(self.run_cli('auto', **self.logged()), '')
+        self.assertEqual(self.settled(0), (0, 0))
+        for f in ('measures.sqlite', 'last-auto'):
+            self.assertFalse(os.path.exists(f'{self.store}/{f}'), f)
 
-    def test_auto_reads_again_when_the_store_is_old(self):
+    def test_ten_auto_at_once_give_one_reading(self):
+        self.collected()
+        env = self.env(**self.logged())
+        runs = [subprocess.Popen(['bash', f'{LIB}/measures.sh', 'auto'],
+                                 env=env) for _ in range(10)]
+        self.assertEqual([r.wait() for r in runs], [0] * 10)
+        self.assertEqual(self.settled(1)[1], 1)
+
+    def test_a_failed_reading_is_not_retried_before_12_hours(self):
+        self.collected()
+        self.spoil_store()
+        self.aged(self.store + '/measures.sqlite', 90000)
+        path = self.logged()
+        self.run_cli('auto', **path)
+        self.assertEqual(self.settled(1), (1, 0))
+        self.run_cli('auto', **path)
+        self.assertEqual(self.settled(1), (1, 0))
+
+    def test_a_reading_with_nothing_new_is_not_repeated(self):
+        self.collected()
+        self.aged(self.store + '/measures.sqlite', 90000)
+        path = self.logged()
+        self.run_cli('auto', **path)
+        self.assertEqual(self.settled(1), (1, 1))
+        self.run_cli('auto', **path)
+        self.assertEqual(self.settled(1), (1, 1))
+        self.aged(self.store + '/last-auto', 13 * 3600)
+        self.run_cli('auto', **path)
+        self.assertEqual(self.settled(2), (2, 2))
+
+    def test_collect_auto_tests_the_stamp_again(self):
+        self.collected()
+        self.assertIn('files read', self.run_cli('collect', '--auto'))
+        self.assertNotIn('files read', self.run_cli('collect', '--auto'))
+        self.aged(self.store + '/last-auto', 13 * 3600)
+        self.assertIn('files read', self.run_cli('collect', '--auto'))
+
+    def test_a_manual_collect_always_runs(self):
+        self.collected()
+        self.run_cli('collect', '--auto')
+        self.assertIn('files read', self.run_cli('collect'))
+        self.assertIn('files read', self.run_cli('collect'))
+
+    def test_only_what_changed_is_read(self):
+        files = [self.write(f'-x/s{n}.jsonl', self.reply())
+                 for n in range(3)]
+        def first():
+            return self.run_cli('collect').splitlines()[0]
+        self.assertEqual(first(), '3 files read, 0 unreadable')
+        self.assertEqual(first(), '0 files read, 0 unreadable')
+        os.utime(files[1], (NOW, NOW))
+        self.assertEqual(first(), '1 files read, 0 unreadable')
+
+
+class Cost(Case):
+    def last_read(self):
+        with open(self.store + '/last-read.json') as h:
+            return json.load(h)
+
+    def spoil_store(self):
+        with open(self.store + '/measures.sqlite', 'w') as h:
+            h.write('not a database' * 100)
+
+    def test_a_reading_keeps_its_cost(self):
+        self.write('-x/s1.jsonl', self.reply())
+        before = int(time.time())
+        self.run_cli('collect')
+        d = self.last_read()
+        self.assertEqual(
+            os.stat(self.store + '/last-read.json').st_mode & 0o777, 0o600)
+        self.assertEqual(sorted(d), ['cpu', 'end', 'peak', 'read', 'result',
+                                     'since', 'store', 'unreadable', 'wall'])
+        self.assertEqual((d['result'], d['read'], d['unreadable']),
+                         ('ok', 1, 0))
+        self.assertTrue(before <= d['end'] <= time.time())
+        self.assertEqual(d['since'], d['end'])
+        self.assertEqual(d['store'], os.path.getsize(
+            self.store + '/measures.sqlite'))
+        self.assertGreater(d['wall'], 0)
+        self.assertGreater(d['cpu'], 0)
+        self.assertGreater(d['peak'], 5_000_000)
+
+    def test_status_without_a_store(self):
+        out = self.run_cli('status')
+        self.assertIn('no store yet', out)
+        self.assertIn('late transcripts: 0', out)
+
+    def test_status_tells_the_last_reading_and_the_next(self):
+        old = self.write('-x/s1.jsonl', self.reply())
+        self.run_cli('collect')
+        self.aged(old, 9 * 86400)
+        out = self.run_cli('status')
+        self.assertRegex(
+            out, r'last reading: \d{4}-\d\d-\d\d \d\d:\d\d, ok')
+        self.assertRegex(out, r'cost: [\d.]+ s wall, [\d.]+ s CPU, '
+                              r'peak \d+ MB')
+        self.assertIn('files: 1 read, 0 unreadable', out)
+        self.assertIn('next automatic reading: next session start', out)
+        self.assertIn('late transcripts: 1', out)
+        self.assertNotIn('last error', out)
+        self.run_cli('collect', '--auto')
+        self.assertRegex(self.run_cli('status'),
+                         r'next automatic reading: after \d{4}-')
+
+    def test_status_tells_the_last_error_without_a_path(self):
         self.write('-x/s1.jsonl', self.reply())
         self.run_cli('collect')
-        self.write('-x/s2.jsonl', self.reply())
-        self.run_cli('auto')
-        time.sleep(.5)
-        self.assertEqual(self.report()['requetes'], 1)
-        db = self.store + '/measures.sqlite'
-        os.utime(db, (time.time() - 90000,) * 2)
-        self.assertEqual(self.run_cli('auto'), '')
-        for _ in range(100):
-            if self.report()['requetes'] == 2:
+        self.spoil_store()
+        self.run_cli('collect', code=1)
+        out = self.run_cli('status')
+        self.assertIn('last error: DatabaseError', out)
+        for private in (self.tmp.name, 'temoin'):
+            self.assertNotIn(private, out)
+
+
+class Interrupted(Case):
+    """A pool reading stopped while one file never ends (a named pipe)."""
+    DRIVER = ('import sys; sys.path.insert(0, sys.argv[1]); import cli; '
+              'cli.POOL_AT, cli.LIMIT = 2, int(sys.argv[2]); '
+              'sys.exit(cli.main(["collect"]))')
+
+    def start(self, limit):
+        for n in range(10):
+            self.write(f'-x/s{n}.jsonl',
+                       *(self.reply() for _ in range(3)))
+        self.stuck = self.home + '/.claude/projects/-x/stuck.jsonl'
+        os.mkfifo(self.stuck)
+        with open(self.tmp.name + '/said', 'w') as out:
+            run = subprocess.Popen(
+                ['python3', '-I', '-c', self.DRIVER, LIB + '/measures',
+                 str(limit)], env=self.env(), stdout=out, stderr=out,
+                start_new_session=True)
+        self.addCleanup(self.stop_group, run)
+        return run
+
+    def stop_group(self, run):
+        try:
+            os.killpg(run.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        run.wait()
+
+    def stored(self):
+        try:
+            return self.db('select count(*) from files')[0][0]
+        except sqlite3.Error:
+            return 0
+
+    def assert_no_child(self, run):
+        end = time.time() + 5
+        while time.time() < end:
+            try:
+                os.killpg(run.pid, 0)
+            except ProcessLookupError:
                 return
             time.sleep(.1)
-        self.fail('the detached collect never landed')
+        self.fail('a child process survived')
+
+    def by_file(self):
+        out = {f: [] for f, in self.db('select file from files')}
+        for t in ('req', 'tool', 'event', 'agent', 'report', 'odd'):
+            for row in self.db(f'select * from {t}_raw'):
+                out[row[0]].append((t, repr(row)))
+        return {f: sorted(v) for f, v in out.items()}
+
+    def read_whole(self):
+        """The same files read at once, in a second store, same ids."""
+        other, mine = self.tmp.name + '/other', self.store
+        os.mkdir(other, 0o700)
+        for f in ('salt', 'projects.json'):
+            shutil.copy(f'{mine}/{f}', other)
+        self.run_cli('collect', CLAUDE_MEASURES_DIR=other)
+        self.store = other
+        rows, self.store = self.by_file(), mine
+        return rows
+
+    def assert_resumes(self, run, result):
+        run.wait(timeout=30)
+        self.assert_no_child(run)
+        with open(self.store + '/lock', 'w') as h:
+            fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        half = self.by_file()
+        with open(self.store + '/last-read.json') as h:
+            self.assertEqual(json.load(h)['result'], result)
+        os.unlink(self.stuck)
+        self.write('-x/stuck.jsonl', self.reply())
+        self.run_cli('collect')
+        resumed, whole = self.by_file(), self.read_whole()
+        self.assertEqual(len(whole), 11)
+        self.assertEqual(resumed, whole)
+        self.assertEqual(half, {f: whole[f] for f in half})
+
+    # TERM inside the write of the fifth file, its rows already inserted
+    MID_WRITE = '''import os, signal, sys, time
+sys.path.insert(0, sys.argv[1])
+import cli, store
+real, seen = store.replace, []
+def last():
+    os.kill(os.getpid(), signal.SIGTERM)
+    time.sleep(1)
+    yield
+def replace(c, file, size, mtime, rows):
+    seen.append(file)
+    if len(seen) == 5:
+        rows = {**rows, 'odd': last()}
+    real(c, file, size, mtime, rows)
+store.replace = replace
+sys.exit(cli.main(['collect']))
+'''
+
+    def test_term_in_the_middle_of_a_write(self):
+        for n in range(8):
+            self.write(f'-x/s{n}.jsonl', self.reply(), self.reply())
+        r = subprocess.run(['python3', '-I', '-c', self.MID_WRITE,
+                            LIB + '/measures'], env=self.env(),
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        half = self.by_file()
+        self.assertEqual(len(half), 4)
+        self.run_cli('collect')
+        whole = self.read_whole()
+        self.assertEqual(self.by_file(), whole)
+        self.assertEqual(half, {f: whole[f] for f in half})
+
+    def test_term_during_a_pool_reading(self):
+        run = self.start(600)
+        end = time.time() + 30
+        while self.stored() < 8 and time.time() < end:
+            time.sleep(.1)
+        self.assertEqual(self.stored(), 8)
+        run.send_signal(signal.SIGTERM)
+        self.assert_resumes(run, 'interrupted')
+
+    def test_the_time_limit_during_a_pool_reading(self):
+        self.assert_resumes(self.start(4), 'time limit')
 
 
 class Retention(Case):
@@ -391,6 +684,37 @@ class Retention(Case):
         self.assertIn('1 session(s) older than 7 days', out)
         self.assertEqual(out.count('\n'), 1)
         self.assertNotIn('s1', out)
+
+    def late(self, rel):
+        self.aged(self.write(rel, self.reply()), 9 * 86400)
+
+    def test_a_known_delay_is_said_once(self):
+        self.late('-x/s1.jsonl')
+        self.assertIn('1 session(s)', self.run_cli('banner'))
+        self.assertEqual(self.run_cli('banner'), '')
+        known = self.store + '/late-known'
+        self.assertEqual(os.stat(self.store).st_mode & 0o777, 0o700)
+        self.assertEqual(os.stat(known).st_mode & 0o777, 0o600)
+        with open(known) as h:
+            self.assertEqual(h.read().split(), ['s1.jsonl'])
+        self.assertFalse(os.path.exists(self.store + '/measures.sqlite'))
+        self.assertIn('unknown: 1 sessions', self.run_cli('overdue'))
+        self.assertIn('late transcripts: 1', self.run_cli('status'))
+
+    def test_a_new_late_session_is_said_again(self):
+        self.late('-x/s1.jsonl')
+        self.run_cli('banner')
+        self.late('-y/s2.jsonl')
+        self.assertIn('2 session(s)', self.run_cli('banner'))
+        self.assertEqual(self.run_cli('banner'), '')
+
+    def test_an_sdk_session_says_and_marks_nothing(self):
+        self.late('-x/s1.jsonl')
+        sdk = {'CLAUDE_CODE_ENTRYPOINT': 'sdk-cli'}
+        self.assertEqual(self.run_cli('banner', **sdk), '')
+        self.assertFalse(os.path.exists(self.store))
+        cli = {'CLAUDE_CODE_ENTRYPOINT': 'cli'}
+        self.assertIn('1 session(s)', self.run_cli('banner', **cli))
 
     def test_purge_lists_then_applies(self):
         now = time.time()
