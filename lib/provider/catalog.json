@@ -65,7 +65,8 @@
     "api-inference.huggingface.co": "huggingface",
     "api.voyageai.com": "voyage", "openai.azure.com": "azure",
     "router.huggingface.co": "huggingface", "fal.run": "fal",
-    "bedrock-runtime.*.amazonaws.com": "bedrock"
+    "bedrock-runtime.*.amazonaws.com": "bedrock",
+    "bedrock-agent-runtime.*.amazonaws.com": "bedrock"
   },
   "libraries": {
     "openai": "openai", "google.generativeai": "gemini", "google.genai": "gemini",

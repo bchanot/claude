@@ -44,7 +44,7 @@ case "$input" in
     hosts="$hosts|googleapis\\.com|aliyuncs\\.com|openrouter\\.ai"
     hosts="$hosts|openai\\.azure\\.com|huggingface\\.co"
     hosts="$hosts|ollama\\.com|higgsfield\\.ai|codestral\\.mistral"
-    hosts="$hosts|bedrock-runtime"
+    hosts="$hosts|bedrock-(agent-)?runtime"
     if ! printf '%s\n%s' "$input" "$flat" | grep -qE "$words"; then
       shopt -s nocasematch
       [[ $flat =~ $hosts ]] || exit 0

@@ -335,6 +335,8 @@ CALLS = {  # command: provider that must be in the list to let it go
     'aws bedrock-runtime "$OP" --model-id m': 'bedrock',
     'aws bedrock-agent-runtime retrieve-and-generate --input x': 'bedrock',
     'aws bedrock-agent-runtime --profile list-x invoke-agent o': 'bedrock',
+    'curl https://bedrock-agent-runtime.eu-west-3.amazonaws.com/agents'
+    ' -d @a': 'bedrock',
     # a tenant chooses the first label of these hosts
     'curl https://docs.openai.azure.com/openai -d @a': 'azure',
     # what follows the value of an option of uv is the program
@@ -2230,6 +2232,7 @@ class KnownMisses(Counted):
             ('makefile', bash('make ask')),
             ('alias', bash('alias c=codex; c exec x')),
             ('variable', bash('$TOOL exec x')),
+            ('variable', bash('aws "$S" converse --model-id m')),
             ('variable', bash('read P; $P exec x')),
             ('substitution', bash('$(echo codex) exec x')),
             ('variable', bash('P=$(echo codex); $P exec x')),
