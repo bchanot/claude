@@ -8,9 +8,9 @@ installation ou activation d'un fournisseur, ni modification de `main`.
 
 | Lot | Workflow | Branche | État |
 |---|---|---|---|
-| 2 | `/ship-feature`, session indépendante | `feature/advisor-removal` | à lancer |
-| 3 | `/ship-feature`, par `/orchestrate` | `feature/provider-gate` | à lancer |
-| 4 | `/ship-feature`, par `/orchestrate` | `feature/measures-retention` | à lancer |
+| 2 | `/ship-feature`, session indépendante | `feature/advisor-removal` | session lancée, attend un accord de lecture de l'utilisateur |
+| 3 | `/ship-feature`, par `/orchestrate` | `feature/provider-gate` | conception écrite, attend l'accord |
+| 4 | `/ship-feature`, par `/orchestrate` | `feature/measures-retention` | conception écrite, attend l'accord ; purge native essayée (`13-purge-native.md`) |
 | 20 | `/bugfix`, par `/orchestrate` | `bugfix/floor-guard-clear-text` | attend une place |
 
 Trois lots actifs au plus, la session du lot 2 comprise. Pour reprendre : lire ce
