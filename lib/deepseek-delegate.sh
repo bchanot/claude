@@ -59,10 +59,20 @@ cfg_get() {
   printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1
 }
 
+# project_refusal: why this project may not send anything to DeepSeek, one
+# line; empty when the user's private list allows it (docs/PROVIDERS.md)
+project_refusal() {
+  local here said
+  here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  said="$(bash "$here/provider.sh" check deepseek 2>/dev/null)" && return 0
+  said="${said#refused: }"
+  printf '%s\n' "${said:-the project check failed}" | head -n 1
+}
+
 # load_config: record with status=ok|off: <reason>, the config keys and
 # commandpath (absolute, resolved once). Off reasons keep a fixed order.
 load_config() {
-  local rec cmd abs
+  local rec cmd abs why
   command -v python3 >/dev/null 2>&1 \
     || { echo "status=off: python3 missing"; return 0; }
   command -v perl >/dev/null 2>&1 \
@@ -80,6 +90,8 @@ load_config() {
     *) abs="" ;;
   esac
   [ -n "$abs" ] || { echo "status=off: command not found ($cmd)"; return 0; }
+  why="$(project_refusal)"
+  [ -z "$why" ] || { echo "status=off: $why"; return 0; }
   printf '%s\ncommandpath=%s\n' "$rec" "$abs"
 }
 

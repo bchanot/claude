@@ -12,6 +12,16 @@ tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" TMPDIR="$tmp/tmp"
 mkdir -p "$HOME/.claude" "$TMPDIR" "$tmp/bin"
 STUB="$tmp/bin/stub-wrapper"
+# the runs start from a project whose private list allows deepseek
+unset CLAUDE_PROJECT_DIR
+git init -q "$tmp/proj"; git init -q "$tmp/other"
+allow() { # allow <providers json>
+  printf '{"version":1,"projects":[{"path":"%s","class":"personal",%s}]}' \
+    "$tmp/proj" "\"providers\":$1" > "$HOME/.claude/project-policy.json"
+  chmod 600 "$HOME/.claude/project-policy.json"
+}
+allow '["deepseek"]'
+cd "$tmp/proj" || exit 1
 TASK="$tmp/task.txt"; printf 'do the thing\nline two\n' > "$TASK"
 : > "$tmp/empty.txt"
 
@@ -100,6 +110,16 @@ off_case() { # off_case <name> <config json>
   check "$1-status-rc" "$(bash "$E" status >/dev/null; echo $?)" 3
   check "$1-status-text" "$(bash "$E" status | cut -c1-4)" "off:"
 }
+# a project without an agreement: off, the wrapper never runs
+for where in "$tmp/other" "$tmp"; do
+  cd "$where" || exit 1
+  off_case P1-unlisted "{\"command\":\"$STUB\"}"
+done
+cd "$tmp/proj" || exit 1
+allow '["codex"]'; off_case P2-other-provider "{\"command\":\"$STUB\"}"
+rm "$HOME/.claude/project-policy.json"
+off_case P3-no-list "{\"command\":\"$STUB\"}"
+allow '["deepseek"]'
 off_case O1-absent '{"command":"/nonexistent/dd-stub"}'
 off_case O2-disabled "{\"command\":\"$STUB\",\"enabled\":false}"
 off_case O3-badjson '{"command":'
