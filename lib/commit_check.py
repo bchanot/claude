@@ -6,10 +6,14 @@ report names the file, the line and the rule, never the value. Exit: 0 clean
 or warnings only, 1 blocking finding, 2 the check itself could not run.
 """
 import collections
+import contextlib
+import functools
 import hashlib
 import json
 import os
+import pathlib
 import re
+import sqlite3
 import subprocess
 import sys
 
@@ -20,6 +24,16 @@ CONFIG = '.commit-check.json'
 # whole hosts that reach nobody: reserved names, this machine
 RESERVED = (r'(localhost|127(\.\d{1,3}){3}|example\.(com|org|net)'
             r'|([\w-]+\.)+(example|test|invalid|localhost))')
+# space, dot, dash, narrow or no-break space
+SEP = r'[ .\-\xa0\u2009\u202f]'
+# France with its prefix, national in pairs (one separator, not after a year),
+# compact mobile, any other country as "+" and separated groups
+PHONE = (r'(?<![\w.+-])(?:'
+         r'(?:\+|00)33~?(?:\(0\)~?)?[1-9](?:~?\d\d){4}'
+         r'|(?<!(?:19|20)\d\d[ .\-])0[1-9](?P<sep>~)\d\d(?:(?P=sep)\d\d){3}'
+         r'|0[67]\d{8}'
+         r'|\+(?!33)[1-9]\d{0,2}(?:~?\(\d{1,4}\))?~\d{1,12}(?:~\d{2,12}){1,5}'
+         r')(?!\w|[.\-]\d)').replace('~', SEP)
 IBAN = r'[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b'
 HEX = '[0-9a-f]'
 UUID = f'{HEX}{{8}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{12}}'
@@ -41,8 +55,8 @@ BLOCK = {
     # labels up to the depth of a real host: a cut one would look reserved
     'email': re.compile(r'(?i)\b[a-z0-9._%+-]{1,64}@'
                         r'([a-z0-9-]{1,63}\.){1,40}[a-z]{2,24}(?![^\W_])'),
-    'phone': re.compile(r'(?<![\w.+-])((\+33|0)[ .]?[1-9]([ .]\d\d){4}|'
-                        r'\+33[1-9]\d{8})(?!\w)'),
+    'phone': re.compile(PHONE),
+    'known-session': re.compile(rf'(?i)(?<![^\W_]){UUID}(?![^\W_])'),
     # every start is tried: a false candidate must not swallow the next one
     'iban': re.compile(rf'\b(?=({IBAN}))'),
 }
@@ -59,7 +73,8 @@ DATA_FILE = re.compile(r'(?i)\.(sqlite3?|db|jsonl|csv\.gz|jsonl\.gz)$')
 PICTURE = re.compile(r'(?i)\.(png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf)$')
 WHOLE = 'file'
 # rules that judge the name of an added file too
-IN_NAMES = ('email', 'session-id', 'agent-id')
+IN_NAMES = ('email', 'session-id', 'agent-id', 'phone', 'iban',
+            'known-session')
 # what breaks a line of a NUL file: controls, and bytes that are not UTF-8
 UNREADABLE = re.compile(r'[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]+')
 # between the runs of such a line, a byte no kept run can hold
@@ -156,8 +171,66 @@ def real_iban(text):
     return False
 
 
+def real_phone(text):
+    return any(9 <= len(re.sub(r'\D', '', m.group(0))) <= 15
+               for m in BLOCK['phone'].finditer(text))
+
+
+def listed(folder):
+    """Names in a folder, none when it cannot be read."""
+    try:
+        with os.scandir(folder) as it:
+            return [e.name for e in it]
+    except OSError:
+        return []
+
+
+@functools.lru_cache(maxsize=None)
+def transcript_ids():
+    """Sessions of this machine, by the names of their transcripts: none is
+    opened."""
+    root = os.path.expanduser('~/.claude/projects')
+    return {n[:-6].lower() for folder in listed(root)
+            for n in listed(os.path.join(root, folder))
+            if n.endswith('.jsonl')}
+
+
+@functools.lru_cache(maxsize=None)
+def measured():
+    """(fingerprints, hash) of the sessions in the local measures store, read
+    only; no store, or one that cannot be read, knows none."""
+    d = os.environ.get('CLAUDE_MEASURES_DIR') \
+        or os.path.expanduser('~/.local/share/claude-measures')
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(
+            os.path.abspath(__file__)), 'measures'))
+        import extract
+        with open(os.path.join(d, 'salt')) as h:
+            mark = extract.hasher(h.read())
+        uri = pathlib.Path(d, 'measures.sqlite').resolve().as_uri()
+        with contextlib.closing(sqlite3.connect(
+                uri + '?mode=ro', uri=True, timeout=1)) as c:
+            rows = c.execute('select distinct sess from req_raw')
+            return {s for s, in rows}, mark
+    except (ImportError, OSError, ValueError, sqlite3.Error):
+        return set(), str
+
+
+def local_session(uuid):
+    if uuid in transcript_ids():
+        return True
+    seen, mark = measured()
+    return mark(uuid) in seen
+
+
+def known_session(text):
+    return any(local_session(m.group(0).lower())
+               for m in BLOCK['known-session'].finditer(text))
+
+
 # rules whose shape alone is not enough
-JUDGES = {'email': real_mail, 'iban': real_iban}
+JUDGES = {'email': real_mail, 'iban': real_iban, 'phone': real_phone,
+          'known-session': known_session}
 
 
 def holds(rule, text):
@@ -179,6 +252,14 @@ def ordinary(text, home):
         yield 'clock-time'
 
 
+def in_name(path):
+    """Rules a file name breaks. An underscore separates the groups of a
+    phone or of an IBAN there."""
+    spaced = path.replace('_', ' ')
+    return [r for r in IN_NAMES
+            if holds(r, spaced if r in ('phone', 'iban') else path)]
+
+
 def file_findings(files, names):
     """(level, rule, path, 0): what the path alone tells. Of a file with a
     NUL byte only the lines of text are read: it is named, never taken for
@@ -190,9 +271,8 @@ def file_findings(files, names):
             yield 'warn', 'binary-text-lines-only', path, 0
         if names and names.search(path):
             yield 'block', 'private-name', path, 0
-        for rule in IN_NAMES if new else ():
-            if holds(rule, path):
-                yield 'block', rule, path, 0
+        for rule in in_name(path) if new else ():
+            yield 'block', rule, path, 0
 
 
 def line_findings(diff, names):
@@ -216,7 +296,8 @@ def line_findings(diff, names):
 def findings(files, diff, names, allow):
     """(level, rule, path, line) for each finding not exempted."""
     for level, rule, path, n in file_findings(files, names):
-        if (rule, path, WHOLE) not in allow:
+        # a name is never excused: the entry would hold it. Rename.
+        if rule != 'data-file' or (rule, path, WHOLE) not in allow:
             yield level, rule, path, n
     for level, rule, path, n, text in line_findings(diff, names):
         if (rule, path, line_key(text)) not in allow:
@@ -242,8 +323,7 @@ def config_at(where):
 
 def private(path, names):
     """Whether a path carries what must not be printed."""
-    return bool(names and names.search(path)) \
-        or any(holds(rule, path) for rule in IN_NAMES)
+    return bool(names and names.search(path) or in_name(path))
 
 
 def shown(path, names):
@@ -295,7 +375,8 @@ def show(found, names):
             where += f':{n}'
         elif where != path:
             where = 'a file, by its name'
-        print(f'commit check: REFUSED {where} ({rule})', file=sys.stderr)
+        how = ', rename it' if not n and rule != 'data-file' else ''
+        print(f'commit check: REFUSED {where} ({rule}){how}', file=sys.stderr)
     if len(blocks) > 20:
         print(f'commit check: {len(blocks) - 20} more', file=sys.stderr)
     soft = collections.Counter(f[1] for f in found if f[0] == 'warn')

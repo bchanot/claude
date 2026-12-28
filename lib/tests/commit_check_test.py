@@ -3,6 +3,7 @@ repositories. Private shapes are built at run time: this file must pass the
 check it tests. The hook is always called as emitted, never through a commit
 of this repository (its active hook is the one of the main checkout)."""
 import gzip
+import hashlib
 import json
 import os
 import random
@@ -299,6 +300,27 @@ class Rules(Case):
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn('(private-name)', r.stderr)
 
+    def test_a_phone_or_an_iban_in_a_file_name(self):
+        for path, rule in (('tel_06_12_34_' + '56_78.txt', 'phone'),
+                           ('docs/+336' + '12345678.md', 'phone'),
+                           ('rib_FR' + '7630006000011234567890189_v2.pdf',
+                            'iban')):
+            said = self.check(path, 'x', 1)
+            self.assertIn(f'a file, by its name ({rule}), rename it', said)
+            self.assertNotIn(os.path.basename(path), said)
+
+    def test_no_entry_excuses_a_name(self):
+        path = 'tel_06_12_34_' + '56_78.txt'
+        self.config({'rule': 'phone', 'path': path, 'key': 'file',
+                     'why': 'dummy'})
+        self.sh('git', 'commit', '-qm', 'allow')
+        self.assertIn('(phone), rename it', self.check(path, 'x', 1))
+
+    def test_a_clean_commit_says_nothing(self):
+        self.put('a.md', 'fine\n')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged')
+        self.assertEqual((r.stdout, r.stderr), ('', ''))
+
     def test_an_old_file_name_is_not_judged_again(self):
         self.put(f'docs/{MAIL}.md', 'x\n')
         self.sh('git', 'commit', '-qm', 'old')
@@ -343,8 +365,31 @@ class Rules(Case):
         self.assertIn('1 block email (private)', r.stdout)
         self.assertNotIn('zebulon', r.stdout)
 
+    def test_phone_forms(self):
+        pairs = ' '.join(['12', '34', '56', '78'])
+        for said in ('06-' + pairs.replace(' ', '-'),
+                     '06\xa0' + pairs.replace(' ', '\xa0'),
+                     '06\u202f' + pairs.replace(' ', '\u202f'),
+                     '07' + '12345678', '0033 6 ' + pairs, '0033' + '612345678',
+                     '+33 (0)6 ' + pairs, '+33-6-' + pairs.replace(' ', '-'),
+                     '+44 20 ' + '7946 0958', '+1-555-' + '010-4477',
+                     '+1 (555) ' + '010-4477', '+31 6 ' + '12345678',
+                     '+32 2 ' + '123 45 67', 'tel:+' + '49 30 1234567.'):
+            self.assertIn('(phone)', self.check('a.md', said, 1), ascii(said))
+
+    def test_what_is_no_phone(self):
+        for said in ('on 2026-12-03', 'from 01-02-2026', 'v1.06.12.34.56',
+                     'version 06.12.34', '0.0612345678', 'id a0612345678',
+                     'deadbeef0612345678', 'CMD-0612345678',
+                     'order 0112345678', 'order 20260612345678',
+                     '978-0-306-40615-7', 'took +100 ms', '+3 -4 +5',
+                     'build +12 5 100', '06 12-34.56 78',
+                     '+1 222 333 444 555 666 777'):
+            self.assertEqual(self.check('a.md', said, 0), '', said)
+
     def test_long_lines_stay_fast(self):
-        for unit in ('a-', 'a.', '://a:', '06 x', 'FR76 3000 x', '2026-12-'):
+        for unit in ('a-', 'a.', '://a:', '06 x', 'FR76 3000 x', '2026-12-',
+                     '+1 22 ', '00 33 ', UUID[:-1] + ' '):
             begin = time.monotonic()
             self.check('docs/a.md', unit * (65536 // len(unit)), 0)
             self.assertLess(time.monotonic() - begin, 3, unit)
@@ -372,6 +417,91 @@ class Rules(Case):
         self.put('b.md', f'A\nb\nc\nd\n{MAIL}\n')
         r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
         self.assertIn('b.md:5 (email)', r.stderr)
+
+
+class Sessions(Case):
+    """A bare id is refused only when this machine knows the session."""
+    OTHER = '-'.join(['9f8e7d6c', '2222', '4333', '8444', '555566667777'])
+
+    def transcript(self, folder='p1'):
+        d = f'{self.home}/.claude/projects/{folder}'
+        os.makedirs(d, exist_ok=True)
+        with open(f'{d}/{UUID}.jsonl', 'w') as h:
+            h.write('never opened')
+        os.chmod(f'{d}/{UUID}.jsonl', 0)
+        return d
+
+    def measured(self, uuid):
+        d = self.home + '/.local/share/claude-measures'
+        os.makedirs(d, exist_ok=True)
+        with open(d + '/salt', 'w') as h:
+            h.write('pepper')
+        c = sqlite3.connect(d + '/measures.sqlite')
+        c.execute('create table req_raw (sess text)')
+        mark = hashlib.sha256(('pepper' + uuid).encode()).hexdigest()[:14]
+        c.execute('insert into req_raw values (?)', (mark,))
+        c.commit()
+        c.close()
+        return d
+
+    def test_a_session_of_this_machine_is_refused(self):
+        self.transcript()
+        for line in (f'run {UUID}', f'x_{UUID.upper()}_y', f'"{UUID}"'):
+            said = self.check('docs/a.md', line, 1)
+            self.assertIn('docs/a.md:3 (known-session)', said, line)
+            self.assertNotIn(UUID, said.lower())
+        said = self.check(f'notes-{UUID}.md', 'x', 1)
+        self.assertIn('a file, by its name (known-session), rename it', said)
+        self.assertNotIn(UUID, said)
+
+    def test_any_other_id_passes(self):
+        self.transcript()
+        self.measured(UUID)
+        for line in (f'run {self.OTHER}', 'id ' + '-'.join(['0' * 8] + [
+                '0' * 4] * 3 + ['0' * 12])):
+            self.assertEqual(self.check('docs/a.md', line, 0), '', line)
+
+    def test_a_session_the_measures_have_seen(self):
+        d = self.measured(UUID)
+        said = self.check('docs/a.md', f'run {UUID}', 1)
+        self.assertIn('(known-session)', said)
+        before = sorted(os.listdir(d))
+        self.assertEqual(before, ['measures.sqlite', 'salt'])
+
+    def test_nothing_to_read_blocks_nothing(self):
+        line = f'run {UUID}'
+        self.assertEqual(self.check('docs/a.md', line, 0), '')
+        d = self.measured(UUID)
+        with open(d + '/measures.sqlite', 'w') as h:
+            h.write('not a database' * 100)
+        folder = self.transcript()
+        os.chmod(folder, 0)
+        try:
+            self.assertEqual(self.check('docs/a.md', line, 0), '')
+        finally:
+            os.chmod(folder, 0o700)
+        os.unlink(f'{folder}/{UUID}.jsonl')
+        os.unlink(d + '/salt')
+        self.assertEqual(self.check('docs/a.md', line, 0), '')
+
+    def test_transcripts_are_listed_once_and_only_for_an_id(self):
+        self.transcript()
+        drv = f'''
+import os, sys
+sys.path.insert(0, {LIB!r})
+import commit_check as c
+seen, real = [], os.scandir
+os.scandir = lambda p: (seen.append(str(p)), real(p))[1]
+def judge(text):
+    return list(c.blocking(text, None))
+judge('no id here')
+first = len(seen)
+judge('{self.OTHER}')
+judge('{UUID} {self.OTHER}')
+print(first, sum(p.endswith('/projects') for p in seen), len(seen))
+'''
+        out = self.sh('python3', '-I', '-c', drv).stdout.split()
+        self.assertEqual(out, ['0', '1', '2'])
 
 
 class Allowing(Case):
@@ -548,6 +678,10 @@ class Hook(Case):
         r = self.sh('sh', self.path, ok=False)
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn('(private-name)', r.stderr)
+
+    def test_the_hook_says_nothing_when_all_is_well(self):
+        r = self.run_hook('fine')
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, '', ''))
 
     def test_a_list_that_cannot_be_read_refuses(self):
         self.policy(mode=0o644)
