@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 SRC = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
@@ -55,12 +56,10 @@ class Clone(unittest.TestCase):
         return self.sh('git', *args, **more)
 
     def snapshot(self):
-        """Branch tip, worktree status and stashes of the source. Not every
-        ref: other sessions commit in the same repository."""
-        out = [self.git('--no-optional-locks', *a, cwd=SRC).stdout
-               for a in (('rev-parse', 'HEAD'), ('status', '--porcelain'),
-                         ('stash', 'list'))]
-        return [out[0], out[1], len(out[2].splitlines())]
+        """Branch tip and worktree status of the source. Neither every ref
+        nor the stashes: other sessions work in the same repository."""
+        return [self.git('--no-optional-locks', *a, cwd=SRC).stdout
+                for a in (('rev-parse', 'HEAD'), ('status', '--porcelain'))]
 
     def copy(self, dest):
         """A full clone at the source's tip, without its remote."""
@@ -221,7 +220,29 @@ class Around(Clone):
         unit = 1024 * 1024 if os.uname().sysname == 'Darwin' else 1024
         return int(out.split()[-1]) / unit
 
+    def test_one_check_of_an_ordinary_commit(self):
+        print(f'\none check, largest process: {self.peak_of_one_check():.0f}'
+              ' MB')
+
+    def test_the_timing_runs_on_demand_only(self):
+        case = Around('test_the_cost_of_forty_commits')
+        with mock.patch.dict(os.environ):
+            os.environ.pop('COMMIT_CHECK_TIMING', None)
+            result = case.run()
+        self.assertEqual([why for _, why in result.skipped],
+                         ['COMMIT_CHECK_TIMING'])
+
+    def test_the_snapshot_reads_no_stash(self):
+        asked, real = [], self.git
+        with mock.patch.object(self, 'git', lambda *a, **k: (
+                asked.extend(a), real(*a, **k))[1]):
+            self.snapshot()
+        self.assertIn('status', asked)
+        self.assertNotIn('stash', asked)
+
     def test_the_cost_of_forty_commits(self):
+        if os.environ.get('COMMIT_CHECK_TIMING') != '1':
+            self.skipTest('COMMIT_CHECK_TIMING')
         plain = self.root + '/plain'
         self.copy(plain)
         self.install_plain(plain)
@@ -236,7 +257,6 @@ class Around(Clone):
             p95 = spent[math.ceil(.95 * len(spent)) - 1]
             print(f'40 commits, {name}: median {statistics.median(spent):.0f}'
                   f' ms, p95 {p95:.0f} ms, worst {spent[-1]:.0f} ms')
-        print(f'one check, largest process: {self.peak_of_one_check():.0f} MB')
 
 
 if __name__ == '__main__':
