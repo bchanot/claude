@@ -145,11 +145,11 @@ def read_all(jobs):
         yield from pool.map(read_one, jobs, chunksize=4)
 
 
-def next_auto(d):
+def next_auto(d, stamp='last-auto'):
     """Time from which an automatic reading may start, 0 for now. A stamp
     later than now (clock set ahead once) holds nothing back."""
     try:
-        with open(os.path.join(d, 'last-auto')) as h:
+        with open(os.path.join(d, stamp)) as h:
             t = int(h.read())
     except (OSError, ValueError):
         return 0
@@ -384,7 +384,8 @@ def status(d, args):
     got = store.last_read(d)
     if got or os.path.exists(os.path.join(d, 'measures.sqlite')):
         print_reading(got)
-        due = next_auto(d)
+        # a start that never read holds the next one back too
+        due = max(next_auto(d), next_auto(d, 'auto-launched'))
         print('next automatic reading: '
               + (f'after {clock(due)}' if due else 'next session start'))
     else:

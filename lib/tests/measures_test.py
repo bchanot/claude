@@ -170,7 +170,8 @@ class Case(unittest.TestCase):
 
     def elapse(self, days):
         """Time passes: every date the store keeps goes back by that much."""
-        for name in ('last-auto', 'stale-said', 'unread-since'):
+        for name in ('last-auto', 'auto-launched', 'stale-said',
+                     'unread-since'):
             try:
                 with open(f'{self.store}/{name}') as h:
                     at = int(h.read())
@@ -512,6 +513,38 @@ class Auto(Case):
         self.run_cli('auto', **path)
         self.assertEqual(self.settled(1), (1, 0))
 
+    def started_twice(self):
+        """Two session starts in a row: the detached runs they made."""
+        path = self.logged()
+        self.run_cli('auto', **path)
+        self.settled(1)
+        self.run_cli('auto', **path)
+        return self.settled(1)[0]
+
+    def test_a_lock_that_cannot_be_written_waits_its_twelve_hours(self):
+        self.collected()
+        os.chmod(self.store + '/lock', 0o400)
+        self.assertEqual(self.started_twice(), 1)
+        self.assertIn('next automatic reading: after ',
+                      self.run_cli('status'))
+
+    def test_a_stamp_that_cannot_be_written_waits_its_twelve_hours(self):
+        self.collected()
+        # a folder where the reading wants its stamp
+        os.mkdir(self.store + '/last-auto')
+        self.assertEqual(self.started_twice(), 1)
+
+    def test_a_folder_that_takes_no_new_file_starts_nothing(self):
+        self.collected()
+        with open(self.store + '/last-error', 'w'):
+            pass
+        os.chmod(self.store, 0o500)
+        try:
+            self.assertEqual(self.run_cli('auto', **self.logged()), '')
+            self.assertEqual(self.settled(0), (0, 0))
+        finally:
+            os.chmod(self.store, 0o700)
+
     def test_a_reading_with_nothing_new_is_not_repeated(self):
         self.collected()
         self.aged(self.store + '/measures.sqlite', 90000)
@@ -521,6 +554,7 @@ class Auto(Case):
         self.run_cli('auto', **path)
         self.assertEqual(self.settled(1), (1, 1))
         self.stamp('last-auto', 13 * 3600)
+        self.stamp('auto-launched', 13 * 3600)
         self.run_cli('auto', **path)
         self.assertEqual(self.settled(2), (2, 2))
 

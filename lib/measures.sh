@@ -32,14 +32,21 @@ writable() {
 }
 
 auto() {
+  local stamp
   [ -f "$dir/measures.sqlite" ] || return 0
-  ! young "$(cat "$dir/last-auto" 2>/dev/null)" 43200 || return 0
+  # last-auto: a reading that began; auto-launched: a start, whatever came
+  # of it. The reading judges the first one under its lock.
+  for stamp in last-auto auto-launched; do
+    ! young "$(cat "$dir/$stamp" 2>/dev/null)" 43200 || return 0
+  done
   writable || return 0
   ( umask 077
     # kept until a reading succeeds, even one that dies before its lock
     [ -s "$dir/unread-since" ] || date +%s >"$dir/unread-since"
+    # nothing starts that the next session could not see
+    date +%s 2>/dev/null >"$dir/auto-launched" || exit 0
     nohup nice python3 -I "$here/measures/cli.py" collect --auto \
-      </dev/null >/dev/null 2>"$dir/last-error" & )
+      </dev/null >/dev/null 2>"$dir/last-error" & ) 2>/dev/null
   return 0
 }
 
