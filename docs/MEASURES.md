@@ -189,7 +189,7 @@ Avant de fusionner une telle branche, `bash ~/.claude/lib/commit-check.sh range 
 commits qui seraient arrêtés ou avertis, par règle et par dossier. Il ignore les dérogations et ne lance pas
 gitleaks.
 
-Sur environ 340 commits depuis le 20 novembre 2026, sans noms de clients (pas de liste) : 3 arrêtés, 17 avertis.
+Sur environ 340 commits depuis le 20 novembre 2026, sans noms de clients (pas de liste) : 3 arrêtés, 22 avertis.
 
 ### Les dérogations ne prouvent pas ton accord
 
