@@ -173,7 +173,7 @@ plus anciens sans apparaître. La décision de supprimer reste la tienne.
 
 - Une conversation recopiée sans ses balises, un client ou un projet absent de la liste, une information
   confidentielle en langage courant, un nom de personne, une adresse postale. Un numéro collé qui n'est pas un
-  mobile `06`/`07`, précédé d'un tiret ou d'un point, étranger sans `+`, ou en `0` juste après une année. Ces
+  mobile `06`/`07`, précédé d'un tiret ou d'un point, étranger sans `+` ou suivi d'autres chiffres, en `0` après une année. Ces
   cas reposent sur la relecture.
 - Un UUID seul d'une session que cette machine ne connaît pas (autre machine, transcript purgé et jamais
   mesuré) passe. Une balise de conversation n'est reconnue qu'avec `id=` ou `from=`, un enregistrement brut
