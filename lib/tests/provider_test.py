@@ -7,11 +7,14 @@ import http.server
 import json
 import os
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
@@ -97,6 +100,10 @@ class Case(unittest.TestCase):
 
     def reached(self):
         return os.path.exists(self.log)
+
+    def together(self, call, items):
+        with concurrent.futures.ThreadPoolExecutor(6) as ex:
+            return list(ex.map(call, items))
 
     def go(self, *args, cwd=None, **env):
         return subprocess.run(['bash', LAUNCHER, *args], text=True,
@@ -262,27 +269,30 @@ update vscode watch windows prs'''.split()
 
 class Commands(Case):
     def test_calls_are_refused_without_an_agreement(self):
-        for c in CALLS:
+        for c, said in zip(CALLS, self.together(self.sh, CALLS)):
             with self.subTest(c):
-                said = self.sh(c)
                 self.assertIn('not allowed for this project (', said)
                 self.assertIn('as if this provider were not installed', said)
 
     def test_the_agreement_of_the_provider_opens_the_same_calls(self):
         # a call that leaves the repository stays unknown: tested apart
-        for c, p in CALLS.items():
-            if c.startswith('cd /tmp') or ' run codex -- gemini' in c:
-                continue
-            with self.subTest(c):
-                self.policy(mine={'providers': [p]})
-                self.assertEqual(self.sh(c), '')
-                self.policy(mine={'providers': ['another']})
-                self.assertIn(p, self.sh(c))
+        calls = {c: p for c, p in CALLS.items() if not (
+            c.startswith('cd /tmp') or ' run codex -- gemini' in c)}
+        for p in sorted(set(calls.values())):
+            same = [c for c in calls if calls[c] == p]
+            self.policy(mine={'providers': [p]})
+            allowed = self.together(self.sh, same)
+            self.policy(mine={'providers': ['another']})
+            refused = self.together(self.sh, same)
+            for c, yes, no in zip(same, allowed, refused):
+                with self.subTest(c):
+                    self.assertEqual(yes, '')
+                    self.assertIn(p, no)
 
     def test_naming_a_provider_is_not_a_call(self):
-        for c in FREE:
+        for c, said in zip(FREE, self.together(self.sh, FREE)):
             with self.subTest(c):
-                self.assertEqual(self.sh(c), '')
+                self.assertEqual(said, '')
 
     def test_refused_reaches_no_program_allowed_does(self):
         for c in ('codex exec x', 'npx @openai/codex exec x',
@@ -426,10 +436,11 @@ class Projects(Case):
         self.assertIn('unknown', self.sh('cat ~/tools/bin/a | codex exec -'))
 
     def test_every_free_graphify_command_stays_free(self):
-        for word in GRAPHIFY_FREE:
+        said = self.together(self.sh, [
+            f'GEMINI_API_KEY=k graphify {w} x' for w in GRAPHIFY_FREE])
+        for word, why in zip(GRAPHIFY_FREE, said):
             with self.subTest(word):
-                c = f'GEMINI_API_KEY=k graphify {word} x'
-                self.assertEqual(self.sh(c), '')
+                self.assertEqual(why, '')
 
     def test_bedrock_counts_whatever_other_keys(self):
         self.policy(mine={'providers': ['kimi', 'gemini']})
@@ -460,7 +471,7 @@ class Projects(Case):
         self.assertEqual(self.sh('cat ~/.claude/lib/a.sh | codex exec -'), '')
 
     def test_a_move_into_own_tools_hides_nothing(self):
-        x = self.home + '/.claude/x'
+        x = self.home + '/.claude/skills/x'
         os.makedirs(x)
         os.makedirs(self.work + '/src')
         with open(self.home + '/.claude/project-policy.json', 'w') as h:
@@ -468,7 +479,7 @@ class Projects(Case):
                 {'path': p, 'class': k, 'providers': ['codex']}
                 for p, k in ((self.mine, 'personal'), (x, 'personal'))] + [
                 {'path': self.work, 'class': 'client'}]}, h)
-        c = 'cd ~/.claude/x && codex exec x < ../../zebulon/src/a.py'
+        c = 'cd ~/.claude/skills/x && codex exec x < ../../../zebulon/src/a.py'
         self.assertIn('(client)', self.sh(c))
 
     def many_folders(self):
@@ -575,9 +586,10 @@ class Review(Case):
     def test_a_host_counts_in_any_case(self):
         with open(f'{ROOT}/lib/provider/catalog.json') as h:
             hosts = json.load(h)['hosts']
-        for host, p in hosts.items():
-            c = f'curl https://{host.upper()}/v1 -d @a'
-            self.assertIn(p, self.sh(c), host)
+        said = self.together(
+            self.sh, [f'curl https://{h.upper()}/v1 -d @a' for h in hosts])
+        for (host, p), why in zip(hosts.items(), said):
+            self.assertIn(p, why, host)
 
     def test_only_a_reader_may_name_the_list(self):
         p = '~/.claude/project-policy.json'
@@ -1103,6 +1115,79 @@ class Show(Case):
                 said = self.ask(tool, given, cwd)
                 self.assertTrue(said.endswith(
                     '`bash ~/.claude/lib/provider.sh show` says why.'), said)
+
+
+class Private(Case):
+    """Under ~/.claude only the tools are nobody's content."""
+    KEPT = ('.claude/projects/x/s.jsonl', '.claude/plans/p.md',
+            '.claude/history.jsonl', '.local/share/claude-measures/m')
+    TOOLS = ('skills', 'lib', 'hooks', 'agents', 'commands', 'rules',
+             'templates', 'plugins', 'mods')
+
+    def setUp(self):
+        super().setUp()
+        for f in (*self.KEPT, *(f'.claude/{t}/a' for t in self.TOOLS),
+                  '.nvm/a', 'plain/a'):
+            self.write(f'{self.home}/{f}', 'x')
+        os.symlink(f'{self.home}/{self.KEPT[0]}', self.home + '/link')
+        self.policy(mine={'providers': ['codex']})
+
+    def test_a_private_file_of_the_tools_folder_is_unknown(self):
+        files = [f'~/{f}' for f in self.KEPT] + [
+            '../link', '~/.claude/skills/../history.jsonl']
+        hook = self.together(
+            self.sh, [f'codex exec - < {f}' for f in files])
+        launcher = self.together(lambda f: self.go(
+            'check', 'codex', '--file',
+            f.replace('~', self.home)).stdout, files)
+        for f, *said in zip(files, hook, launcher):
+            for why in said:
+                self.assertIn('(unknown', why, f)
+
+    def test_the_tools_and_a_temporary_file_stay_free(self):
+        files = [f'~/.claude/{t}/a' for t in self.TOOLS] + [
+            '~/.nvm/a', '../plain/a']
+        said = self.together(
+            self.sh, [f'codex exec - < {f}' for f in files])
+        self.assertEqual(dict(zip(files, said)), dict.fromkeys(files, ''))
+
+    def test_a_question_keeps_its_own_rules(self):
+        ask = f'ctx7 docs /a "use effect" ~/{self.KEPT[0]}'
+        self.assertEqual(self.sh(ask), '')
+        self.policy(work={'public_names': True})
+        ask = f'cat ~/{self.KEPT[0]} | ctx7 docs /a "zebulon"'
+        self.assertIn('a client project', self.sh(ask, self.work))
+
+    def broken_git(self):
+        """A git that fails on the folders named broken."""
+        with open(f'{self.bin}/git', 'w') as h:
+            h.write('#!/bin/sh\ncase "$*" in *broken*) exit 1;; esac\n'
+                    f'exec {shutil.which("git")} "$@"\n')
+        os.chmod(f'{self.bin}/git', 0o755)
+
+    def test_a_git_that_fails_does_not_hide_a_repository(self):
+        broken = self.home + '/broken'
+        subprocess.run(['git', 'init', '-q', broken], check=True)
+        self.write(broken + '/src/a', 'x')
+        subprocess.run(['git', 'init', '-q', self.home + '/third'],
+                       check=True)
+        self.broken_git()
+        files = ('../broken/src/a', '../third/.git/config', '.git/config')
+        said = self.together(
+            self.sh, [f'codex exec - < {f}' for f in files])
+        for f, why in zip(files, said):
+            self.assertIn('(unknown', why, f)
+        r = self.go('check', 'codex', '--file', broken + '/src/a')
+        self.assertIn('(unknown', r.stdout)
+
+    def test_a_git_that_times_out_proves_nothing(self):
+        sys.path[:0] = [f'{ROOT}/lib/provider']
+        self.addCleanup(sys.path.pop, 0)
+        import cli
+        late = subprocess.TimeoutExpired('git', 5)
+        with mock.patch.object(subprocess, 'run', side_effect=late), \
+                mock.patch.dict(os.environ, {'HOME': self.home}):
+            self.assertTrue(cli.belongs(self.home + '/plain'))
 
 
 class Launcher(Case):

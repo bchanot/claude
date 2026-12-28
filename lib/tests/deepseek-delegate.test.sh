@@ -175,6 +175,14 @@ for t in "$TASK" "$tmp/proj/task.txt" task.txt; do
   check "T2-own-or-temp-task $t" "$RC" 0
 done
 rm "$tmp/proj/task.txt"
+mkdir -p "$HOME/.claude/projects/x" "$HOME/.claude/skills"
+printf 'x\n' > "$HOME/.claude/projects/x/s.jsonl"
+printf 'x\n' > "$HOME/.claude/skills/task.txt"
+runcase ok run --kind explore "$HOME/.claude/projects/x/s.jsonl"
+check T3-transcript-rc "$RC" 3
+check T3-transcript-unrun "$([ -e "$SO/argv" ] && echo ran || echo no)" no
+runcase ok run --kind explore "$HOME/.claude/skills/task.txt"
+check T4-tool-file "$RC" 0
 
 # --- failure cases: exit 4, silent stdout, one line, named cause ---
 fail_case() { # fail_case <mode> <cause> [rc]

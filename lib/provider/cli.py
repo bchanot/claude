@@ -15,6 +15,7 @@ import argparse
 import functools
 import json
 import os
+import pathlib
 import re
 import shutil
 import signal
@@ -61,7 +62,15 @@ class Late(BaseException):
 def late(*_):
     raise Late
 # skills and tools a command runs: they are no project's content
-OWN_TOOLS = tuple(map(os.path.expanduser, ('~/.claude/', '~/.nvm/')))
+OWN_TOOLS = tuple(map(os.path.expanduser, [
+    *(f'~/.claude/{d}/' for d in ('skills', 'lib', 'hooks', 'agents',
+                                  'commands', 'rules', 'templates',
+                                  'plugins', 'mods')), '~/.nvm/']))
+# transcripts, plans, history, measures: content that no list covers
+PRIVATE = tuple(map(os.path.expanduser, (
+    '~/.claude/', '~/.local/share/claude-measures/')))
+# a folder that cannot exist: the policy knows it as no project
+UNLISTED = '/dev/null/private'
 
 
 def folders(*more):
@@ -93,13 +102,23 @@ def moved_to(found, cwd):
     return list(dict.fromkeys(out)), whole
 
 
-def own_tool(path, full):
-    """One of our tools, by its real place: `..` can leave their folders.
-    Without it, a link of ~/.claude to this configuration is one too."""
-    if '..' not in path.split('/') and full.startswith(OWN_TOOLS):
+def inside(path, full, places):
+    """Whether a file is in one of these folders, as written or by its real
+    place: `..` can leave them, a link of ~/.claude can lead elsewhere."""
+    if '..' not in path.split('/') and (full + '/').startswith(places):
         return True
     real = os.path.realpath(full) + '/'
-    return real.startswith(tuple(os.path.realpath(t) + '/' for t in OWN_TOOLS))
+    return real.startswith(tuple(os.path.realpath(t) + '/' for t in places))
+
+
+def place(path, full, folder):
+    """The folder a file at `full`, written `path`, is judged by; '' for one
+    of our tools. The hook and `--file` share this rule."""
+    if inside(path, full, OWN_TOOLS):
+        return ''
+    if inside(path, full, PRIVATE):
+        return UNLISTED
+    return os.path.realpath(folder)
 
 
 EDGES = string.whitespace + '"\''
@@ -122,8 +141,9 @@ def behind(word, bases):
         for base in bases:
             full = os.path.join(base, path)
             d = full if os.path.isdir(full) else os.path.dirname(full)
-            if os.path.isdir(d) and not own_tool(path, full):
-                yield os.path.realpath(d)
+            judged = os.path.isdir(d) and place(path, full, d)
+            if judged:
+                yield judged
 
 
 def named_folders(found, cwd):
@@ -153,12 +173,33 @@ def listed():
         return []
 
 
+def in_git(folder):
+    """A .git entry here or above, or a folder inside one."""
+    p = pathlib.Path(folder)
+    return '.git' in p.parts or any(
+        os.path.lexists(d / '.git') for d in (p, *p.parents))
+
+
+def proven_outside(folder):
+    """git answered that no repository holds the folder. A git that fails to
+    start or runs out of time proves nothing."""
+    try:
+        subprocess.run(['git', '-C', folder, 'rev-parse', '--git-dir'],
+                       capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return True
+
+
 @functools.lru_cache(None)
 def belongs(folder):
     """A path outside every repository and every listed folder (a temporary
     file) tells nothing."""
+    if folder == UNLISTED or in_git(folder):
+        return True
     return bool(project_policy.project_root(folder) or project_policy.
-                entry_for(listed(), os.path.realpath(folder)))
+                entry_for(listed(), os.path.realpath(folder))
+                ) or not proven_outside(folder)
 
 
 def handed(path):
@@ -168,9 +209,8 @@ def handed(path):
     real = os.path.realpath(full)
     if not os.path.isfile(real) or not os.access(real, os.R_OK):
         return None
-    dirs = [os.path.realpath(os.path.dirname(f)) for f in (full, real)
-            if not own_tool(f, f)]
-    return [d for d in dirs if belongs(d)]
+    dirs = [place(f, f, os.path.dirname(f)) for f in (full, real)]
+    return [d for d in dirs if d and belongs(d)]
 
 
 def refuse(reason):
