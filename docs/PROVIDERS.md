@@ -109,6 +109,10 @@ protégé est signalé par `project-policy.sh check` et `provider.sh doctor`.
 | DeepSeek (`/deepseek-delegate`) | contrôlé dans le lanceur et dans le hook |
 | Higgsfield, génération 21st | refusé sans accord ; coût, liste et connexion libres |
 
+Les programmes, adresses, bibliothèques et clés connus sont dans `lib/provider/catalog.json`. Le
+hook ne contrôle pas les données SEO, les contrôleurs de sites, les règles semgrep ni les mises à
+jour : domaine public ou téléchargement, sans contenu de projet.
+
 Pour graphify sans `--backend`, la présence de `AWS_PROFILE`, `AWS_REGION` ou `AWS_DEFAULT_REGION`
 compte comme un appel à Bedrock. `--backend claude` reste libre.
 
