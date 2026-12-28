@@ -1,6 +1,15 @@
 # Roadmap détaillée
 
-Proposition à valider. Rien n'est commencé.
+Validée le 28 décembre 2026, avec les précisions intégrées ci-dessous.
+
+| Lot | État |
+|---|---|
+| 1 | terminé le 28 décembre 2026 |
+| 2, 3, 4, 20 | pas commencés, attendent l'accord de départ de la vague 1 |
+| autres | pas commencés |
+
+La validation ne vaut accord ni pour modifier un réglage actif, ni pour fusionner,
+ni pour activer un fournisseur.
 
 **Effort** : S, un `/feat` ou `/bugfix` ; M, un `/ship-feature` ou deux à trois
 petits chantiers ; L, plusieurs chantiers.
@@ -102,6 +111,20 @@ La même règle prime sur les vagues suivantes : le lot 10 attend 8 pour
 Trois lots actifs au plus, le lot 20 prenant la première place libre. Le facteur
 limitant sera ta relecture.
 
+## Préalable : séparer préférences et configuration partagée
+
+Aujourd'hui, `~/.claude/settings.json` est un lien vers le fichier versionné. Tout
+réglage fait dans l'interface modifie donc le dépôt public. À étudier avant la fusion
+du lot 2, sans rien changer (effort S) :
+
+| Piste | À vérifier |
+|---|---|
+| fichier généré à partir d'une base partagée et d'un fichier privé | l'interface réécrit le fichier généré : comment récupérer ses changements |
+| préférences dans un fichier local lu nativement | lesquels Claude Code lit hors d'un projet, et avec quelle priorité |
+| lien actuel gardé, contrôle avant commit qui bloque les clés personnelles | ne supprime pas le conflit de fusion, seulement la fuite |
+
+Le seuil de compaction d'un million reste en place jusqu'au lot 11.
+
 ## Conditions d'intégration, communes à tous les lots
 
 1. Une branche et un worktree par lot, à jour avec `develop`.
@@ -112,7 +135,12 @@ limitant sera ta relecture.
 6. Fusion entre deux sessions, sur ton accord explicite.
 7. **Tes modifications locales de `settings.json` traitées avant la première fusion
    qui touche ce fichier.** Git refusera cette fusion tant qu'elles ne sont pas
-   enregistrées. Elles ne seront ni mises de côté, ni écrasées par un lot.
+   enregistrées. Elles ne seront ni mises de côté, ni écrasées par un lot. Aucun
+   commit de ce fichier sans son diff exact montré avant, réglages personnels et
+   changements du chantier séparés.
+8. **Aucune orchestration ouverte quand on fusionne un lot qui modifie
+   `/orchestrate`, ses scripts ou un workflow qu'elle utilise** (2, 6, 7, 8, 9, 11,
+   12, 13). Une fusion change aussitôt les consignes de toutes les sessions.
 
 **Retour arrière commun** : annuler la fusion par un nouveau commit, sans réécrire
 l'historique. Les fiches ne citent que ce qui s'y ajoute.
@@ -125,8 +153,9 @@ l'historique. Les fiches ne citent que ce qui s'y ajoute.
 |---|---|
 | Objectif | geler l'état actuel avant de toucher à quoi que ce soit |
 | Problème résolu | après le retrait d'Advisor, plus aucun « avant » ne pourra être recréé |
+| État | **terminé** |
 | Contenu | dernier relevé des indicateurs (coût, durée, interruptions, première passe, reprises) ; mise à jour des 116 rapports de contrôle déjà mis de côté, pour ce dépôt seulement |
-| Priorité | haute : les transcripts expirent après 7 jours |
+| Priorité | haute : une session inactive depuis 7 jours peut être purgée |
 | Parallèle | non, il est court et ouvre la suite |
 | Bénéfices | un « avant » fiable pour tous les lots (démontré : le relevé existe déjà) |
 | Risques | données privées : tout reste local, droits réservés à l'utilisateur |
@@ -135,6 +164,21 @@ l'historique. Les fiches ne citent que ce qui s'y ajoute.
 | Validation | comparaison aux chiffres de `01-mesures.md` |
 | Retour arrière | sans objet, rien n'est modifié |
 | Ta décision | aucune en plus du départ |
+
+**Bilan.** Deux relevés complets, identiques octet par octet. Aucune donnée perdue
+depuis le premier gel. Chiffres de `01-mesures.md` retrouvés sur le premier gel, à une
+session et trois agents près, sans effet sur les parts. Le premier essai différait : le filtre horaire n'atteignait pas les processus
+parallèles ; corrigé, puis refait deux fois.
+
+- Deux fenêtres sont gardées : la période entière, et la période qui suit la
+  correction des règles d'approbation. **La seconde sert de référence aux lots** :
+  elle ressemble davantage à la configuration actuelle.
+- Les 116 contrôles de ce dépôt sont conservés avec le transcript de l'agent. Sur
+  24 vérifications en écart, 18 se reconstruisent depuis un commit, les six autres
+  seulement depuis le transcript.
+- Le relevé complet prend environ une demi-minute : il peut être refait à chaque lot.
+- La purge native semble compter à partir de la **dernière activité de la session**.
+  Observé : une session longue garde des rapports bien plus vieux que la durée réglée.
 
 ## Lot 2. Fin d'Advisor et contrôle des constats rejetés
 
@@ -179,26 +223,39 @@ aussi gêner `git push` et les installations : à essayer avant de le proposer.
 | | |
 |---|---|
 | Objectif | des mesures fiables, sans texte, conservées |
-| Problème résolu | l'historique disparaît après 7 jours ; deux calculs de coût divergent |
-| Contenu | extracteur unique sans texte ; prix à jour ; suivi des défauts après fusion ; contrôle de confidentialité des agrégats ; purge des mesures par âge et par taille ; rapport local à la demande |
+| Problème résolu | l'historique des sessions inactives disparaît ; celui des sessions longues dépasse la durée réglée ; deux calculs de coût divergent |
+| Contenu | extracteur unique sans texte ; prix à jour ; suivi des défauts après fusion ; contrôle automatique avant commit des informations issues des mesures ; classement des projets (personnel, client, inconnu) ; purge des mesures par âge et par taille ; rapport local à la demande |
 | Priorité | haute : tous les autres lots s'y comparent |
 | Parallèle | avec 2, 3 et 20 |
 | Bénéfices | indirects ; environ 8 Mo pour cinq semaines (démontré) |
 | Risques | fuite de texte, de nom de projet ou d'horaire ; purge trop large |
 | Compatibilité | format des transcripts non garanti par Claude Code : version relevée, format inconnu signalé |
-| Acceptation | chiffres de `01-mesures.md` retrouvés ; phrases témoins absentes de toute sortie ; purge limitée à ses propres fichiers, simulée d'abord ; `/bugfix` note le commit d'origine |
+| Acceptation | chiffres de `01-mesures.md` retrouvés ; phrases témoins absentes de toute sortie ; commit refusé s'il contient un horaire individuel, un chemin, un identifiant, un nom de projet ou un extrait de transcript ; projet inconnu traité comme client ; purge limitée à ses propres fichiers, simulée d'abord ; `/bugfix` note le commit d'origine |
 | Validation | double calcul sur les données figées |
 | Retour arrière | arrêt de l'extracteur ; les mesures restent lisibles |
-| Ta décision | passage des transcripts de 7 à 30 jours ; règle des projets clients |
+| Ta décision | activation des durées, une fois leur comportement réel démontré |
 
-| Donnée | Projets personnels | Projets clients, proposition |
+| Donnée | Projets personnels | Projets clients ou inconnus |
 |---|---|---|
-| Transcripts bruts, locaux | 30 jours | 7 jours, réglable par projet |
+| Transcripts bruts, locaux | 30 jours | 7 jours |
 | Mesures sans texte, locales | 12 mois | 12 mois, sous un identifiant aléatoire |
-| Agrégats anonymisés | durables, sous plafond de taille | exclus sauf accord |
+| Agrégats anonymisés | durables, sous plafond de taille | jamais versionnés |
+| Promotion en mémoire | sur accord, entrée par entrée | jamais |
+| Fournisseur en plus de Claude | sur accord, par projet | aucun |
 
-Le réglage natif est accepté dans les paramètres d'un projet. Il reste à vérifier
-qu'il ne purge alors que les transcripts de ce projet.
+**À démontrer avant toute activation**, sur des sessions factices :
+
+1. la durée d'un projet ne touche pas les transcripts des autres ;
+2. ce qui arrive aux rapports d'agents d'une session encore active : la purge native
+   ne les retire pas, donc « 7 jours » n'est pas tenu pour une session longue ;
+3. pourquoi une session inactive depuis plus de deux mois est toujours présente.
+
+Si la séparation n'est pas fiable, les 7 jours actuels restent pour tous.
+
+Les totaux déjà publiés dans `01-mesures.md` mélangent tous les projets. La règle
+« aucun agrégat client versionné » s'applique à partir de maintenant : le bilan du
+lot 1 n'ajoute aucun total. Le sort des chiffres existants est à décider avant la
+fusion de la branche d'audit. L'historique Git n'est pas réécrit sans accord.
 
 ## Lot 5. Banc de qualité
 
@@ -206,16 +263,16 @@ qu'il ne purge alors que les transcripts de ce projet.
 |---|---|
 | Objectif | distinguer une meilleure production d'un contrôle affaibli |
 | Problème résolu | compter les défauts trouvés ne prouve rien (`09-qualite.md`) |
-| Contenu | 40 cas : 20 réels, 10 défauts injectés, 10 sains ; un tiers caché ; cas historiques d'Advisor |
+| Contenu | 40 cas : 20 réels, 10 défauts injectés, 10 sains ; un tiers caché aux exécutants ; cas historiques d'Advisor ; enrichissement continu par les défauts réels, d'abord ceux découverts après fusion ou passés à travers plusieurs contrôles |
 | Priorité | haute : les lots 9, 10 et 11 en dépendent |
 | Parallèle | avec 6 et 7 |
 | Bénéfices | à prouver ; voit seulement les baisses de 25 à 30 points |
 | Risques | consignes réglées pour le banc ; cas trop faciles |
 | Compatibilité | indépendant des versions ; un changement de modèle impose un nouveau passage de référence |
-| Acceptation | verdict attendu écrit avant chaque passage ; un contrôle volontairement affaibli est détecté ; fausses alertes comptées |
+| Acceptation | verdict attendu écrit avant chaque passage ; résultat insuffisant présenté comme **non concluant** ; un contrôle volontairement affaibli est détecté ; fausses alertes comptées |
 | Validation | premier passage : le contrôle sans Advisor, face aux résultats déjà figés |
 | Retour arrière | banc hors des workflows, sans effet sur eux |
-| Ta décision | consommation : environ 1 % des cinq semaines mesurées par passage |
+| Ta décision | validé : sept passages au plus, chacun annoncé avec sa consommation estimée ; un passage est sauté quand le précédent vaut référence (mêmes cas, modèle, effort et version) |
 
 ## Lot 6. Attentes et approbations des agents
 
@@ -276,16 +333,44 @@ Un niveau indispensable passe par un agent : c'est fiable à 100 % aujourd'hui.
 |---|---|
 | Objectif | des critères vérifiables dès le départ |
 | Problème résolu | 52 % des chantiers échouent à la première vérification |
-| Contenu | contrôle par script de chaque critère (commande, résultat attendu, lieu d'exécution) ; liste de sortie de l'exécutant ; reprise ciblée, puis passe complète finale |
+| Contenu | deux chantiers. **Contrat scellé** : version d'origine conservée, modifications détectées et classées. **Contrat vérifiable** : contrôle par script de chaque critère (commande, résultat attendu, lieu d'exécution) ; liste de sortie de l'exécutant ; reprise ciblée, puis passe complète finale |
 | Priorité | haute |
 | Parallèle | avec 13, si les fichiers sont répartis |
 | Bénéfices | première passe de 48 à 65 % (objectif, probable) |
 | Risques | critères rendus plus faciles au lieu de plus clairs |
 | Compatibilité | anciens contrats toujours lisibles |
-| Acceptation | aucune exigence abaissée ; banc stable ; contrats défectueux connus refusés avant l'exécution |
+| Acceptation | aucune exigence abaissée sans accord ; les six situations ci-dessous détectées et classées, essais de régression à l'appui ; banc stable ; contrats défectueux connus refusés avant l'exécution |
 | Validation | tableau de lecture de `09-qualite.md` : le nombre de défauts trouvés ne décide jamais seul |
 | Retour arrière | contrôle en simple avertissement d'abord, bloquant ensuite |
-| Ta décision | passage de l'avertissement au blocage |
+| Ta décision | passage de l'avertissement au blocage, pour le contrat vérifiable seulement |
+
+**Contrat scellé.** La règle actuelle demande déjà de noter tout critère dont le sens
+change, avec l'ancien texte. Elle repose sur la bonne foi de celui qui écrit, et rien
+ne garde la version validée à part. Le mécanisme à étudier :
+
+1. À la validation, une copie du contrat est commitée avant le premier lancement.
+   Cette version fait référence.
+2. Un script compare ensuite, critère par critère, le contrat courant à la référence.
+   Toute différence non déclarée bloque.
+3. Le script détecte, il ne juge pas le sens. Le vérificateur, qui reçoit les deux
+   versions, classe chaque différence. Dans le doute, il retient la plus grave.
+
+| Situation | Conduite |
+|---|---|
+| Précision rédactionnelle | permise, notée au bilan |
+| Ajout d'une exigence | permis s'il reste dans le périmètre, noté au bilan |
+| Conditions de validation modifiées | permis si la preuve est au moins aussi forte, sinon traité comme une diminution |
+| Périmètre modifié | **accord explicite** |
+| Exigence diminuée | **accord explicite** |
+| Critère supprimé | **accord explicite** |
+
+Un accord porte sur l'ancien et le nouveau texte, montrés côte à côte. Un critère
+accepté comme non satisfait garde ce statut jusqu'au bilan : il n'est jamais compté
+comme conforme.
+
+Essais de régression : un par situation, plus les cas pièges (critère renuméroté,
+diminution présentée comme une précision, commande de contrôle affaiblie sous une
+phrase inchangée, référence elle-même modifiée, ancien contrat sans référence).
 
 ## Lot 10. Contexte : départ des agents
 
@@ -485,14 +570,22 @@ s'annulent si les mesures ne les justifient pas.
 
 ## Décisions
 
-**Pour commencer**
+**Réponses du 28 décembre 2026**
 
-| Décision | Recommandation |
+| Sujet | Décision |
 |---|---|
-| Ordre et départ | lot 1, puis 2, 3 et 4 en parallèle, 20 à la première place libre |
-| Tes réglages locaux | les enregistrer toi-même dans un petit chantier `chore` avant la fusion du lot 2, en décidant si le seuil d'un million y reste |
-| Projets clients | 7 jours de transcripts, mesures anonymes, aucun agrégat, aucune promotion |
-| Banc de qualité | un passage après le lot 2, puis un avant et un après les lots 9, 10 et 11, chacun annoncé avec son coût |
+| Ordre | validé ; trois lots actifs au plus ; fusions une par une |
+| `settings.json` | seuil d'un million gardé jusqu'au lot 11 ; diff exact montré avant toute modification ; séparation des préférences à étudier |
+| Projets clients | validé, tableau du lot 4 ; projet inconnu traité comme client |
+| Banc de qualité | validé, sept passages au plus, chacun annoncé |
+| Contrats | lot 9 renforcé par le contrat scellé |
+| Historique Git | pas de réécriture sans accord |
+| `/orchestrate` | utilisé quand les lots sont vraiment indépendants, jamais pour se modifier lui-même |
+
+**Vague 1, mode d'exécution proposé.** Le lot 2 modifie `/orchestrate` et les
+workflows. Il se fait donc par `/ship-feature`, dans sa propre session, et fusionne
+quand aucune orchestration n'est ouverte. Les lots 3 et 4 avancent à côté, dans leurs
+propres branches, jusqu'au point où ils attendent cette fusion.
 
 **Plus tard, au moment du lot** : règles de permission (6), seuil de compaction (11),
 arrêt automatique des processus (12), modèle local de recherche (14), politique de

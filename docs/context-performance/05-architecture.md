@@ -1,6 +1,6 @@
 # Architecture cible
 
-Validée le 28 décembre 2026. Rien n'est commencé.
+Validée le 28 décembre 2026.
 
 ## Principe
 

@@ -39,9 +39,15 @@ suspendre.
 | Défauts injectés | 10 | une famille par cas : clause oubliée, test vide, preuve périmée, documentation fausse, faille simple |
 | Cas sains | 10 | chantiers conformes, pour compter les fausses alertes |
 
-- Un tiers des cas reste caché : il ne sert jamais à régler une consigne.
+- Un tiers des cas reste caché aux exécutants : il ne sert jamais à régler une consigne.
 - Chaque cas passe avant et après le changement, avec le même modèle et le même
   effort. On compare cas par cas.
+- **Un résultat trop faible pour trancher est présenté comme non concluant**, jamais
+  comme une stabilité.
+- Un passage est sauté quand le précédent vaut référence : mêmes cas, même modèle,
+  même effort, même version. Sept passages au plus sont prévus.
+- Le banc grandit avec les défauts réels, d'abord ceux découverts après fusion ou
+  passés à travers plusieurs contrôles. Les anciens cas restent, pour comparer.
 - **Sensibilité** : quarante cas ne révèlent qu'une forte baisse, de l'ordre de 25
   à 30 points. Une petite dégradation ne se verra qu'avec le suivi après fusion.
 - **Coût** : un passage du vérificateur sur les quarante cas représente environ
