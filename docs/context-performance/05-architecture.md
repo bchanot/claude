@@ -21,7 +21,7 @@ flowchart TB
   M --> Q[Consultation]
   Q --> A1[Agent Claude neuf]
   Q --> A2[Codex, si autorisé]
-  Q --> A3[Modèle local]
+  Q -.plus tard.-> A3[Modèle local]
   P -.filtre.-> M
   P -.filtre.-> E
   P -.filtre.-> Q
@@ -38,7 +38,7 @@ flowchart TB
 | Frontière | Règle |
 |---|---|
 | Autorisation et avis | une permission vient de l'utilisateur ou d'une règle ; jamais d'un agent, d'un conseiller ou d'une mémoire |
-| Contrôle et consultation | un contrôle est obligatoire et peut bloquer ; une consultation est facultative et ne bloque pas |
+| Contrôle et consultation | un contrôle est obligatoire et peut bloquer ; il ne dépend d'aucun fournisseur en plus de Claude. Une consultation donne un avis : son absence ne bloque pas, sauf à poser une question quand le risque est haut |
 | Source et index | les registres Markdown font foi ; tout index s'efface et se reconstruit |
 | Détail et agrégat | le détail reste local ; seuls des agrégats relus peuvent être versionnés |
 
@@ -51,7 +51,8 @@ flowchart TB
 | `/orchestrate` | gardé | parallélisme selon la charge, budgets |
 | Routeur | simplifié | route conservée jusqu'au réveil, réponse exacte, moins de phases |
 | Advisor | retiré | consultation indépendante du fournisseur |
-| `deepseek-delegate` | généralisé | devient un adaptateur parmi d'autres, avec ses protections actuelles |
+| `deepseek-delegate` | généralisé | devient un adaptateur parmi d'autres, avec ses protections actuelles et l'accord par projet qui lui manque |
+| Codex dans gstack | fermé | tout appel direct est refusé ; un seul chemin, le lanceur |
 | Mémoire | étendue | niveaux, magasin privé, recherche améliorée si le banc d'essai le justifie |
 | Mesures | nouveau, petit | extracteur sans texte, conservé 12 mois |
 | Règle d'autonomie | nouvelle | une seule règle citée partout |
@@ -62,7 +63,8 @@ Un adaptateur déclare ce qu'il garantit. Le lanceur refuse ce qui manque.
 
 | Garantie exigée | Pourquoi |
 |---|---|
-| lecture seule, dossier vide par défaut | un agent externe n'hérite d'aucune protection de Claude Code |
+| aucun outil, ou isolement du système vérifié | un agent externe n'hérite d'aucune protection de Claude Code, et un dossier vide n'empêche pas de lire ailleurs |
+| projet autorisé, vérifié par le lanceur | interdit par défaut, quelle que soit la skill qui appelle |
 | environnement construit depuis une liste d'autorisés | aucun secret transmis par oubli |
 | délai et arrêt de tout le groupe de processus | aucune attente infinie |
 | résultat structuré et code de sortie vérifié | une réponse vide n'est pas un succès |
@@ -81,7 +83,7 @@ jamais strictement local.** Deux niveaux honnêtes :
 | Niveau | Fonctionne | Ne fonctionne pas |
 |---|---|---|
 | Aucun fournisseur en plus de Claude | tout, sauf conseillers externes | rien d'autre |
-| Strictement local | hooks, tests, gitflow, contrats par script, recherche dans la mémoire, conseiller local lancé à la main | chef de chantier, skills, agents, contrôle automatique des permissions, tri du rappel par Haiku |
+| Strictement local | hooks, tests, gitflow, contrats par script, recherche dans la mémoire, conseiller local lancé à la main, sur une machine assez grande | chef de chantier, skills, agents, contrôle automatique des permissions, tri du rappel par Haiku |
 
 Brancher Claude Code sur un modèle local par une passerelle n'est pas pris en
 charge par Anthropic (BDR-156). Un vrai mode local suppose un autre outil : à

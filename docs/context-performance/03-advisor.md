@@ -80,7 +80,7 @@ besoin d'un conseiller. La consultation sert là où plus personne ne relit.
 |---|---|
 | Plan avant contradicteurs | supprimé : les contradicteurs suivent |
 | Dans contradicteur, vérificateur, analyseur | supprimé, avec suivi des défauts échappés |
-| Constat majeur rejeté | **consultation obligatoire**, rejet motivé et inscrit |
+| Constat majeur rejeté | **contrôle obligatoire** : rejet motivé, relu par un agent Claude neuf |
 | Second échec d'un contrôle | consultation |
 | Fin de chantier, contrôles non propres | relecture du diff, sans l'historique |
 | Diagnostic ou architecture hors workflow | consultation si le risque est moyen ou haut |
@@ -137,7 +137,7 @@ L'autorisation passe avant la compétence, puis viennent le risque et le coût.
 | Risque | Conduite |
 |---|---|
 | Bas, moyen | on continue, mention au bilan |
-| Haut | conseiller suivant de la même liste autorisée, sinon question à l'utilisateur |
+| Haut | conseiller suivant de la même liste autorisée, sinon question à l'utilisateur, posée avec les autres pendant que le travail indépendant continue |
 
 Jamais de repli silencieux vers un fournisseur moins confidentiel. Un contrôle
 **obligatoire** n'est jamais une consultation : s'il ne tourne pas, le chantier ne
@@ -154,3 +154,66 @@ se déclare pas terminé.
 | Défauts échappés | corrections nécessaires après fusion |
 
 Après 30 consultations d'un type, un type sans changement justifié est supprimé.
+
+## 8. Fournisseurs possibles
+
+Pages officielles lues les 27 et 28 décembre. Aucun fournisseur n'a été appelé et
+aucune commande n'a été essayée.
+
+| Conseiller | Accès et coût | Ce qui sort de la machine | Limites | Avis |
+|---|---|---|---|---|
+| Agent Claude neuf | inclus dans l'abonnement | rien de plus qu'aujourd'hui | même famille de modèles ; ni délai ni plafond propre trouvés dans la documentation | **par défaut** |
+| `claude -p` | décompté de l'abonnement ; un changement annoncé est suspendu | idem | session séparée ; plafond de dépense approximatif ; Fable peut être facturé sans question | seulement si un délai strict ou un isolement est nécessaire |
+| Codex avec ChatGPT Plus | inclus, limité par tranche de 5 heures, limite hebdomadaire possible | le dossier envoyé, plus ce que l'outil lit | aucun plafond de tokens trouvé ; le contenu peut servir à l'entraînement si l'option du compte est active | **second conseiller**, projets personnels autorisés |
+| Codex avec clé d'API | facturé à l'usage | idem, sans entraînement par défaut | coût en plus | si l'usage automatique devient régulier |
+| Modèle local (Ollama, vLLM) | gratuit, matériel à fournir | rien, si le mode nuage d'Ollama est coupé | la machine actuelle est trop petite pour les modèles étudiés | reporté |
+| API DeepSeek, Kimi, Qwen, Mistral, Gemini | facturé à l'usage | tout le dossier | règles d'entraînement et de conservation variables ; DeepSeek traite en Chine et s'entraîne sauf refus | plus tard, un par un |
+
+Sources : [Agent SDK et abonnement](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan),
+[authentification Codex](https://learn.chatgpt.com/docs/auth.md),
+[limites Codex](https://learn.chatgpt.com/docs/pricing.md),
+[Ollama](https://docs.ollama.com/faq.md),
+[DeepSeek](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html).
+
+**Codex avec l'abonnement : un point reste ouvert.** OpenAI liste `codex exec`
+parmi les usages de Plus, mais recommande une clé d'API pour l'automatisation. Ses
+[conditions européennes](https://openai.com/policies/eu-terms-of-use/) interdisent
+aussi d'extraire des réponses « automatiquement ou par programme ». La portée de
+cette phrase sur Codex n'est pas précisée. Un avis demandé à la main paraît sans
+difficulté ; un appel automatique à chaque chantier est à trancher avant de le
+construire.
+
+**Plugin officiel pour Claude Code.** Ses deux commandes de relecture sont en
+lecture seule, mais `/codex:rescue` peut modifier du code. Son contrôle de fin de
+tour peut, selon son propre avertissement, créer une longue boucle et épuiser les
+limites. À étudier comme moyen de transport, sans ce contrôle.
+
+### Ce que disent les études
+
+- [Song, octobre 2026](https://arxiv.org/abs/2610.01471) : sur 150 erreurs placées
+  exprès, une relecture neuve par le même modèle ne diffère pas significativement
+  d'un bon modèle concurrent. Une de chaque trouve 56,7 % des erreurs, contre
+  42,7 % pour deux relectures du même modèle. Un petit modèle concurrent
+  n'apporte rien de plus. Un seul auteur, non relu par des pairs.
+- Aucune étude trouvée ne mesure la relecture de **plans**, notre cas principal.
+
+Conséquence : le contexte neuf fait l'essentiel du travail. Un second fournisseur
+ajoute de la couverture, à condition d'être fort. **On commence donc par l'agent
+Claude neuf, et Codex doit prouver son apport.**
+
+## 9. Deux accès externes échappent déjà à la règle
+
+| Accès | Constat dans le code | Conséquence |
+|---|---|---|
+| Codex dans gstack | `/review` lance Codex sur chaque diff dès qu'il est installé et connecté. Le réglage `codex_reviews` est actif par défaut | **se connecter à Codex suffirait à envoyer le code d'un projet client** |
+| `deepseek-delegate` | seulement sur demande nommée, mais aucun contrôle du projet. Le dossier de départ est vide, sans empêcher de lire un chemin absolu, et le réseau est ouvert | l'interdiction par projet n'existe pas |
+
+Aucun des deux n'est actif aujourd'hui : ni Codex ni le programme DeepSeek ne sont
+installés. **La règle par projet doit donc exister avant toute installation.**
+Elle se place dans un hook qui refuse tout appel direct à un fournisseur, et dans
+un lanceur unique qui lit la liste privée.
+
+Un dossier vide n'est pas une frontière de confidentialité. Pour l'avis sur
+dossier, le conseiller n'a aucun outil : il ne reçoit que le texte envoyé. Pour
+l'avis avec enquête, un fournisseur externe n'est admis qu'avec un isolement du
+système vérifié par un essai de lecture interdite.
