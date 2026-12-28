@@ -129,7 +129,7 @@ class Lookup(Case):
             mine = f'{self.d}/{name}'
             self.git('init', '-q', *extra, mine)
             self.git('config', 'core.worktree', listed, cwd=mine)
-            self.assertNotEqual(pp.project_root(mine), listed, name)
+            self.assertEqual(pp.project_root(mine), mine, name)
             e = self.projects({'path': listed, 'class': 'personal'})
             self.assertIsNone(pp.entry_for(e, pp.project_root(mine)), name)
 
@@ -149,7 +149,7 @@ class Lookup(Case):
         self.git('init', '-q', '--bare', bare)
         self.git('config', 'core.bare', 'false', cwd=bare)
         self.git('config', 'core.worktree', listed, cwd=bare)
-        self.assertNotEqual(pp.project_root(bare), listed)
+        self.assertEqual(pp.project_root(bare), bare)
 
     def test_a_submodule_is_its_own_project(self):
         main, sub = self.d + '/main', self.d + '/lib'
@@ -202,6 +202,10 @@ class Lookup(Case):
                           ('acme', False), ('zedation', False)):
             self.assertEqual(bool(re.search(found, text)), hit, text)
         self.assertNotIn('deep', pp.names_pattern(e))
+        for name in ('two words', 'a--b--c', 'r&d-tool', '+plus+', '***'):
+            e = self.projects({'path': '/srv/' + name, 'class': 'client'})
+            self.assertTrue(re.search(pp.names_pattern(e), f'x {name} y'),
+                            name)
 
     def test_public_names_free_one_project_only(self):
         for r in ('all/acme', 'all/other'):
