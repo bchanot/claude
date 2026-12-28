@@ -1,0 +1,210 @@
+"""lib/project_policy.py: what cannot be trusted is refused, a repository
+cannot widen its own class."""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, LIB)
+import project_policy as pp  # noqa: E402
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = os.path.realpath(self.tmp.name)
+        self.list = self.d + '/list.json'
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def put(self, data, mode=0o600):
+        with open(self.list, 'w') as h:
+            h.write(data if isinstance(data, str) else json.dumps(data))
+        os.chmod(self.list, mode)
+
+    def projects(self, *entries):
+        self.put({'version': 1, 'projects': list(entries)})
+        return pp.load(self.list)
+
+    def refused(self, why):
+        with self.assertRaises(pp.PolicyError) as e:
+            pp.load(self.list)
+        self.assertIn(why, str(e.exception))
+        self.assertNotIn('secretname', str(e.exception))
+
+    def git(self, *args, cwd=None):
+        subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t',
+                        *args], cwd=cwd or self.d, check=True,
+                       capture_output=True)
+
+
+class Trust(Case):
+    def test_untrusted_lists(self):
+        self.refused('absent')
+        self.put('{"version": 1,')
+        self.refused('unparsable')
+        for bad in ([], {'version': 2, 'projects': []}, {'version': 1}):
+            self.put(bad)
+            self.refused('version 1')
+        ok = {'version': 1, 'projects': []}
+        for mode in (0o644, 0o620, 0o602):
+            self.put(ok, mode)
+            self.refused('chmod 600')
+        self.put(ok)
+        self.assertEqual(pp.load(self.list), [])
+
+    def test_bad_entries(self):
+        good = {'path': '/srv/secretname', 'class': 'client'}
+        for change, why in (({'class': 'trusted'}, 'class must'),
+                            ({'path': 'secretname'}, 'absolute'),
+                            ({'provider': ['x']}, 'unknown key'),
+                            ({'names': 'secretname'}, 'names must'),
+                            ({'names': ['ab']}, 'names must'),
+                            ({'public_names': 'yes'}, 'public_names')):
+            self.put({'version': 1, 'projects': [{**good, **change}]})
+            self.refused(why)
+        self.put({'version': 1, 'projects': [good, good]})
+        self.refused('twice')
+        self.put({'version': 1, 'projects': ['secretname']})
+        self.refused('unknown key')
+
+    def test_a_list_inside_a_repository_is_refused(self):
+        self.put({'version': 1, 'projects': []})
+        self.git('init', '-q')
+        self.refused('inside a git repository')
+
+
+class Lookup(Case):
+    def test_personal_is_exact_client_covers_below(self):
+        e = self.projects({'path': '/srv/mine', 'class': 'personal'},
+                          {'path': '/srv/work', 'class': 'client'},
+                          {'path': '/srv/work/own', 'class': 'personal'})
+        kind = {r: (pp.entry_for(e, r) or {}).get('class') for r in (
+            '/srv/mine', '/srv/mine/vendor', '/srv/mine2', '/srv/work/a/b',
+            '/srv/workshop', '/srv/work/own', '/srv/work/own/sub', '')}
+        self.assertEqual(kind, {
+            '/srv/mine': 'personal', '/srv/mine/vendor': None,
+            '/srv/mine2': None, '/srv/work/a/b': 'client',
+            '/srv/workshop': None, '/srv/work/own': 'personal',
+            '/srv/work/own/sub': 'client', '': None})
+
+    def test_worktree_and_subfolder_give_the_main_checkout(self):
+        main, wt = self.d + '/main', self.d + '/wt'
+        os.makedirs(main + '/sub')
+        self.git('init', '-q', main)
+        self.git('commit', '-q', '--allow-empty', '-m', 'x', cwd=main)
+        self.git('worktree', 'add', '-q', wt, cwd=main)
+        for p in (main, main + '/sub', wt):
+            self.assertEqual(pp.project_root(p), main)
+        self.assertEqual(pp.project_root(self.d), '')
+        self.assertEqual(pp.project_root(self.d + '/none'), '')
+
+    def test_a_folder_cannot_pass_for_another_project(self):
+        main = self.d + '/main'
+        self.git('init', '-q', main)
+        self.git('commit', '-q', '--allow-empty', '-m', 'x', cwd=main)
+        self.git('worktree', 'add', '-q', self.d + '/wt', cwd=main)
+        for k, target in enumerate((main + '/.git',
+                                    main + '/.git/worktrees/wt')):
+            fake = f'{self.d}/fake{k}'
+            os.makedirs(fake)
+            with open(fake + '/.git', 'w') as h:
+                h.write(f'gitdir: {target}\n')
+            self.assertEqual(pp.project_root(fake), fake)
+        os.symlink(main, self.d + '/link')
+        self.assertEqual(pp.project_root(self.d + '/link'), main)
+        self.assertEqual(pp.project_root(''), '')
+
+    def test_git_variables_cannot_move_the_project(self):
+        a, b = self.d + '/a', self.d + '/b'
+        self.git('init', '-q', a)
+        self.git('init', '-q', b)
+        os.environ['GIT_DIR'] = b + '/.git'
+        try:
+            self.assertEqual(pp.project_root(a), a)
+        finally:
+            del os.environ['GIT_DIR']
+
+    def test_names_of_repositories_below_a_client_folder(self):
+        for r in ('clients/acme-shop', 'clients/deep/zed', 'clients/own',
+                  'clients/site'):
+            self.git('init', '-q', f'{self.d}/{r}')
+        os.makedirs(self.d + '/clients/not-a-repository')
+        e = self.projects(
+            {'path': self.d + '/clients', 'class': 'client'},
+            {'path': self.d + '/clients/own', 'class': 'personal'},
+            {'path': self.d + '/clients/deep/zed', 'class': 'client',
+             'generic_folder': True, 'names': ['Zed Corp']})
+        self.assertEqual(pp.private_names(e), ['Zed Corp', 'acme-shop'])
+
+    def test_private_names(self):
+        e = self.projects(
+            {'path': '/srv/acme-site', 'class': 'client', 'names': ['Acme']},
+            {'path': '/srv/mine', 'class': 'personal', 'names': ['Mine']})
+        self.assertEqual(pp.private_names(e), ['Acme', 'acme-site'])
+        self.assertEqual(pp.unnamed_warning(e), '')
+
+    def test_public_names_free_one_project_only(self):
+        for r in ('all/acme', 'all/other'):
+            self.git('init', '-q', f'{self.d}/{r}')
+        e = self.projects(
+            {'path': self.d + '/all', 'class': 'client', 'names': ['Brand'],
+             'public_names': True},
+            {'path': '/srv/zed-shop', 'class': 'client', 'names': ['Zed']})
+        free = pp.public_names(e, self.d + '/all/acme')
+        found = pp.names_pattern(e, free)
+        for text, hit in (('ACME and Brand', False), ('other', True),
+                          ('Zed', True), ('zed-shop', True)):
+            self.assertEqual(bool(re.search(found, text)), hit, text)
+        self.assertEqual(pp.public_names(e, '/srv/zed-shop'), set())
+        self.assertEqual(pp.public_names(e, '/srv/none'), set())
+
+    def test_a_client_that_protects_no_name_is_told(self):
+        for r in ('secretname/web', 'secretname/api'):
+            self.git('init', '-q', f'{self.d}/{r}')
+        e = self.projects(
+            {'path': '/srv/mine', 'class': 'personal'},
+            {'path': self.d + '/secretname', 'class': 'client'})
+        self.assertEqual(pp.unnamed(e), [2])
+        self.assertIn('entry 2', pp.unnamed_warning(e))
+        self.assertNotIn('secretname', pp.unnamed_warning(e))
+
+
+class Cli(Case):
+    def run_cli(self, *args):
+        r = subprocess.run(['bash', f'{LIB}/project-policy.sh', *args],
+                           env={'PATH': os.environ['PATH'], 'HOME': self.d},
+                           cwd=self.d, capture_output=True, text=True)
+        return r.returncode, r.stdout
+
+    def test_init_then_class(self):
+        self.assertEqual(self.run_cli('class')[0], 1)
+        self.assertEqual(self.run_cli('init')[0], 0)
+        p = self.d + '/.claude/project-policy.json'
+        self.assertEqual(os.stat(p).st_mode & 0o777, 0o600)
+        with open(p, 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.d + '/r', 'class': 'personal'}]}, h)
+        self.assertIn('left as it is', self.run_cli('init')[1])
+        self.git('init', '-q', self.d + '/r')
+        self.assertEqual(self.run_cli('class', self.d + '/r'),
+                         (0, 'personal\n'))
+        self.assertIn('not listed', self.run_cli('class')[1])
+        self.assertEqual(self.run_cli('check'),
+                         (0, 'usable: 1 personal, 0 client\n'))
+        with open(p, 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.d + '/web', 'class': 'client'}]}, h)
+        rc, out = self.run_cli('check')
+        self.assertEqual((rc, 'WARNING' in out), (1, True))
+        self.assertIn('WARNING', self.run_cli('class', self.d + '/web')[1])
+        self.assertEqual(self.run_cli('grant')[0], 2)
+
+
+if __name__ == '__main__':
+    unittest.main()

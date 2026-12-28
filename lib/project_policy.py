@@ -1,0 +1,251 @@
+"""Reader of the private project list, ~/.claude/project-policy.json.
+
+Absent, unreadable, malformed or writable by others: PolicyError. Callers
+treat an error, and a project that is not listed, as the strictest case.
+A repository cannot widen anything here: the list lives outside every one.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+CLASSES = ('personal', 'client')
+LISTS = ('providers', 'connectors', 'deny', 'names')
+# folder names too common to be forbidden words
+GENERIC = set('''admin api app apps back backend blog client clients code core
+dashboard demo dev docs front frontend infra landing lib main mobile platform
+portfolio project projects repo server shop site sites src static store test
+tests tools web webapp website work www'''.split())
+FLAGS = ('public_names', 'generic_folder')
+KEYS = {'path', 'class', *FLAGS, *LISTS}
+
+
+class PolicyError(Exception):
+    """The list cannot be trusted; the message never quotes its content."""
+
+
+def default_path():
+    return os.path.join(os.path.expanduser('~'), '.claude',
+                        'project-policy.json')
+
+
+def git(cwd, *args):
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    try:
+        r = subprocess.run(['git', '-C', cwd, *args], env=env, timeout=5,
+                           capture_output=True, text=True)
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return r.stdout.strip() if r.returncode == 0 else ''
+
+
+def recorded(top):
+    """Whether git lists this folder among the worktrees of its repository:
+    a `.git` file can name any repository, the reverse link cannot lie."""
+    rows = git(top, 'worktree', 'list', '--porcelain').split('\n')
+    return os.path.realpath(top) in {
+        os.path.realpath(r[9:]) for r in rows if r.startswith('worktree ')}
+
+
+def project_root(cwd):
+    """Main checkout of the repository holding cwd, '' outside of one."""
+    said = git(cwd, 'rev-parse', '--path-format=absolute',
+               '--git-common-dir', '--show-toplevel') if cwd else ''
+    if said.count('\n') != 1:
+        return ''
+    common, top = said.split('\n')
+    main = os.path.realpath(os.path.dirname(common))
+    top = os.path.realpath(top)
+    if os.path.basename(common) == '.git' and (main == top or recorded(top)):
+        return main
+    return top
+
+
+def check_file(path):
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        raise PolicyError('list absent') from None
+    except OSError:
+        raise PolicyError('list unreadable') from None
+    if st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise PolicyError('list readable or writable by others: chmod 600')
+    if project_root(os.path.dirname(os.path.realpath(path))):
+        raise PolicyError('list inside a git repository')
+
+
+def check_entry(e, n):
+    if not isinstance(e, dict) or set(e) - KEYS:
+        raise PolicyError(f'entry {n}: unknown key')
+    p = e.get('path')
+    if not isinstance(p, str) or not p.startswith(('/', '~/')):
+        raise PolicyError(f'entry {n}: path must be absolute')
+    if e.get('class') not in CLASSES:
+        raise PolicyError(f'entry {n}: class must be personal or client')
+    for k in LISTS:
+        v = e.get(k, [])
+        if not isinstance(v, list) or not all(
+                isinstance(x, str) and len(x) > 2 for x in v):
+            raise PolicyError(f'entry {n}: {k} must be a list of names')
+    for k in FLAGS:
+        if not isinstance(e.get(k, False), bool):
+            raise PolicyError(f'entry {n}: {k} must be true or false')
+    return {**e, 'path': os.path.realpath(os.path.expanduser(p))}
+
+
+def load(path=None):
+    """Validated entries. Raises PolicyError."""
+    path = path or default_path()
+    check_file(path)
+    try:
+        with open(path, encoding='utf-8') as h:
+            d = json.load(h)
+    except (OSError, ValueError):
+        raise PolicyError('list unparsable') from None
+    if not isinstance(d, dict) or d.get('version') != 1 \
+            or not isinstance(d.get('projects'), list):
+        raise PolicyError('list must hold version 1 and projects')
+    out = [check_entry(e, n) for n, e in enumerate(d['projects'], 1)]
+    if len({e['path'] for e in out}) != len(out):
+        raise PolicyError('same path listed twice')
+    return out
+
+
+def entry_for(entries, root):
+    """Entry of a project root, or None (unknown: the strictest rules).
+
+    A personal entry covers exactly its repository. A client entry also
+    covers everything below its folder, nested repositories included.
+    """
+    if not root:
+        return None
+    exact = [e for e in entries if e['path'] == root]
+    if exact:
+        return exact[0]
+    above = [e for e in entries if e['class'] == 'client'
+             and root.startswith(e['path'].rstrip('/') + '/')]
+    return max(above, key=lambda e: len(e['path'])) if above else None
+
+
+def repositories(folder, depth=2):
+    """The folder when it is a repository, else those found below it."""
+    if os.path.exists(os.path.join(folder, '.git')):
+        return [folder]
+    try:
+        with os.scandir(folder) as it:
+            below = [e.path for e in it if not e.name.startswith('.')
+                     and e.is_dir(follow_symlinks=False)] if depth else []
+    except OSError:
+        return []
+    return [r for b in below for r in repositories(b, depth - 1)]
+
+
+def names_of(e, listed):
+    """Protected names of one client entry: the declared ones, and the folder
+    name of each repository covered. "generic_folder" leaves out the folder
+    name of the entry; the usual ones (`web`, `site`) are always left out."""
+    here = e['path']
+    found = repositories(here) if os.path.isdir(here) else [here]
+    return set(e.get('names', [])) | {
+        os.path.basename(r) for r in found
+        if os.path.basename(r).lower() not in GENERIC
+        and len(os.path.basename(r)) > 2
+        and (not e.get('generic_folder') if r == here else r not in listed)}
+
+
+def private_names(entries):
+    """Names of client projects to keep out of a public text."""
+    listed = {e['path'] for e in entries}
+    return sorted({n for e in entries if e['class'] == 'client'
+                   for n in names_of(e, listed)})
+
+
+def unnamed(entries):
+    """Rank in the list of each client entry that protects no name."""
+    listed = {e['path'] for e in entries}
+    return [n for n, e in enumerate(entries, 1)
+            if e['class'] == 'client' and not names_of(e, listed)]
+
+
+def unnamed_warning(entries):
+    """One line, without any name or path, '' when there is nothing."""
+    ranks = ', '.join(map(str, unnamed(entries)))
+    if not ranks:
+        return ''
+    return f'client without a protected name: entry {ranks} of the ' \
+        'private list, fill in its "names"'
+
+
+def public_names(entries, root):
+    """What "public_names" frees for a project: its own names, never those
+    of another client, and nothing else than a name."""
+    e = entry_for(entries, root)
+    if not e or not e.get('public_names'):
+        return set()
+    return {*e.get('names', []), os.path.basename(root)}
+
+
+def names_pattern(entries, free=()):
+    """Regex text that finds a private name as a whole word, '' if none."""
+    free = {n.lower() for n in free}
+    body = '|'.join(re.escape(n) for n in private_names(entries)
+                    if n.lower() not in free)
+    return rf'(?i)(?<![a-z0-9])({body})(?![a-z0-9])' if body else ''
+
+
+def init():
+    path = default_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    try:
+        with open(os.open(path, flags, 0o600), 'w') as h:
+            h.write('{"version": 1, "projects": []}\n')
+    except FileExistsError:
+        print('already there, left as it is')
+        return 0
+    print(f'{path} created: every project is unknown until you list it')
+    return 0
+
+
+def check():
+    """For the user after an edit: is the list usable, what does it miss."""
+    try:
+        entries = load()
+    except PolicyError as err:
+        print(f'refused: {err}. Until it is fixed, every project is unknown')
+        return 1
+    n = sum(e['class'] == 'client' for e in entries)
+    print(f'usable: {len(entries) - n} personal, {n} client')
+    missing = unnamed_warning(entries)
+    if missing:
+        print(f'WARNING {missing}')
+    return 1 if missing else 0
+
+
+def show(cwd):
+    try:
+        entries = load()
+        e = entry_for(entries, project_root(cwd) or os.path.realpath(cwd))
+    except PolicyError as err:
+        print(f'unknown ({err})')
+        return 1
+    print(e['class'] if e else 'unknown (not listed)')
+    if e and entries.index(e) + 1 in unnamed(entries):
+        print('WARNING client without a protected name: fill in its "names"')
+    return 0
+
+
+def main(argv):
+    if argv == ['init']:
+        return init()
+    if argv == ['check']:
+        return check()
+    if argv[:1] == ['class'] and len(argv) < 3:
+        return show(argv[1] if len(argv) == 2 else os.getcwd())
+    print('usage: project-policy.sh init | check | class [folder]', file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
