@@ -708,6 +708,21 @@ class Retention(Case):
         self.assertIn('2 session(s)', self.run_cli('banner'))
         self.assertEqual(self.run_cli('banner'), '')
 
+    def test_the_mark_starts_no_python_once_the_folder_is_there(self):
+        self.late('-x/s1.jsonl')
+        self.run_cli('banner')
+        self.late('-y/s2.jsonl')
+        d = self.tmp.name + '/nopy'
+        os.mkdir(d)
+        with open(d + '/python3', 'w') as h:
+            h.write('#!/bin/sh\nexit 1\n')
+        os.chmod(d + '/python3', 0o700)
+        path = {'PATH': d + ':' + os.environ['PATH']}
+        self.assertIn('2 session(s)', self.run_cli('banner', **path))
+        self.assertEqual(self.run_cli('banner', **path), '')
+        mode = os.stat(self.store + '/late-known').st_mode & 0o777
+        self.assertEqual(mode, 0o600)
+
     def test_an_sdk_session_says_and_marks_nothing(self):
         self.late('-x/s1.jsonl')
         sdk = {'CLAUDE_CODE_ENTRYPOINT': 'sdk-cli'}

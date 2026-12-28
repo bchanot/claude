@@ -42,8 +42,21 @@ late() {
   [ -n "$new" ] || return 0
   echo "transcripts: $(printf '%s\n' "$all" | wc -l | tr -d ' ') session(s)" \
     "older than 7 days, not swept → bash ~/.claude/lib/measures.sh overdue"
-  printf '%s\n' "$all" | python3 -I "$here/measures/cli.py" known \
-    >/dev/null 2>&1 || true
+  mark "$all"
+}
+
+# Python makes the folder, once, with its checks; then the shell writes, so
+# that a newly late session costs no interpreter at start
+mark() {
+  if [ -d "$dir" ]; then
+    ( umask 077
+      printf '%s\n' "$1" >"$dir/late-known.$$" \
+        && mv "$dir/late-known.$$" "$dir/late-known" ) 2>/dev/null
+  else
+    printf '%s\n' "$1" | python3 -I "$here/measures/cli.py" known \
+      >/dev/null 2>&1
+  fi
+  return 0
 }
 
 banner() {
