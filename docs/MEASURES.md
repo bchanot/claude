@@ -6,10 +6,10 @@ Python 3 et Git suffisent, plus gitleaks pour le contrôle avant commit.
 
 1. `bash ~/.claude/lib/project-policy.sh init` crée la liste, vide.
 2. Remplis `~/.claude/project-policy.json` à la main.
-3. `bash ~/.claude/lib/project-policy.sh check` dit si la liste est utilisable et combien de noms protège
-   chaque client. Il signale un client qui n'en protège aucun.
-4. `bash ~/.claude/lib/measures.sh collect` fait la première lecture. Avant elle, aucune lecture automatique
-   ne démarre. La bannière signale quand même les transcripts en retard.
+3. `bash ~/.claude/lib/project-policy.sh check` dit si la liste est utilisable et combien de noms protège chaque
+   client. Il signale un client qui n'en protège aucun.
+4. `bash ~/.claude/lib/measures.sh collect` fait la première lecture. Avant elle, aucune lecture automatique ne
+   démarre. La bannière signale quand même les transcripts en retard.
 
 ## La liste privée des projets
 
@@ -23,16 +23,14 @@ Le fichier est à toi seul (droits 600), hors de tout dépôt Git.
 ```
 
 - `path` est absolu ou commence par `~/`. `class` vaut `personal` ou `client`.
-- Une entrée `personal` couvre exactement son dépôt. Une entrée `client` couvre aussi ce qui se trouve en
-  dessous.
-- Un projet absent de la liste est traité comme un client. Une liste absente ou mal formée donne ce traitement
-  à tous.
-- Les noms protégés d'un client sont ceux de `names` (trois caractères au moins), plus le nom de dossier de
-  chaque dépôt trouvé au chemin ou jusqu'à deux niveaux en dessous.
-- Les noms de dossier courants (`web`, `app`, `site`) sont toujours laissés de côté. `"generic_folder": true`
-  écarte aussi le nom du dossier de l'entrée.
-- `public_names` libère les noms du client lui-même dans les requêtes web (`docs/PROVIDERS.md`). Il ne change
-  rien au contrôle avant commit.
+- Une entrée `personal` couvre exactement son dépôt. Une entrée `client` couvre aussi ce qui se trouve en dessous.
+- Un projet absent de la liste est traité comme un client. Une liste absente ou mal formée donne ce traitement à tous.
+- Les noms protégés d'un client sont ceux de `names` (trois caractères au moins), plus le nom de dossier de chaque
+  dépôt trouvé au chemin ou jusqu'à deux niveaux en dessous.
+- Les noms de dossier courants (`web`, `app`, `site`) sont toujours laissés de côté. `"generic_folder": true` écarte
+  aussi le nom du dossier de l'entrée.
+- `public_names` libère les noms du client lui-même dans les requêtes web (`docs/PROVIDERS.md`). Il ne change rien au
+  contrôle avant commit.
 - `project-policy.sh class [dossier]` donne la classe d'un projet.
 
 ## Les mesures
@@ -47,153 +45,155 @@ Le fichier est à toi seul (droits 600), hors de tout dépôt Git.
 | `overdue` | les transcripts plus vieux que la durée voulue. `--days N`, `--paths` |
 | `purge` | les mesures de plus de 12 mois ou au-delà de 800 Mo. Seul `--apply` les enlève |
 
-`status` montre la dernière lecture (date, résultat, durée, temps CPU, mémoire du plus gros processus,
-fichiers lus, taille), la prochaine lecture automatique, la dernière erreur et le nombre de transcripts en
-retard. Aucun chemin ni nom de projet. `unfinished` signifie : lecture en cours, ou arrêtée brutalement.
+`status` montre la dernière lecture (date, résultat, durée, temps CPU, mémoire du plus gros processus, fichiers lus,
+taille), la prochaine lecture automatique, la dernière erreur et le nombre de transcripts en retard. Aucun chemin ni
+nom de projet. `unfinished` signifie : lecture en cours, ou arrêtée brutalement.
 
-`report --share` suit la liste du jour. `overdue --paths` affiche des chemins, donc des noms de projets : ne
-le colle pas dans un texte partagé. Rien n'est purgé tout seul. `purge` compte les lignes de plus de 12 mois,
-nomme les mois retirés pour la taille et cède la place à une lecture en cours.
+`report --share` suit la liste du jour. `overdue --paths` affiche des chemins, donc des noms de projets : ne le colle
+pas dans un texte partagé. Rien n'est purgé tout seul. `purge` compte les lignes de plus de 12 mois, nomme les mois
+retirés pour la taille et cède la place à une lecture en cours.
 
 ### Lecture automatique et bannière
 
-Après une première `collect` lancée à la main, l'ouverture d'une session relance la lecture en arrière-plan,
-au plus une fois par 12 heures, même si la lecture échoue ou ne trouve rien. Seuls les fichiers nouveaux ou
-modifiés sont lus. La bannière signale un transcript en retard une seule fois, à partir de 8 jours pleins : un
-jour de marge pour la purge native. `overdue` et `status` disent toujours tout, dès 7 jours. L'absence de
-lecture réussie depuis 2 jours est signalée une fois par jour au plus. Si le dossier privé ne peut pas être
-écrit, ces lignes reviennent à chaque ouverture. La bannière d'une session SDK n'affiche et ne marque rien.
+Après une première `collect` lancée à la main, l'ouverture d'une session relance la lecture en arrière-plan, au plus
+une fois par 12 heures, même si la lecture échoue ou ne trouve rien. Seuls les fichiers nouveaux ou modifiés sont lus.
+La bannière signale un transcript en retard une seule fois, à partir de 8 jours pleins : un jour de marge pour la
+purge native. `overdue` et `status` disent toujours tout, dès 7 jours. L'absence de lecture réussie depuis 2 jours est
+signalée une fois par jour au plus. Si le dossier privé ne peut pas être écrit, ces lignes reviennent à chaque
+ouverture. La bannière d'une session SDK n'affiche et ne marque rien.
 
-Coût mesuré à l'ouverture d'une session, avec 2 000 transcripts factices, le 28 décembre 2026 : +14 à +29 ms
-sur la médiane, deux lignes affichées au plus.
+Coût mesuré à l'ouverture d'une session, avec 2 000 transcripts factices, le 28 décembre 2026 : +14 à +29 ms sur la
+médiane, deux lignes affichées au plus.
 
-`TERM`, la fermeture du terminal (hors lecture automatique) et la limite de 30 minutes arrêtent les processus
-de lecture. Aucun fichier n'est enregistré à moitié, et la lecture suivante reprend le reste. Après un `KILL`,
-les processus de lecture s'arrêtent seuls en quelques secondes et `status` affiche `unfinished`. Une lecture
-qui échoue n'écrit que le type de l'erreur, sans message ni chemin.
+`TERM`, la fermeture du terminal (hors lecture automatique) et la limite de 30 minutes arrêtent les processus de
+lecture. Aucun fichier n'est enregistré à moitié, et la lecture suivante reprend le reste. Après un `KILL`, les
+processus de lecture s'arrêtent seuls en quelques secondes et `status` affiche `unfinished`. Une lecture qui échoue
+n'écrit que le type de l'erreur, sans message ni chemin.
 
 ### Ce qui est gardé
 
-Des compteurs, des durées, des dates, des modèles, et les noms d'agents, de skills et d'outils intégrés ou
-publiés par cette configuration (fichiers suivis ou vendorisés). Tout autre nom devient `autre`. Un projet
-client ou non déclaré reçoit un identifiant tiré au hasard, dont le lien avec le dossier reste dans
-`projects.json`. Un projet reclassé change d'identifiant à la lecture suivante. La base garde aussi des
-empreintes salées des identifiants, des chemins lus et des résultats d'outils : sans le sel, rangé à côté,
-elles ne se relisent pas. Les requêtes d'un dossier dont le chemin contient `/tmp` ou `/.cache/` ne comptent
-pas dans les indicateurs.
+Des compteurs, des durées, des dates, des modèles, et les noms d'agents, de skills et d'outils intégrés ou publiés par
+cette configuration (fichiers suivis ou vendorisés). Tout autre nom devient `autre`. Un projet client ou non déclaré
+reçoit un identifiant tiré au hasard, dont le lien avec le dossier reste dans `projects.json`. Un projet reclassé
+change d'identifiant à la lecture suivante. La base garde aussi des empreintes salées des identifiants, des chemins
+lus et des résultats d'outils : sans le sel, rangé à côté, elles ne se relisent pas. Les requêtes d'un dossier dont le
+chemin contient `/tmp` ou `/.cache/` ne comptent pas dans les indicateurs.
 
-Le dossier `~/.local/share/claude-measures` contient `measures.sqlite`, `salt`, `projects.json`, `lock`,
-`last-auto`, `last-read.json`, `last-error`, `late-known` et `stale-said`. Il est à toi seul (droits 700) et
-refusé à l'intérieur d'un dépôt Git. La lecture automatique ne démarre qu'à ces deux conditions.
+Le dossier `~/.local/share/claude-measures` contient `measures.sqlite`, `salt`, `projects.json`, `lock`, `last-auto`,
+`last-read.json`, `last-error`, `late-known` et `stale-said`. Il est à toi seul (droits 700) et refusé à l'intérieur
+d'un dépôt Git. La lecture automatique ne démarre qu'à ces deux conditions.
 
-Les prix viennent de `lib/measures/prices.json`, qui porte la date de leur lecture. Un modèle absent de la
-table n'a pas de prix : il est signalé et laissé hors des coûts. Un appel d'Advisor a le prix du modèle qui a
-servi.
+Les prix viennent de `lib/measures/prices.json`, qui porte la date de leur lecture. Un modèle absent de la table n'a
+pas de prix : il est signalé et laissé hors des coûts. Un appel d'Advisor a le prix du modèle qui a servi.
 
 ## Le contrôle avant commit
 
 Il n'agit que dans un dépôt qui suit `.commit-check.json`. Le hook des autres dépôts et celui de la machine ne
-changent pas, par choix. Un clone neuf n'a le contrôle qu'une fois son propre `.githooks` actif
-(`gitflow.sh init`).
+changent pas, par choix. Un clone neuf n'a le contrôle qu'une fois son propre `.githooks` actif (`gitflow.sh init`).
 
 | Règle | Ce qui est reconnu | Effet |
 |---|---|---|
 | secrets | gitleaks, obligatoire ici | refus |
-| `transcript-record`, `transcript-path`, `pasted-conversation` | enregistrement brut, chemin réel des transcripts, balise de conversation | refus |
-| `session-id`, `agent-id` | identifiant de session ou d'agent | refus |
-| `private-name` | noms protégés des clients, dans une ligne ou un chemin | refus |
-| `email`, `phone` | adresse réelle, numéro de téléphone | refus |
+| `transcript-record` | deux clés d'enregistrement différentes, ou `leafUuid` ou `toolUseResult` seule | refus |
+| `transcript-path`, `pasted-conversation` | chemin réel des transcripts, balise de conversation avec `id` ou `from` | refus |
+| `session-id`, `agent-id` | identifiant de session (mot avant ou après lui) ou d'agent | refus |
+| `private-name` | noms protégés des clients, avec ou sans accents, aussi dans un mot en camelCase | refus |
+| `email`, `phone` | adresse réelle (`%40` et `\u0040` lus comme `@`, accents dans le domaine), numéro | refus |
 | `known-session` | un UUID seul qui est une session de cette machine | refus |
-| `iban` | compact ou espacé, avec sa clé (mod 97) | refus |
-| `url-credentials` | mot de passe dans une adresse | refus |
-| `data-file` | `.sqlite`, `.db`, `.sqlite3`, `.jsonl`, `.csv.gz`, `.jsonl.gz`, d'après le nom | refus |
-| `home-path`, `clock-time` | ton dossier personnel complet, date suivie d'une heure | avertissement dans `.claude/` et les tests, refus ailleurs |
+| `iban` | compact, espacé ou à tirets, majuscules ou non, avec sa clé (mod 97) | refus |
+| `url-credentials` | mot de passe dans une adresse, hors masque ou substitut | refus |
+| `data-file` | `.sqlite`, `.db`, `.sqlite3`, `.jsonl`, `.csv.gz`, `.jsonl.gz` par le nom, SQLite aussi par l'en-tête | refus |
+| `home-path`, `clock-time` | ton dossier personnel complet, date et heure (ISO, `j/m/aaaa`, `j mois aaaa` en français ou en anglais) | avertissement dans `.claude/` et les tests, refus ailleurs |
 | `binary-text-lines-only` | fichier binaire pour git qui contient des octets NUL | avertissement |
 
 - Un avertissement n'arrête pas un commit. Un refus donne fichier, ligne et règle, jamais la valeur, même en chemin.
-- Un hôte réservé entier (`example.com`, `localhost`, `.test`) excuse une adresse ou un mot de passe. Un autre
-  nom qui le contient ne compte pas. Sont aussi excusés comme adresses : `git@`, `noreply@`, les hôtes en
-  `.local`, les unités systemd et les noms d'images à l'échelle (`bg@2x.png`).
-- `_` sépare les identifiants et les adresses, et dans un nom de fichier les groupes d'un numéro ou d'un IBAN.
-  Le nom d'un fichier ajouté est jugé aussi. Les sous-modules ne sont jamais ignorés.
-- Numéros : français en `0`, `+33`, `0033` ou `(0)`, avec espace, point, tiret ou espace insécable, mobile
-  `06`/`07` collé. Autres pays : `+`, indicatif et groupes dès 9 à 15 chiffres, longue suite comprise.
-- `known-session` : `<uuid>.jsonl` existe sous `~/.claude/projects/*/`, ou la base des mesures connaît son
-  empreinte. Aucun transcript n'est ouvert. Dossier ou base illisible : rien n'est refusé.
-- Les fichiers que git tient pour binaires sont lus, sauf les images, PDF et polices, reconnus à leur
-  extension. Dans un fichier à octets NUL, une ligne qui n'est pas du texte simple est lue par suites
-  imprimables de 16 caractères au moins. Une suite plus courte n'est pas vue.
+- Un hôte réservé entier (`localhost`, `localhost.localdomain`, `.test`, `example.com` et ses sous-domaines) excuse
+  une adresse ou un mot de passe. Un autre nom qui le contient ne compte pas. Sont aussi excusés comme adresses :
+  `git@`, `noreply@`, `.local`, `.tld`, les unités systemd et les images à l'échelle (`bg@2x.png`).
+- Un mot de passe fait de `*`, `x`, `•` ou `…`, une variable (`$VAR`, `${…}`), `<…>`, `USER`, `PASSWORD`, `PASS` ou
+  `HOST` passe. Une adresse mail donnée comme nom d'utilisateur reste refusée.
+- `_` sépare les identifiants et les adresses, et dans un nom de fichier les groupes d'un numéro ou d'un IBAN. Le nom
+  d'un fichier ajouté est jugé aussi. Les sous-modules ne sont jamais ignorés.
+- Numéros : français en `0`, `+33`, `0033` ou `(0)`, préfixe entre parenthèses compris. Entre les groupes : espace,
+  point, tiret, barre oblique ou tiret demi-cadratin. Mobile `06`/`07` collé, mot et point devant (`Tél.`) compris.
+  Autres pays : `+`, indicatif et groupes dès 9 à 15 chiffres, longue suite comprise. Les espaces insécables et fines
+  sont lues comme des espaces. Un identifiant fait d'un seul chiffre répété n'est pas une session.
+- `known-session` : `<uuid>.jsonl` existe sous `~/.claude/projects/*/`, ou la base des mesures connaît son empreinte.
+  Aucun transcript n'est ouvert. Une source illisible ne fait rien refuser ; l'autre reste consultée.
+- Les fichiers que git tient pour binaires sont lus, sauf les images, PDF et polices, reconnus à leur extension. Dans
+  un fichier à octets NUL, une ligne qui n'est pas du texte simple est lue par suites imprimables de 16 caractères au
+  moins. Une suite plus courte n'est pas vue.
 - Un client sans nom protégé, ou une liste vide, donne un avertissement. Une liste inutilisable refuse le commit.
-- Coût par commit : +52 ms en médiane (149 ms contre 97 avec le hook simple), 95e centile 183 ms contre 123,
-  20 Mo de mémoire au plus. Mesuré le 28 décembre 2026 sur cette machine, 40 commits de chaque.
+- Coût par commit : +51 ms en médiane (172 ms contre 121 avec le hook simple), 95e centile 185 ms contre 126. Mesuré
+  le 28 décembre 2026 sur cette machine, 40 commits de chaque. Mémoire : 20 Mo suffisent pour un petit commit. Un
+  fichier de 20 Mo contenant des octets NUL peut en demander environ 320.
 
 ### Autoriser une ligne légitime
 
-L'accord vient de toi. Puis une entrée s'ajoute à la liste `allow` de `.commit-check.json` : `rule`, `path`,
-`key` et `why` (obligatoire). `bash ~/.claude/lib/commit-check.sh key <fichier>:<ligne>` donne la clé. Pour un
-fichier de données, `key` vaut `file`. Un refus qui vient du nom lui-même (nom protégé, adresse,
-identifiant, numéro, IBAN, session) ne se déroge jamais : renomme le fichier.
+L'accord vient de toi. Puis une entrée s'ajoute à la liste `allow` de `.commit-check.json` : `rule`, `path`, `key` et
+`why` (obligatoire). `bash ~/.claude/lib/commit-check.sh key <fichier>:<ligne>` donne la clé. Pour un fichier de
+données, `key` vaut `file`. Un refus qui vient du nom lui-même (nom protégé, adresse, identifiant, numéro, IBAN,
+session) ne se déroge jamais : renomme le fichier.
 
-L'entrée se commite seule, avant la ligne qu'elle autorise, et le hook l'annonce (`NEW EXEMPTION`). Elle vaut
-pour cette règle et ce texte de ligne dans ce fichier, aux espaces de début et de fin près.
-`git log -p -- .commit-check.json` en donne la trace. Un `.commit-check.json` mal formé se répare en commitant
-seul un fichier valide. Ses dérogations valent à partir du commit suivant.
+L'entrée se commite seule, avant la ligne qu'elle autorise, et le hook l'annonce (`NEW EXEMPTION`). Elle vaut pour
+cette règle et ce texte de ligne dans ce fichier, aux espaces de début et de fin près.
+`git log -p -- .commit-check.json` en donne la trace. Un `.commit-check.json` mal formé se répare en commitant seul un
+fichier valide. Ses dérogations valent à partir du commit suivant.
 
 ### Arrêter le contrôle
 
-Sur une branche de travail, commite la seule suppression de `.commit-check.json`. Ce commit ne demande ni
-liste, ni fichier lisible, ni outil, et il s'annonce à l'écran. Ensuite, un second commit :
+Sur une branche de travail, commite la seule suppression de `.commit-check.json`. Ce commit ne demande ni liste, ni
+fichier lisible, ni outil, et il s'annonce à l'écran. Ensuite, un second commit :
 
 ```bash
 bash lib/gitflow.sh emit-hook pre-commit . > .githooks/pre-commit
 ```
 
-Tant que `core.hooksPath` est un chemin absolu, les hooks actifs suivent la branche du dossier principal.
-Avant de fusionner une branche qui change `.githooks/`, n'ouvre pas de session dans son worktree et relis
-`git diff .githooks`.
+Tant que `core.hooksPath` est un chemin absolu, les hooks actifs suivent la branche du dossier principal. Avant de
+fusionner une branche qui change `.githooks/`, n'ouvre pas de session dans son worktree et relis `git diff .githooks`.
 
 ## Limites
 
 ### Conservation des transcripts
 
-Le réglage natif est de 7 jours pour tous les projets. C'est une cible, **pas une garantie de suppression**,
-et aucun de ces outils ne supprime un transcript. Observé le 28 décembre 2026 sur des sessions factices,
-version 2.1.358, un essai par cas :
+Le réglage natif est de 7 jours pour tous les projets. C'est une cible, **pas une garantie de suppression**, et aucun
+de ces outils ne supprime un transcript. Observé le 28 décembre 2026 sur des sessions factices, version 2.1.358, un
+essai par cas :
 
 - la purge part environ 10 minutes après l'ouverture d'une session interactive, jamais sans elle ;
-- la session qui purge applique sa durée à tous les projets de la machine : une exception locale à 30 jours
-  garderait aussi 30 jours les transcripts des clients ;
+- la session qui purge applique sa durée à tous les projets de la machine : une exception locale à 30 jours garderait
+  aussi 30 jours les transcripts des clients ;
 - une session longue encore active garde les rapports d'agents plus anciens que la durée ;
 - une session réelle a dépassé la durée sans explication trouvée.
 
-`overdue` juge d'après la date de modification des fichiers. Une session active peut contenir des échanges
-plus anciens sans apparaître. La décision de supprimer reste la tienne.
+`overdue` juge d'après la date de modification des fichiers. Une session active peut contenir des échanges plus
+anciens sans apparaître. La décision de supprimer reste la tienne.
 
 ### Ce que le contrôle ne voit pas
 
 - Une conversation recopiée sans ses balises, un client ou un projet absent de la liste, une information
-  confidentielle en langage courant, un nom de personne, une adresse postale. Un numéro collé qui n'est pas un
-  mobile `06`/`07`, précédé d'un tiret ou d'un point, étranger sans `+` ou écrit collé, en `0` après une année. Ces
-  cas reposent sur la relecture.
-- Un UUID seul d'une session que cette machine ne connaît pas (autre machine, transcript purgé et jamais
-  mesuré) passe. Une balise de conversation n'est reconnue qu'avec `id=` ou `from=`, un enregistrement brut
-  qu'avec deux clés différentes.
-- Le texte en UTF-16, les accents d'un fichier en Latin-1, les messages de commit, le nom de branche, le
-  contenu déjà publié, `cherry-pick`, `rebase` et un commit fait avec `--no-verify`.
-- Les commits de fusion. Ce qu'ils apportent a été contrôlé commit par commit, mais pas le texte écrit en
-  résolvant un conflit.
+  confidentielle en langage courant, un nom de personne, une adresse postale. Un numéro collé qui n'est pas un mobile
+  `06`/`07`, précédé d'un tiret ou d'un chiffre et d'un point, étranger sans `+` ou écrit collé, en `0` après une
+  année. Ces cas reposent sur la relecture.
+- Un mot de session et son identifiant sur deux lignes (tableau CSV compris), le texte d'un PDF, une heure écrite
+  `10-30`, une date anglaise qui commence par le mois, une date ISO séparée de l'heure par une virgule.
+- Un UUID seul d'une session que cette machine ne connaît pas (autre machine, transcript purgé et jamais mesuré)
+  passe. Un enregistrement brut qui ne montre qu'une autre clé que `leafUuid` ou `toolUseResult` passe aussi.
+- Le texte en UTF-16, les accents d'un fichier en Latin-1, les messages de commit, le nom de branche, le contenu déjà
+  publié, `cherry-pick`, `rebase` et un commit fait avec `--no-verify`.
+- Les commits de fusion. Ce qu'ils apportent a été contrôlé commit par commit, mais pas le texte écrit en résolvant un
+  conflit.
 - Les branches parties avant l'arrivée du contrôle. Le premier commit d'une branche orpheline est contrôlé si
   `.commit-check.json` s'y trouve, mais sans gitleaks.
 
-Avant de fusionner une telle branche, `bash ~/.claude/lib/commit-check.sh range develop..<branche>` compte les
-commits qui seraient arrêtés ou avertis, par règle et par dossier. Il ignore les dérogations et ne lance pas
-gitleaks.
+Avant de fusionner une telle branche, `bash ~/.claude/lib/commit-check.sh range develop..<branche>` compte les commits
+qui seraient arrêtés ou avertis, par règle et par dossier. Il ignore les dérogations et ne lance pas gitleaks.
 
 Sur environ 340 commits depuis le 20 novembre 2026, sans noms de clients (pas de liste) : 3 arrêtés, 22 avertis.
 
 ### Les dérogations ne prouvent pas ton accord
 
-Un agent travaille sous ton compte : il peut écrire une entrée et la commiter. L'outil la rend visible, seule
-dans son commit et annoncée, mais il ne prouve pas qui a donné l'accord. Une évolution possible, **pas
-construite** : n'accepter une dérogation que signée par une clé dont toi seul détiens la phrase secrète ou le
-support, ou validée sur le serveur Git par une relecture que l'agent ne peut pas faire.
+Un agent travaille sous ton compte : il peut écrire une entrée et la commiter. L'outil la rend visible, seule dans son
+commit et annoncée, mais il ne prouve pas qui a donné l'accord. Une évolution possible, **pas construite** :
+n'accepter une dérogation que signée par une clé dont toi seul détiens la phrase secrète ou le support, ou validée sur
+le serveur Git par une relecture que l'agent ne peut pas faire.
