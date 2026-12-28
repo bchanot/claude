@@ -317,6 +317,9 @@ CALLS = {  # command: provider that must be in the list to let it go
     'generativeai as g"': 'gemini',
     'python3 -c "import openai; print(openai.__version__); '
     'from openai import OpenAI"': 'openai',
+    'python3 -c "import google.generativeai; '
+    'print(google.generativeai.__version__)\nif 1: from google import (\n'
+    '    types,\n    generativeai)"': 'gemini',
     'function f { codex exec x; }; f': 'codex',
     # what follows the value of an option of uv is the program
     'uv run --with litellm python -c "import litellm; '
@@ -736,7 +739,7 @@ class Projects(Case):
         head = ''.join(f'C=a{n}; ' for n in range(9))
         rows = [f'{head}C={v}; C=ls; $C -l' for v in (
             'codex', '/usr/bin/gemini', '"npx @openai/codex"',
-            'https://API.openai.com/v1', P)]
+            'https://API.openai.com/v1', P, '"x;codex"', 'litellm')]
         for c, said in zip(rows, self.together(self.sh, rows)):
             with self.subTest(c[-60:]):
                 self.assertIn('too many values', said)

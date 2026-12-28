@@ -431,16 +431,16 @@ class ManyValues(Exception):
     pass
 
 
-def names_a_provider(cat, value):
-    """Whether a value holds a program or a host of the catalogue, or the
-    private list: searched for, not read as a command."""
-    programs = {*cat['programs'], 'graphify'} - {'design'}
-    words = [re.sub(r'(?<=.)@[^/@]*$', '', w) for w in value.split()]
-    return bool(LIST.search(value)) \
-        or cat['programs']['design']['path'] in value \
-        or any(w in cat['packages'] or os.path.basename(w) in programs
-               for w in words) \
-        or any(host_pattern(h).search(value) for h in cat['hosts'])
+def names_a_provider(cat, values):
+    """Whether one of these texts holds, anywhere, a name of the catalogue
+    or the private list: searched for, not read as a command."""
+    design = cat['programs']['design']['path']
+    names = {*cat['programs'], *cat['packages'], *cat['libraries'],
+             design, 'graphify'} - {'design'}
+    words = re.compile(rf'(?<![\w-])({"|".join(map(re.escape, names))})'
+                       r'(?![\w-])')
+    patterns = [words, LIST, *map(host_pattern, cat['hosts'])]
+    return any(p.search(v) for p in patterns for v in values)
 
 
 def readings(cat, env, text):
@@ -453,7 +453,7 @@ def readings(cat, env, text):
         yield Finder(cat, env).read(text, known)
         choice, most = choice + 1, known.most
         unjudged |= known.unjudged
-    if any(names_a_provider(cat, v) for v in unjudged):
+    if unjudged and names_a_provider(cat, unjudged):
         raise ManyValues
 
 

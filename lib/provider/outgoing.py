@@ -29,13 +29,11 @@ def only_asks(code, lib):
     asked = rf'\b{name}\.__(?:version|file)__\b'
     plain = rf'(^|;)[ \t]*import[ \t]+{name}[ \t]*(?=;|$)'
     rest = re.sub(rf'(?m){plain}|{asked}', r'\1', code)
-    parent, _, leaf = map(re.escape, lib.rpartition('.'))
-    # `from a import b` brings `a.b` in, wherever it stands on its line
-    taken = parent and re.search(
-        rf'\bfrom\s+{parent}\s+import\b[^;\n]*\b{leaf}\b', rest)
-    return bool(re.search(asked, code)) and not taken \
-        and not imports(rest, lib) \
-        and not re.search(rf'\b{name}\b', rest)
+    parent = re.escape(lib.rpartition('.')[0]) or name
+    # `from` the library or its parent brings it in, however it is laid out
+    taken = rf'\bfrom[\s\\]+({name}|{parent})[\s\\]+import\b'
+    return bool(re.search(asked, code)) \
+        and not re.search(rf'\b{name}\b|{taken}', rest)
 
 
 def named_files(words, bodies):
