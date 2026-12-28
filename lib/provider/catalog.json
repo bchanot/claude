@@ -55,7 +55,7 @@
     "api.x.ai": "xai",
     "ollama.com/api": "ollama-cloud", "ollama.com/v1": "ollama-cloud",
     "platform.higgsfield.ai": "higgsfield",
-    "openrouter.ai": "openrouter", "api.groq.com": "groq",
+    "openrouter.ai/api": "openrouter", "api.groq.com": "groq",
     "api.together.xyz": "together", "api.cohere.com": "cohere",
     "api.perplexity.ai": "perplexity", "api.replicate.com": "replicate",
     "api-inference.huggingface.co": "huggingface",

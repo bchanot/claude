@@ -86,8 +86,9 @@ def names_by_family(cat, policy):
         r.get('question', {}).get('provider') for r in rules}
     known |= {*cat['connectors'], 'websearch', 'webfetch'}
     for e in found:
-        known |= {*e.get('providers', []), *e.get('connectors', []),
-                  *e.get('deny', [])}
+        known |= set(map(gate.dashed, [
+            *e.get('providers', []), *e.get('connectors', []),
+            *e.get('deny', [])]))
     for name in known - {None}:
         out[policy.family(cat, name)].add(name)
     for names in out.values():

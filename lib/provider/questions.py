@@ -12,10 +12,12 @@ SECRET = re.compile(
     r'eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.)|-----BEGIN [A-Z ]*PRIVATE KEY')
 # the password of a connection string, the token of a header
 IN_PLACE = re.compile(
-    r'(?i)(?:\b[a-z][a-z0-9+.-]*://[^\s/:@"\']*:'
-    r'([^\s/@?#"\']{3,})@(?=[\w\[])|'
+    r'(?i)(?:\b[a-z][a-z0-9+.-]*://(?P<user>[^\s/:@"\']*):'
+    r'(?P<password>[^\s/@?#"\']{3,})@(?=[\w\[])|'
     r'(?:\bbearer\s+|\bauthorization\s*:\s*(?:(?:bearer|token|basic)\s+)?)'
-    r'([\w.~+/=-]{24,}))')
+    r'(?P<token>[\w.~+/=-]{24,}))')
+# what follows "bearer" in a sentence: words joined by hyphens
+SLUG = re.compile(r'[a-z]+(-[a-z]+)+')
 # a value given to a name that says what it is
 ASSIGNED = re.compile(
     r'(?i)(?<![a-z])(?:password|passwd|secret|api_key)["\']?\s*[:=](?![=>])'
@@ -23,9 +25,15 @@ ASSIGNED = re.compile(
 PLACEHOLDER = re.compile(
     r'(?i)[<$].*|\{.*|\*+|\.{3}.*|x{4,}.*|change[-_]?me.*|your[-_].*|'
     r'pass|password|argon2(id|i|d)?|pbkdf2\w*|sha(256|512)\w*')
-# a value that is code or a path, not the value itself
-CODE = re.compile(r'[A-Za-z_]\w*(\.\w+)*[\[(].*|'
-                  r'[A-Za-z_]\w*(\.[A-Za-z_]\w*)+|(\.{0,2}|~)/.*')
+# a value that is code, a type, a list of rules or a path, not the value
+CODE = re.compile(
+    r'[A-Za-z_]\w*(\.\w+)*[\[(].*|'
+    r'[A-Za-z_]\w*(\??\.[A-Za-z_]\w*)+!?|(\.{0,2}|~)/.*|'
+    r'(String|Boolean|SecretStr|SecureString|ArrayBuffer|CryptoKey|KeyObject|'
+    r'(Ui|I)nt(8|16|32)Array)!?|'
+    r'(required|nullable|sometimes|bail|string|confirmed|present)'
+    r'(\|\w+(:[\w,.]+)?)+|'
+    r'[a-z-]+(\.[a-z-]+)+/[a-z-]+(\.v\d+)?')
 HOME = re.compile(
     r'(?:/home/|/Users/|C:\\+Users\\+)'
     r'(?!(?:user|username|you|me|runner|node|ubuntu|vscode|circleci|app)'
@@ -54,11 +62,16 @@ def told(value):
         and not PLACEHOLDER.fullmatch(value) and not CODE.fullmatch(value)
 
 
+def placed(m):
+    """Whether what stands where a password or a token goes is one."""
+    value = m['password'] or m['token']
+    if PLACEHOLDER.fullmatch(value) or value == m['user']:
+        return False
+    return not (m['token'] and SLUG.fullmatch(value))
+
+
 def secret(text):
-    if SECRET.search(text):
-        return True
-    if any(not PLACEHOLDER.fullmatch(m.group(1) or m.group(2))
-           for m in IN_PLACE.finditer(text)):
+    if SECRET.search(text) or any(map(placed, IN_PLACE.finditer(text))):
         return True
     return any(told(''.join(m.groups(''))) for m in ASSIGNED.finditer(text))
 
@@ -79,10 +92,10 @@ def private_part(text, bare, names):
     return ''
 
 
-def problem(text, names):
+def problem(text, names, sized=True):
     """Why this question must not leave as it is, '' when it may. Read as
-    written and as a URL decodes it."""
-    if len(text) > LONGEST:
+    written and as a URL decodes it. sized: a long text is refused."""
+    if sized and len(text) > LONGEST:
         return f'longer than {LONGEST} characters, probably code or a file'
     # URLs come off first: decoding would cut them short
     bare = re.sub(r'https?://[^\s?#]+', ' ', text)

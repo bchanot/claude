@@ -298,6 +298,18 @@ CALLS = {  # command: provider that must be in the list to let it go
     'D=~/.claude/skills/gstack/design/dist/design\n'
     '[ -n "$Q" ] && D=""\n$D variants --brief x': 'openai',
     'echo $((1<<2))\n# a \\\ncodex exec x': 'codex',
+    # the interpreter's own module, its options before it
+    'python3 -W ignore -m aider x': 'aider',
+    'python3 -X dev -Im aider x': 'aider',
+    # a mark followed by a space ends nothing: the shell runs the body
+    'bash <<EOF\ncodex exec x\nEOF ': 'codex',
+    # more than a version of the library
+    'python3 -c "import openai; print(openai.__version__); openai.x()"':
+        'openai',
+    'python3 -c "from openai import x; print(openai.__version__)"': 'openai',
+    'python3 -c "import openai as o; print(openai.__version__)"': 'openai',
+    'curl https://openrouter.ai:443/api/v1 -d @a': 'openrouter',
+    'function f { codex exec x; }; f': 'codex',
 }
 FREE = (
     'which codex || echo none',
@@ -356,7 +368,23 @@ FREE = (
     'curl -fsSL https://ollama.com/install.sh',
     'ollama run llama3.2 "explain multi-cloud"',
     'llm models', 'llm logs', 'llm plugins', 'llm templates', 'llm aliases',
-    'llm keys set openai', 'python3 -m llm models')
+    'llm keys set openai', 'python3 -m llm models',
+    # -m belongs to the module or the script before it
+    'python3 -m pytest -m llm', 'python -m pytest -q -m openai tests/',
+    'python manage.py test -m llm', 'python3 -m unittest -m replicate',
+    'pytest -m openai tests/',
+    # the shell reads the body to the end
+    'cat > a.md <<EOF\ncodex exec x\nEOF ',
+    # is it installed, which version
+    'python3 -c "import openai; print(openai.__version__)"',
+    'python3 -c "import google.generativeai; '
+    'print(google.generativeai.__version__)"',
+    'python3 - <<EOF\nimport openai\nprint(openai.__version__)\nEOF',
+    'python3 -c "import importlib.util as u; u.find_spec(\'openai\')"',
+    'python3 -c "import importlib; importlib.util.find_spec(\"openai\")"',
+    # a page about a provider is not its API
+    'curl -s https://openrouter.ai/docs/quickstart',
+    'wget https://openrouter.ai/models')
 GRAPHIFY_FREE = '''add affected agents aider amp antigravity
 antigravity-windows benchmark cache-check check-update claude claw clone
 codebuddy codex copilot cursor devin diagnose droid explain export gemini
@@ -627,15 +655,41 @@ class Projects(Case):
         root = 'R=$(git rev-parse --show-toplevel)'
         quiet = 'R="$(git rev-parse --show-toplevel 2>/dev/null)"'
         for head in (root, f'{root} || exit 1', f'{quiet}\n{root}',
-                     f'{root}; for f in ${{R}}/a; do read -r x; done'):
+                     f'{root}; for f in ${{R}}/a; do read -r x; done',
+                     f'{root}; echo "read R" \'for R in\' # unset R',
+                     f'{root}\n# tests for the R folder',
+                     f'{root}; grep -r "look for the R cause" .'):
             self.assertEqual(
                 self.sh(head + '; cd "$R" && codex exec x'), '', head)
         for head in (f'{root}; [ -f x ] && R=$OTHER', f'R=../zebulon; {root}',
                      f'{root}; read -r R', f'{root}; for R in a b; do :; done',
                      f'{root}; R+=/..', f'printf -v R %s x; {root}',
-                     f'{root}/../zebulon'):
+                     f'{root}/../zebulon', f'{root}; IFS= read R',
+                     f'{root}; ls | while read -r R; do ls; done',
+                     f'{root}; if read R; then ls; fi',
+                     f'{root}; {{ mapfile -t R; }}', f'{root}; readarray R',
+                     f'{root}; getopts x R', f'{root}; unset -v R',
+                     f'{root}; printf -vR x', f'{root}; eval "read R"',
+                     f'{root}; function f {{ read R; }}; f'):
             said = self.sh(head + '; cd "$R" && codex exec x')
             self.assertIn('write it literally', said, head)
+
+    def test_prose_about_the_root_changes_nothing(self):
+        self.policy(mine={'providers': ['codex']})
+        for name, prompt in (('repo', 'review changes for this repo'),
+                             ('root', 'look for the root cause')):
+            c = (f'{name}=$(git rev-parse --show-toplevel); cd "${name}" '
+                 f'&& codex exec "{prompt}"')
+            with self.subTest(name):
+                self.assertEqual(self.sh(c), '')
+
+    def test_ten_values_of_a_name_are_judged(self):
+        def said(values, end='codex --version; $C --version'):
+            return self.sh(''.join(f'C={v}; ' for v in values) + end)
+        many = [f'a{n}' for n in range(11)]
+        self.assertEqual(said(many), '')
+        for values in (['codex', *many], [*many, 'codex']):
+            self.assertIn('codex (', said(values, '$C exec x'))
 
     def test_moves_inside_the_project(self):
         self.policy(mine={'providers': ['codex']})
@@ -960,6 +1014,18 @@ class Questions(Case):
         self.policy(work={'public_names': True})
         self.assertEqual(self.ask('WebFetch', ask, self.work), '')
 
+    def test_a_long_prompt_for_a_page_is_no_file(self):
+        url, long = 'https://react.dev/', 'sum up this page ' * 90
+        ask = {'url': url, 'prompt': long}
+        self.assertEqual(self.ask('WebFetch', ask), '')
+        for why, more in (('a secret', TOKEN),
+                          ('a client project', 'Zebulon SA')):
+            ask = {'url': url, 'prompt': long + more}
+            self.assertIn(why, self.ask('WebFetch', ask))
+        for tool, given in (('WebSearch', {'query': long}),
+                            ('WebFetch', {'url': url + '?q=' + 'a' * 1000})):
+            self.assertIn('longer than', self.ask(tool, given))
+
     def test_private_data_in_a_question(self):
         for why, q in QUESTIONS.items():
             for tool, given in (('WebSearch', {'query': q}),
@@ -1069,6 +1135,20 @@ class Connectors(Case):
                   'mcp__claude_ai_Gmail__authenticate',
                   'mcp__plugin_claude-platform_docs__search_docs'):
             self.assertEqual(self.ask(t, {}, self.other), '')
+
+
+class Dashes(Case):
+    def test_an_underscore_and_a_dash_are_one_in_a_list(self):
+        self.policy(mine={'providers': ['ollama_cloud', '21st_ai'],
+                          'deny': ['google_drive']},
+                    work={'connectors': ['google_drive']})
+        drive = 'mcp__claude_ai_Google_Drive__search'
+        self.assertEqual(self.sh('ollama run m:cloud'), '')
+        self.assertEqual(self.sh('21st generate "a page"'), '')
+        self.assertIn('denied', self.ask(drive, {}))
+        self.assertEqual(self.ask(drive, {}, self.work), '')
+        r = self.go('check', 'ollama_cloud')
+        self.assertEqual((r.returncode, r.stdout), (0, 'allowed\n'))
 
 
 class Names(Case):
@@ -1715,7 +1795,9 @@ PASTED = (
     'Bearer ' + KEY, 'Authorization: ' + KEY,
     'password=' + 'Summer2024', 'passwd: ' + 'tr0ub4dor',
     'api_key: "' + 'a1b2c3d4' + '"', "secret='" + 'P@ssword!' + "'",
-    'DB_PASSWORD=' + 'Xk9#mQ2vLp', '"password": "' + 'abc12345' + '"')
+    'DB_PASSWORD=' + 'Xk9#mQ2vLp', '"password": "' + 'abc12345' + '"',
+    'password=' + 'Summer2024' + '!', 'password: ' + 'Boolean1!x',
+    'postgres://app:' + 'postgres1' + '@db.example.com/app')
 PLACEHOLDERS = (
     'postgres://USER:PASSWORD@host/db', 'postgres://user:pass@localhost/db',
     'redis://:${REDIS_PASS}@cache', 'amqp://u:<password>@mq',
@@ -1727,7 +1809,13 @@ PLACEHOLDERS = (
     'api_key: str', 'secret: /run/secrets/db_1', 'Bearer <token>',
     'Bearer ${ACCESS_TOKEN_FOR_THE_API_1}', 'bearer authentication in go',
     'Authorization: Bearer your-token-goes-here-0000',
-    'how to hash a password: argon2id', 'if password == confirmation2:')
+    'how to hash a password: argon2id', 'if password == confirmation2:',
+    'secret: process.env.JWT_SECRET!', 'secret: import.meta.env.SECRET!',
+    'password: payload?.password undefined', 'password: Boolean! graphql',
+    'const secret: Uint8Array = x', '"password": "required|min:8"',
+    'secret: kubernetes.io/tls',
+    'error bearer token-based-authentication-flow',
+    'postgres://postgres:postgres@localhost')
 NOT_INSIDE = (
     'route 10.0.0.0/8 and 192.168.0.0/16', '172.32.0.1 and 8.8.8.8',
     'Windows 10.0.19041', 'connect to host.docker.internal:5432',

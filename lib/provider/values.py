@@ -17,18 +17,30 @@ LONGEST, MOST = 300, 10
 ROOT_OF = re.compile(
     r'(?<!\w)([A-Za-z_]\w{0,60})=["\']?\$\(git rev-parse --show-toplevel'
     r'(?: 2>/dev/null)?\)["\']?(?=[\s;&|)]|$)')
-# the other ways a name gets a value
-SETTERS = (r'\b(?:read|for|unset|getopts|mapfile|readarray|printf\s+-v)\b'
-           r'[^;&|\n]*?(?<![\w${{/.]){}\b')
+# the other ways a name gets a value: these, `for` and `printf -v`
+SETTERS = {'read', 'unset', 'getopts', 'mapfile', 'readarray'}
 
 
-def roots(text):
-    """Names whose one value in the whole text is the top of the project."""
+def sets(words, name):
+    """Whether this simple command gives the name a value."""
+    head, rest = ''.join(words[:1]), words[1:]
+    if head == 'for':
+        return rest[:1] == [name]
+    if head == 'printf':
+        return '-v' + name in rest or ('-v', name) in zip(rest, rest[1:])
+    return head in SETTERS and any(
+        w == name or w.startswith(name + '[') for w in rest)
+
+
+def roots(text, commands):
+    """Names whose one value in the whole text is the top of the project.
+    commands: the words of each command of the text, from its program on,
+    so that a setter counts in command position only."""
     found = ROOT_OF.findall(text)
     return {name for name in set(found)
             if found.count(name) == len(re.findall(
                 rf'(?<![\w$]){name}\+?=', text))
-            and not re.search(SETTERS.format(name), text)}
+            and not any(sets(words, name) for words in commands)}
 
 
 def worth(text):
@@ -62,4 +74,7 @@ class Values:
         if not found:
             return None
         self.most, self.used = max(self.most, len(found)), True
+        # MOST readings at most: the first values, and the latest one
+        if self.choice >= MOST - 1:
+            return found[-1]
         return found[min(self.choice, len(found) - 1)]

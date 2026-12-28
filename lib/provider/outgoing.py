@@ -22,6 +22,17 @@ def imports(code, lib):
     return bool(re.search('(?m)' + '|'.join(forms), code))
 
 
+def only_asks(code, lib):
+    """Whether code imports the library to say its version or its place, and
+    nothing else of it: is it installed?"""
+    name = re.escape(lib)
+    asked = rf'\b{name}\.__(?:version|file)__\b'
+    plain = rf'(^|;)[ \t]*import[ \t]+{name}[ \t]*(?=;|$)'
+    rest = re.sub(rf'(?m){plain}|{asked}', r'\1', code)
+    return bool(re.search(asked, code)) \
+        and not re.search(rf'\b{name}\b', rest)
+
+
 def named_files(words, bodies):
     """Paths a prompt names: in a quoted text or in a heredoc."""
     texts = [w for w in words[1:] if re.search(r'[\s"\'{]', w)] + bodies

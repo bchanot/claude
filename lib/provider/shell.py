@@ -277,15 +277,25 @@ class Splitter:
         without its end is no heredoc: what follows is read as code."""
         waiting, self.pending = self.pending, []
         for k, (mark, owner, runs) in enumerate(waiting):
-            m = re.compile(rf'^\t*{re.escape(mark)}$', re.M).search(
-                self.t, self.i)
-            if m:
-                owner.bodies.append(self.t[self.i:m.start()])
+            found = self.body_end(mark)
+            if found:
+                owner.bodies.append(self.t[self.i:found[0]])
                 if runs:
                     self.deeper(owner.bodies[-1]).expansions()
-                self.i = m.end() + 1
+                self.i = found[1]
             if not any(o is owner for _, o, _ in waiting[k + 1:]):
                 self.inner(owner)
+
+    def body_end(self, mark):
+        """(end of the body, where reading goes on), None without one. A
+        mark followed by a blank ends nothing: the shell reads to the end."""
+        line = rf'^\t*{re.escape(mark)}'
+        m = re.compile(line + '$', re.M).search(self.t, self.i)
+        if m:
+            return m.start(), m.end() + 1
+        if re.compile(line + r'[ \t]+$', re.M).search(self.t, self.i):
+            return self.n, self.n
+        return None
 
     def expansions(self):
         """A heredoc with a bare delimiter is read as text between double
@@ -330,6 +340,8 @@ def bare(words):
             words = after_options(words[2:])
         elif w == 'uv' and words[1:3] == ['tool', 'run']:
             words = after_options(words[3:])
+        elif w == 'function':
+            words = words[2:]
         elif w == 'flock':
             words = runs.locked(words[1:])
         else:

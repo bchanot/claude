@@ -34,12 +34,15 @@ ACTIONS = ('-delete', '-exec', '-ok', '-fprint', '-fls')
 # their arguments are text or names, never a program they start
 PLAIN = set('''[ [[ apt awk basename brew cat cd cmp cp command diff
 dirname du echo false file gh git grep hash head jq kill less ls make man
-md5sum mkdir mv pgrep pip pip3 pkill printf read readlink realpath rg rm sed
+md5sum mkdir mv pgrep pip pip3 pkill printf pytest read readlink realpath rg rm sed
 sha256sum shellcheck sort stat tail tee test touch true type uv wc
 which'''.split())
 # the private list, its name whole or cut by a brace or a glob after the dot
 LIST = re.compile(r'project-policy\.(json|[\w.-]*[{*?\[])')
 LAUNCHERS = {'deepseek-delegate.sh': 'deepseek', 'provider.sh': ''}
+# -m alone or last of a group of python's flags, and its options with a value
+MODULE_FLAG = re.compile(r'-[bBdEhiIOPqsSuvVx]*m(.*)', re.S)
+PYTHON_VALUED = ('-W', '-X', '--check-hash-based-pycs')
 
 
 def catalog():
@@ -137,16 +140,28 @@ def dropped(cat, provider, names):
             or provider not in owners(cat['keys'], k, provider)}
 
 
+def own_module(words):
+    """(place, attached module) of the interpreter's own -m: among its
+    options, before its first operand. (0, '') when it has none."""
+    k = 1
+    while k < len(words) and words[k][:1] == '-' \
+            and words[k] not in ('-', '--'):
+        m = MODULE_FLAG.fullmatch(words[k])
+        if m:
+            return k, m.group(1)
+        k += 2 if words[k] in PYTHON_VALUED else 1
+    return 0, ''
+
+
 def as_module(words, programs):
     """`python -m graphify ...` and `-mgraphify` are graphify; the same for
     every program of the catalogue."""
-    for k, w in enumerate(words[1:], 1):
-        if w.startswith('-m'):
-            rest = words[k + 1:]
-            module = w[2:] or ''.join(rest[:1])
-            name = module.split('.')[0]
-            if name == 'graphify' or name in programs:
-                return [name, *(rest if w[2:] else rest[1:])]
+    k, module = own_module(words)
+    if k:
+        rest = words[k + 1:]
+        name = (module or ''.join(rest[:1])).split('.')[0]
+        if name == 'graphify' or name in programs:
+            return [name, *(rest if module else rest[1:])]
     return words
 
 
@@ -198,7 +213,8 @@ class Finder:
             if known is None or known.used else self
 
     def judge(self, commands, text):
-        self.here = values.roots(text)
+        self.here = values.roots(
+            text, [shell.bare(c.words) for c in commands])
         self.design = self.cat['programs']['design']['path'] in text
         for c in commands:
             self.one(c)
@@ -391,7 +407,8 @@ class Finder:
         """A provider's host, or its library in code given as text."""
         texts = words[1:] + bodies
         for host, p in self.cat['hosts'].items():
-            rx = re.compile(rf'(?i)(?<!\w){re.escape(host)}(?![\w-])')
+            path = re.escape(host).replace('/', r'(?::\d+)?/+')
+            rx = re.compile(rf'(?i)(?<!\w){path}(?![\w-])')
             if any(rx.search(t) for t in texts):
                 self.calls.append(Call(p, 'model', ''))
         if prog in FETCHERS:
@@ -400,7 +417,8 @@ class Finder:
         if 'graphify.llm' in code:
             self.backend(re.search(r'backend\s*=\s*["\'](\w+)', code))
         for lib, p in self.cat['libraries'].items():
-            if outgoing.imports(code, lib):
+            if outgoing.imports(code, lib) \
+                    and not outgoing.only_asks(code, lib):
                 self.calls.append(Call(p, 'model', ''))
 
 
@@ -409,12 +427,10 @@ def readings(cat, env, text):
     reading for each value: these only add to the first."""
     yield Finder(cat, env).read(text)
     choice, most = 0, 1 if values.worth(text) else 0
-    while choice < most:
+    while choice < min(most, values.MOST):
         known = values.Values(choice)
         yield Finder(cat, env).read(text, known)
         choice, most = choice + 1, known.most
-        if most > values.MOST:
-            raise shell.TooComplex
 
 
 def strings(value):
@@ -490,6 +506,15 @@ def family_of(cat, provider):
     return 'model' if provider in models(cat) else None
 
 
+def dashed(name):
+    """`_` and `-` are one in the names of the list."""
+    return name.replace('_', '-')
+
+
+def named(entry, key, name):
+    return dashed(name) in map(dashed, entry.get(key, []))
+
+
 class Policy:
     """Strictest answer over every project the call touches."""
 
@@ -515,7 +540,7 @@ class Policy:
     def denied(self, call):
         """A question with a folder left unread obeys every deny."""
         wide = self.unread and call.family == 'question'
-        return any(e and call.provider in e.get('deny', [])
+        return any(e and named(e, 'deny', call.provider)
                    for e in (self.entries if wide else self.found))
 
     def family(self, cat, name):
@@ -530,7 +555,7 @@ class Policy:
 
     def listed(self, name, *keys):
         """Whether an entry judged holds the name in one of these lists."""
-        return any(e and name in e.get(k, [])
+        return any(e and named(e, k, name)
                    for e in self.found for k in keys)
 
     def step(self, call):
@@ -549,7 +574,7 @@ class Policy:
         key = 'providers' if call.family == 'model' else 'connectors'
         if call.family == 'connector' and kind == 'personal':
             return ''
-        if all(e and p in e.get(key, []) for e in self.found):
+        if all(e and named(e, key, p) for e in self.found):
             return ''
         what = 'another model provider' if key == 'providers' \
             else 'an account connector'
@@ -577,9 +602,12 @@ class Policy:
         free = own = self.free_names()
         if call.provider == 'webfetch':  # a site may carry its own name
             own = free | self.in_host(host_of(call.text))
-        for text, said in ((call.text, own), (call.also, free)):
+        # what a fetched page is asked is no file: no limit of length
+        page = call.provider == 'webfetch'
+        for text, said, sized in ((call.text, own, True),
+                                  (call.also, free, not page)):
             why = questions.problem(text, project_policy.names_pattern(
-                self.entries, said, self.roots))
+                self.entries, said, self.roots), sized)
             if why:
                 return f'{call.provider} question refused: {why}'
         return ''
