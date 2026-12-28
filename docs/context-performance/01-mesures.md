@@ -125,7 +125,8 @@ critère modifié sans accord noté.
 | Tous les hooks réunis | plus de 28 000 | moins de 0,5 h |
 
 Les temps des agents se recouvrent : ils ne s'additionnent pas en durée réelle.
-Les attentes d'approbation des agents couvrent 312 h réelles. Une partie tombe la
+Les attentes d'approbation des agents couvrent 312 h réelles, dont 292 avant la
+correction des règles et 20 dans les jours suivants. Une partie tombe la
 nuit ou pendant une absence : c'est du temps où le travail aurait pu avancer, pas
 toujours du temps perdu pour l'utilisateur.
 

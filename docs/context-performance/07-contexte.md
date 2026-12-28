@@ -63,7 +63,7 @@ mais le classement tient.
   de tokens. Un réglage local à 1 000 000 rend la session principale environ 30 %
   plus chère que ce défaut, selon le rejeu.
 - La fenêtre d'un million garde un intérêt : une lecture ponctuelle très large, ou
-  un moment où compacter serait mauvais. C'est une réserve, pas un seuil.
+  un moment où compacter serait mauvais. Elle sert de réserve.
 - **L'effet sur la qualité n'est pas mesuré.** Compacter moins souvent perd moins
   de détails. C'est le seul argument contre, et il doit être testé.
 
@@ -95,7 +95,8 @@ Trois réponses, à combiner :
 ## Agents sans instructions globales
 
 Un agent peut démarrer sans les fichiers `CLAUDE.md` (`omitClaudeMd`). Le gain
-va jusqu'à 3 % du total. Le danger est réel : ces fichiers portent les
+ne dépasse pas 3 % du total. Il est plus faible si les règles générales restent
+chargées, ce que la documentation ne précise pas. Le danger est réel : ces fichiers portent les
 règles de sécurité et de suppression. Les hooks et permissions continuent de
 s'appliquer, mais pas les consignes.
 

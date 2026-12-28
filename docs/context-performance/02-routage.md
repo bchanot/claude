@@ -87,7 +87,7 @@ demandé, et le système affirmait le contraire.
 | D. Retirer les phases sans enjeu mesurable de la boucle principale (`apply`) | moins de code et de requêtes | faible |
 
 **Recommandation : A, B et D ensemble, C seulement là où un niveau haut est
-nécessaire.** Un lot court suffit : le gain est la véracité, pas le coût.
+nécessaire.** Un lot court suffit : le gain est la véracité. L'effet sur le coût est négligeable.
 
 ## Demandé et réellement utilisé, par contexte
 

@@ -80,7 +80,7 @@ besoin d'un conseiller. La consultation sert là où plus personne ne relit.
 |---|---|
 | Plan avant contradicteurs | supprimé : les contradicteurs suivent |
 | Dans contradicteur, vérificateur, analyseur | supprimé, avec suivi des défauts échappés |
-| Constat majeur rejeté | **contrôle obligatoire** : rejet motivé, relu par un agent Claude neuf |
+| Constat majeur rejeté | **contrôle obligatoire** : rejet motivé, relu par un agent Claude neuf, une seule fois (`08-orchestrate.md`) |
 | Second échec d'un contrôle | consultation |
 | Fin de chantier, contrôles non propres | relecture du diff, sans l'historique |
 | Diagnostic ou architecture hors workflow | consultation si le risque est moyen ou haut |

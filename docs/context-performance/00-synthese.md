@@ -7,9 +7,10 @@ roadmap (06), contexte (07), `/orchestrate` (08), qualité (09), chemins externe
 ## En bref
 
 Le noyau est bon : contrats, contrôles indépendants, gitflow, hooks, registres.
-Quatre choses coûtent sans rapporter assez : l'attente des approbations (312 heures
-d'horloge en cinq semaines), Advisor, les reprises dues à des contrats imprécis, et
-le contexte transporté. Une deviendra dangereuse le jour où
+Trois choses coûtent sans rapporter assez : Advisor, les reprises dues à des
+contrats imprécis, et le contexte transporté. L'attente des approbations a été la
+plus grosse perte de temps (312 heures d'horloge) ; l'essentiel est déjà corrigé, il
+reste de rares attentes très longues. Une deviendra dangereuse le jour où
 Codex sera installé : aucune règle par projet ne protège l'accès aux fournisseurs
 externes.
 
