@@ -71,8 +71,9 @@ project_refusal() {
   printf '%s\n' "${said:-the project check failed}" | head -n 1
 }
 
-# load_config [task-file]: record with status=ok|off: <reason>, the config keys and
-# commandpath (absolute, resolved once). Off reasons keep a fixed order.
+# load_config [task-file]: record with status=ok|off: <reason>, the config
+# keys and commandpath (absolute, resolved once). Off reasons keep a fixed
+# order.
 load_config() {
   local rec cmd abs why
   command -v python3 >/dev/null 2>&1 \
