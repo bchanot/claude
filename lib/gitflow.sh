@@ -1628,9 +1628,33 @@ gitflow_reconcile_gitignore() {
   echo "gitflow: appended ${#missing[@]} socle line(s) to $gi" >&2
 }
 
+# Emit the content check of the pre-commit hook, in a repository that tracks
+# .commit-check.json and nowhere else: the hook of every other repository
+# keeps its text, the machine-wide one included, so no project gets a refresh
+# commit out of this. $1 = root of the repository, empty = the plain hook.
+_gitflow_content_check_block() {
+  [ -n "$1" ] || return 0
+  [ -f "$1/.commit-check.json" ] \
+    || git -C "$1" cat-file -e HEAD:.commit-check.json 2>/dev/null || return 0
+  cat <<'CHECK'
+
+# Content check (lib/commit_check.py), any branch: private measure data is
+# refused. HEAD is asked too: removing the switch does not skip the check.
+if git cat-file -e HEAD:.commit-check.json 2>/dev/null \
+  || git cat-file -e :.commit-check.json 2>/dev/null; then
+  command -v gitleaks >/dev/null 2>&1 || {
+    echo "gitflow pre-commit: BLOCKED — gitleaks is required in this repository." >&2
+    exit 1
+  }
+  bash "$HOME/.claude/lib/commit-check.sh" staged || exit 1
+fi
+CHECK
+}
+
 # Emit the self-contained pre-commit hook. The protected-base test is INLINED
 # (mirror of gitflow_protected_base) because the hook runs in arbitrary project
 # repos with no access to this lib. Coherence guaranteed by gitflow-test.sh T10.
+# $1 (optional) = root of the repository the hook is for.
 _gitflow_emit_pre_commit() {
 cat <<HOOK
 #!/bin/sh
@@ -1659,7 +1683,7 @@ if command -v gitleaks >/dev/null 2>&1; then
 else
   echo "gitflow pre-commit: gitleaks not installed — secret scan skipped (https://github.com/gitleaks/gitleaks)." >&2
 fi
-
+$(_gitflow_content_check_block "${1:-}")
 # Per-repo opt-out of the branch model (a clone of a foreign project):
 #   git config gitflow.protect false
 [ "\$(git config --bool --default true gitflow.protect)" = false ] && exit 0
@@ -1882,9 +1906,9 @@ exit 0
 HOOK
 }
 
-_gitflow_emit_hook() {             # <name> — one of GITFLOW_HOOKS
+_gitflow_emit_hook() {             # <name> [root] — one of GITFLOW_HOOKS
   case "$1" in
-    pre-commit) _gitflow_emit_pre_commit ;;
+    pre-commit) _gitflow_emit_pre_commit "${2:-}" ;;
     post-commit|post-merge) _gitflow_emit_push_hook "$1" ;;
     reference-transaction) _gitflow_emit_reference_transaction ;;
     commit-msg) _gitflow_emit_commit_msg ;;
@@ -1894,11 +1918,12 @@ _gitflow_emit_hook() {             # <name> — one of GITFLOW_HOOKS
 
 # write the versioned hook files into $1 (default .githooks) — does NOT
 # activate (see gitflow_activate_hook / gitflow_global_hooks).
+# $2 (optional) = root of the repository they are for.
 _gitflow_write_hook() {
   local hd="${1:-.githooks}" name
   mkdir -p "$hd"
   for name in "${GITFLOW_HOOKS[@]}"; do
-    _gitflow_emit_hook "$name" > "$hd/$name" || return 1
+    _gitflow_emit_hook "$name" "${2:-}" > "$hd/$name" || return 1
     chmod +x "$hd/$name" || return 1
   done
 }
@@ -1911,7 +1936,7 @@ gitflow_activate_hook() {
 
 # convenience: write + activate in one call (re-install / CLI 'install-hook').
 gitflow_install_hook() {
-  _gitflow_write_hook && gitflow_activate_hook
+  _gitflow_write_hook .githooks . && gitflow_activate_hook
 }
 
 # gitflow_reconcile_hooks → refresh a repo's .githooks/ when it lags the lib
@@ -1929,7 +1954,7 @@ gitflow_reconcile_hooks() {
     || [ "$(git config --local core.hooksPath 2>/dev/null)" = ".githooks" ] \
     || return 0
   for name in "${GITFLOW_HOOKS[@]}"; do
-    diff -q <(_gitflow_emit_hook "$name") "$hd/$name" >/dev/null 2>&1 || stale="$stale $name"
+    diff -q <(_gitflow_emit_hook "$name" "$root") "$hd/$name" >/dev/null 2>&1 || stale="$stale $name"
   done
   [ -n "$stale" ] || return 0
   (cd "$root" && gitflow_install_hook) || return 0
@@ -1975,8 +2000,8 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     install-hook)   gitflow_install_hook "$@" ;;
     reconcile-hooks) gitflow_reconcile_hooks ;;
     global-hooks)   gitflow_global_hooks "$@" ;;
-    emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
+    emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" "${2:-}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start <type> <name> [--at <commit>]|finish|deliver <version>|delete <br>|worktree-remove <path>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start <type> <name> [--at <commit>]|finish|deliver <version>|delete <br>|worktree-remove <path>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name> [root]}" >&2; exit 2 ;;
   esac
 fi

@@ -451,16 +451,17 @@ fi
 
 echo "T19 — installed hooks == emitted hooks in the config repo (LRN-114 drift gate), executable, POSIX-clean"
 for dir in .githooks githooks; do
+  root=""; [ "$dir" = .githooks ] && root="$HERE/.."
   if [ -d "$HERE/../$dir" ]; then
     for h in "${GITFLOW_HOOKS[@]}"; do
-      chk "T19 $dir/$h installed == emitted, executable" "diff -q <(_gitflow_emit_hook $h) \"$HERE/../$dir/$h\" >/dev/null && [ -x \"$HERE/../$dir/$h\" ]"
+      chk "T19 $dir/$h installed == emitted, executable" "diff -q <(_gitflow_emit_hook $h \"$root\") \"$HERE/../$dir/$h\" >/dev/null && [ -x \"$HERE/../$dir/$h\" ]"
     done
   else
     ok "T19 skipped (no $dir next to the lib)"
   fi
 done
 for h in "${GITFLOW_HOOKS[@]}"; do
-  _gitflow_emit_hook "$h" > "$WORK/emit-$h"
+  _gitflow_emit_hook "$h" "$HERE/.." > "$WORK/emit-$h"
   chk "T19s emitted $h passes sh -n" "sh -n \"$WORK/emit-$h\""
   if command -v dash >/dev/null 2>&1; then chk "T19s emitted $h passes dash -n" "dash -n \"$WORK/emit-$h\""; fi
   if command -v shellcheck >/dev/null 2>&1; then chk "T19s emitted $h is shellcheck -s sh clean" "shellcheck -s sh \"$WORK/emit-$h\""; fi

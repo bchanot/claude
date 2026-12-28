@@ -25,6 +25,16 @@ else
   echo "gitflow pre-commit: gitleaks not installed — secret scan skipped (https://github.com/gitleaks/gitleaks)." >&2
 fi
 
+# Content check (lib/commit_check.py), any branch: private measure data is
+# refused. HEAD is asked too: removing the switch does not skip the check.
+if git cat-file -e HEAD:.commit-check.json 2>/dev/null \
+  || git cat-file -e :.commit-check.json 2>/dev/null; then
+  command -v gitleaks >/dev/null 2>&1 || {
+    echo "gitflow pre-commit: BLOCKED — gitleaks is required in this repository." >&2
+    exit 1
+  }
+  bash "$HOME/.claude/lib/commit-check.sh" staged || exit 1
+fi
 # Per-repo opt-out of the branch model (a clone of a foreign project):
 #   git config gitflow.protect false
 [ "$(git config --bool --default true gitflow.protect)" = false ] && exit 0
