@@ -67,10 +67,11 @@ class Reader:
         for mark, quoted in marks:
             end = re.compile(rf'^\t*{re.escape(mark)}(?=$|\))', re.M).search(
                 self.t, self.i)
-            stop = end.end() if end else len(self.t)
-            body = self.t[self.i:stop]
+            if not end:  # an arithmetic shift, not a heredoc: read on
+                return
+            body = self.t[self.i:end.end()]
             self.out.append(body if quoted else unbroken(body))
-            self.i = stop
+            self.i = end.end()
 
 
 def unbroken(body):

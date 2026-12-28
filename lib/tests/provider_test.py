@@ -270,6 +270,10 @@ CALLS = {  # command: provider that must be in the list to let it go
     'curl -d "https://api.openai.com/v1" "$SOMEWHERE"': 'openai',
     'ollama run --format json m:cloud': 'ollama-cloud',
     'ollama launch claude --model glm:cloud': 'ollama-cloud',
+    # what a branch may not run takes no call away
+    'D=~/.claude/skills/gstack/design/dist/design\n'
+    '[ -n "$Q" ] && D=""\n$D variants --brief x': 'openai',
+    'echo $((1<<2))\n# a \\\ncodex exec x': 'codex',
 }
 FREE = (
     'which codex || echo none',
@@ -593,6 +597,10 @@ class Projects(Case):
                                         CLAUDE_PROJECT_DIR=cwd))
         self.assertIn('write it literally',
                       self.sh('cd "$X" && codex exec x'))
+        for twice in ('D=; [ -n "$Q" ] && D=.',
+                      'D=sub; [ -n "$Q" ] && D=.'):
+            self.assertIn('write it literally',
+                          self.sh(twice + '; cd "$D" && codex exec x'), twice)
 
     def test_moves_inside_the_project(self):
         self.policy(mine={'providers': ['codex']})
