@@ -406,11 +406,7 @@ class Finder:
         """A provider's host, or its library in code given as text."""
         texts = words[1:] + bodies
         for host, p in self.cat['hosts'].items():
-            # `*` in a host of the catalogue stands for a region
-            path = re.escape(host).replace('/', r'(?::\d+)?/+') \
-                .replace(r'\*', r'[\w-]+')
-            rx = re.compile(rf'(?i)(?<!\w){path}(?![\w-])')
-            if any(rx.search(t) for t in texts):
+            if any(map(host_pattern(host).search, texts)):
                 self.calls.append(Call(p, 'model', ''))
         if prog in FETCHERS:
             return
@@ -423,15 +419,42 @@ class Finder:
                 self.calls.append(Call(p, 'model', ''))
 
 
+def host_pattern(host):
+    """Regex of a host of the catalogue: any case, a port before its path;
+    `*` stands for a region."""
+    path = re.escape(host).replace('/', r'(?::\d+)?/+') \
+        .replace(r'\*', r'[\w-]+')
+    return re.compile(rf'(?i)(?<!\w){path}(?![\w-])')
+
+
+class ManyValues(Exception):
+    pass
+
+
+def names_a_provider(cat, value):
+    """Whether a value holds a program or a host of the catalogue, or the
+    private list: searched for, not read as a command."""
+    programs = {*cat['programs'], 'graphify'} - {'design'}
+    words = [re.sub(r'(?<=.)@[^/@]*$', '', w) for w in value.split()]
+    return bool(LIST.search(value)) \
+        or cat['programs']['design']['path'] in value \
+        or any(w in cat['packages'] or os.path.basename(w) in programs
+               for w in words) \
+        or any(host_pattern(h).search(value) for h in cat['hosts'])
+
+
 def readings(cat, env, text):
     """The command as written, then with the values it sets put in, one
     reading for each value: these only add to the first."""
     yield Finder(cat, env).read(text)
-    choice, most = 0, 1 if values.worth(text) else 0
+    choice, most, unjudged = 0, 1 if values.worth(text) else 0, set()
     while choice < min(most, values.MOST):
         known = values.Values(choice)
         yield Finder(cat, env).read(text, known)
         choice, most = choice + 1, known.most
+        unjudged |= known.unjudged
+    if any(names_a_provider(cat, v) for v in unjudged):
+        raise ManyValues
 
 
 def strings(value):

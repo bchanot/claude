@@ -342,6 +342,9 @@ def judge_shell(command, cwd):
         found = list(gate.readings(gate.catalog(), os.environ, command))
     except (shell.TooComplex, RecursionError):
         return 'command too nested to check: split it.'
+    except gate.ManyValues:
+        return ('too many values of one name to judge them all: write the '
+                'call literally.')
     if any(f.edits_list for f in found):
         return 'the private project list is edited by the user only.'
     calls = [c for f in found for c in f.calls]

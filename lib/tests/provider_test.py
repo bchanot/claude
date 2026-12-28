@@ -309,6 +309,14 @@ CALLS = {  # command: provider that must be in the list to let it go
     'python3 -c "from openai import x; print(openai.__version__)"': 'openai',
     'python3 -c "import openai as o; print(openai.__version__)"': 'openai',
     'curl https://openrouter.ai:443/api/v1 -d @a': 'openrouter',
+    'python3 -c "import google.generativeai; '
+    'print(google.generativeai.__version__); '
+    'from google import generativeai as g"': 'gemini',
+    'python3 -c "import google.generativeai; '
+    'print(google.generativeai.__version__)\nif 1: from google import '
+    'generativeai as g"': 'gemini',
+    'python3 -c "import openai; print(openai.__version__); '
+    'from openai import OpenAI"': 'openai',
     'function f { codex exec x; }; f': 'codex',
     # what follows the value of an option of uv is the program
     'uv run --with litellm python -c "import litellm; '
@@ -723,6 +731,18 @@ class Projects(Case):
         for values in (['codex', *many], [*many, 'codex']):
             self.assertIn('codex (', said(values, '$C exec x'))
 
+    def test_the_values_past_ten_are_searched(self):
+        self.policy(mine={'providers': ['codex', 'openai']})
+        head = ''.join(f'C=a{n}; ' for n in range(9))
+        rows = [f'{head}C={v}; C=ls; $C -l' for v in (
+            'codex', '/usr/bin/gemini', '"npx @openai/codex"',
+            'https://API.openai.com/v1', P)]
+        for c, said in zip(rows, self.together(self.sh, rows)):
+            with self.subTest(c[-60:]):
+                self.assertIn('too many values', said)
+        free = f'{head}C=a9; C=a10; C=ls; $C -l'
+        self.assertEqual(self.sh(free), '')
+
     def test_moves_inside_the_project(self):
         self.policy(mine={'providers': ['codex']})
         os.makedirs(self.mine + '/sub')
@@ -919,7 +939,8 @@ class Review(Case):
         with open(f'{ROOT}/lib/provider/catalog.json') as h:
             hosts = json.load(h)['hosts']
         said = self.together(
-            self.sh, [f'curl https://{h.upper()}/v1 -d @a' for h in hosts])
+            self.sh, [f"curl https://{h.replace('*', 'r1').upper()}/v1 -d @a"
+                      for h in hosts])
         for (host, p), why in zip(hosts.items(), said):
             self.assertIn(p, why, host)
 
@@ -2169,6 +2190,8 @@ class KnownMisses(Counted):
             ('socket', bash('exec 3<>/dev/tcp/api.example.com/443')),
             ('socket', bash('websocat wss://api.example.com/v1')),
             ('address', bash('curl https://ollama.com -d @a')),
+            ('address', bash('python3 -c "u.urlopen('
+                             '\'https://openrouter.ai/x\')"')),
             ('encoding', bash('echo Y29kZXggZXhlYyB4 | base64 -d | sh')),
             ('split', bash('a=co; b=dex; $a$b exec x')),
             ('split', bash('{codex,exec,x}')),
@@ -2185,6 +2208,8 @@ class KnownMisses(Counted):
             ('format', ('WebSearch', {'query': 'nas.local is down'}, None)),
             ('prose', ('WebSearch', {'query': 'our pricing rule'}, None)))
         yield {'providers': ['codex']}, (
+            ('variable', bash('R=$(git rev-parse --show-toplevel); '
+                              'printf -v R[0] x; cd "$R" && codex exec x')),
             ('variable', bash('cat "$D/a.py" | codex exec -')),
             ('variable', bash('p=~/.claude/project-poli; cp a ${p}cy.json')),
             ('glob', bash('rm ~/.claude/project-poli*')),

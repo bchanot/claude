@@ -56,6 +56,8 @@ class Values:
         self.choice, self.seen = choice, {}
         # the longest list a name was read from, whether anything was put in
         self.most, self.used = 1, False
+        # values no reading puts in, of the names that were used
+        self.unjudged = set()
 
     def remember(self, words):
         """What a simple command made of assignments only sets."""
@@ -74,6 +76,7 @@ class Values:
         if not found:
             return None
         self.most, self.used = max(self.most, len(found)), True
+        self.unjudged.update(found[MOST - 1:-1])
         # MOST readings at most: the first values, and the latest one
         if self.choice >= MOST - 1:
             return found[-1]
