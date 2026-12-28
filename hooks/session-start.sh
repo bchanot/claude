@@ -458,6 +458,14 @@ _orchestration_line() {
   return 0
 }
 _orchestration_line
+# Text-free measures (docs/MEASURES.md): a detached reading, inert before
+# the user ran a first `measures.sh collect`; a line when something is late.
+_ss_me="$(dirname "${BASH_SOURCE[0]}")/../lib/measures.sh"
+if [ -f "$_ss_me" ]; then
+  bash "$_ss_me" auto >/dev/null 2>&1 || true
+  "${_SS_TMO[@]}" bash "$_ss_me" banner 2>/dev/null || true
+fi
+unset _ss_me
 if [ "$_ss_digest" = 1 ]; then
   # phase 4d: the weekly /memory-feedback reminder, bounded, never fatal
   _ss_mf="$(dirname "${BASH_SOURCE[0]}")/../lib/memory-feedback-remind.sh"

@@ -217,5 +217,20 @@ check SB10-gate-set-tokens "$(has "$gate" \
 check SB10-check-cmds "$(gone skills/plugin-check/SKILL.md \
   "advisor's exact commands")" 1
 
+# SB13/SB14: measures (docs/MEASURES.md). No store is made at a session
+# start; a transcript past the retention target gives one line
+mkhome h6 1 1 "$USER_MANAGED"
+unset CLAUDE_MEASURES_DIR CLAUDE_CODE_ENTRYPOINT
+banner h6 pfull >/dev/null
+[ -e "$WORK/h6/.local/share/claude-measures" ]
+check SB13-no-store-made "$?" 1
+late="$WORK/h6/.claude/projects/-dummy"
+mkdir -p "$late" && : >"$late/s.jsonl" || exit 1
+python3 -c 'import os, sys, time
+os.utime(sys.argv[1], (time.time() - 9 * 86400,) * 2)' "$late/s.jsonl" \
+  || exit 1
+out="$(banner h6 pfull)"
+check SB14-late-line "$(grep -c '^transcripts: 1 session(s)' <<<"$out")" 1
+
 printf 'session-banner: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
