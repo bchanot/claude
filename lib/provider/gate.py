@@ -29,7 +29,10 @@ dirname du echo false file gh git grep hash head jq kill less ls make man
 md5sum mkdir mv pgrep pip pip3 pkill printf read readlink realpath rg rm sed
 sha256sum shellcheck sort stat tail tee test touch true type uv wc
 which'''.split())
-LIST = 'project-policy.json'
+# the private list, its name whole or cut by a brace or a glob after the dot
+LIST = re.compile(r'project-policy\.(json|[\w.-]*[{*?\[])')
+# the only programs whose arguments may be prose about it
+PROSE = {'gh', 'memory.sh'}
 LAUNCHERS = {'deepseek-delegate.sh': 'deepseek', 'provider.sh': ''}
 
 
@@ -51,12 +54,23 @@ def cited(c, called=()):
     return [p for p in named + c.reads if len(p) < 400]
 
 
-def names_list(word):
-    """Whether a word holding the list's name may be a path to it. Only a
-    sentence is not: white space, and no path at its start."""
+def takes_prose(words):
+    """gh and our memory.sh, run directly or through a shell."""
+    prog = os.path.basename(words[0])
+    if prog in shell.SHELLS:
+        script = next((w for w in words[1:] if not w.startswith('-')), '')
+        prog = os.path.basename(script)
+    return prog in PROSE
+
+
+def names_list(word, prose):
+    """Whether a word holding the list's name may be a path to it. In prose
+    a sentence is not: white space, and no path at its start."""
+    if not LIST.search(word):
+        return False
     said = PREFIX.sub('', word)
-    return LIST in word and (not re.search(r'\s', said)
-                             or said.startswith(('/', '~', '$', '.')))
+    return not prose or not re.search(r'\s', said) \
+        or said.startswith(('/', '~', '$', '.'))
 
 
 def only_reads(prog, words):
@@ -137,19 +151,18 @@ class Finder:
     def one(self, c):
         words = shell.bare(c.words)
         names = {w.split('=')[0] for w in c.words if shell.ASSIGN.match(w)}
-        if any(LIST in w for w in c.writes):
+        if any(map(LIST.search, c.writes)):
             self.edits_list = True
         if not words:
             self.paths += cited(c)
             return
         prog = os.path.basename(words[0])
         self.folder(prog, words)
-        if INTERPRETERS.match(prog) and any(LIST in b for b in c.bodies):
+        if INTERPRETERS.match(prog) and any(map(LIST.search, c.bodies)):
             self.edits_list = True
-        # code given as text to an interpreter counts on any mention
-        named = (lambda w: LIST in w) if INTERPRETERS.match(prog) \
-            else names_list
-        if any(map(named, words[1:])) and not only_reads(prog, words):
+        prose = takes_prose(words)
+        if any(names_list(w, prose) for w in words[1:]) \
+                and not only_reads(prog, words):
             self.edits_list = True
         self.launcher(words)
         if prog == 'find':

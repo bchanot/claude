@@ -1305,7 +1305,8 @@ class Mentions(Case):
                   'gh issue create -t "about project-policy.json"',
                   'bash ~/.claude/lib/memory.sh add learnings '
                   '"project-policy.json is user-only"',
-                  'echo x | notify "see old-project-policy.json"',
+                  '~/.claude/lib/memory.sh journal "old-project-policy.json '
+                  'kept"',
                   'gh pr create --body="edit project-policy.json by hand"'):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
@@ -1333,6 +1334,27 @@ class Mentions(Case):
                   'mytool my-project-policy.json'):
             with self.subTest(c):
                 self.assertIn('edited by the user only', self.sh(c))
+
+    def test_only_prose_programs_may_mention_the_name(self):
+        held = f"'cp x {self.FILE}'"
+        for c in (f'watch {held}', f'script -c {held} /dev/null',
+                  f'timeout 5 watch {held}',
+                  'notify "see old-project-policy.json"',
+                  'bash other.sh "about project-policy.json"'):
+            with self.subTest(c):
+                self.assertIn('edited by the user only', self.sh(c))
+
+    def test_a_cut_name_is_still_the_name(self):
+        d = '~/.claude/project-policy'
+        for c in (f'rm {d}.{{json,bak}}', f'rm {d}.*',
+                  f'cp /tmp/new {d}.js?n', f'echo x > {d}.js?n'):
+            with self.subTest(c):
+                self.assertIn('edited by the user only', self.sh(c))
+        for c in ('bash ~/.claude/lib/project-policy.sh check',
+                  'rm lib/project-policy.sh',
+                  'make test suite=lib/tests/project-policy.test.sh'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
 
     def test_a_reader_that_can_write_is_none(self):
         p = self.FILE
