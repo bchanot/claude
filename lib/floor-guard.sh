@@ -83,7 +83,7 @@
 # - a mark moved from one test to another in the very change that puts an
 #   encoding on the file: as many marks as before
 # - a tracked file absent from the disk is named on stderr, not judged
-# - a line is read whole: one giant line costs its size in memory
+# - a settings file and one giant line are still held whole in memory
 # - the memory of the machine (swap, crash dump) is not covered
 # - a git that ends with success after giving only a part of its lines cannot
 #   be told from a shorter diff; a cut inside a line is seen only when nothing
@@ -396,12 +396,26 @@ STUB_SUBSTRINGS = (
     'not implemented',       # floor-guard: allow pattern table
     'NotImplementedError',   # floor-guard: allow pattern table
 )
-EMPTY_CATCH_RE = re.compile(r'catch\s*\([^)]*\)\s*\{\s*\}')
-BARE_EXCEPT_RE = re.compile(r'except\b[^:\n]*:\s*pass\b')
+# read from the end: a long line is gone through once, whatever it repeats
+CATCH_RE = re.compile(r'catch\s*\(')
+CATCH_END_RE = re.compile(r'\)\s*\{\s*\}')
+EXCEPT_RE = re.compile(r'except\b')
+EXCEPT_END_RE = re.compile(r':\s*pass\b')
 
 ASSERT_SUBSTRINGS = ('expect(', 'assert', 'should', '.toBe')
+FOCUS_WORDS = ('xit', 'fit', 'xdescribe', 'fdescribe')
 
-KEYVAL_RE = re.compile(r'["\']?([A-Za-z0-9_.\-]+)["\']?\s*[:=]\s*(-?\d+(?:\.\d+)?)')
+# a line holding none of these words has no finding: those of any file, then
+# those a test file adds
+LINE_WORDS = SUPPRESS_SUBSTRINGS + STUB_SUBSTRINGS + (
+    TS_EXPECT_ERROR, 'catch', 'except')
+TEST_WORDS = SKIP_SUBSTRINGS + ASSERT_SUBSTRINGS + FOCUS_WORDS + (
+    'floor-guard:',)
+
+# the lookbehind: a key is read from its first character, never from inside
+KEYVAL_RE = re.compile(
+    r'["\']?(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]+)["\']?'
+    r'\s*[:=]\s*(-?\d+(?:\.\d+)?)')
 WAIVER_RE = re.compile(r'floor-guard:\s*allow\s+(\S.*)$')
 HUNK_RE = re.compile(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@')
 
@@ -410,7 +424,6 @@ DIFF_FD = 3
 DIFF_END, DIFF_TOLD = '\0end\n', '\0told\n'
 DISK_NOTE = 'on disk only, git stores other text'
 LINE_KINDS = ('SUPPRESS', 'STUB', 'SKIP')
-FOCUS_WORDS = ('xit', 'fit', 'xdescribe', 'fdescribe')
 ATTRS = ('working-tree-encoding', 'filter', 'ident')
 NO_VALUE = ('unspecified', 'set', 'unset')
 CODEC_ALIASES = {
@@ -470,7 +483,24 @@ def strip_prefix(raw):
 
 def _new_file_entry():
     return {'old_path': None, 'new_path': None, 'adds': [], 'dels': [],
-            'first_new': None}
+            'first_new': None, 'first_adds': {}, 'words': None}
+
+
+# → the words a line needs to be kept, None = every line: a value of a
+# settings file is compared with the one it had
+def words_of(path):
+    if is_config_file(path):
+        return None
+    return LINE_WORDS + TEST_WORDS if is_test_file(path) else LINE_WORDS
+
+
+def keep(entry, side, lineno, text):
+    if side == 'adds':   # the first of each reading, kept or not
+        entry['first_adds'].setdefault('full', lineno)
+        if not text.startswith('++'):
+            entry['first_adds'].setdefault('plain', lineno)
+    if entry['words'] is None or any(w in text for w in entry['words']):
+        entry[side].append((lineno, text))
 
 
 def parse_diff(lines):   # yields per-file entries (adds/dels + paths)
@@ -491,10 +521,11 @@ def parse_diff(lines):   # yields per-file entries (adds/dels + paths)
                 old_no, new_no = int(m.group(1)), int(m.group(2))
                 if cur['first_new'] is None:
                     cur['first_new'] = new_no
+                    cur['words'] = words_of(effective_path(cur) or '')
         elif raw.startswith('+'):
-            cur['adds'].append((new_no, raw[1:])); new_no += 1
+            keep(cur, 'adds', new_no, raw[1:]); new_no += 1
         elif raw.startswith('-'):
-            cur['dels'].append((old_no, raw[1:])); old_no += 1
+            keep(cur, 'dels', old_no, raw[1:]); old_no += 1
     if cur:
         yield cur
 
@@ -512,10 +543,21 @@ def suppress_kind(text):
     return 'SUPPRESS' if any(p in text for p in SUPPRESS_SUBSTRINGS) else None
 
 
+# an ending, and the opening word after the last sign before it that is the one
+# the ending starts with
+def closed_by(text, opening, ending):
+    for end in ending.finditer(text):
+        start = text.rfind(end[0][0], 0, end.start()) + 1
+        if opening.search(text, start, end.start()):
+            return True
+    return False
+
+
 def stub_kind(text):
     if any(p in text for p in STUB_SUBSTRINGS):
         return 'STUB'
-    if EMPTY_CATCH_RE.search(text) or BARE_EXCEPT_RE.search(text):
+    if closed_by(text, CATCH_RE, CATCH_END_RE) \
+            or closed_by(text, EXCEPT_RE, EXCEPT_END_RE):
         return 'STUB'
     return None
 
@@ -560,11 +602,11 @@ def readings(entry):   # → (adds, dels) of the plain reading, then of the full
 
 
 def assert_drop_finding(path, entry):
-    for adds, dels in readings(entry):
+    for name, (adds, dels) in zip(('plain', 'full'), readings(entry)):
         added = sum(1 for _, t in adds if _is_assertion(t))
         removed = sum(1 for _, t in dels if _is_assertion(t))
         if removed > added:
-            lineno = adds[0][0] if adds else (entry['first_new'] or 1)
+            lineno = entry['first_adds'].get(name, entry['first_new'] or 1)
             waived = any(is_waived(t) for _, t in adds)
             snippet = 'assertion lines %d -> %d' % (removed, added)
             return ('ASSERT_DROP', path, lineno, snippet, waived)
@@ -865,10 +907,7 @@ def decoded_assertions(blocks, codec):
 
 
 def literals(path):   # a block without any of these holds no finding
-    texts = SUPPRESS_SUBSTRINGS + STUB_SUBSTRINGS
-    texts += (TS_EXPECT_ERROR, 'catch', 'except')
-    if is_test_file(path):
-        texts += SKIP_SUBSTRINGS + ASSERT_SUBSTRINGS + FOCUS_WORDS
+    texts = LINE_WORDS + (TEST_WORDS if is_test_file(path) else ())
     return [text.encode() for text in texts]
 
 
@@ -1038,7 +1077,7 @@ def stored_findings(deleted):
     with open(DIFF_FD, 'r', errors='replace', newline='\n') as fh:
         for entry in parse_diff(whole_lines(fh)):
             findings += classify_file(entry, deleted)
-            if entry['adds'] or entry['dels']:
+            if entry['first_new'] is not None:   # a hunk, lines kept or not
                 touched.add(effective_path(entry))
     return findings + unseen_deletions(deleted, findings), touched
 

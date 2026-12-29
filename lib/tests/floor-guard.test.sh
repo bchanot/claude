@@ -1659,5 +1659,70 @@ d=$(mk_repo earlyold); printf 'xx(%s);\n' {1..100000} >> "$d/src/index.js"
 out=$(cd "$d" && PATH="$early:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
 check_kind PARSER_GONE_TRACKED "$rc" 9 "[$out]" '[]'
 
+# ── a long line is read once ───────────────────────────────────────────────
+# run a command in its own session, killed whole after <seconds>
+cat > "$WORK/bounded.py" <<'PY'
+import os
+import signal
+import subprocess
+import sys
+run = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    sys.exit(run.wait(int(sys.argv[1])))
+except subprocess.TimeoutExpired:
+    os.killpg(run.pid, signal.SIGKILL)
+    print('over %s s' % sys.argv[1])
+    sys.exit(124)
+PY
+# soon <NAME> <repo> <want rc> <want text> [peak]: within 10 s, or killed
+soon() {
+  local out rc tmp="$WORK/tmp-$1"; mkdir -p "$tmp"
+  out=$(cd "$2" && TMPDIR="$tmp" python3 -I "$WORK/bounded.py" 10 \
+    ${5:+python3 -I "$WORK/peak.py"} bash "$LIB" HEAD 2>&1); rc=$?
+  check_kind "$1" "$rc" "$3" "$out" "$4"
+  [ -z "${5:-}" ] || check_kind "$1" "$rc" "$3" "$out" 'peak low'
+}
+# line_of <python expression> → that line
+line_of() { python3 -I -c "print($1)"; }
+# each early start fails on the sign that follows its run, the last one matches
+d=$(line_of "'k' * 200000 + ' ; lines: 60'" \
+  | replaced longkey vitest.config.ts 3 3)
+soon LONG_KEY "$d" 2 'FLOOR THRESHOLD_DOWN vitest.config.ts:3 '
+d=$(line_of "'catch (' * 150000 + ') x; catch (e) {}'" | wrote longcatch src/index.js) # floor-guard: allow flip-test fixture
+soon LONG_CATCH "$d" 2 'FLOOR STUB src/index.js:4 '
+d=$(line_of "'except ' * 150000 + ': x; except: pass'" | wrote longexcept src/index.js) # floor-guard: allow flip-test fixture
+soon LONG_EXCEPT "$d" 2 'FLOOR STUB src/index.js:4 '
+# one opening word and no end: nothing is kept for each character after it
+d=$(line_of "'catch (' + 'z' * (20 << 20)" | wrote fillcatch src/index.js)
+soon FILLER_CATCH "$d" 0 'FLOOR GUARD: clean' peak
+d=$(line_of "'except ' + 'z' * (20 << 20)" | wrote fillexcept src/index.js)
+soon FILLER_EXCEPT "$d" 0 'FLOOR GUARD: clean' peak
+
+# ── only the lines that can matter are kept ────────────────────────────────
+# blob <seed>: 20 MB of bytes, the same at each run, in $d/tests/blob.bin
+blob() {
+  python3 -I -c 'import random, sys
+sys.stdout.buffer.write(random.Random(int(sys.argv[1])).randbytes(20 << 20))' \
+    "$1" > "$d/tests/blob.bin"
+}
+d=$(mk_repo peakbin); mkdir "$d/tests"; blob 1; commit_all "$d"; blob 2
+soon PEAK_TEST_FILE "$d" 0 'FLOOR GUARD: clean' peak
+
+# no line of the diff is kept, the file still counts as changed: its disk is read
+d=$(mk_attr untriggered 's.js filter=ptr'); pointer "$d"
+echo 'run(1);' > "$d/s.js"; commit_all "$d"
+printf '%s\n' "$SILENCED" >> "$d/s.js"; touch -t 200001010000 "$d/s.js"
+commit_all "$d"
+since TOUCHED_NO_TRIGGER "$d" HEAD~1 2 "FLOOR SUPPRESS s.js:2 $ON"
+
+# the line of a dropped assertion: the first added one, kept or not
+DROP='FLOOR ASSERT_DROP sample.test.js'
+d=$(printf 'run();\n' | replaced dropunkept sample.test.js 2 3)
+ran ASSERT_LINE_NOT_KEPT "$d" 2 "$DROP:2 assertion lines 2 -> 0"
+d=$(printf '++n;\nrun();\n' | replaced dropplus sample.test.js 2 3)
+ran ASSERT_LINE_PLUS "$d" 2 "$DROP:3 assertion lines 2 -> 0"
+d=$(: | replaced dropnone sample.test.js 2 3)
+ran ASSERT_LINE_NONE "$d" 2 "$DROP:1 assertion lines 2 -> 0"
+
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]
