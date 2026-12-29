@@ -216,7 +216,7 @@ Une forme hors du tableau des formes reconnues n'est pas vue : le contrôle aide
 |---|---|---|
 | conversation recopiée en Python, JavaScript ou YAML, ou sans ses balises | une conversation privée | haute |
 | secret que gitleaks ne voit pas : mot de passe dans du code, `Bearer`, `curl -u` | un accès | haute |
-| clé OpenAI de projet longue (164 caractères observés), même derrière `OPENAI_API_KEY=` | un accès | haute |
+| clé OpenAI de projet longue (164 vus), même après `OPENAI_API_KEY=` (gitleaks, comme avant) | un accès | haute |
 | clé OpenAI de projet courte hors de `OPENAI_API_KEY=`, clé Anthropic d'un autre dépôt ou coupée | un accès | haute |
 | mot de passe en paramètre d'adresse, ou contenant `/` devant un hôte sans point | un accès | haute |
 | client ou projet absent de la liste, information confidentielle en langage courant | un client | haute |
