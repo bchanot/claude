@@ -11,6 +11,9 @@
     "gstack-model-benchmark": {"provider": "gstack-benchmark", "family": "model"},
     "gbrain": {"provider": "gbrain", "family": "model", "calls": ["init", "sync", "import", "embed", "sources", "reindex-code", "search", "query", "put", "put_page"]},
     "gstack-gbrain-sync": {"provider": "gbrain", "family": "model"},
+    "gstack-memory-ingest": {"provider": "gbrain", "family": "model"},
+    "copilot": {"provider": "copilot", "family": "model"},
+    "cursor-agent": {"provider": "cursor", "family": "model"},
     "gemini": {"provider": "gemini", "family": "model"},
     "qwen": {"provider": "qwen", "family": "model"},
     "kimi": {"provider": "kimi", "family": "model"},
@@ -75,14 +78,14 @@
     "litellm": "litellm", "fal_client": "fal",
     "@google/generative-ai": "gemini",
     "huggingface_hub.InferenceClient": "huggingface",
-    "huggingface_hub.AsyncInferenceClient": "huggingface"
+    "huggingface_hub.AsyncInferenceClient": "huggingface",
+    "langchain_openai": "openai", "@ai-sdk/openai": "openai"
   },
   "servers": {
-    "higgsfield(_ai)?": ["higgsfield", "model"],
-    "21st([_-].*)?|magic([_-]mcp)?": ["21st-ai", "model"],
-    "replicate([_-].*)?": ["replicate", "model"],
-    "hugging-?face([_-]inference.*)?": ["huggingface", "model"],
-    "(openai|codex|gemini|deepseek|mistral|qwen|kimi)([_-].*)?": ["", "model"],
+    "(.*[_-])?higgsfield([_-].*)?": ["higgsfield", "model"],
+    "(.*[_-])?21st([_-].*)?|magic([_-]mcp)?": ["21st-ai", "model"],
+    "(.*[_-])?hugging-?face([_-]inference.*)?": ["huggingface", "model"],
+    "(.*[_-])?(?P<who>openai|codex|gemini|deepseek|mistral|qwen|kimi|openrouter|groq|perplexity|replicate)([_-].*)?": ["", "model"],
     "(plugin_)?context7(_context7)?": ["ctx7", "question"],
     "claude_docs|claude-artifacts|claude-code-remote|claude-in-chrome|plugin_claude-platform_docs": ["anthropic", "open"]
   },

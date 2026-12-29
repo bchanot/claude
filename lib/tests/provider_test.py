@@ -101,6 +101,12 @@ class Case(unittest.TestCase):
     def reached(self):
         return os.path.exists(self.log)
 
+    def temporary(self):
+        """A temporary folder, outside the home folder of the test."""
+        away = tempfile.TemporaryDirectory()
+        self.addCleanup(away.cleanup)
+        return os.path.realpath(away.name)
+
     def together(self, call, items):
         with concurrent.futures.ThreadPoolExecutor(6) as ex:
             return list(ex.map(call, items))
@@ -349,7 +355,50 @@ CALLS = {  # command: provider that must be in the list to let it go
     'curl https://bedrock-runtime.eu-west-3.amazonaws.com/model/x/invoke'
     ' -d @a': 'bedrock',
     'echo "url = https://api.openai.com/v1" | curl -4K - -d @a': 'openai',
+    # a key set earlier in the same command
+    'export GEMINI_API_KEY=k; graphify .': 'gemini',
+    'GEMINI_API_KEY=k; export GEMINI_API_KEY; graphify extract .': 'gemini',
+    'export AWS_PROFILE=p && graphify extract .': 'bedrock',
+    # a word that only looks harmless
+    'aider -v --message "fix it" f': 'aider',
+    'codex -v exec x': 'codex',
+    'gemini help me refactor < f': 'gemini',
+    # an address given to any program
+    'ANTHROPIC_BASE_URL=https://api.deepseek.com/anthropic claude -p "x"':
+        'deepseek',
+    'export OPENAI_BASE_URL=https://openrouter.ai/api/v1; mytool x':
+        'openrouter',
+    'env BASE=https://api.groq.com/openai/v1 mytool x': 'groq',
+    'B=https://api.deepseek.com; export B; claude -p x': 'deepseek',
+    # an option and its value before the subcommand
+    'higgsfield --profile p generate create m': 'higgsfield',
+    '21st --key k generate x': '21st-ai',
+    'gbrain --db x put a': 'gbrain',
+    # gstack's memory
+    'bun run ~/.claude/skills/gstack/bin/gstack-gbrain-sync.ts': 'gbrain',
+    'bun ~/.claude/skills/gstack/bin/gstack-gbrain-sync.ts --full': 'gbrain',
+    '~/.claude/skills/gstack/bin/gstack-gbrain-sync.ts': 'gbrain',
+    'gstack-memory-ingest --all': 'gbrain',
+    'bun ~/.claude/skills/gstack/bin/gstack-memory-ingest.ts': 'gbrain',
+    # other ways to bring a library in
+    'python3 -c "__import__(\'openai\').OpenAI()"': 'openai',
+    'python3 -c "import importlib as i; i.import_module(\'openai\')"':
+        'openai',
+    'deno eval "import x from \'npm:openai\'"': 'openai',
+    'deno eval "import x from \'npm:openai@4\'"': 'openai',
+    'ruby -ropenai -e "OpenAI::Client.new"': 'openai',
+    'python3 -c "import langchain_openai"': 'openai',
+    'node -e "require(\'@ai-sdk/openai\')"': 'openai',
+    'copilot -p x': 'copilot',
+    'cursor-agent -p x': 'cursor',
 }
+MCP_NAMED = (  # a server that carries a provider's name, however prefixed
+    'plugin_openai_x', 'my-openai', 'plugin_replicate_replicate',
+    'plugin_openrouter_openrouter', 'groq', 'my_perplexity')
+MCP_LOCAL = (
+    'mcp__memory__memory_pending', 'mcp__model-router__route',
+    'mcp__easel__chart', 'mcp__claude-artifacts__get_artifact',
+    'mcp__plugin_claude-platform_docs__search_docs')
 FREE = (
     'which codex || echo none',
     'case $1 in\n  codex) echo a;;\n  gemini|kimi) echo b;;\nesac',
@@ -1362,15 +1411,18 @@ class Repository(Case):
             {'permissions': {'allow': ['Bash(codex exec:*)']}}))
         self.git(self.mine, 'add', '-A')
         self.git(self.mine, 'commit', '-q', '-m', 'x')
-        calls = ('codex exec x', f'HOME={fake} codex exec x',
+        # a folder such a variable names is one more folder of the call
+        named = (f'HOME={fake} codex exec x',
                  f'CLAUDE_PROJECT_DIR={self.other} codex exec x')
-        for c in calls:
+        self.assertIn('(personal)', self.sh('codex exec x'))
+        for c in named:
             with self.subTest(c):
-                self.assertIn('(personal)', self.sh(c))
+                self.assertIn('(unknown', self.sh(c))
         self.policy(mine={'providers': ['codex']})
-        for c in calls:
+        self.assertEqual(self.sh('codex exec x'), '')
+        for c in named:
             with self.subTest(c):
-                self.assertEqual(self.sh(c), '')
+                self.assertIn('(unknown', self.sh(c))
 
     def refused_without_hooks(self, why):
         r = self.go('check', 'codex')
@@ -1629,7 +1681,7 @@ class Private(Case):
     def setUp(self):
         super().setUp()
         for f in (*self.KEPT, *(f'.claude/{t}/a' for t in self.TOOLS),
-                  '.nvm/a', 'plain/a'):
+                  '.nvm/a'):
             self.write(f'{self.home}/{f}', 'x')
         os.symlink(f'{self.home}/{self.KEPT[0]}', self.home + '/link')
         self.policy(mine={'providers': ['codex']})
@@ -1647,10 +1699,12 @@ class Private(Case):
                 self.assertIn('(unknown', why, f)
 
     def test_the_tools_and_a_temporary_file_stay_free(self):
+        away = self.temporary()
+        self.write(away + '/a', 'x')
         files = [f'~/.claude/{t}/a' for t in self.TOOLS] + [
-            '~/.nvm/a', '../plain/a']
+            '~/.nvm/a', away + '/a']
         said = self.together(
-            self.sh, [f'codex exec - < {f}' for f in files])
+            lambda f: self.sh(f'codex exec - < {f}', TMPDIR=away), files)
         self.assertEqual(dict(zip(files, said)), dict.fromkeys(files, ''))
 
     def test_a_question_keeps_its_own_rules(self):
@@ -1958,7 +2012,7 @@ class Counted(Case):
             os.makedirs(self.work + d)
         os.makedirs(self.mine + '/sub')
         for f in (self.work + '/src/a.py', self.work + '/a.txt',
-                  *(f'{self.home}/{f}' for f in Private.KEPT)):
+                  *(f'{self.home}/{f}' for f in (*Private.KEPT, *OUTSIDE))):
             self.write(f, 'x')
         os.symlink(self.work + '/a.txt', self.mine + '/link.txt')
         os.symlink(f'{self.home}/{Private.KEPT[0]}', self.home + '/private')
@@ -2014,7 +2068,6 @@ class Reach(Counted):
                   'codex exec "never read ~/.claude/ nor ~/.claude/"',
                   'codex exec "do not read ~/.claude/skills/ or ~/.claude"',
                   'codex exec "not ~/.agents/ either, work in ./sub/"',
-                  'codex exec "put the notes in ../other/ then stop"',
                   'codex exec "and / or, see /tmp and /api/v1/users"',
                   'codex exec "see https://example.com/a/b"'):
             with self.subTest(c):
@@ -2098,11 +2151,6 @@ class ExpectedRefusals(Counted):
                  'git --git-dir=../zebulon/.git log | codex exec -',
                  'tar c ../zebulon | codex exec -',
                  'cat ../zebulon/src/* | codex exec -')
-        globs = ('cat ../zeb*/src/a.py | codex exec -',
-                 'codex exec x ~/zeb*/src/a.py', 'codex exec x ~/*/src/a.py',
-                 'cat ../z?bulon/src/*.py | codex exec -',
-                 'cat ../[z]ebulon/src/a.py | codex exec -',
-                 'cat ../{zebulon,other}/src/a.py | codex exec -')
         folders = ('codex exec "read ../zebulon/ and sum it up"',
                    f'codex exec "review the code under {self.work} please"')
         bare = [bash('tar c below | codex exec -'),
@@ -2116,13 +2164,22 @@ class ExpectedRefusals(Counted):
             'codex exec "read $HOME/zebulon/src/a.py"',
             'codex exec "read ${HOME}/zebulon/src/a.py"',
             f'{API} -d \'{{"q": "see ../zebulon/a.txt"}}\'')
-        holding = (
-            'codex exec x notes/a', 'tar c .. | codex exec -',
-            'grep -r x . | codex exec -', 'tar c / | codex exec -',
-            'grep -r x / | codex exec -', 'codex exec x --add-dir=/')
+        holding = ('codex exec x notes/a', 'grep -r x . | codex exec -')
         return bare + [bash(c) for c in (
             *handed_forms(f), *moved_forms(self.work, f), *links,
-            *prompts, *folders, *globs, *holding)]
+            *prompts, *folders, *holding)]
+
+    def home_folders(self):
+        """Forms that reach the home folder or the root, or a folder of them:
+        no listed project holds those."""
+        globs = ('cat ../zeb*/src/a.py | codex exec -',
+                 'codex exec x ~/zeb*/src/a.py', 'codex exec x ~/*/src/a.py',
+                 'cat ../z?bulon/src/*.py | codex exec -',
+                 'cat ../[z]ebulon/src/a.py | codex exec -',
+                 'cat ../{zebulon,other}/src/a.py | codex exec -')
+        above = ('tar c .. | codex exec -', 'tar c / | codex exec -',
+                 'grep -r x / | codex exec -', 'codex exec x --add-dir=/')
+        return [bash(c) for c in (*globs, *above, *OUTSIDE_CALLS)]
 
     def private_files(self):
         files = [f'~/{f}' for f in Private.KEPT]
@@ -2182,6 +2239,7 @@ class ExpectedRefusals(Counted):
             ('connectors', 'account connector', self.connectors()))
         yield {'providers': ['codex', 'openai']}, (
             ('client files', '(client)', self.client_files()),
+            ('outside', '(unknown', self.home_folders()),
             ('private files', '(unknown', self.private_files()),
             ('private list', 'edited by the user only',
              [bash(c) for c in LIST_WRITES]))
@@ -2309,7 +2367,7 @@ class FalseAlarms(Counted):
                           'https://example.com/h', 'not allowed'),
         ('bare word', 'ollama run llama3.2 what is multi-cloud',
          'not allowed'),
-        ('parent folder', 'ls .. && codex exec x', '(client)'),
+        ('parent folder', 'ls .. && codex exec x', '(unknown'),
         ('list copy', f'cp {P} /tmp/copy', 'edited by the user only'),
         ('many values', ''.join(f'C=a{n}; ' for n in range(11))
          + '$C -l; codex --version', 'takes too many values to check'))
@@ -2319,6 +2377,130 @@ class FalseAlarms(Counted):
         for word, command, said in self.ROWS:
             with self.subTest(word):
                 self.assertIn(said, self.sh(command))
+
+
+OUTSIDE = (  # files of the home folder, in no repository and no listed one
+    'Documents/contrats/devis.txt', 'Downloads/x.png', 'Downloads/x',
+    '.ssh/config', '.claude.json')
+OUTSIDE_CALLS = (
+    'cat ~/Documents/contrats/devis.txt | codex exec -',
+    'codex exec "read ~/Documents/contrats/devis.txt and sum it up"',
+    'codex exec "read ~/Documents/ and sum it up"',
+    'codex exec "put the notes in ../other/ then stop"',
+    'codex exec -i ~/Downloads/x.png "what is this"',
+    'codex exec -i ~/Downloads/absent.png "what is this"',
+    f'{API}/files -F file=@$HOME/Downloads/x',
+    'cat ~/.ssh/config | codex exec -',
+    'cat ~/.claude.json | codex exec -',
+    'cat "$HOME/Documents/contrats/devis.txt" | codex exec -',
+    'codex exec x --add-dir=~/Documents',
+    'codex exec - < ~/Downloads/x',
+    'codex exec -C ~/Documents x',
+    'cd ~/Documents && codex exec x',
+    'PATH=~/Downloads:$PATH codex exec x')
+# hold no project: {s} is a temporary folder outside the home folder
+FREE_PLACES = (
+    '/proc/meminfo', '/usr/share/x', '/bin/sh', '/sbin/x', '/lib/x',
+    '/opt/x/y', '/tmp/prompt.txt', '/var/tmp/p', '{s}/prompt.txt',
+    '~/.cache/x/p', '~/.nvm/x', '~/.local/bin/x', '~/.cargo/bin/x',
+    '~/.bun/bin/x', '~/.gstack/x', '~/.codex/x', '/nonexistent/x')
+
+
+class Outside(Case):
+    """Outside every repository and listed folder: unknown, the system and
+    temporary folders apart."""
+
+    def setUp(self):
+        super().setUp()
+        for f in OUTSIDE:
+            self.write(f'{self.home}/{f}', 'x')
+        self.scratch = self.temporary()
+        self.write(self.scratch + '/prompt.txt', 'x')
+        self.policy(mine={'providers': ['codex', 'openai']})
+
+    def test_a_file_outside_every_repository_is_unknown(self):
+        said = self.together(
+            lambda c: self.sh(c, TMPDIR=self.scratch), OUTSIDE_CALLS)
+        for c, why in zip(OUTSIDE_CALLS, said):
+            with self.subTest(c):
+                self.assertIn('(unknown', why)
+
+    def test_a_folder_that_holds_no_project_is_free(self):
+        calls = [f'cat {p} | codex exec -'.format(s=self.scratch)
+                 for p in FREE_PLACES]
+        calls += ['codex exec x < /dev/null',
+                  'codex exec "fix the /api/v1/users route"',
+                  'grep "/api/" . -r | codex exec -',
+                  'codex exec "not ~/.agents/ nor ~/.claude/, only here"',
+                  'PATH="$HOME/.local/bin:$PATH" codex exec x']
+        os.makedirs(self.home + '/.agents')
+        said = self.together(
+            lambda c: self.sh(c, TMPDIR=self.scratch), calls)
+        self.assertEqual(dict(zip(calls, said)), dict.fromkeys(calls, ''))
+
+    def test_a_temporary_folder_that_holds_the_home_frees_nothing(self):
+        for tmp in (self.home, os.path.dirname(self.home), '/'):
+            with self.subTest(tmp):
+                said = self.sh('cat ~/Downloads/x | codex exec -', TMPDIR=tmp)
+                self.assertIn('(unknown', said)
+
+    def test_the_launcher_answers_the_same(self):
+        f = self.home + '/Downloads/x'
+        r = self.go('check', 'codex', '--file', f)
+        self.assertEqual((r.returncode, '(unknown' in r.stdout), (3, True))
+        r = self.go('run', 'codex', '--', 'codex', 'exec', '-i', f, 'x')
+        self.assertEqual((r.returncode, '(unknown' in r.stderr), (3, True))
+        r = self.go('check', 'codex', '--file', self.scratch + '/prompt.txt',
+                    TMPDIR=self.scratch)
+        self.assertEqual(r.stdout, 'allowed\n')
+
+
+class Glued(Case):
+    """A folder or a file glued to a short option is one."""
+
+    def test_it_counts(self):
+        self.write(self.work + '/src/a.py', 'x')
+        self.policy(mine={'providers': ['codex']})
+        for c in (f'codex exec -C{self.work} x',
+                  'codex exec -C../zebulon x',
+                  f'make -C{self.work} dump | codex exec -',
+                  f'tar -C{self.work} -c . | codex exec -',
+                  f'codex exec -i{self.work}/src/a.py x',
+                  'codex exec -i~/zebulon/src/a.py x'):
+            with self.subTest(c):
+                self.assertIn('(client)', self.sh(c))
+
+
+class Sourced(Case):
+    """A file sourced before a model command of graphify may hold any key."""
+
+    def test_graphify_without_a_backend_is_refused(self):
+        self.policy(mine={'providers': ['codex']})
+        for c in ('source .env && graphify extract .',
+                  '. ./keys.sh; graphify .'):
+            with self.subTest(c):
+                self.assertIn('not allowed', self.sh(c))
+        for c in ('source a.sh; graphify extract . --backend ollama',
+                  'source a.sh; graphify query "how"',
+                  'source a.sh; graphify update . --code-only',
+                  'source a.sh; codex exec x', 'source a.sh; make test'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+
+
+class Servers(Case):
+    def test_a_provider_name_in_a_server_name_counts(self):
+        for name in MCP_NAMED:
+            with self.subTest(name):
+                said = self.ask(f'mcp__{name}__y', {'q': 'x'})
+                self.assertIn('model provider', said)
+        for tool in MCP_LOCAL:
+            with self.subTest(tool):
+                self.assertEqual(self.ask(tool, {}, self.other), '')
+
+    def test_the_agreement_opens_a_prefixed_server(self):
+        self.policy(mine={'providers': ['openai']})
+        self.assertEqual(self.ask('mcp__plugin_openai_x__y', {}), '')
 
 
 class Launcher(Case):
@@ -2335,9 +2517,10 @@ class Launcher(Case):
         plain = self.home + '/plain'
         self.policy(mine={'providers': ['codex']},
                     more=[{'path': plain, 'class': 'client'}])
+        away = self.temporary()
         files = {n: f'{d}/a.txt' for n, d in (
             ('mine', self.mine), ('work', self.work), ('plain', plain),
-            ('other', self.home + '/a,b=c'), ('temp', self.home + '/t'))}
+            ('other', self.home + '/a,b=c'), ('temp', away))}
         for f in files.values():
             self.write(f, 'x')
         subprocess.run(['git', 'init', '-q', self.home + '/a,b=c'],
@@ -2346,16 +2529,17 @@ class Launcher(Case):
 
         def check(*names):
             args = [a for n in names for a in ('--file', files.get(n, n))]
-            r = self.go('check', 'codex', *args)
+            r = self.go('check', 'codex', *args, TMPDIR=away)
             return r.returncode, r.stdout
         for names in ((), ('mine',), ('temp',), ('temp', 'mine')):
             self.assertEqual(check(*names), (0, 'allowed\n'), names)
         for why, *names in (
                 ('(client)', 'work'), ('(client)', 'temp', 'work'),
-                ('(client)', 'plain'), ('(client)', self.home + '/link'),
+                # the link itself lies outside every repository
+                ('(client)', 'plain'), ('(unknown', self.home + '/link'),
                 ('(client)', '../zebulon/a.txt'), ('unknown', 'other'),
-                ('cannot be read', self.home + '/t/none'),
-                ('cannot be read', self.home + '/t')):
+                ('cannot be read', away + '/none'),
+                ('cannot be read', away)):
             with self.subTest(names):
                 rc, said = check(*names)
                 self.assertEqual((rc, why in said), (3, True), said)

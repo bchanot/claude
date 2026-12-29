@@ -13,13 +13,21 @@ def imports(code, lib):
     name = re.escape(lib)
     forms = [rf'(^|;)\s*(from\s+{name}\b|'
              rf'import\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*{name}\b)',
-             rf'\b(from|import|require)[\s(]*["\']{name}["\']']
+             rf'\b(from|import|require)[\s(]*["\']{name}["\']',
+             rf'\b(__import__|import_module)\s*\(\s*["\']{name}["\'.]',
+             # deno
+             rf'["\']npm:{name}(@[^"\'/]*)?["\'/]']
     if '.' in lib:
         parent, leaf = map(re.escape, lib.rsplit('.', 1))
         forms += [rf'(^|;)\s*from\s+{parent}\s+import\s*\(?\s*'
                   rf'(\w+(\s+as\s+\w+)?\s*,\s*)*{leaf}\b',
                   rf'\b{name}\s*\(']
     return bool(re.search('(?m)' + '|'.join(forms), code))
+
+
+def required(words, lib):
+    """`ruby -r<lib>` loads it before any code."""
+    return words[0].rsplit('/', 1)[-1] == 'ruby' and f'-r{lib}' in words
 
 
 def only_asks(code, lib):

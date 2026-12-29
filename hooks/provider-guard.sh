@@ -22,6 +22,7 @@ case "$input" in
     tool=${tool#*'"mcp__'}
     known='claude_ai|higgsfield|openai|codex|gemini|deepseek|mistral'
     known="$known|21st|magic|replicate|hugging-?face"
+    known="$known|openrouter|groq|perplexity"
     printf '%s' "${tool%%'"'*}" | grep -qiE "$known|qwen|kimi|context7" \
       || exit 0 ;;
 esac
@@ -35,6 +36,7 @@ case "$input" in
     words="$words|huggingface|fal\\.run|genai|generativeai|litellm"
     words="$words|gbrain|benchmark|voyage|azure|fal_client|generative-ai"
     words="$words|project-policy|provider\\.sh|sgpt|bedrock"
+    words="$words|copilot|cursor-agent|memory-ingest"
     # without continued lines (`\` newline, as JSON writes it), then quotes
     flat=$(printf '%s' "$input" \
       | sed -e 's/\\\\\\n//g' -e "s/[\"'\\\\]//g")

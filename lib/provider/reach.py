@@ -5,7 +5,6 @@ import os
 import pathlib
 import re
 import string
-import subprocess
 
 import gate
 import project_policy
@@ -22,6 +21,14 @@ PRIVATE = tuple(map(os.path.expanduser, (
     '~/.claude/', '~/.local/share/claude-measures/')))
 # a folder that cannot exist: the policy knows it as no project
 UNLISTED = '/dev/null/private'
+# hold no project: the system and the temporary folders, outside the home one
+SYSTEM = ('/dev', '/proc', '/sys', '/usr', '/bin', '/sbin', '/lib', '/lib32',
+          '/lib64', '/libx32', '/opt', '/tmp', '/var/tmp')
+# nor do caches and program folders; the last two serve gstack's own blocks
+HOLDS_NONE = ('~/.cache', '~/.nvm', '~/.local/bin', '~/.cargo/bin', '~/.bun',
+              '~/.gstack', '~/.codex')
+# named in a prompt to be left alone
+LEFT_ALONE = ('~/.claude', '~/.agents')
 EDGES = string.whitespace + '"\''
 # `*`, `?`, `[` or a brace list; not the brace of `${NAME}`
 GLOB = re.compile(r'[*?\[]|(?<!\$)\{[^{}/]*,')
@@ -32,20 +39,35 @@ def expanded(path):
     return os.path.expanduser(re.sub(r'^\$(HOME\b|\{HOME\})', '~', path))
 
 
+def holding(full):
+    """The folder a path is judged by: itself, its own, or the nearest one
+    that exists. '' when nothing of it exists below the root."""
+    folder = full if os.path.isdir(full) else os.path.dirname(full)
+    while folder != '/' and not os.path.isdir(folder):
+        folder = os.path.dirname(folder)
+    return '' if folder == '/' and not os.path.lexists(full) else folder
+
+
+def into(d, here, cwd):
+    """Where a move to d leads; a folder to be made counts where it will."""
+    both = (os.path.join(here, d), os.path.join(cwd, d))
+    there = next((p for p in both if os.path.isdir(p)), None)
+    return os.path.normpath(there or holding(both[0]) or here)
+
+
 def moved_to(found, cwd):
     """(folders the command moves to, whether each could be read)."""
-    out, here, whole = [], cwd, True
+    out, here, last, whole = [], cwd, None, True
     for d in found.dirs:
         var = re.fullmatch(r'\$\{?(\w+)\}?', d)
         if d == shell.ROOT or var and var.group(1) in found.here:
-            here = cwd
+            last, here = here, cwd
             continue
         d = expanded(d)
-        if '$' in d:
+        if '$' in d or d == '-' and last is None:
             whole = False
             continue
-        here = next((p for p in (os.path.join(here, d), os.path.join(cwd, d))
-                     if os.path.isdir(p)), os.path.join(cwd, d))
+        last, here = here, last if d == '-' else into(d, here, cwd)
         out.append(os.path.normpath(here))
     return list(dict.fromkeys(out)), whole
 
@@ -77,9 +99,10 @@ def installed():
             os.path.expanduser('~/.agents/skills/'))
 
 
-def places(path, full):
+def places(path, full, absent=False):
     """The folders a file counts for: where it is written and where it
-    really is. The hook and `--file` share this."""
+    really is. The hook and `--file` share this. absent: a path that does
+    not exist counts by its nearest folder that does."""
     real = os.path.realpath(full)
     seen = [(path, full)]
     if not (inside(path, full, OWN_TOOLS)
@@ -87,6 +110,10 @@ def places(path, full):
         seen.append((real, real))
     for written, f in seen:
         d = f if os.path.isdir(f) else os.path.dirname(f)
+        if absent and not os.path.exists(f):
+            d = holding(f)
+            # nothing is there yet, and it would be where no project is
+            d = '' if free(f) and not in_git(d) else d
         judged = os.path.isdir(d) and place(written, f, d)
         if judged:
             yield judged
@@ -98,7 +125,9 @@ def candidates(word):
     `;`, a list after `,` and quotes around a name."""
     found = set()
     for part in (word, *re.split('[;,]', word)):
-        first = re.sub(r'^-\w(?=@)', '', part.split('=')[-1]).lstrip('@')
+        # `-C/path`, `-i~/x`: what is glued to a short option
+        first = re.sub(r'^-\w(?=[@~/$.])', '', part.split('=')[-1]) \
+            .lstrip('@')
         found |= {first, re.split('[@<]', part)[-1]}
     return {p.strip(EDGES) for p in found} - {''}
 
@@ -152,29 +181,65 @@ def before_glob(path):
     return head or (path if re.search(r'\s', path) else './')
 
 
+def known(folder):
+    """A repository, a listed folder or a private one."""
+    return folder == UNLISTED or in_git(folder) or bool(project_of(folder))
+
+
+def sentence(word, base):
+    """A text with white space that is not the name of a file."""
+    return bool(re.search(r'\s', word)) \
+        and not os.path.exists(os.path.join(base, expanded(word)))
+
+
+def read_from(path, bases, absent):
+    """(folders, full path, base) of a path for each base it says something
+    from."""
+    for base in bases:
+        full = os.path.join(base, path)
+        if told_by(path, full, base):
+            yield list(places(path, full, absent)), full, base
+
+
+def settled(readings):
+    """Readings of one relative path: once one stays in a project, those
+    that fall outside every one come from the wrong folder."""
+    there = [r for r in readings if os.path.lexists(r[1])] or readings
+    return any(said and all(known(d) or free(d) for d in said)
+               for said, _, _ in there), there
+
+
 def behind(word, bases, handed):
-    """Existing folders behind a cited word, read from each base. handed: 0
-    for a word that hands nothing over, 1 for all but `/`, 2 for all."""
+    """Folders behind a cited word. handed: -1 for where a `cd` goes, judged
+    as a move; 0 for a word that hands nothing over, 1 for all but `/`, 2
+    for all. A sentence names projects only: the paths a prompt cites are
+    words of their own."""
     root_too = handed > 1 and not re.search(r'\s', word)
     for path in map(before_glob, map(expanded, candidates(word))):
-        for base in bases:
-            full = os.path.join(base, path)
-            if told_by(path, full, base):
-                yield from places(path, full)
-                yield from held(full, root_too) if handed else []
+        readings = list(read_from(path, bases, handed > 1))
+        stays, there = settled(readings)
+        for reading in readings:
+            said, full, base = reading
+            if handed < 0 or stays or reading not in there \
+                    or sentence(word, base):
+                said = filter(known, said)
+            yield from (d for d in said if d != '/' or root_too)
+            yield from held(full, root_too) if handed > 0 else []
 
 
 def another_project(path, full, base):
-    """A folder that holds the content of another project than the one at
-    hand. ~/.claude and its tools are named to be left alone."""
-    if not os.path.isdir(full) or inside(path, full, OWN_TOOLS) \
-            or os.path.realpath(full) == os.path.realpath(
-                os.path.expanduser('~/.claude')):
+    """A folder that holds content the project at hand does not: another
+    project, or a folder outside every one that may hold anything."""
+    real = os.path.realpath(full)
+    if not os.path.isdir(full) or inside(path, full, OWN_TOOLS) or real in [
+            os.path.realpath(os.path.expanduser(d)) for d in LEFT_ALONE]:
         return False
     if inside(path, full, PRIVATE):
         return True
-    there = project_of(os.path.realpath(full))
-    return bool(there) and there != project_of(base)
+    there = project_of(real)
+    if there:
+        return there != project_of(base)
+    return real != '/' and not free(real)
 
 
 def prompted(word, bases):
@@ -188,7 +253,7 @@ def prompted(word, bases):
 def cited_words(found, bases):
     """(word, how much of what it names is handed over). A `cd` only moves;
     a path named in a prompt counts as prompted() says."""
-    seen = dict.fromkeys(found.moves, 0)
+    seen = dict.fromkeys(found.moves, -1)
     seen.update({w: 0 for w in found.quoted if prompted(w, bases)})
     seen.update(dict.fromkeys(found.delimited, 1))
     seen.update(dict.fromkeys(found.paths, 2))
@@ -221,28 +286,30 @@ def in_git(folder):
         os.path.lexists(d / '.git') for d in (p, *p.parents))
 
 
-def proven_outside(folder):
-    """git said, in its own words, that no repository holds the folder. Any
-    other failure proves nothing."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-    try:
-        r = subprocess.run(['git', '-C', folder, 'rev-parse', '--git-dir'],
-                           env={**env, 'LC_ALL': 'C'}, capture_output=True,
-                           text=True, timeout=5)
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return False
-    return r.returncode != 0 and 'not a git repository' in r.stderr
+def free(folder):
+    """A system, temporary, cache or program folder: it holds no project.
+    The home folder and what it holds is never a temporary one."""
+    real = os.path.realpath(folder) + '/'
+    home = os.path.realpath(os.path.expanduser('~')) + '/'
+    roots = [os.path.expanduser(p) for p in HOLDS_NONE]
+    if not real.startswith(home):
+        tmp = os.environ.get('TMPDIR') or '/tmp'
+        # one that holds the home folder is none
+        held_home = home.startswith(os.path.realpath(tmp).rstrip('/') + '/')
+        roots += SYSTEM if held_home else (*SYSTEM, tmp)
+    return real.startswith(tuple(
+        os.path.realpath(p).rstrip('/') + '/' for p in roots))
 
 
 @functools.lru_cache(None)
 def belongs(folder):
-    """A path outside every repository and every listed folder (a temporary
-    file) tells nothing."""
+    """A repository and a listed folder count wherever they are; so does any
+    other folder, as unknown, unless it can hold no project."""
     if folder == UNLISTED or in_git(folder):
         return True
     return bool(project_policy.project_root(folder) or project_policy.
                 entry_for(listed(), os.path.realpath(folder))
-                ) or not proven_outside(folder)
+                ) or not free(folder)
 
 
 def handed(path):

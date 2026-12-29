@@ -8,6 +8,7 @@ import os
 import re
 import urllib.parse
 
+import given
 import outgoing
 import project_policy
 import questions
@@ -16,8 +17,13 @@ import shell
 import values
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HARMLESS = {'--version', '-V', '-v', '--help', '-h', 'help', 'version',
-            'completion', 'login', 'logout', 'whoami'}
+HARMLESS = {'--version', '-V', '-v', '--help', '-h', 'help', 'version'}
+# subcommands that send no content, whatever follows them
+ACCOUNT = {'completion', 'login', 'logout', 'whoami'}
+# `PYTHONPATH=a:b` names each folder of its list
+PATH_LIST = re.compile(r'[A-Za-z_]*PATH\+?=')
+# what runs a script of a tool: `bun run <path>`
+SCRIPT_RUNNERS = {'bun', 'deno', 'node', 'tsx'}
 FETCHERS = {'curl', 'wget', 'http', 'https', 'xh', 'httpie'}
 INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
 # the only programs that may name the private list; default deny
@@ -68,7 +74,30 @@ def cited(c, called=()):
     content."""
     skip = len(c.words) - len(called) if called else -1
     named = [w for k, w in enumerate(c.words) if k != skip]
-    return [p for p in named + c.reads if len(p) < 400]
+    return [p for w in named + c.reads for p in listed_paths(w)
+            if len(p) < 400]
+
+
+def listed_paths(word):
+    m = PATH_LIST.match(word)
+    return word[m.end():].split(':') if m else [word]
+
+
+def script_of(words, programs):
+    """`bun [run] <path of a tool of gstack>` is that tool."""
+    if os.path.basename(words[0]) not in SCRIPT_RUNNERS:
+        return words
+    k = next((k for k, w in enumerate(words)
+              if k and w != 'run' and not w.startswith('-')), 0)
+    name = os.path.basename(words[k]).removesuffix('.ts')
+    tool = k and name in programs and name.startswith('gstack-')
+    return [name, *words[k + 1:]] if tool else words
+
+
+def harmless(words):
+    """Whether what follows the program sends nothing."""
+    return len(words) > 1 and (words[1] in ACCOUNT
+                               or len(words) == 2 and words[1] in HARMLESS)
 
 
 def takes_prose(words):
@@ -230,6 +259,8 @@ class Finder:
         # words of a `cd`, paths a prompt names, words of a program that
         # takes `/` for a delimiter
         self.moves, self.quoted, self.delimited = [], [], []
+        self.given_on = given.Given(
+            [(host_pattern(h), p) for h, p in cat['hosts'].items()])
 
     def read(self, text, known=None):
         commands = shell.split(text, known)
@@ -249,6 +280,9 @@ class Finder:
         names = {w.split('=')[0] for w in c.words if shell.ASSIGN.match(w)}
         if any(map(LIST.search, c.writes)):
             self.edits_list = True
+        front = c.words[:len(c.words) - len(words)] if words else c.words
+        for p in self.given_on.read(front, words):
+            self.calls.append(Call(p, 'model', ''))
         if not words:
             self.paths += cited(c)
             return
@@ -257,7 +291,6 @@ class Finder:
         if INTERPRETERS.match(prog) and any(map(LIST.search, c.bodies)):
             self.edits_list = True
         prose = takes_prose(words)
-        front = c.words[:len(c.words) - len(words)]
         if any(names_list(w, prose) for w in words[1:]) \
                 and not only_reads(prog, words, front):
             self.edits_list = True
@@ -357,9 +390,12 @@ class Finder:
     def program(self, prog, words, names):
         if INTERPRETERS.match(prog) or words[0].startswith('$'):
             words = as_module(words, self.cat['programs'])
+        words = script_of(words, self.cat['programs'])
         prog = os.path.basename(words[0]) or prog
         package = re.sub(r'(?<=.)@[^/@]*$', '', words[0])
         prog = self.cat['packages'].get(package, prog)
+        if prog.removesuffix('.ts') in self.cat['programs']:
+            prog = prog.removesuffix('.ts')
         if self.design and re.fullmatch(r'\$\{?_?D\}?', words[0]):
             prog = 'design'
         elif prog == 'design' and \
@@ -374,8 +410,6 @@ class Finder:
             self.apply(rule, words)
 
     def apply(self, rule, words):
-        said = [w for w in words[1:] if not w.startswith('-')]
-        first = said[0] if said else ''
         text = '\n'.join(words[1:])
         # a model name holds no white space, a prompt does
         if 'only' in rule and not any(
@@ -389,17 +423,25 @@ class Finder:
                 self.calls.append(
                     Call(rule['provider'], rule['family'], text))
             return
-        q = rule.get('question')
-        if q and first in q['calls']:
+        said = [w for w in words[1:] if not w.startswith('-')]
+        if 'calls' in rule:
+            return self.subcommand(rule, said, text)
+        if ''.join(said[:1]) not in rule.get('open', []) \
+                and '--help' not in words and not harmless(words) \
+                and ''.join(words[1:2]) not in rule.get('free_first', []):
+            self.calls.append(Call(rule['provider'], rule['family'], text))
+
+    def subcommand(self, rule, said, text):
+        """Any known call word of the program counts: an option and its value
+        may stand before it."""
+        q = rule.get('question', {})
+        known = {*rule['calls'], *q.get('calls', [])}
+        k = next((k for k, w in enumerate(said) if w in known), None)
+        if k is None:
+            return
+        if said[k] in q.get('calls', []):
             self.calls.append(Call(q['provider'], 'question', text))
-        elif 'calls' in rule:
-            if first in rule['calls'] and ' '.join(said[:2]) \
-                    not in rule.get('open', []):
-                self.calls.append(
-                    Call(rule['provider'], rule['family'], text))
-        elif first not in rule.get('open', []) and '--help' not in words \
-                and ''.join(words[1:2]) not in rule.get('free_first', []) \
-                and not (len(words) > 1 and words[1] in HARMLESS):
+        elif ' '.join(said[k:k + 2]) not in rule.get('open', []):
             self.calls.append(Call(rule['provider'], rule['family'], text))
 
     def graphify(self, words, names):
@@ -416,9 +458,14 @@ class Finder:
     def backend(self, named, names=()):
         """graphify's own rule: the backend named, else what the environment
         opens. An unknown backend counts as a provider."""
-        found = {named.group(1).strip('"\'')} if named \
-            else self.opened(self.env | set(names))
-        for p in sorted(found - set(self.cat['graphify']['own'])):
+        rule = self.cat['graphify']
+        if named:
+            found = {named.group(1).strip('"\'')}
+        elif self.given_on.sourced:  # that file may set any of the keys
+            found = {*rule['by_key'], 'bedrock'}
+        else:
+            found = self.opened(self.env | self.given_on.names | set(names))
+        for p in sorted(found - set(rule['own'])):
             self.calls.append(Call(p, 'model', ''))
 
     def opened(self, seen):
@@ -445,7 +492,7 @@ class Finder:
         if 'graphify.llm' in code:
             self.backend(re.search(r'backend\s*=\s*["\'](\w+)', code))
         for lib, p in self.cat['libraries'].items():
-            if outgoing.imports(code, lib) \
+            if outgoing.required(words, lib) or outgoing.imports(code, lib) \
                     and not outgoing.only_asks(code, lib):
                 self.calls.append(Call(p, 'model', ''))
 
@@ -502,9 +549,10 @@ def find_tool(cat, name, given):
         return None
     text = strings(given)
     for rx, (provider, family) in cat['servers'].items():
-        if re.fullmatch(rx, server):
-            return None if family == 'open' else \
-                Call(provider or server, family, text)
+        m = re.fullmatch(rx, server)
+        if m:
+            who = provider or m.groupdict().get('who') or server
+            return None if family == 'open' else Call(who, family, text)
     if not account:
         return None
     return Call(server.replace('_', '-'), 'connector', text)
