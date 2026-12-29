@@ -14,6 +14,8 @@ import tempfile
 import time
 import unittest
 
+import private_names_table
+
 LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UUID = '-'.join(['0a1b2c3d', '1111', '4222', '8333', '444455556666'])
 AGENT = 'a' + '0123456789abcdef'
@@ -795,15 +797,14 @@ class Gaps(Case):
         self.refused('url-credentials',
                      'https://bob:p"w' + at + 'intranet/x')
 
-    def test_a_client_is_found_under_its_short_name(self):
-        for name, said in (
-                ('SCI Les Trois Ch\u00eanes', 'relancer les trois ch\u00eanes'),
-                ('Boulangerie Lef\u00e8vre-Marchand', 'lefevre-marchand.fr'),
-                ('Lef\u00e8vre Marchand SARL', 'lefevre.marchand-x'),
-                ("Cabinet de l'Orme Rouge", 'orme_rouge')):
+    def test_the_common_rule_of_names(self):
+        for names, said, found in private_names_table.CASES:
             self.policy({'path': '/srv/web', 'class': 'client',
-                         'names': [name]})
-            self.refused('private-name', said)
+                         'names': private_names_table.declared(names)})
+            if found:
+                self.refused('private-name', said)
+            else:
+                self.free(said)
 
     def test_a_record_cut_short(self):
         role = '"role":"%s","content":'

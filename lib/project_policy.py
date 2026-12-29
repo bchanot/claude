@@ -28,15 +28,21 @@ nestjs next nextjs nginx node nodejs nuxt odoo php postgres postgresql
 prestashop prisma python rails react redis remix ruby rust shopify spring
 storybook strapi stripe supabase svelte swift symfony tailwind terraform
 typescript vite vue vuejs webpack woocommerce wordpress'''.split())
-# what people leave out of a client's name: its legal form at either end,
-# then its trade and its article at the start
-LEGAL = set('''eurl gie gmbh inc llc ltd sa sarl sas sasu sci scop scp selarl
-snc sprl srl'''.split())
-OPENING = LEGAL | set('''agence association atelier ateliers auberge boucherie
-boulangerie brasserie cabinet cafe camping clinique compagnie domaine
-entreprise etablissements ets garage groupe hotel institut librairie maison
-patisserie pharmacie restaurant salon societe traiteur
+# legal forms, with or without their dots: nobody says them
+LEGAL = set('''earl ei eirl eurl gaec gie gmbh inc llc ltd sa sarl sas sasu scea
+sci sccv scm scop scp selarl selas snc sprl srl'''.split())
+# trades, articles and words of everybody: they name nobody alone. No such
+# list is complete: a form left out by mistake is declared with its full name
+EVERYDAY = set('''agence and associes association atelier ateliers auberge
+boucherie boulangerie brasserie cabinet cafe camping clinique cloud
+communication compagnie conseil conseils data design digital domaine ecole
+entreprise epicerie etablissements ets et express fils formation freres
+garage group groupe hotel immobilier imprimerie informatique institut
+international librairie maison marketing menuiserie numerique open
+patisserie pharmacie plomberie restaurant salon service societe solutions
+sons source studio traiteur transport transports
 d de des du l la le les the'''.split())
+JOINERS = {'and', 'et'}
 FLAGS = ('public_names', 'generic_folder')
 KEYS = {'path', 'class', *FLAGS, *LISTS}
 
@@ -93,6 +99,18 @@ def project_root(cwd):
     return top if same_repository(top, common) else here
 
 
+def in_repository(folder):
+    """A .git entry here or above, or a bare repository. By the disk alone:
+    git can be made to fail, and a failure must not read as « none »."""
+    up = [folder]
+    while os.path.dirname(up[-1]) != up[-1]:
+        up.append(os.path.dirname(up[-1]))
+    return '.git' in folder.split(os.sep) or any(
+        os.path.lexists(os.path.join(d, '.git')) or all(
+            os.path.exists(os.path.join(d, n))
+            for n in ('HEAD', 'objects', 'refs')) for d in up)
+
+
 def check_file(path):
     try:
         st = os.stat(path)
@@ -103,7 +121,7 @@ def check_file(path):
         raise PolicyError('list unreadable') from None
     if st.st_uid != os.getuid() or st.st_mode & 0o077:
         raise PolicyError('list readable or writable by others: chmod 600')
-    if project_root(os.path.dirname(os.path.realpath(path))):
+    if in_repository(os.path.dirname(os.path.realpath(path))):
         raise PolicyError('list inside a git repository')
 
 
@@ -113,30 +131,69 @@ def bare(text):
                    if not unicodedata.combining(c))
 
 
-def core(name):
-    """Words of a name once its usual opening and legal form are gone."""
-    words = [w for w in re.split(r'[\W_]+', name) if w]
-    while words and bare(words[-1]) in LEGAL:
-        words.pop()
-    while words and bare(words[0]) in OPENING:
-        words.pop(0)
-    return words
+def legal_or_initials(dotted):
+    """`S.A.R.L.` is one word, `J.P.` stays two."""
+    glued = dotted.replace('.', '')
+    return f"{glued if bare(glued) in LEGAL else dotted.replace('.', ' ')} "
 
 
-def with_short_forms(names):
-    """The declared names, and the short form of each. A single word left
-    (`Martin`) is too common to be forbidden unasked: `check` tells it.
-    Usual words only (`web shop`) are no name either."""
-    short = (' '.join(w) for w in map(core, names)
-             if len(w) > 1 and not {bare(x) for x in w} <= GENERIC | TOOLS)
-    return list(dict.fromkeys([*names, *short]))
+def words(name):
+    """Words of a name, `S.A.R.L.` read as one; "&" stays, it joins two."""
+    dotted = re.sub(r'(?<!\w)[^\W\d_](?:\.[^\W\d_](?!\w))+\.?',
+                    lambda m: legal_or_initials(m[0]), name)
+    return re.findall(r'[^\W_]+|&', dotted)
 
 
-def shortened(names):
-    """Declared names whose short form is one word nobody declared."""
-    known = {bare(n) for n in names}
-    return [n for n in names if len(core(n)) == 1
-            and bare(core(n)[0]) not in known]
+def without_legal(name):
+    """Words of a name, its legal form gone at both ends."""
+    said = words(name)
+    while said and bare(said[-1]) in LEGAL:
+        said.pop()
+    while said and bare(said[0]) in LEGAL:
+        said.pop(0)
+    return said
+
+
+def telling(said):
+    """Those of these words that can name somebody."""
+    return [w for w in said if sum(map(str.isalpha, w)) > 2
+            and bare(w) not in EVERYDAY | GENERIC | TOOLS]
+
+
+def protected(names):
+    """The declared names, and each without its legal form when two real
+    words are left, one of them not everybody's: `A & B`, `8 Mai` or `Web
+    Design` would forbid ordinary text. Nothing else is guessed."""
+    out = dict.fromkeys(names)
+    for said in map(without_legal, names):
+        if telling(said) and sum(len(w) > 2 for w in said) > 1:
+            out[' '.join(said)] = None
+    return list(out)
+
+
+def variants(name):
+    """Shorter ways people may write a name: without its trade and article,
+    without what follows "&"."""
+    whole_name = without_legal(name)
+    cut = next((k for k, w in enumerate(whole_name)
+                if w == '&' or bare(w) in JOINERS), len(whole_name))
+    for said in (whole_name, whole_name[:cut]):
+        yield said
+        while said and bare(said[0]) in EVERYDAY:
+            said = said[1:]
+        yield said
+
+
+def offered(e):
+    """Variants of the names of an entry that nothing protects yet: `check
+    --names` lists them, the user adds to "names" those people write."""
+    known = [re.compile(whole(word(n, True))) for n in e['names']]
+    out = {}
+    for said in (v for n in e['names'] for v in variants(n)):
+        text = ' '.join(w for w in said if w != '&')
+        if telling(said) and not any(k.fullmatch(text) for k in known):
+            out[text] = None
+    return list(out)
 
 
 def check_entry(e, n):
@@ -156,7 +213,7 @@ def check_entry(e, n):
     for k in FLAGS:
         if not isinstance(e.get(k, False), bool):
             raise PolicyError(f'entry {n}: {k} must be true or false')
-    return {**e, 'names': with_short_forms(e.get('names', [])),
+    return {**e, 'names': protected(e.get('names', [])),
             'path': os.path.realpath(os.path.expanduser(p))}
 
 
@@ -325,14 +382,24 @@ def spelled(part):
     return ''.join(map(letter, part))
 
 
+# between two parts of a declared name: any sign, "and" in any spelling;
+# glued, it asks three characters on each side: `B & S` is not in "bands"
+BETWEEN = (r'(?:[\W_]|(?<=[\W_])(?:amp|and|et)(?=[\W_])'
+           r'|(?<=[^\W_]{3})(?:and|et)(?=[^\W_]{3}))*')
+
+
 def word(name, declared):
     """A declared name is found whatever separates its parts ("Acme Shop",
-    acme-shop, acmeshop). A folder name keeps a sign between them: with a
-    space, `easy-read` would forbid two ordinary words."""
+    acme-shop, acmeshop, "Acme & Shop"). A folder name keeps a sign between
+    them: with a space, `easy-read` would forbid two ordinary words."""
     plain = ''.join(c for c in unicodedata.normalize('NFC', name.lower())
                     if not unicodedata.combining(c))
-    parts = [spelled(p) for p in re.split(r'[\W_]+', plain) if p]
-    loose = (r'[\W_]*' if declared else r'[-_.]').join(parts)
+    said = [w for w in re.split(r'[\W_]+', plain) if w]
+    if declared and not any(len(w) > 1 for w in said):
+        return re.escape(name)   # initials: as written, no other way
+    inner = [w for w in said[1:-1] if not declared or w not in JOINERS]
+    parts = map(spelled, [*said[:1], *inner, *said[1:][-1:]])
+    loose = (BETWEEN if declared else r'[-_.]').join(parts)
     return f'{re.escape(name)}|{loose}' if loose else re.escape(name)
 
 
@@ -391,12 +458,16 @@ def tell(k, e, listed, shown):
     for serious, what in said:
         print(f'{"WARNING" if serious else "note"} entry {k}: {what}: a '
               'client goes to "names" (check --names lists them)')
-    if alone := len(shortened(e['names'])):
-        print(f'note entry {k}: {alone} name{"s" * (alone > 1)} found in '
-              'full only: add to "names" the short form you use')
+    more = offered(e)
+    if more:
+        print(f'note entry {k}: {len(more)} variant{"s" * (len(more) > 1)} '
+              'of its names not protected: add to "names" those people write '
+              '(check --names lists them)')
     if shown:
         print(f'entry {k} protects: ' + ', '.join(names))
         print(f'entry {k} leaves out: ' + (', '.join(left) or 'nothing'))
+        print(f'entry {k} does not protect: '
+              + (', '.join(more) or 'nothing more'))
     return any(serious for serious, _ in said)
 
 
