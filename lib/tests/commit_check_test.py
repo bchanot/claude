@@ -907,12 +907,17 @@ class Keys(Case):
                      f'MY_{KEY}', f'{KEY}.', PREFIX + self.BODY + '-A',
                      f'{PREFIX}xxxx {KEY}')
 
+    def test_a_real_key_is_no_placeholder_however_it_is_written(self):
+        # a body that ends in a repeated pair, a JSON string, a query
+        self.refused('anthropic-key', KEY + '-AA', f'{PREFIX}{self.BODY}-xx',
+                     '"a\\n' + KEY + '"', 'k%3D' + KEY,
+                     'ta' + PREFIX + self.BODY, '1' + PREFIX + self.BODY)
+
     def test_a_placeholder_or_a_shorter_run_passes(self):
         x = 'x' * 24
         self.free(PREFIX + x, f'{PREFIX}api03-{x}', PREFIX + '\u2026',
                   PREFIX + '<key>', f'{PREFIX}api03-<key>', PREFIX + '$KEY',
-                  PREFIX + '${KEY}', PREFIX + self.BODY[:-1],
-                  'ta' + PREFIX + self.BODY, '1' + PREFIX + self.BODY)
+                  PREFIX + '${KEY}', PREFIX + self.BODY[:-1])
 
     def test_a_key_in_the_name_of_an_added_file(self):
         said = self.check(f'docs/{KEY}.md', 'x', 1)
