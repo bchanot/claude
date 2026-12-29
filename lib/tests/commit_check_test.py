@@ -869,6 +869,20 @@ class Gaps(Case):
         self.free('\u00e9mile@example.com',
                   'jos\u00e9@users.noreply.github.com')
 
+    def test_each_date_form_the_page_lists(self):
+        at, iso = '14' + ':32', '2026-12-' + '28'
+        dates = ('28/12/' + '2026', '28.12.' + '2026',
+                 '28 d\u00e9cembre ' + '2026', '1er janvier ' + '2027',
+                 '28 December ' + '2026', '3 juill. ' + '2026',
+                 'December 28, ' + '2026', 'Dec 28th ' + '2026', iso)
+        self.refused(
+            'clock-time', *(f'{date} {at}' for date in dates),
+            *(iso + between + at for between in ('T', '_', ', ', ',')),
+            '2026/12/' + f'28 {at}:09', '12/28/' + f'2026, 2:32:07 PM',
+            '28/Dec/' + f'2026:{at}:09', f'Dec 28 {at}', f'Dec 28 {at}:09',
+            f'Mon Dec 28 {at}:09 2026', f'{iso} \u00e0 14h32',
+            f'{iso} at 14 h 32', f'{iso} \u00e0 14h')
+
     def test_a_route_and_a_package_folder_are_no_home(self):
         root = '/home/'
         self.free(root + 'settings', f'href="{root}settings/a"',
