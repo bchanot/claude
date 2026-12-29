@@ -6,9 +6,9 @@ Validée le 28 décembre 2026, avec les précisions intégrées ci-dessous.
 |---|---|
 | 1 | terminé le 28 décembre 2026 |
 | 2 | plan écrit, attend ta validation |
-| 3 | développé, hook non branché ; fusion à te proposer, activation interdite avant le lot 3B |
-| 4 | développé ; fusion à te proposer |
-| 20 | en développement depuis le 29 décembre 2026 |
+| 3 | développé, hook non branché ; fusion autorisée le 29 décembre 2026, attend le repos des sessions ; activation interdite avant le lot 3B |
+| 4 | développé ; fusion autorisée, attend la validation du contenu de la liste privée et le repos des sessions |
+| 20 | développé, 9 critères sur 10, écart accepté ; fusion autorisée le 30 décembre 2026, attend le repos des sessions |
 | 3B | ajouté le 29 décembre 2026, à l'étude (`15-lot-3b-refus-par-defaut.md`) |
 | autres | pas commencés |
 
@@ -239,7 +239,7 @@ aussi gêner `git push` et les installations : à essayer avant de le proposer.
 | Bénéfices | une autorisation qui ne dépend plus de la forme d'une commande (à démontrer) |
 | Risques | skills gstack qui appellent Codex directement ; clé apportée par un programme, sans filtrage réseau |
 | Compatibilité | liste privée du lot 3 gardée ; protections existantes inchangées ; bac à sable natif inutilisable en l'état sur la machine d'essai |
-| Acceptation | même réponse depuis le dossier principal, un worktree, un sous-dossier et un agent ; projet inconnu, liste absente, invalide ou ambiguë : refus ; un contenu jugé propre n'ouvre rien ; chaque défaut grave du lot 3 fermé, avec son essai |
+| Acceptation | même réponse depuis le dossier principal, un worktree, un sous-dossier et un agent ; projet inconnu, liste absente, invalide ou ambiguë : refus ; un contenu jugé propre n'ouvre rien ; chaque défaut grave du lot 3 fermé, avec son essai ; propriété, confidentialité et autorisation séparées dans la liste privée, organisation comprise, sans aucun droit hérité |
 | Validation | faux fournisseurs et faux serveur ; les corpus du lot 3 rejoués, puis un nouveau, compté par catégorie |
 | Retour arrière | lanceur fermé : aucun fournisseur accessible |
 | Ta décision | le niveau visé et la seule voie avant le développement ; puis l'activation, à part |
@@ -540,8 +540,9 @@ phrase inchangée, référence elle-même modifiée, ancien contrat sans référ
 |---|---|
 | Objectif | une session ouverte garde sa version |
 | Problème résolu | une fusion change aussitôt toutes les sessions ouvertes |
+| Cas réel, 29 et 30 décembre 2026 | trois lots développés, testés ensemble et autorisés n'ont pas pu être fusionnés : cinq autres sessions ouvertes, trois au travail, dont une qui enchaîne pauses et agents. La règle de `docs/CONFIG-MERGE.md` demande le repos de toutes. Plus il y a de sessions, plus ce repos commun est rare |
 | Contenu | étude de deux voies : lien vers une version figée, ou dossier de configuration par session ; essai hors configuration active |
-| Priorité | moyenne |
+| Priorité | moyenne ; **à réexaminer à la prochaine revue de la roadmap** (demande du 30 décembre 2026), le nombre de sessions simultanées ayant augmenté. Ses dépendances, 3 et 4, tombent avec leur fusion. Aucun développement d'ici là |
 | Parallèle | avec 14 et 16 |
 | Bénéfices | stabilité (probable), fusions possibles pendant le travail |
 | Risques | touche tout Claude Code : connexion, mémoire, plugins, hooks |

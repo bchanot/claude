@@ -95,6 +95,51 @@ flowchart LR
 La liste privée du lot 3 est gardée. Elle reçoit les opérations par fournisseur, et
 ses noms sont comparés sans tenir compte de la casse ni des signes.
 
+## Propriété, confidentialité, autorisation : trois choses séparées
+
+Demande du 30 décembre 2026. La liste actuelle n'a qu'un champ, `class`, qui vaut
+`personal` ou `client`. Il mélange trois questions, et une réponse à l'une ne doit
+jamais en donner une autre : un produit commercial dont on est propriétaire peut
+contenir des données de clients, des finances ou des données d'utilisateurs.
+
+| Question | Champ proposé | Valeurs | Ce qu'il change |
+|---|---|---|---|
+| À qui est le projet ? | `owner` | `personal`, `own-business`, `client` | rien de permis : information et rapports seulement |
+| Que contient-il ? | `confidentiality` | `public`, `internal`, `confidential` | conservation, mesures partagées, noms protégés |
+| Qui peut recevoir quoi ? | `grants` | fournisseur et opération, un par un | seul champ qui ouvre quelque chose |
+| À quelle activité est-il rattaché ? | `organisation` | un nom | regroupement seulement |
+
+Règles :
+- un champ absent ou inconnu vaut le plus strict : `confidential`, aucune autorisation ;
+- `owner` et `confidentiality` n'ouvrent jamais rien, quelle que soit leur valeur ;
+- un projet jamais déclaré reste refusé partout.
+
+### Organisation
+Une activité professionnelle peut regrouper plusieurs projets de clients différents.
+Chaque projet garde ses règles, ses autorisations et ses noms protégés.
+- Rien ne descend de l'organisation : ni autorisation, ni nom rendu public.
+- Rien ne passe d'un projet à l'autre : ni donnée, ni mémoire, ni autorisation.
+- Deux projets de la même organisation dans un appel restent deux projets : le plus
+  strict l'emporte, et un fichier de l'un ne part pas avec l'autre.
+- Le nom de l'organisation est protégé comme un nom de client.
+- Le lot 15 (niveaux de mémoire) suit la même règle.
+
+### En attendant, avec le format actuel
+| Cas | Entrée |
+|---|---|
+| projet personnel | `personal`, aucun `providers`, connecteurs connus mis dans `deny` |
+| projet commercial, activité professionnelle, client | `client` : le mot veut dire « le plus strict », pas « appartient à un client » |
+| projet en attente | absent de la liste, ou `client` pour protéger aussi son nom |
+
+**Écart trouvé dans le lot 3 :** `personal` laisse passer les connecteurs de compte
+sans accord nommé. La classe y vaut donc autorisation, ce que la règle ci-dessus
+interdit. `deny` ferme ceux qui ont un nom dans le catalogue, pas les autres. À
+corriger dans ce lot, et bloquant avant l'activation du hook.
+
+Acceptation : une ancienne liste reste lue, sans rien ouvrir de plus ; chaque valeur de
+`owner`, de `confidentiality` et d'`organisation` essayée sans autorisation donne un
+refus ; deux projets d'une même organisation ne se voient pas.
+
 ## Ce que chaque défaut connu devient
 
 | Défaut du lot 3 | Fermé par |
