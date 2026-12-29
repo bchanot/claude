@@ -343,6 +343,14 @@ def after_uv(words):
     return words[k:]
 
 
+def after_substituted(words):
+    """`env $(cat .env) <program>`: the variables stand before the program.
+    Followed by an option, the $( ) is the program itself."""
+    while words[:1] == ['$()'] and words[1:] and words[1][:1] != '-':
+        words = words[1:]
+    return words
+
+
 def bare(words):
     """Words from the program on: keywords, assignments and wrappers off."""
     words = list(words)
@@ -360,6 +368,7 @@ def bare(words):
             words = after_uv(words[3:])
         elif w in WRAPPERS or w in RUNNERS - {'x', 'run', 'exec'}:
             words = after_options(words[1:], VALUES.get(w, ''))
+            words = after_substituted(words) if w == 'env' else words
         # after `npm run` and `pnpm run` comes the name of a script
         elif w in RUNNER_PARENTS and words[1:2] and words[1] in RUNNERS \
                 and (w, words[1]) not in SCRIPTS:

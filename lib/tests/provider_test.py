@@ -2709,6 +2709,34 @@ class Glued(Case):
                 self.assertIn('(client)', self.sh(c))
 
 
+KEYS_LOADED = (  # a model command of graphify, a file giving it its keys
+    'export $(cat .env | xargs) && graphify extract .',
+    "export $(grep -v '^#' .env | xargs); graphify .",
+    'export `cat .env`; graphify extract .',
+    'set -a; . ./.env; set +a; graphify extract .',
+    'env $(cat .env) graphify extract .',
+    'env -i $(cat .env | xargs) graphify .',
+    'uv run --env-file .env graphify extract .',
+    'uv run --env-file=.env python -m graphify .',
+    'node --env-file .env graphify extract .',
+    'node --env-file=.env ./node_modules/.bin/graphify extract .',
+    'dotenv run -- graphify extract .',
+    'dotenv -f .env run graphify .',
+    'npx dotenv -e .env -- graphify label .')
+KEYS_UNUSED = (
+    'export $(cat .env | xargs); graphify query "how"',
+    'env $(cat .env) graphify extract . --backend ollama',
+    'env $(cat .env) make test',
+    'uv run --env-file .env pytest',
+    'uv run --env-file .env graphify update . --code-only',
+    'uv run --env-file .env pytest && graphify extract . --backend claude',
+    'node --env-file .env server.js',
+    'dotenv run -- npm start',
+    'export ROOT=$(git rev-parse --show-toplevel); graphify query x',
+    'export $(cat .env); codex exec x',
+    'env $(cat .graphify_python) -c "print(1)"')
+
+
 class Sourced(Case):
     """A file sourced before a model command of graphify may hold any key."""
 
@@ -2722,6 +2750,19 @@ class Sourced(Case):
                   'source a.sh; graphify query "how"',
                   'source a.sh; graphify update . --code-only',
                   'source a.sh; codex exec x', 'source a.sh; make test'):
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+
+
+    def test_keys_loaded_from_a_file_count_like_a_sourced_one(self):
+        self.policy(mine={'providers': ['codex']})
+        for c in KEYS_LOADED:
+            with self.subTest(c):
+                self.assertIn('not allowed', self.sh(c))
+
+    def test_loading_a_file_refuses_nothing_else(self):
+        self.policy(mine={'providers': ['codex']})
+        for c in KEYS_UNUSED:
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
 

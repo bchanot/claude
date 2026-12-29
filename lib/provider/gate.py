@@ -296,7 +296,8 @@ class Finder:
 
     def __init__(self, cat, env):
         self.cat, self.env = cat, set(env)
-        self.fed = False
+        # of the command being read: fed by a pipe, variables from a file
+        self.fed, self.loaded = False, False
         self.calls, self.dirs, self.edits_list = [], [], False
         self.paths, self.here, self.design = [], set(), False
         # words of a `cd`, paths a text names, words of a program that
@@ -338,6 +339,7 @@ class Finder:
             return
         prog = os.path.basename(words[0])
         self.fed = bool(c.fed or c.reads or c.bodies)
+        self.loaded = given.from_file(c.words)
         if INTERPRETERS.match(prog) and any(map(LIST.search, c.bodies)):
             self.edits_list = True
         prose = takes_prose(words)
@@ -394,6 +396,11 @@ class Finder:
     def started(self, prog, words):
         """What an unknown program is given to start: a shell function such
         as `_with_timeout 330 codex exec` hides nothing."""
+        if self.loaded and prog in given.LOADERS:
+            k = next((k for k, w in enumerate(words)
+                      if os.path.basename(w) == 'graphify'), 0)
+            if k:
+                return words[k:]
         if prog in PLAIN or prog in self.cat['programs'] or prog == 'graphify' \
                 or INTERPRETERS.match(prog) or prog in shell.SHELLS \
                 or prog in runs.TERMINALS:
@@ -517,7 +524,8 @@ class Finder:
         rule = self.cat['graphify']
         if named:
             found = {named.group(1).strip('"\'')}
-        elif self.given_on.sourced:  # that file may set any of the keys
+        # that file may set any of the keys
+        elif self.given_on.sourced or self.loaded:
             found = {*rule['by_key'], 'bedrock'}
         else:
             found = self.opened(self.env | self.given_on.names | set(names))

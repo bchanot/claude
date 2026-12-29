@@ -4,6 +4,23 @@ import shell
 
 SETTING = {'export', 'declare', 'typeset'}
 SOURCING = {'source', '.'}
+# programs that start another one with the variables of a file
+LOADERS = {'dotenv', 'node'}
+
+
+def substituted(word):
+    """A word a $( ) or backticks give: what it holds is not known. The top
+    of the project is."""
+    return word.startswith('$(') and word != shell.ROOT
+
+
+def from_file(words):
+    """Whether this command alone hands its program the variables of a
+    file: `--env-file`, dotenv, `env $(cat .env)`."""
+    names = {w.rsplit('/', 1)[-1] for w in words}
+    return any(w.split('=')[0] == '--env-file' for w in words) \
+        or 'dotenv' in names \
+        or 'env' in names and any(map(substituted, words))
 
 
 class Given:
@@ -32,6 +49,8 @@ class Given:
 
     def exported(self, words):
         out = []
+        # `export $(cat .env)` sets for good what the file holds
+        self.sourced |= any(map(substituted, words))
         for word in words:
             name, _, value = word.partition('=')
             if not name.startswith('-'):
