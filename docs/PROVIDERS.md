@@ -96,11 +96,13 @@ Ce qui passe sans être vu, par famille :
 - Une valeur calculée, lue, rangée ou définie ailleurs : `$TOOL exec`, `$(echo codex) exec`.
 - Une commande lancée par un autre programme : `ssh`, un conteneur, `su -c`, `fish -c`, `busybox sh`, `at`, `trap`,
   `screen -X`, un pager donné par une variable, un alias git, une fonction à qui l'on passe `gemini "une phrase"`.
-- Un mot encodé ou coupé : `base64 -d | sh`, `{codex,exec}`, un joker à la place du nom de la liste privée.
-- Un programme, une adresse ou un serveur MCP absent du catalogue : `gh copilot`, `ollama.com` sans chemin d'API,
-  `openssl s_client`.
+- Un mot encodé ou coupé : `base64 -d | sh`, `{codex,exec}`, un joker à la place d'un nom, le dossier de la liste
+  privée déplacé entier.
+- Un programme, une adresse, un outil ou un serveur MCP absent du catalogue : `gh copilot`, `ollama.com` sans chemin
+  d'API, `openssl s_client`, l'outil Write sur la liste (que la ligne `permissions.deny` ferme).
 - Un fichier copié vers un dossier temporaire par une commande, puis envoyé par la suivante.
-- Dans une question, un nom épelé, un mot de passe court, un nom de machine, une règle de gestion en mots courants.
+- Dans une question, un nom épelé ou encodé, un mot de passe court, un nom de machine, une règle de gestion en mots
+  courants.
 
 Une forme qui n'entre dans aucune de ces familles peut passer elle aussi.
 

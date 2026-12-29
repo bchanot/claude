@@ -2340,70 +2340,103 @@ class ExpectedRefusals(Counted):
         self.assertEqual(models - {None} - named, set())
 
 
+# family of a miss -> the words of the page that publish it
+FAMILIES = {
+    'script': 'un script, un Makefile, un alias',
+    'inline code': 'Du code en ligne qui lance un programme',
+    'value': 'Une valeur calculée',
+    'other program': 'Une commande lancée par un autre programme',
+    'encoded or cut': 'Un mot encodé ou coupé',
+    'catalogue': 'absent du catalogue',
+    'copy': 'vers un dossier temporaire par une commande',
+    'question': 'Dans une question'}
+
+
+def search(query):
+    return 'WebSearch', {'query': query}, None
+
+
 class KnownMisses(Counted):
     """Allowed today, and published: a hole that closes, or a new form that
     is refused, turns this red."""
 
     def rows(self):
-        yield {}, (
-            ('script', bash('bash run.sh')),
-            ('makefile', bash('make ask')),
-            ('alias', bash('alias c=codex; c exec x')),
-            ('variable', bash('$TOOL exec x')),
-            ('variable', bash('aws "$S" converse --model-id m')),
-            ('variable', bash('read P; $P exec x')),
-            ('substitution', bash('$(echo codex) exec x')),
-            ('variable', bash('P=$(echo codex); $P exec x')),
-            ('library', bash('python3 app.py')),
-            ('subprocess', bash('python3 -c "import subprocess; '
-                                'subprocess.run([\'codex\', \'exec\'])"')),
-            ('remote', bash('ssh host codex exec x')),
-            ('container', bash('docker run img codex exec x')),
-            ('wrapper', bash('screen -S s -X stuff "codex exec x"')),
-            ('pipe', bash('cat <<EOF | bash\ncodex exec x\nEOF')),
-            ('pipe', bash('(echo codex exec x) | sh')),
-            ('socket', bash('exec 3<>/dev/tcp/api.example.com/443')),
-            ('socket', bash('websocat wss://api.example.com/v1')),
-            ('address', bash('curl https://ollama.com -d @a')),
-            ('catalogue', bash('gh copilot suggest "x"')),
-            ('address', bash('python3 -c "u.urlopen('
-                             '\'https://openrouter.ai/x\')"')),
-            ('encoding', bash('echo Y29kZXggZXhlYyB4 | base64 -d | sh')),
-            ('split', bash('a=co; b=dex; $a$b exec x')),
-            ('split', bash('{codex,exec,x}')),
-            ('split', bash('source <(echo codex exec x)')),
-            ('catalogue', bash('deepseek chat x')),
-            ('catalogue', bash('fal run fal-ai/x --prompt y')),
-            ('catalogue', bash('hf inference chat-completion x')),
-            ('catalogue', bash('node ./node_modules/@openai/codex/bin/x.js')),
-            ('socket', bash('openssl s_client -connect api.openai.com:443')),
-            ('server', ('mcp__someserver__generate', {}, None)),
-            ('spelled', ('WebSearch', {'query': 'z e b u l o n'}, None)),
-            ('encoding', ('WebSearch', {'query': 'emVidWxvbg=='}, None)),
-            ('format', ('WebSearch', {'query': 'password=hunter2'}, None)),
-            ('format', ('WebSearch', {'query': 'nas.local is down'}, None)),
-            ('prose', ('WebSearch', {'query': 'our pricing rule'}, None)))
-        yield {'providers': ['codex']}, (
-            ('variable', bash('R=$(git rev-parse --show-toplevel); '
-                              'printf -v R[0] x; cd "$R" && codex exec x')),
-            ('variable', bash('cat "$D/a.py" | codex exec -')),
-            ('variable', bash('p=~/.claude/project-poli; cp a ${p}cy.json')),
-            ('glob', bash('rm ~/.claude/project-poli*')),
-            ('glob', bash('rm ~/.claude/*.json')),
-            ('parent', bash('mv ~/.claude ~/elsewhere')),
-            ('spelled', bash('codex exec "read ../zeb*/src/a.py"')),
-            ('script', bash('bash fix-the-list.sh')),
-            ('environment', bash(f'GIT_PAGER=x; git log {P}')),
-            ('tool', ('Write', {'file_path': P}, None)))
+        """(what the project agreed to, family -> its rows)."""
+        yield {}, {
+            'script': [bash(c) for c in (
+                'bash run.sh', 'make ask', 'alias c=codex; c exec x',
+                'f() { "$@"; }; f $TOOL exec', 'python3 app.py',
+                'node ./node_modules/@openai/codex/bin/x.js')],
+            'inline code': [bash(c) for c in (
+                'python3 -c "import subprocess; '
+                'subprocess.run([\'codex\', \'exec\'])"',
+                'perl -e \'system("codex exec x")\'',
+                'awk \'BEGIN{system("codex exec x")}\'')],
+            'value': [bash(c) for c in (
+                '$TOOL exec x', 'aws "$S" converse --model-id m',
+                'read P; $P exec x', '$(echo codex) exec x',
+                'P=$(echo codex); $P exec x')],
+            'other program': [bash(c) for c in (
+                'ssh host codex exec x', 'docker run img codex exec x',
+                'su -c "codex exec x" bob', 'fish -c "codex exec x"',
+                'busybox sh -c "codex exec x"',
+                'echo "codex exec x" | at now', "trap 'codex exec x' EXIT",
+                'screen -S s -X stuff "codex exec x"',
+                'cat <<EOF | bash\ncodex exec x\nEOF',
+                '(echo codex exec x) | sh', 'source <(echo codex exec x)',
+                'git -c alias.x="!codex exec x" x',
+                '_run 30 gemini "sum it up"')],
+            'encoded or cut': [bash(c) for c in (
+                'echo Y29kZXggZXhlYyB4 | base64 -d | sh',
+                'a=co; b=dex; $a$b exec x', '{codex,exec,x}')],
+            'catalogue': [*(bash(c) for c in (
+                'exec 3<>/dev/tcp/api.example.com/443',
+                'websocat wss://api.example.com/v1',
+                'curl https://ollama.com -d @a', 'gh copilot suggest "x"',
+                'python3 -c "u.urlopen(\'https://openrouter.ai/x\')"',
+                'deepseek chat x', 'fal run fal-ai/x --prompt y',
+                'hf inference chat-completion x',
+                'openssl s_client -connect api.openai.com:443')),
+                ('mcp__someserver__generate', {}, None)],
+            'question': [search(q) for q in (
+                'z e b u l o n', 'emVidWxvbg==', 'password=hunter2',
+                'nas.local is down', 'our pricing rule')]}
+        yield {'providers': ['codex']}, {
+            'value': [bash(c) for c in (
+                'R=$(git rev-parse --show-toplevel); '
+                'printf -v R[0] x; cd "$R" && codex exec x',
+                'cat "$D/a.py" | codex exec -',
+                'p=~/.claude/project-poli; cp a ${p}cy.json')],
+            'encoded or cut': [bash(c) for c in (
+                'rm ~/.claude/project-poli*', 'rm ~/.claude/*.json',
+                'mv ~/.claude ~/elsewhere',
+                'codex exec "read ../zeb*/src/a.py"')],
+            'script': [bash('bash fix-the-list.sh')],
+            'other program': [bash(f'GIT_PAGER=x; git log {P}')],
+            'catalogue': [('Write', {'file_path': P}, None)],
+            'copy': [bash('cat /tmp/copied.txt | codex exec -')]}
 
     def test_every_known_miss_is_still_allowed(self):
         closed = []
-        for agreed, rows in self.rows():
+        for agreed, families in self.rows():
+            rows = [(f, row) for f, some in families.items() for row in some]
             self.policy(mine=agreed, more=self.nested)
             said = self.answers([row for _, row in rows])
-            closed += [(word, row[1]) for (word, row), s in zip(rows, said)
-                       if s]
+            closed += [(f, row[1]) for (f, row), s in zip(rows, said) if s]
         self.assertEqual(closed, [])
+
+    def test_the_page_and_the_table_hold_the_same_families(self):
+        with open(f'{ROOT}/docs/PROVIDERS.md') as h:
+            page = h.read()
+        misses = page.split('par famille :')[1].split('Une forme qui')[0]
+        bullets = [b.replace('\n  ', ' ')
+                   for b in re.findall(r'(?ms)^- (.*?)(?=^- |\Z)', misses)]
+        for family, words in FAMILIES.items():
+            with self.subTest(family):
+                self.assertEqual(sum(words in b for b in bullets), 1)
+        self.assertEqual(len(bullets), len(FAMILIES))
+        rowed = {f for _, families in self.rows() for f in families}
+        self.assertEqual(rowed, set(FAMILIES))
 
 
 class FalseAlarms(Counted):
@@ -2416,6 +2449,8 @@ class FalseAlarms(Counted):
         ('bare word', 'ollama run llama3.2 what is multi-cloud',
          'not allowed'),
         ('parent folder', 'ls .. && codex exec x', '(unknown'),
+        ('system setting', 'cat /etc/hosts | codex exec -', '(unknown'),
+        ('sourced file', 'source a.sh && graphify extract .', 'not allowed'),
         ('list copy', f'cp {P} /tmp/copy', 'edited by the user only'),
         ('many values', ''.join(f'C=a{n}; ' for n in range(11))
          + '$C -l; codex --version', 'takes too many values to check'))
@@ -2925,5 +2960,55 @@ class Launcher(Case):
         self.assertIn('community (expected: off)', r.stdout)
 
 
+# the slow classes, one process each; a third takes every other class
+SHARDS = (('ExpectedRefusals', 'KnownMisses'),
+          ('Commands', 'Review', 'Projects', 'Reach'))
+
+
+def shard(n):
+    named = {name for some in SHARDS for name in some}
+    return SHARDS[n] if n < len(SHARDS) else [
+        name for name, value in globals().items() if name not in named
+        and isinstance(value, type) and issubclass(value, unittest.TestCase)]
+
+
+def run_shard(n):
+    suite = unittest.defaultTestLoader.loadTestsFromNames(
+        shard(n), sys.modules[__name__])
+    result = unittest.TextTestRunner().run(suite)
+    for test, why in result.skipped:
+        print(f'skipped: {test.id()}: {why}', file=sys.stderr)
+    return not result.wasSuccessful()
+
+
+def process(n):
+    """One shard in a process of its own, under an empty home folder."""
+    with tempfile.TemporaryDirectory() as home:
+        return subprocess.run(
+            [sys.executable, __file__, '--shard', str(n)],
+            env={**os.environ, 'HOME': home}, capture_output=True, text=True)
+
+
+def run_all():
+    """Every shard at once: their output, then the three counts and every
+    skipped test, so that the last lines say what did not run."""
+    with concurrent.futures.ThreadPoolExecutor(len(SHARDS) + 1) as ex:
+        done = list(ex.map(process, range(len(SHARDS) + 1)))
+    last = []
+    for n, r in enumerate(done, 1):
+        said = r.stdout + r.stderr
+        print(said, end='')
+        count = re.findall(r'(?m)^Ran .*', said) or ['nothing ran']
+        verdict = 'OK' if r.returncode == 0 else 'FAILED'
+        last.append(f'shard {n}: {count[-1]}: {verdict}')
+        last += re.findall(r'(?m)^skipped: .*', said)
+    print('\n'.join(last))
+    return any(r.returncode for r in done)
+
+
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--parallel']:
+        sys.exit(run_all())
+    if sys.argv[1:2] == ['--shard']:
+        sys.exit(run_shard(int(sys.argv[2])))
     unittest.main()
