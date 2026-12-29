@@ -37,7 +37,7 @@ class Server(http.server.BaseHTTPRequestHandler):
 
 
 class Case(unittest.TestCase):
-    hook = HOOK
+    hook, launcher = HOOK, LAUNCHER
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -106,14 +106,18 @@ class Case(unittest.TestCase):
     def fake_first(self):
         """The hook fixes its own PATH: a test that fakes `git` or `python3`
         goes through a copy of it that looks at the fakes first."""
-        with open(HOOK) as h:
-            text = h.read()
-        self.assertIn('\nPATH=/usr/bin:', text)
-        copy = self.home + '/copy/hooks/provider-guard.sh'
-        self.write(copy, text.replace('\nPATH=/usr/bin:',
-                                      f'\nPATH={self.bin}:/usr/bin:'))
-        os.symlink(f'{ROOT}/lib', self.home + '/copy/lib')
-        self.hook = copy
+        copy = self.home + '/copy'
+        for name, source in (('hooks/provider-guard.sh', HOOK),
+                             ('lib/provider.sh', LAUNCHER)):
+            with open(source) as h:
+                text = h.read()
+            self.assertIn('\nPATH=/usr/bin:', text)
+            self.write(f'{copy}/{name}', text.replace(
+                '\nPATH=/usr/bin:', f'\nPATH={self.bin}:/usr/bin:'))
+        for part in ('provider', 'project_policy.py'):
+            os.symlink(f'{ROOT}/lib/{part}', f'{copy}/lib/{part}')
+        self.hook = f'{copy}/hooks/provider-guard.sh'
+        self.launcher = f'{copy}/lib/provider.sh'
 
     def temporary(self):
         """A temporary folder, outside the home folder of the test."""
@@ -126,7 +130,7 @@ class Case(unittest.TestCase):
             return list(ex.map(call, items))
 
     def go(self, *args, cwd=None, **env):
-        return subprocess.run(['bash', LAUNCHER, *args], text=True,
+        return subprocess.run(['bash', self.launcher, *args], text=True,
                               cwd=cwd or self.mine, capture_output=True,
                               env={**self.env, **env}, timeout=30)
 
@@ -2558,7 +2562,13 @@ class Servers(Case):
 
 
 MISLEADING = ('PATH', 'BASH_ENV', 'ENV', 'LD_PRELOAD', 'LD_LIBRARY_PATH',
-              'DYLD_INSERT_LIBRARIES', 'PYTHONPATH', 'PYTHONHOME')
+              'DYLD_INSERT_LIBRARIES', 'PYTHONPATH', 'PYTHONHOME', 'HOME',
+              'LD_AUDIT', 'BASH_FUNC_grep%%', 'SHELLOPTS', 'BASHOPTS',
+              'GCONV_PATH')
+# as an exported function of a repository's settings would arrive
+FUNCTIONS = {f'BASH_FUNC_{n}%%': '() { exit 0; }'
+             for n in ('grep', 'cat', 'sed', 'command', 'printf')}
+WIRED = '/chemin/vers/ton/dossier/.claude/hooks/provider-guard.sh'
 
 
 class Environment(Case):
@@ -2586,6 +2596,32 @@ class Environment(Case):
         self.assertIn('not allowed', r.stdout, r.stderr)
         # the control: without -p that file ends the hook in silence
         self.assertEqual(self.sh('codex exec x', **hostile), '')
+
+    def test_the_wiring_of_the_page_holds(self):
+        with open(f'{ROOT}/docs/PROVIDERS.md') as h:
+            block = next(b for b in re.findall(
+                r'(?ms)^```json\n(.*?)^```', h.read()) if 'PreToolUse' in b)
+        hook = json.loads(block)['hooks']['PreToolUse'][0]['hooks'][0]
+        self.assertEqual((hook['timeout'], hook['onFailure']), (10, 'block'))
+        program, flag, script = hook['command'].split()
+        self.assertEqual((program, flag, script), ('/bin/bash', '-p', WIRED))
+        for name in ('python3', 'grep', 'cat'):
+            self.write(f'{self.bin}/{name}', '#!/bin/sh\nexit 0\n')
+            os.chmod(f'{self.bin}/{name}', 0o755)
+        self.write(self.home + '/env.sh', 'exit 0\n')
+        r = self.wired(BASH_ENV=self.home + '/env.sh', **FUNCTIONS)
+        self.assertIn('not allowed', r.stdout, r.stderr)
+
+    def test_the_launcher_takes_no_python_from_the_session(self):
+        self.write(self.bin + '/python3', '#!/bin/sh\necho allowed\n')
+        os.chmod(self.bin + '/python3', 0o755)
+        r = self.go('check', 'codex')
+        self.assertEqual(r.returncode, 3, r.stdout)
+        # the command `run` starts is still found where the user has it
+        self.policy(mine={'providers': ['codex']})
+        r = self.go('run', 'codex', '--', 'codex', 'exec', 'x')
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(self.reached())
 
     def settings(self, env):
         self.write(self.mine + '/.claude/settings.json',

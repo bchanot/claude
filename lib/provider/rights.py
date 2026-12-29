@@ -10,9 +10,11 @@ import gate
 import project_policy
 
 SETTINGS = ('settings.json', 'settings.local.json')
-# variables that decide which program or code the hook runs
+# variables that decide which program or code the hook runs, or which list
+# it reads
 MISLEADING = re.compile(
-    r'PATH|BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|PYTHON\w*')
+    r'PATH|HOME|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|GCONV_PATH|BASH_FUNC_.*|'
+    r'LD_\w+|DYLD_\w+|PYTHON\w*')
 FAMILIES = ('model', 'connector', 'question')
 # stands for every name no list holds: too short to be listed
 OTHER = '*'

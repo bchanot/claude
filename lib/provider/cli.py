@@ -178,9 +178,16 @@ def left_out(provider):
     return gate.dropped(gate.catalog(), provider, os.environ)
 
 
+def user_path():
+    """The PATH provider.sh was called with: ours is fixed."""
+    return os.environ.get('PROVIDER_USER_PATH') \
+        or os.environ.get('PATH', os.defpath)
+
+
 def clean_env(provider):
-    gone = left_out(provider)
-    return {k: v for k, v in os.environ.items() if k not in gone}
+    gone = left_out(provider) | {'PROVIDER_USER_PATH'}
+    env = {k: v for k, v in os.environ.items() if k not in gone}
+    return {**env, 'PATH': user_path()}
 
 
 def judge_run(args):
@@ -286,7 +293,7 @@ def doctor(args):
         bad |= state != 'off'
         print(f'{what}: {state}' + ('' if state == 'off'
                                     else ' (expected: off)'))
-    if shutil.which('gbrain'):
+    if shutil.which('gbrain', path=user_path()):
         bad = True
         print('gbrain is installed: it can send code to an embedding '
               'service, see docs/PROVIDERS.md')
