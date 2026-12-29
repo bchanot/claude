@@ -5,7 +5,11 @@ Validée le 28 décembre 2026, avec les précisions intégrées ci-dessous.
 | Lot | État |
 |---|---|
 | 1 | terminé le 28 décembre 2026 |
-| 2, 3, 4, 20 | développement autorisé le 28 décembre 2026, sans fusion ; suivi dans `11-vague-1.md` |
+| 2 | plan écrit, attend ta validation |
+| 3 | développé, hook non branché ; fusion à te proposer, activation interdite avant le lot 3B |
+| 4 | développé ; fusion à te proposer |
+| 20 | en développement depuis le 29 décembre 2026 |
+| 3B | ajouté le 29 décembre 2026, à l'étude (`15-lot-3b-refus-par-defaut.md`) |
 | autres | pas commencés |
 
 La validation ne vaut accord ni pour modifier un réglage actif, ni pour fusionner,
@@ -22,6 +26,7 @@ petits chantiers ; L, plusieurs chantiers.
 | 1. Référence avant changement | 0 | haute | S | rien | comparaisons possibles | démontrée |
 | 2. Fin d'Advisor, constats rejetés | 1 | haute | M | 1 | jusqu'à 29 % du coût, un trou de contrôle fermé | coût démontré, qualité à prouver |
 | 3. Barrière des fournisseurs | 1 | haute | M | rien | aucune fuite vers un tiers | risque démontré |
+| 3B. Fournisseurs refusés par défaut | 2 | haute | M | 2, 3 | une autorisation qui ne dépend plus de l'écriture d'une commande | risque démontré |
 | 4. Mesures et conservation | 1 | haute | M | rien | juger chaque lot | démontrée |
 | 5. Banc de qualité | 2 | haute | M | 1, 2, 4 | voir une baisse du contrôle | à prouver |
 | 6. Attentes et approbations | 2 | moyenne | S | 4 | plus d'attente d'une nuit | démontrée |
@@ -35,7 +40,7 @@ petits chantiers ; L, plusieurs chantiers.
 | 14. Mémoire : banc et recherche | 5 | moyenne | M | 4 | meilleur rappel | probable |
 | 15. Mémoire : niveaux et hygiène | 6 | moyenne | L | 14 | mémoire entre projets, sans fuite | à prouver |
 | 16. Consultation facultative | 5 | moyenne | M | 2, 3, 4, 8 | second regard là où il manque | à prouver |
-| 17. Adaptateurs externes, sans activation | 6 | basse | M | 3, 16 | ouverture à d'autres modèles | à prouver |
+| 17. Adaptateurs externes, sans activation | 6 | basse | M | 3B, 16 | ouverture à d'autres modèles | à prouver |
 | 18. Configuration figée par session | 5 | moyenne | M | 3, 4 | une fusion ne change plus les sessions ouvertes | probable |
 | 19. Observation adaptative | 6 | basse | S | 4, 5, 9 | données pour choisir plus tard | à prouver |
 | 20. floor-guard : contenu déchiffré, puis vitesse | 1 | haute | M | rien | plus de contenu en clair sur disque | démontrée |
@@ -60,7 +65,11 @@ flowchart LR
   L12 --> L13
   L4 --> L14[14 Recherche mémoire]
   L14 --> L15[15 Niveaux mémoire]
-  L3[3 Barrière] --> L16[16 Consultation]
+  L3[3 Barrière] --> L3B[3B Refus par défaut]
+  L2 --> L3B
+  L3B --> ACT[Activation du hook, fournisseur réel]
+  L3B --> L17
+  L3 --> L16[16 Consultation]
   L8 --> L16
   L16 --> L17[17 Adaptateurs]
   L3 --> L18[18 Version figée]
@@ -82,14 +91,14 @@ au départ.
 
 | Fichiers | Lots qui les modifient | Règle |
 |---|---|---|
-| `settings.json` | 2 (hook et modèle d'Advisor), 3, 4, 6, 18 | un seul à la fois |
+| `settings.json` | 2 (hook et modèle d'Advisor), 3B, 4, 6, 18 | un seul à la fois |
 | `CLAUDE.global.md` | 2, 7, 8, 10, 16 | un seul à la fois, dans cet ordre |
 | `lib/effort-shift.md` | 2, 7 | 7 après 2 |
 | `lib/challenge-plan.md`, `lib/verify-secure-loop.md` | 2, 8, 9 | un seul à la fois |
 | Skills de workflow (`/feat`, `/bugfix`, `/hotfix`, `/ship-feature`) | 2, 4, 6, 7, 8, 9, 11 | un seul à la fois |
 | Autres skills qui lancent des agents | 2, 7, 10 | un seul à la fois |
 | `agents/*` | 2, 9, 10, 12, 13 | fichiers répartis avant le départ |
-| `hooks/` | 2, 3, 6, 12 | un fichier par lot |
+| `hooks/` | 2, 3, 3B, 6, 12 | un fichier par lot, 3B après 3 |
 | `mods/model-router` et ses tests | 2, 7 | 7 après 2 |
 | `lib/memory-feedback` (lecture d'Advisor) | 2, 4 | 4 après 2 |
 | `skills/orchestrate`, `lib/orchestration.sh` et leurs tests | 2, 12, 13 | un seul à la fois |
@@ -101,7 +110,7 @@ au départ.
 | Lot | Peut avancer tout de suite | Attend |
 |---|---|---|
 | 2 | tout | rien, il fusionne en premier |
-| 3 | inventaire, lanceur, hook, faux fournisseurs | la fusion de 2 pour `settings.json` |
+| 3 | inventaire, lanceur, hook, faux fournisseurs | rien : il ne touche plus `settings.json`, le raccordement est passé au lot 3B |
 | 4 | extracteur, conservation, tests | la fusion de 2 pour `/bugfix` et `lib/memory-feedback`, puis celle de 3 pour `settings.json` |
 | 20 | tout | une place libre |
 
@@ -217,6 +226,23 @@ parallèles ; corrigé, puis refait deux fois.
 Le filtrage réseau natif existe sous Linux et s'applique aussi aux agents. Sa
 documentation précise qu'il n'est pas une frontière de sécurité absolue. Il peut
 aussi gêner `git push` et les installations : à essayer avant de le proposer.
+
+## Lot 3B. Fournisseurs refusés par défaut
+
+| | |
+|---|---|
+| Objectif | refuser tout fournisseur supplémentaire, sauf accord explicite par projet, fournisseur et opération |
+| Problème résolu | le lot 3 reconnaît des écritures de commandes, et cette liste n'a pas de fin |
+| Contenu | étude dans `15-lot-3b-refus-par-defaut.md` : une seule voie, le lanceur ; aucune clé en dehors ; liste admise pour les outils MCP ; fichiers donnés un par un dans un dossier isolé ; règles de lecture des commandes gelées |
+| Priorité | haute : bloque toute activation du hook et tout fournisseur réel |
+| Parallèle | étude tout de suite ; développement après les fusions de 2 et 3 |
+| Bénéfices | une autorisation qui ne dépend plus de la forme d'une commande (à démontrer) |
+| Risques | skills gstack qui appellent Codex directement ; clé apportée par un programme, sans filtrage réseau |
+| Compatibilité | liste privée du lot 3 gardée ; protections existantes inchangées ; bac à sable natif inutilisable en l'état sur la machine d'essai |
+| Acceptation | même réponse depuis le dossier principal, un worktree, un sous-dossier et un agent ; projet inconnu, liste absente, invalide ou ambiguë : refus ; un contenu jugé propre n'ouvre rien ; chaque défaut grave du lot 3 fermé, avec son essai |
+| Validation | faux fournisseurs et faux serveur ; les corpus du lot 3 rejoués, puis un nouveau, compté par catégorie |
+| Retour arrière | lanceur fermé : aucun fournisseur accessible |
+| Ta décision | le niveau visé et la seule voie avant le développement ; puis l'activation, à part |
 
 ## Lot 4. Mesures durables et conservation
 
@@ -564,7 +590,7 @@ phrase inchangée, référence elle-même modifiée, ancien contrat sans référ
 ## Quand s'arrêter
 
 La roadmap n'est pas un engagement à tout faire. Un point est prévu après chaque
-vague. Les lots 1 à 5, 8, 9, 12 et 20 portent l'essentiel de la valeur démontrée ou
+vague. Les lots 1 à 5, 3B, 8, 9, 12 et 20 portent l'essentiel de la valeur démontrée ou
 probable. Les lots 15, 16, 17 et 19 doivent encore prouver leur utilité : ils
 s'annulent si les mesures ne les justifient pas.
 
@@ -581,6 +607,16 @@ s'annulent si les mesures ne les justifient pas.
 | Contrats | lot 9 renforcé par le contrat scellé |
 | Historique Git | pas de réécriture sans accord |
 | `/orchestrate` | utilisé quand les lots sont vraiment indépendants, jamais pour se modifier lui-même |
+
+**Réponses du 29 décembre 2026**
+
+| Sujet | Décision |
+|---|---|
+| Lot 3 | principe d'une fusion du code désactivé accepté ; aucune activation ; défauts graves bloquants avant activation |
+| Lot 3B | créé ; terminé avant toute activation et tout fournisseur réel ; architecture proposée avant le développement ; pas de liste sans fin d'écritures |
+| Lot 4 | règle commune des noms, page limitée à ce qui est testé |
+| Lot 20 | développement lancé |
+| Fins de lot | une liste fermée de corrections, une campagne, puis des constats classés : avant fusion, avant activation, à planifier, limite acceptée |
 
 **Vague 1, mode d'exécution proposé.** Le lot 2 modifie `/orchestrate` et les
 workflows. Il se fait donc par `/ship-feature`, dans sa propre session, et fusionne
