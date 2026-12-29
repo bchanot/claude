@@ -53,13 +53,13 @@ posée plus tôt, ou un fichier chargé par `source` avant sans `--backend` ; la
 Dossiers qui comptent, la règle la plus stricte l'emportant : le projet de la session, le dossier courant, les `cd`,
 les options de dossier, les fichiers cités et, dans la consigne d'un modèle, les fichiers et dossiers nommés. Un
 fichier hors de tout dépôt et de tout dossier listé est inconnu. Sont libres, car ils ne portent aucun projet : les
-dossiers système, `/tmp`, `/var/tmp`, `$TMPDIR` hors de ton dossier personnel, `~/.cache`, `~/.nvm`, `~/.local/bin`,
-`~/.cargo/bin`, `~/.bun`, `~/.codex/logs`. Sous `~/.claude/`, seuls les dossiers d'outils sont libres. Un dossier
+dossiers système, `/tmp`, `/var/tmp`, `~/.cache`, `~/.nvm`, `~/.local/bin`, `~/.cargo/bin`, `~/.bun`,
+`~/.codex/logs`, et `$TMPDIR` s'il est sous `/var/folders` ou `/run/user/<ton numéro>`. Sous `~/.claude/`, seuls les dossiers d'outils sont libres. Un dossier
 donné par une variable fait refuser l'appel à un modèle.
 
 | À garder hors d'une question | Ce que le hook reconnaît |
 |---|---|
-| Secrets | formes connues (OpenAI, Stripe, GitHub, AWS, Google, jetons signés, clés privées…), mot de passe d'une URL, jeton `Bearer`, valeur donnée à `password`, `secret` ou `api_key` |
+| Secrets | formes connues (OpenAI, Anthropic, Stripe, GitHub, AWS, Google, jetons signés, clés privées…), mot de passe d'une URL, jeton `Bearer`, valeur donnée à `password`, `secret` ou `api_key` |
 | Noms protégés | `names` et leur forme courte (« SCI Les Trois Chênes » protège aussi « Trois Chênes »), dossiers des dépôts clients |
 | Chemins personnels | `/home/…`, `/Users/…`, `C:\Users\…`, hors adresse d'une page publique |
 | Adresses internes | IP privée, noms en `.internal`, `.corp`, `.lan` ; dans une URL, aussi `.local` et `.intranet` |
@@ -95,7 +95,7 @@ Ce qui passe sans être vu, par famille :
 - Du code en ligne qui lance un programme : `system()` en awk ou perl, `subprocess` en Python.
 - Une valeur calculée, lue, rangée ou définie ailleurs : `$TOOL exec`, `$(echo codex) exec`.
 - Une commande lancée par un autre programme : `ssh`, un conteneur, `su -c`, `fish -c`, `busybox sh`, `at`, `trap`,
-  `screen -X`, un pager donné par une variable, un alias git, une fonction à qui l'on passe `gemini "une phrase"`.
+  `screen -X`, un pager donné par une variable, un alias git, une fonction qui reçoit `aider` et un fichier seul.
 - Un mot encodé ou coupé : `base64 -d | sh`, `{codex,exec}`, un joker à la place d'un nom, le dossier de la liste
   privée déplacé entier.
 - Un programme, une adresse, un outil ou un serveur MCP absent du catalogue : `gh copilot`, `ollama.com` sans chemin
@@ -111,8 +111,8 @@ Réglages d'un dépôt :
 - `disableAllHooks` ferme le hook (vérifié le 28 décembre 2026, version 2.1.358).
 - Avec le raccordement proposé, `env` ne le détourne plus par `PATH` ni par `BASH_ENV`.
 - Un dépôt dont tu as accepté les réglages peut charger une bibliothèque dans chaque programme (`LD_PRELOAD`) ou
-  lancer ses propres hooks avant le nôtre : le hook ne peut pas s'en défendre. `check`, `run`, `show` et `doctor` le
-  disent. Ouvre un dépôt inconnu sans accepter ses réglages.
+  lancer ses propres hooks avant le nôtre : le hook ne peut pas s'en défendre, et le lanceur non plus devant un
+  `BASH_ENV`. `check`, `run`, `show` et `doctor` le disent. Ouvre un dépôt inconnu sans accepter ses réglages.
 
 Autres limites :
 
@@ -127,7 +127,8 @@ Autres limites :
   qui nomme un fournisseur.
 - Refus à tort gardés : l'adresse d'un fournisseur dans le corps d'un `curl` vers un autre hôte ; du code en ligne qui
   ne fait que manier cette adresse ; un dossier parent de tes projets à côté d'un appel à un modèle ; `/etc` ; un
-  `source` avant graphify sans `--backend` ; plus de 60 dossiers, de 6 s de contrôle ou de dix valeurs par variable.
+  `source` avant graphify sans `--backend` ; un nom de fournisseur suivi d'une phrase, passé à un programme inconnu ;
+  plus de 60 dossiers, de 6 s de contrôle ou de dix valeurs par variable.
 
 ## Non vérifié
 

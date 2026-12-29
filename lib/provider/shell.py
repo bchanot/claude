@@ -19,6 +19,14 @@ OPS = ';|&()\n'
 KEYWORDS = {'if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{',
             '}', 'time', 'fi', 'done'}
 MAX_PARTS, MAX_DEPTH = 4000, 6
+# `[[ ]]`: what may stand before it where a command starts, and the pieces
+# read to find its end, quoted ones apart
+BEFORE_TEST = {'if', 'while', 'until', '!', 'then', 'do', 'else', 'elif', '{',
+               'time'}
+TEST_PIECE = re.compile(
+    r'''\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<=\s)\]\](?![^\s;&|()<>])|.''', re.S)
+# a longer one is split like any command, which only adds refusals
+LONGEST_TEST = 2000
 
 
 # the top of the project and nothing else: what follows could change it
@@ -58,6 +66,7 @@ class Splitter:
         self.target, self.open, self.runs = '', 0, False
         self.cases, self.label = 0, False
         self.known, self.feed = known, []
+        self.test_end = 0  # place of the `]]` of an open test
 
     def run(self):
         while self.i < self.n:
@@ -82,7 +91,7 @@ class Splitter:
             self.comment()
         elif c in '<>' or two == '&>':
             self.redirect()
-        elif c in '()|&' and self.testing():
+        elif c in '()|&' and self.i < self.test_end:
             self.add(c)  # inside `[[ ]]` they join no commands
             self.i += 1
         elif c == '(' and self.word and ASSIGN.fullmatch(self.word):
@@ -96,12 +105,17 @@ class Splitter:
             self.add(c)
             self.i += 1
 
-    def testing(self):
-        """Whether a `[[` of this command is still open."""
-        words = self.cmd.words
-        # it opens the command, after keywords at most: no long list is read
-        return '[[' in words[:4] and bare(words)[:1] == ['[['] \
-            and ']]' not in (*words, self.word)
+    def closing(self):
+        """The place of the `]]` that closes the `[[` just read, 0 unless it
+        is unquoted, where a command starts, and closed."""
+        opened = self.t[max(0, self.i - 3):self.i]
+        if not re.fullmatch(r'[\s;&|()]?\[\[', opened) \
+                or not BEFORE_TEST.issuperset(self.cmd.words[:-1]):
+            return 0
+        for m in TEST_PIECE.finditer(self.t, self.i, self.i + LONGEST_TEST):
+            if m.group() in (']]', ';'):
+                return m.start() if m.group() == ']]' else 0
+        return 0
 
     def comment(self):
         end = self.t.find('\n', self.i)
@@ -174,6 +188,8 @@ class Splitter:
             self.target = ''
         else:
             self.cmd.words.append(self.word)
+            if self.word == '[[':
+                self.test_end = self.closing()
         self.word = None
 
     def end_command(self):
@@ -367,7 +383,7 @@ def bare(words):
             words = after_uv(words[2:])
         elif w == 'uv' and words[1:3] == ['tool', 'run']:
             words = after_uv(words[3:])
-        elif w in ('npm', 'pnpm', 'yarn') and words[1:2] == ['run']:
+        elif w in ('npm', 'pnpm') and words[1:2] == ['run']:
             return words  # what follows is the name of a script
         elif w in WRAPPERS or w in RUNNERS - {'x', 'run', 'exec'}:
             words = after_options(words[1:], VALUES.get(w, ''))

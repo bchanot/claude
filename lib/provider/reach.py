@@ -24,6 +24,10 @@ UNLISTED = '/dev/null/private'
 # hold no project: the system and the temporary folders, outside the home one
 SYSTEM = ('/dev', '/proc', '/sys', '/usr', '/bin', '/sbin', '/lib', '/lib32',
           '/lib64', '/libx32', '/opt', '/tmp', '/var/tmp')
+# where TMPDIR may also lie (macOS, a user's run folder): a repository's
+# settings can point it at any folder
+TEMPORARY = ('/var/folders/', '/private/var/folders/',
+             f'/run/user/{os.getuid()}/')
 # nor do caches and program folders, nor the one folder gstack's blocks name
 HOLDS_NONE = ('~/.cache', '~/.nvm', '~/.local/bin', '~/.cargo/bin', '~/.bun',
               '~/.codex/logs')
@@ -303,10 +307,10 @@ def free(folder):
     home = os.path.realpath(os.path.expanduser('~')) + '/'
     roots = [os.path.expanduser(p) for p in HOLDS_NONE]
     if not real.startswith(home):
-        tmp = os.environ.get('TMPDIR') or '/tmp'
-        # one that holds the home folder is none
-        held_home = home.startswith(os.path.realpath(tmp).rstrip('/') + '/')
-        roots += SYSTEM if held_home else (*SYSTEM, tmp)
+        roots += SYSTEM
+        tmp = os.path.realpath(os.environ.get('TMPDIR') or '/tmp') + '/'
+        if tmp.startswith(TEMPORARY):
+            roots.append(tmp)
     return real.startswith(tuple(
         os.path.realpath(p).rstrip('/') + '/' for p in roots))
 

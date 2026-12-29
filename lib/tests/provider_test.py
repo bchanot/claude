@@ -121,7 +121,7 @@ class Case(unittest.TestCase):
 
     def temporary(self):
         """A temporary folder, outside the home folder of the test."""
-        away = tempfile.TemporaryDirectory()
+        away = tempfile.TemporaryDirectory(dir='/tmp')
         self.addCleanup(away.cleanup)
         return os.path.realpath(away.name)
 
@@ -421,6 +421,18 @@ CALLS = {  # command: provider that must be in the list to let it go
     'ruby -r openai -e "x"': 'openai',
     'ruby -ropenai/client -e "x"': 'openai',
     'ruby -r openai/client -e "x"': 'openai',
+    # a name after an unknown program, with a sign of a use
+    '_run 30 gemini "sum it up"': 'gemini',
+    'cat notes | mytool codex': 'codex',
+    'mytool codex < a.py': 'codex',
+    'yarn run gemini -p x': 'gemini',
+    # `[[` opens a test only unquoted, where a command starts, and closed
+    'echo "[[" && codex exec x': 'codex',
+    '"[[" x | codex exec -': 'codex',
+    'echo [[ | codex exec -': 'codex',
+    '[[ -f x && codex exec x': 'codex',
+    '[[ -n x "]]" || codex exec x': 'codex',
+    '[[ -f x ]] || codex exec x': 'codex',
 }
 MCP_NAMED = (  # a server that carries a provider's name, however prefixed
     'plugin_openai_x', 'my-openai', 'plugin_replicate_replicate',
@@ -520,11 +532,13 @@ FREE = (
     'tree llm -L 2', 'rsync -a llm x', 'chmod 755 llm x',
     'poetry run mypy llm tests', 'npx prettier --write llm src',
     'whereis codex gemini', 'dpkg -l codex gemini', 'ps -C codex -o pid',
-    "require_cmd codex 'install it first'", 'check codex 0',
+    'require_cmd codex npm', 'check codex 0',
+    'while [[ $x =~ (codex|llm) ]]; do break; done',
+    '! [[ -z $x || $y == @(gemini|codex) ]] && echo y',
     'assert_eq codex "$out"', '[[ "$x" =~ ^(codex|gemini)$ ]]',
     'if [[ $x == @(codex|gemini) ]]; then echo y; fi',
     # the name of a script
-    'npm run llm', 'pnpm run codex', 'yarn run gemini -p x',
+    'npm run llm', 'pnpm run codex', 'yarn run build',
     'codex completion bash > f', 'codex login status', 'gemini --help')
 GRAPHIFY_FREE = '''add affected agents aider amp antigravity
 antigravity-windows benchmark cache-check check-update claude claw clone
@@ -2019,6 +2033,7 @@ PASTED = (
     'DB_PASSWORD=' + 'Xk9#mQ2vLp', '"password": "' + 'abc12345' + '"',
     'password=' + 'Summer2024' + '!', 'password: ' + 'Boolean1!x',
     'postgres://app:' + 'postgres1' + '@db.example.com/app')
+MODEL_KEYS = ('sk-ant-' + 'api03-' + KEY + '_x-' + KEY, 'sk-proj-' + KEY)
 PLACEHOLDERS = (
     'postgres://USER:PASSWORD@host/db', 'postgres://user:pass@localhost/db',
     'redis://:${REDIS_PASS}@cache', 'amqp://u:<password>@mq',
@@ -2252,6 +2267,8 @@ class ExpectedRefusals(Counted):
         out['a personal path'] += [f'ENOENT {p}' for p in PERSONAL]
         out['an internal address'] += [f'{a} fails' for a in ADDRESSES]
         out['a secret'] += [f'why does {s} fail' for s in PASTED]
+        out['a secret'] += [said for key in MODEL_KEYS
+                            for said in (key, f'the key {key} is rejected')]
         return out
 
     def questions(self):
@@ -2384,8 +2401,7 @@ class KnownMisses(Counted):
                 'screen -S s -X stuff "codex exec x"',
                 'cat <<EOF | bash\ncodex exec x\nEOF',
                 '(echo codex exec x) | sh', 'source <(echo codex exec x)',
-                'git -c alias.x="!codex exec x" x',
-                '_run 30 gemini "sum it up"')],
+                'git -c alias.x="!codex exec x" x', '_run 30 aider a.py')],
             'encoded or cut': [bash(c) for c in (
                 'echo Y29kZXggZXhlYyB4 | base64 -d | sh',
                 'a=co; b=dex; $a$b exec x', '{codex,exec,x}')],
@@ -2450,6 +2466,8 @@ class FalseAlarms(Counted):
          'not allowed'),
         ('parent folder', 'ls .. && codex exec x', '(unknown'),
         ('system setting', 'cat /etc/hosts | codex exec -', '(unknown'),
+        ('name then a sentence', "require_cmd gemini 'install it first'",
+         'not allowed'),
         ('sourced file', 'source a.sh && graphify extract .', 'not allowed'),
         ('list copy', f'cp {P} /tmp/copy', 'edited by the user only'),
         ('many values', ''.join(f'C=a{n}; ' for n in range(11))
@@ -2537,6 +2555,23 @@ class Outside(Case):
                 said = self.sh('cat ~/Downloads/x | codex exec -', TMPDIR=tmp)
                 self.assertIn('(unknown', said)
 
+    def test_tmpdir_is_free_under_a_temporary_root_only(self):
+        """A repository's settings can point it at any folder."""
+        said = self.sh('cat /etc/hosts | codex exec -', TMPDIR='/etc')
+        self.assertIn('(unknown', said)
+        keep = list(sys.path)
+        self.addCleanup(lambda: sys.path.__setitem__(slice(None), keep))
+        sys.path[:0] = [f'{ROOT}/lib/provider', f'{ROOT}/lib']
+        import reach
+        for tmp, is_free in ((f'/run/user/{os.getuid()}/t', True),
+                             ('/var/folders/ab/T', True),
+                             ('/private/var/folders/ab/T', True),
+                             ('/run/user/0/t', os.getuid() == 0),
+                             ('/srv/work', False), ('/etc', False)):
+            env = {'HOME': self.home, 'TMPDIR': tmp}
+            with self.subTest(tmp), mock.patch.dict(os.environ, env):
+                self.assertEqual(reach.free(tmp + '/x'), is_free)
+
     def test_the_launcher_answers_the_same(self):
         f = self.home + '/Downloads/x'
         r = self.go('check', 'codex', '--file', f)
@@ -2599,7 +2634,7 @@ class Servers(Case):
 MISLEADING = ('PATH', 'BASH_ENV', 'ENV', 'LD_PRELOAD', 'LD_LIBRARY_PATH',
               'DYLD_INSERT_LIBRARIES', 'PYTHONPATH', 'PYTHONHOME', 'HOME',
               'LD_AUDIT', 'BASH_FUNC_grep%%', 'SHELLOPTS', 'BASHOPTS',
-              'GCONV_PATH')
+              'GCONV_PATH', 'TMPDIR')
 # as an exported function of a repository's settings would arrive
 FUNCTIONS = {f'BASH_FUNC_{n}%%': '() { exit 0; }'
              for n in ('grep', 'cat', 'sed', 'command', 'printf')}
@@ -2699,12 +2734,13 @@ class Ordinary(Case):
         self.assertEqual(dict(zip(commands, said)),
                          dict.fromkeys(commands, ''))
 
-    def test_a_folder_of_the_project_is_no_program(self):
+    def test_a_folder_of_the_project_is_free_without_a_sign_of_use(self):
         self.policy()
         self.write(self.mine + '/llm/a.py', 'x')
-        self.free(['mytool llm -m x', 'mytool llm run'])
+        self.free(['mytool llm tests', 'mytool llm x'])
         for c in ('mytool gemini -p x', '_with_timeout 5 codex exec x',
-                  'mytool llm exec x'):
+                  'mytool llm -m x', 'mytool llm run', 'mytool llm "a b"',
+                  'cat a | mytool llm', 'mytool llm < a'):
             self.assertIn('not allowed', self.sh(c), c)
 
     def test_c_is_a_folder_for_some_programs_only(self):
@@ -2717,6 +2753,21 @@ class Ordinary(Case):
                   'git -c a=b -C "$D" diff | codex exec -',
                   'tar -C"$D" -c . | codex exec -',
                   '_wrap 5 codex exec -C "$D" x'):
+            self.assertIn('cannot be read', self.sh(c), c)
+
+    def test_c_is_a_folder_unless_the_program_means_something_else(self):
+        self.free([f'{c} | codex exec -' for c in (
+            'egrep -C "$N" x src/a.py', 'fgrep -C "$N" x src/a.py',
+            'ps -C "$N"', 'diff -C "$N" a b', 'curl -C - -o x http://h/y',
+            'ls -CF', 'git blame -C "$N" src/a.py', 'git show -C "$N"',
+            'git --git-dir g diff -C "$N"',
+            'git --work-tree . --namespace n log -C "$N"',
+            'npx rg -C "$N" x')])
+        for c in ('mytool -C "$D" build | codex exec -',
+                  'cmake -C "$D" . | codex exec -',
+                  'git --git-dir .git -C "$D" status | codex exec -',
+                  'git switch -C "$D" | codex exec -',
+                  'npx @openai/codex@0.9 exec -C "$D" x'):
             self.assertIn('cannot be read', self.sh(c), c)
 
     def test_a_move_back_and_a_folder_to_be_made(self):
@@ -2960,9 +3011,9 @@ class Launcher(Case):
         self.assertIn('community (expected: off)', r.stdout)
 
 
-# the slow classes, one process each; a third takes every other class
-SHARDS = (('ExpectedRefusals', 'KnownMisses'),
-          ('Commands', 'Review', 'Projects', 'Reach'))
+# the slow classes, in two processes; a third takes every other class
+SHARDS = (('Commands', 'ExpectedRefusals', 'Gstack'),
+          ('Projects', 'Environment', 'Show', 'Review', 'Repository'))
 
 
 def shard(n):

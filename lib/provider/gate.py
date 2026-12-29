@@ -30,9 +30,13 @@ SCRIPT_RUNNERS = {'bun', 'deno', 'node', 'tsx'}
 USES = {'exec', 'e', 'review', 'resume', 'run', 'chat', '-p', '-m', '-i',
         '--model', '--prompt', '--message', '--print', '--yes', '--full-auto',
         '--yolo', '--sandbox', '--search'}
-# `-C <dir>` is a folder for these; elsewhere it counts lines or copies
-C_FOLDER = {'git', 'make', 'gmake', 'tar', 'codex', 'ninja', 'cargo', 'npm',
-            'pnpm'}
+# `-C` means something else for these; for every other program it is a folder
+NO_C_FOLDER = {'grep', 'egrep', 'fgrep', 'rg', 'ag', 'diff', 'ps', 'ls',
+               'curl'}
+NO_C_GIT = {'diff', 'log', 'show', 'blame'}
+# git's own options that take the next word, before the subcommand
+GIT_VALUED = {'-C', '-c', '--git-dir', '--work-tree', '--namespace',
+              '--exec-path', '--config-env'}
 FOLDER_FLAGS = {'--cd', '--add-dir', '--include-directories'}
 FETCHERS = {'curl', 'wget', 'http', 'https', 'xh', 'httpie'}
 INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
@@ -111,10 +115,16 @@ def harmless(words, fed):
                                or len(words) == 2 and words[1] in HARMLESS)
 
 
-def before_subcommand(words, k):
-    """Whether words[k] stands among git's own options."""
-    return all(w.startswith('-') or words[j - 1] in ('-C', '-c')
-               for j, w in enumerate(words[1:k], 1))
+def c_ends(words, prog):
+    """The place from which `-C` is no folder for this program."""
+    if prog in NO_C_FOLDER:
+        return 0
+    if prog != 'git':
+        return len(words)
+    k = 1
+    while k < len(words) and words[k].startswith('-'):
+        k += 2 if words[k] in GIT_VALUED else 1
+    return k if ''.join(words[k:k + 1]) in NO_C_GIT else len(words)
 
 
 def folders_given(words):
@@ -122,13 +132,11 @@ def folders_given(words):
     prog = os.path.basename(words[0])
     if prog in ('cd', 'pushd') and len(words) > 1:
         yield words[-1]
-    takes_c = prog in C_FOLDER or prog.startswith('$')
+    ends = c_ends(words, prog)
     for k, w in enumerate(words):
-        after = words[k + 1:k + 2]
-        if w in FOLDER_FLAGS or w == '-C' and takes_c and (
-                prog != 'git' or before_subcommand(words, k)):
-            yield from after
-        elif takes_c and prog != 'git' and w.startswith('-C') and len(w) > 2:
+        if w in FOLDER_FLAGS or w == '-C' and k < ends:
+            yield from words[k + 1:k + 2]
+        elif w.startswith('-C') and len(w) > 2 and k < ends and prog != 'git':
             yield w[2:]
 
 
@@ -286,8 +294,8 @@ def graphify_command(words, known):
 class Finder:
     """Calls of a shell command. env: names of the variables visible to it."""
 
-    def __init__(self, cat, env, cwd=None):
-        self.cat, self.env, self.cwd = cat, set(env), cwd
+    def __init__(self, cat, env):
+        self.cat, self.env = cat, set(env)
         self.fed = False
         self.calls, self.dirs, self.edits_list = [], [], False
         self.paths, self.here, self.design = [], set(), False
@@ -386,16 +394,13 @@ class Finder:
             and self.used(rest) else words
 
     def used(self, words):
-        """Whether a program's name is followed as a use of it, and is no
-        folder or file of the project (`exec` right after it apart)."""
-        if words[1:2] == ['exec']:
-            return True
+        """Whether what follows a program's name shows that it is run: a
+        subcommand or an option of a use, a prompt, or something fed."""
         rules = self.cat['programs'].values()
         subcommands = {w for r in rules for w in r.get('calls', [])}
-        if not (USES | subcommands).intersection(words[1:]):
-            return False
-        return '/' in words[0] or not self.cwd \
-            or not os.path.exists(os.path.join(self.cwd, words[0]))
+        return self.fed \
+            or bool((USES | subcommands).intersection(words[1:])) \
+            or any(re.search(r'\s', w) for w in words[1:])
 
     def launcher(self, words):
         """Our own launchers check too, but only see their own folder."""
@@ -548,14 +553,14 @@ def host_pattern(host):
     return re.compile(rf'(?i)(?<!\w){site}{path}(?![\w-])')
 
 
-def readings(cat, env, text, cwd=None):
+def readings(cat, env, text):
     """The command as written, then with the values it sets put in, one
     reading for each value: these only add to the first."""
-    yield Finder(cat, env, cwd).read(text)
+    yield Finder(cat, env).read(text)
     choice, most = 0, 1 if values.worth(text) else 0
     while choice < most:
         known = values.Values(choice)
-        yield Finder(cat, env, cwd).read(text, known)
+        yield Finder(cat, env).read(text, known)
         choice, most = choice + 1, known.most
         if most > values.MOST:
             raise shell.ManyValues

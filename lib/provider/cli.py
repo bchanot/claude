@@ -101,8 +101,7 @@ def judge_shell(command, cwd):
     if len(command) > MAX_COMMAND:
         return 'command too long to check: put the text in a file.'
     try:
-        cat = gate.catalog()
-        found = list(gate.readings(cat, os.environ, command, cwd))
+        found = list(gate.readings(gate.catalog(), os.environ, command))
     except shell.ManyValues:
         return ('a variable takes too many values to check: split the '
                 'command.')
@@ -200,8 +199,7 @@ def judge_run(args):
                 session=folders(here[0]))
     if why:
         return why
-    finder = gate.Finder(cat, clean_env(args.provider), args.dir)
-    found = finder.given(args.command)
+    found = gate.Finder(cat, clean_env(args.provider)).given(args.command)
     for c in found.calls:
         if c.provider != args.provider:
             return f'the command calls {c.provider}, not {args.provider}'

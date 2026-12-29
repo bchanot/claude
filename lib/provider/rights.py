@@ -13,7 +13,7 @@ SETTINGS = ('settings.json', 'settings.local.json')
 # variables that decide which program or code the hook runs, or which list
 # it reads
 MISLEADING = re.compile(
-    r'PATH|HOME|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|GCONV_PATH|BASH_FUNC_.*|'
+    r'PATH|HOME|TMPDIR|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|GCONV_PATH|BASH_FUNC_.*|'
     r'LD_\w+|DYLD_\w+|PYTHON\w*')
 FAMILIES = ('model', 'connector', 'question')
 # stands for every name no list holds: too short to be listed
