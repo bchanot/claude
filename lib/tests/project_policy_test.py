@@ -46,8 +46,9 @@ class Case(unittest.TestCase):
 class Trust(Case):
     def test_untrusted_lists(self):
         self.refused('absent')
-        self.put('{"version": 1,')
-        self.refused('unparsable')
+        self.refused('project-policy.sh init')
+        self.put('{"version": 1,\n"projects": [}')
+        self.refused('unparsable, line 2')
         for bad in ([], {'version': 2, 'projects': []}, {'version': 1}):
             self.put(bad)
             self.refused('version 1')
@@ -64,7 +65,7 @@ class Trust(Case):
                             ({'path': 'secretname'}, 'absolute'),
                             ({'provider': ['x']}, 'unknown key'),
                             ({'names': 'secretname'}, 'names must'),
-                            ({'names': ['ab']}, 'names must'),
+                            ({'names': ['ab']}, 'three characters'),
                             ({'public_names': 'yes'}, 'public_names')):
             self.put({'version': 1, 'projects': [{**good, **change}]})
             self.refused(why)
@@ -223,6 +224,31 @@ class Lookup(Case):
             self.assertTrue(re.search(pp.names_pattern(e), f'x {name} y'),
                             name)
 
+    def test_a_long_name_is_found_in_its_short_form(self):
+        for name, text, hit in (
+                ('SCI Les Trois Chênes', 'relancer les trois chênes', True),
+                ('SCI Les Trois Chênes', 'migration Trois Chenes', True),
+                ('SCI Les Trois Chênes', 'trois arbres', False),
+                ('Boulangerie Lefèvre-Marchand', 'lefevre-marchand.fr', True),
+                ('Boulangerie Lefèvre-Marchand', 'lefevremarchand', True),
+                ('Lefèvre Marchand SARL', 'lefevre.marchand-x', True),
+                ("Cabinet de l'Orme Rouge", 'orme_rouge', True),
+                ('Boulangerie Martin', 'chez Martin', False),
+                ('Martin SAS', 'chez Martin', False),
+                ('Agence Web Shop', 'a web shop', False),
+                ('Acme Shop', 'the shop', False)):
+            e = self.projects({'path': '/srv/web', 'class': 'client',
+                               'names': [name]})
+            found = pp.names_pattern(e)
+            self.assertEqual(bool(re.search(found, text)), hit, (name, text))
+            self.assertTrue(re.search(found, name))
+            self.assertIn(name, pp.private_names(e))
+        e = self.projects({'path': '/srv/web', 'class': 'client',
+                           'names': ['SCI Les Trois Chênes'],
+                           'public_names': True})
+        free = pp.public_names(e, '/srv/web')
+        self.assertEqual(pp.names_pattern(e, free), '')
+
     def test_public_names_free_one_project_only(self):
         for r in ('all/acme', 'all/other'):
             self.git('init', '-q', f'{self.d}/{r}')
@@ -247,21 +273,49 @@ class Lookup(Case):
             {'path': self.d + '/gamma', 'class': 'client'})
         self.assertEqual(pp.private_names(e), [
             'acmecorp', 'betalab', 'betalab-shop', 'gamma', 'shop-theme'])
-        self.assertEqual(pp.unnamed(e), [1])
+        self.assertEqual(pp.unnamed(e), [])
+        self.assertEqual(pp.lacking(e[0], set()), ['2026'])
+        self.assertEqual(pp.lacking(e[1], set()), [])
         deep = pp.names_pattern(e, roots=[self.d + '/clients/x/delta/y/web'])
         self.assertTrue(re.search(deep, 'notes for delta'))
         e[1]['public_names'] = True
         free = pp.public_names(e, self.d + '/gamma/web')
         self.assertNotRegex('gamma', pp.names_pattern(e, free))
 
-    def test_one_name_does_not_hide_another_client_without_one(self):
-        for r in ('clients/web', 'clients/api', 'clients/delta'):
+    def test_a_technology_is_no_name_and_a_flag_drops_every_folder(self):
+        for r in ('clients/acme/wordpress', 'clients/acme/nextjs',
+                  'clients/acme/tracker'):
             self.git('init', '-q', f'{self.d}/{r}')
         one = {'path': self.d + '/clients', 'class': 'client'}
-        for names, told in (([], [1]), (['Acme'], [1]),
-                            (['Acme', 'Beta'], [])):
-            e = self.projects({**one, 'names': names})
-            self.assertEqual(pp.unnamed(e), told, names)
+        self.assertEqual(pp.private_names(self.projects(one)),
+                         ['acme', 'tracker'])
+        flag = {**one, 'generic_folder': True, 'names': ['Acme']}
+        e = self.projects(flag)
+        self.assertEqual(pp.private_names(e), ['Acme'])
+        self.assertEqual(pp.unnamed(e), [])
+        self.assertEqual(pp.unnamed(self.projects(
+            {**flag, 'names': []})), [1])
+        self.assertEqual(pp.lacking(e[0], set()), [])
+
+    def test_each_folder_without_a_protected_name_is_listed(self):
+        for r in ('clients/acmecorp/shop/front/app', 'clients/betalab',
+                  'clients/web', 'clients/own'):
+            self.git('init', '-q', f'{self.d}/{r}')
+        os.makedirs(self.d + '/clients/gammacorp/contracts')
+        os.makedirs(self.d + '/clients/.cache')
+        one = {'path': self.d + '/clients', 'class': 'client'}
+        own = {'path': self.d + '/clients/own', 'class': 'personal'}
+        listed = {self.d + '/clients', self.d + '/clients/own'}
+        for change, left in (
+                ({}, ['acmecorp', 'gammacorp', 'web']),
+                ({'names': ['Beta']}, ['acmecorp', 'gammacorp', 'web']),
+                ({'names': ['Acme Corp']}, ['gammacorp', 'web']),
+                ({'names': ['Acme']}, ['acmecorp', 'gammacorp', 'web']),
+                ({'names': ['Gammacorp'], 'generic_folder': True},
+                 ['acmecorp', 'betalab', 'web'])):
+            e = self.projects({**one, **change}, own)
+            self.assertEqual(pp.lacking(e[0], listed), left, change)
+            self.assertEqual(pp.unnamed(e), [])
 
     def test_a_client_that_protects_no_name_is_told(self):
         for r in ('clients/web', 'clients/api'):
@@ -303,6 +357,52 @@ class Cli(Case):
         self.assertEqual((rc, 'WARNING' in out), (1, True))
         self.assertIn('entry 1: this folder does not exist', out)
         self.assertIn('WARNING', self.run_cli('class', self.d + '/web')[1])
+        os.makedirs(self.d + '/quokka')
+        with open(p, 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.d + '/quokka', 'class': 'client'}]}, h)
+        self.assertNotIn('quokka', self.run_cli('check')[1])
+        self.assertIn('entry 1 protects: quokka',
+                      self.run_cli('check', '--names')[1])
+        for r in ('quokka', 'docs'):
+            os.makedirs(f'{self.d}/clients/{r}')
+        with open(p, 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.d + '/clients', 'class': 'client',
+                 'names': ['Zed']}]}, h)
+        rc, out = self.run_cli('check')
+        self.assertEqual((rc, 'quokka' in out), (1, False))
+        self.assertIn('WARNING entry 1: 1 folder without a protected', out)
+        self.assertIn('note entry 1: 1 folder with a usual name', out)
+        self.assertIn('entry 1 leaves out: docs, quokka',
+                      self.run_cli('check', '--names')[1])
+        self.assertNotIn('in full only', out)
+        for names, said in ((['Garage Zorglub'], True),
+                            (['Garage Zorglub', 'zorglub'], False),
+                            (['Zorglub'], False)):
+            with open(p, 'w') as h:
+                json.dump({'version': 1, 'projects': [
+                    {'path': self.d + '/quokka', 'class': 'client',
+                     'names': names}]}, h)
+            rc, out = self.run_cli('check')
+            self.assertEqual((rc, 'note entry 1: 1 name found in full only'
+                              in out), (0, said), names)
+            self.assertNotIn('orglub', out)
+
+    def test_clients_under_a_folder_with_a_name_of_its_own_are_told(self):
+        self.run_cli('init')
+        for r in ('quokka/contracts', 'docs'):
+            os.makedirs(f'{self.d}/freelance/{r}')
+        self.git('init', '-q', self.d + '/freelance/zebulon/web/app')
+        with open(self.d + '/.claude/project-policy.json', 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.d + '/freelance', 'class': 'client'}]}, h)
+        rc, out = self.run_cli('check')
+        self.assertEqual((rc, 'WARNING' in out), (0, False))
+        self.assertIn('note entry 1: 3 folders covered by the name of the '
+                      'entry only', out)
+        self.assertIn('entry 1 leaves out: docs, quokka, zebulon',
+                      self.run_cli('check', '--names')[1])
         self.assertEqual(self.run_cli('grant')[0], 2)
 
 

@@ -20,6 +20,23 @@ documents front frontend infra landing lib main misc mobile modules old perso
 platform portfolio project projects projets repo repos scripts server services
 shared shop site sites src static store test tests theme themes tmp tools web
 webapp website websites work www'''.split())
+# folders named after what they are built with
+TOOLS = set('''android angular ansible astro directus django docker drupal
+electron expo express firebase flask flutter gatsby golang graphql grafana
+java javascript joomla kotlin kubernetes laravel magento mongodb mysql nest
+nestjs next nextjs nginx node nodejs nuxt odoo php postgres postgresql
+prestashop prisma python rails react redis remix ruby rust shopify spring
+storybook strapi stripe supabase svelte swift symfony tailwind terraform
+typescript vite vue vuejs webpack woocommerce wordpress'''.split())
+# what people leave out of a client's name: its legal form at either end,
+# then its trade and its article at the start
+LEGAL = set('''eurl gie gmbh inc llc ltd sa sarl sas sasu sci scop scp selarl
+snc sprl srl'''.split())
+OPENING = LEGAL | set('''agence association atelier ateliers auberge boucherie
+boulangerie brasserie cabinet cafe camping clinique compagnie domaine
+entreprise etablissements ets garage groupe hotel institut librairie maison
+patisserie pharmacie restaurant salon societe traiteur
+d de des du l la le les the'''.split())
 FLAGS = ('public_names', 'generic_folder')
 KEYS = {'path', 'class', *FLAGS, *LISTS}
 
@@ -80,13 +97,46 @@ def check_file(path):
     try:
         st = os.stat(path)
     except FileNotFoundError:
-        raise PolicyError('list absent') from None
+        raise PolicyError('list absent, the user creates it with '
+                          'project-policy.sh init') from None
     except OSError:
         raise PolicyError('list unreadable') from None
     if st.st_uid != os.getuid() or st.st_mode & 0o077:
         raise PolicyError('list readable or writable by others: chmod 600')
     if project_root(os.path.dirname(os.path.realpath(path))):
         raise PolicyError('list inside a git repository')
+
+
+def bare(text):
+    """Small letters without their accents."""
+    return ''.join(c for c in unicodedata.normalize('NFD', text.lower())
+                   if not unicodedata.combining(c))
+
+
+def core(name):
+    """Words of a name once its usual opening and legal form are gone."""
+    words = [w for w in re.split(r'[\W_]+', name) if w]
+    while words and bare(words[-1]) in LEGAL:
+        words.pop()
+    while words and bare(words[0]) in OPENING:
+        words.pop(0)
+    return words
+
+
+def with_short_forms(names):
+    """The declared names, and the short form of each. A single word left
+    (`Martin`) is too common to be forbidden unasked: `check` tells it.
+    Usual words only (`web shop`) are no name either."""
+    short = (' '.join(w) for w in map(core, names)
+             if len(w) > 1 and not {bare(x) for x in w} <= GENERIC | TOOLS)
+    return list(dict.fromkeys([*names, *short]))
+
+
+def shortened(names):
+    """Declared names whose short form is one word nobody declared."""
+    known = {bare(n) for n in names}
+    return [n for n in names if len(core(n)) == 1
+            and bare(core(n)[0]) not in known]
 
 
 def check_entry(e, n):
@@ -101,11 +151,13 @@ def check_entry(e, n):
         v = e.get(k, [])
         if not isinstance(v, list) or not all(
                 isinstance(x, str) and len(x) > 2 for x in v):
-            raise PolicyError(f'entry {n}: {k} must be a list of names')
+            raise PolicyError(f'entry {n}: {k} must be a list of names, '
+                              'three characters or more each')
     for k in FLAGS:
         if not isinstance(e.get(k, False), bool):
             raise PolicyError(f'entry {n}: {k} must be true or false')
-    return {**e, 'path': os.path.realpath(os.path.expanduser(p))}
+    return {**e, 'names': with_short_forms(e.get('names', [])),
+            'path': os.path.realpath(os.path.expanduser(p))}
 
 
 def load(path=None):
@@ -115,6 +167,8 @@ def load(path=None):
     try:
         with open(path, encoding='utf-8') as h:
             d = json.load(h)
+    except json.JSONDecodeError as e:
+        raise PolicyError(f'list unparsable, line {e.lineno}') from None
     except (OSError, ValueError):
         raise PolicyError('list unparsable') from None
     if not isinstance(d, dict) or d.get('version') != 1 \
@@ -158,16 +212,18 @@ def repositories(folder, depth=2):
 def folder_name(path):
     """Name of a folder, '' when it is too common to be a forbidden word."""
     name = os.path.basename(path)
-    common = name.lower() in GENERIC or not re.search(r'[^\W\d_]', name)
+    common = name.lower() in GENERIC | TOOLS \
+        or not re.search(r'[^\W\d_]', name)
     return '' if common or len(name) < 3 else name
 
 
 def chain(e, repository):
-    """Folder names from an entry down to a repository it covers. Its own is
-    left out by "generic_folder", the usual ones (`web`, `site`) always."""
+    """Folder names from an entry down to a repository it covers, usual ones
+    (`web`, `wordpress`) left out. None at all with "generic_folder"."""
+    if e.get('generic_folder'):
+        return set()
     down = os.path.relpath(repository, e['path']).split(os.sep)
-    own = [] if e.get('generic_folder') else [e['path']]
-    return {folder_name(n) for n in own + down} - {''}
+    return {folder_name(n) for n in [e['path'], *down]} - {''}
 
 
 def covered(e, listed):
@@ -194,13 +250,39 @@ def private_names(entries):
         else e.get('names', []))})
 
 
+def subfolders(folder):
+    try:
+        with os.scandir(folder) as it:
+            return sorted(d.name for d in it if not d.name.startswith('.')
+                          and d.is_dir(follow_symlinks=False))
+    except OSError:
+        return []
+
+
+def lacking(e, listed):
+    """First folders of a client entry that no protected name covers: no
+    repository found in them, or one whose folders are all usual words, and
+    no declared name that looks like theirs. For `check`, which tells them."""
+    here, said = e['path'], [whole(word(n, True)) for n in e.get('names', [])]
+    if os.path.exists(os.path.join(here, '.git')):
+        return []
+    repos = covered(e, listed)
+    out = []
+    for name in subfolders(here):
+        top = os.path.join(here, name)
+        below = [r for r in repos if r == top or r.startswith(top + os.sep)]
+        if top in listed or below and all(chain(e, r) for r in below) \
+                or any(re.search(w, name) for w in said):
+            continue
+        out.append(name)
+    return out
+
+
 def unnamed(entries):
-    """Rank in the list of each client entry that leaves a repository without
-    a protected name: more nameless folders than names declared."""
+    """Rank in the list of each client entry that protects no name at all."""
     listed = {e['path'] for e in entries}
-    return [n for n, e in enumerate(entries, 1) if e['class'] == 'client'
-            and len(e.get('names', [])) < sum(
-                not chain(e, r) for r in covered(e, listed))]
+    return [n for n, e in enumerate(entries, 1)
+            if e['class'] == 'client' and not names_of(e, listed)]
 
 
 def unnamed_warning(entries):
@@ -254,6 +336,11 @@ def word(name, declared):
     return f'{re.escape(name)}|{loose}' if loose else re.escape(name)
 
 
+def whole(body):
+    """The same text as a whole word, in any case."""
+    return rf'(?i)(?<![a-z0-9])({body})(?![a-z0-9])'
+
+
 def names_pattern(entries, free=(), roots=()):
     """Regex text that finds a private name as a whole word, '' if none.
     roots: the projects at hand, protected even when found too deep."""
@@ -265,7 +352,7 @@ def names_pattern(entries, free=(), roots=()):
     body = '|'.join(word(n, n in said)
                     for n in sorted({*private_names(entries), *here})
                     if n.lower() not in free)
-    return rf'(?i)(?<![a-z0-9])({body})(?![a-z0-9])' if body else ''
+    return whole(body) if body else ''
 
 
 def init():
@@ -282,8 +369,40 @@ def init():
     return 0
 
 
-def check():
-    """For the user after an edit: is the list usable, what does it miss."""
+def remarks(e, left):
+    """(serious, sentence) about the folders left without a name. Under an
+    entry with a name of its own, they may be parts of one client."""
+    if chain(e, e['path']):
+        kinds = [(False, left, 'covered by the name of the entry only')]
+    else:
+        usual = [n for n in left if not folder_name(n)]
+        kinds = [(True, [n for n in left if n not in usual],
+                  'without a protected name'),
+                 (False, usual, 'with a usual name')]
+    return [(serious, f'{len(n)} folder{"s" * (len(n) > 1)} {what}')
+            for serious, n, what in kinds if n]
+
+
+def tell(k, e, listed, shown):
+    """What check says of one client entry; whether something is missing."""
+    names, left = sorted(names_of(e, listed)), lacking(e, listed)
+    print(f'entry {k}, client: {len(names)} protected names')
+    said = remarks(e, left)
+    for serious, what in said:
+        print(f'{"WARNING" if serious else "note"} entry {k}: {what}: a '
+              'client goes to "names" (check --names lists them)')
+    if alone := len(shortened(e['names'])):
+        print(f'note entry {k}: {alone} name{"s" * (alone > 1)} found in '
+              'full only: add to "names" the short form you use')
+    if shown:
+        print(f'entry {k} protects: ' + ', '.join(names))
+        print(f'entry {k} leaves out: ' + (', '.join(left) or 'nothing'))
+    return any(serious for serious, _ in said)
+
+
+def check(shown=False):
+    """For the user after an edit: is the list usable, what does it miss.
+    shown: with the words themselves, which are private."""
     try:
         entries = load()
     except PolicyError as err:
@@ -292,16 +411,14 @@ def check():
     listed = {e['path'] for e in entries}
     n = sum(e['class'] == 'client' for e in entries)
     print(f'usable: {len(entries) - n} personal, {n} client')
-    for k, e in enumerate(entries, 1):
-        if e['class'] == 'client':
-            print(f'entry {k}, client: {len(names_of(e, listed))} protected '
-                  'names')
+    bad = [tell(k, e, listed, shown) for k, e in enumerate(entries, 1)
+           if e['class'] == 'client']
     said = [f'entry {k}: this folder does not exist' for k, e
             in enumerate(entries, 1) if not os.path.isdir(e['path'])]
     said += [unnamed_warning(entries)] if unnamed(entries) else []
     for line in said:
         print(f'WARNING {line}')
-    return 1 if said else 0
+    return 1 if said or any(bad) else 0
 
 
 def show(cwd):
@@ -320,11 +437,12 @@ def show(cwd):
 def main(argv):
     if argv == ['init']:
         return init()
-    if argv == ['check']:
-        return check()
+    if argv in (['check'], ['check', '--names']):
+        return check(len(argv) == 2)
     if argv[:1] == ['class'] and len(argv) < 3:
         return show(argv[1] if len(argv) == 2 else os.getcwd())
-    print('usage: project-policy.sh init | check | class [folder]',
+    print('usage: project-policy.sh init | check [--names] |'
+          ' class [folder]',
           file=sys.stderr)
     return 2
 

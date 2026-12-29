@@ -1586,7 +1586,8 @@ class Show(Case):
         said = self.show(cwd=self.other)
         self.assertEqual(said['class'], 'unknown: not in the private list')
         os.unlink(self.home + '/.claude/project-policy.json')
-        self.assertEqual(self.show()['class'], 'unknown: list absent')
+        self.assertEqual(self.show()['class'], 'unknown: list absent, the '
+                         'user creates it with project-policy.sh init')
 
     def test_a_folder_given_and_no_other_project_named(self):
         self.policy(more=[self.other_client()])
@@ -1831,6 +1832,16 @@ class Declared(Case):
 
 
 class Short(Case):
+    def test_a_site_frees_the_short_form_of_its_name(self):
+        firm = self.home + '/firm'
+        os.makedirs(firm)
+        self.policy(more=[{'path': firm, 'class': 'client',
+                           'names': ['SCI Les Trois Chênes']}])
+        url = 'https://trois-chenes.example/contact?of=trois-chenes'
+        self.assertEqual(self.ask('WebFetch', {'url': url}), '')
+        said = self.ask('WebSearch', {'query': 'Trois Chênes avis'})
+        self.assertIn('a client project', said)
+
     def test_a_name_inside_a_word_frees_no_host(self):
         ava = self.home + '/ava'
         os.makedirs(ava)
