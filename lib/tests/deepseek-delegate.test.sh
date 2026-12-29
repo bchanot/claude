@@ -8,7 +8,8 @@ pass=0; fail=0
 check() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1));
   printf 'FAIL %s: got[%s] want[%s]\n' "$1" "$2" "$3"; fi; }
 
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+# under /tmp: the provider check holds it as no project's folder
+tmp="$(mktemp -d /tmp/deepseek-test.XXXXXX)"; trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" TMPDIR="$tmp/tmp"
 mkdir -p "$HOME/.claude" "$TMPDIR" "$tmp/bin"
 STUB="$tmp/bin/stub-wrapper"
