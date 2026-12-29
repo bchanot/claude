@@ -489,16 +489,31 @@ phrase inchangée, référence elle-même modifiée, ancien contrat sans référ
 |---|---|
 | Objectif | séparer global, personnel, projet et client ; garder une mémoire juste |
 | Problème résolu | aucune mémoire entre projets ; entrées périmées, contraires ou en double |
-| Contenu | trois chantiers : magasin privé et promotion ; provenance, date de fin, contradictions, doublons ; budget de contexte |
+| Contenu | d'abord la confidentialité dès l'écriture (ci-dessous), puis trois chantiers : magasin privé et promotion ; provenance, date de fin, contradictions, doublons ; budget de contexte |
 | Priorité | moyenne |
 | Parallèle | avec 17 et 19 |
 | Bénéfices | à prouver |
 | Risques | fuite entre projets |
 | Compatibilité | registres actuels inchangés, un projet sans niveaux marche comme avant |
-| Acceptation | aucune promotion sans accord individuel ; un projet client n'est jamais lu comme source ; contradiction signalée, jamais tranchée en silence ; budget de contexte jamais dépassé |
+| Acceptation | un nom protégé est refusé au moment où l'entrée s'écrit, avec une désignation neutre proposée ; aucune promotion sans accord individuel ; un projet client n'est jamais lu comme source ; contradiction signalée, jamais tranchée en silence ; budget de contexte jamais dépassé |
 | Validation | projets fictifs avec phrases témoins, puis banc du lot 14 |
 | Retour arrière | magasin privé coupé, registres des projets intacts |
 | Ta décision | politique de promotion, puis chaque entrée |
+
+**Confidentialité dès l'écriture** (demande du 30 décembre 2026). Journal, décisions,
+apprentissages, blocages et mémoire doivent naître sans nom protégé, sans chemin
+personnel ni donnée confidentielle. Le contrôle avant commit reste une seconde barrière.
+- `lib/memory.sh` est le seul à écrire les registres : il peut lire la liste privée et
+  refuser l'entrée avant de l'écrire, avec les mêmes règles que le contrôle du lot 4.
+- Plans, contrats, tâches et documents n'ont pas de rédacteur unique : la consigne va
+  dans les skills qui les écrivent, une seule fois, et le contrôle reste celui du commit.
+- Un projet a une désignation neutre stable, tenue dans la liste privée. La
+  correspondance n'est jamais versionnée.
+- Dans le dépôt privé d'un projet, son propre nom reste permis : la règle vise ce qui
+  parle d'un autre projet, ou un dépôt public.
+
+Le premier point est petit et ne dépend que des lots 2 et 4. À la prochaine revue de la
+roadmap, décider s'il avance dans la suite du lot 4 au lieu d'attendre la vague 6.
 
 ## Lot 16. Consultation facultative
 
