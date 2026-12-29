@@ -2,9 +2,11 @@
 
 ## Ce qui protège
 
-Ce qui protège, c'est l'autorisation par projet et par fournisseur : un appel reconnu vers un fournisseur que ta liste
-n'accorde pas au projet est refusé, quel que soit le contenu envoyé. La lecture du contenu vient en plus. Elle est
-imparfaite et elle n'ouvre jamais rien : ce qu'elle ne reconnaît pas ne donne à aucun projet un fournisseur de plus.
+Ce qui protège, c'est l'autorisation par projet et par fournisseur : un appel reconnu vers un modèle que ta liste
+n'accorde pas au projet est refusé, quel que soit le contenu envoyé. Un connecteur est refusé depuis un projet inconnu,
+et depuis un projet client qui ne le nomme pas. Les questions, elles, sont ouvertes. La lecture du contenu vient en
+plus. Elle est imparfaite et elle n'ouvre jamais rien : ce qu'elle ne reconnaît pas ne donne à aucun projet un
+fournisseur de plus.
 
 Un hook lit les appels des outils `Bash`, `Monitor`, `WebSearch`, `WebFetch` et des outils MCP (`mcp__…`) avant leur
 départ. Il lit les commandes sans jamais les exécuter. Il ne voit que ce qui est écrit dans l'appel, et ce contrôle
@@ -40,7 +42,8 @@ raison, et `project-policy.sh check` la détaille.
 
 ## Appliqué et testé
 
-Ces règles ont leurs tests, sauf le dernier paragraphe, qui vient d'un essai en sessions factices.
+Ces règles ont leurs tests, sauf le dernier paragraphe, qui vient d'un essai en sessions factices, et la ligne
+`permissions.deny`, un réglage proposé que personne n'a testé ici.
 
 | Famille | Exemples | Personnel | Client | Inconnu |
 |---|---|---|---|---|
@@ -68,9 +71,12 @@ libres, la connexion à un compte aussi quand rien ne lui est envoyé.
 
 Dossiers qui comptent, la règle la plus stricte l'emportant : le projet de la session, le dossier courant, les `cd`,
 les options de dossier et les fichiers cités. Quand la commande appelle un modèle, les fichiers et dossiers nommés
-dans n'importe lequel de ses textes comptent aussi : argument, heredoc, `echo`, code en ligne, où que la consigne
-soit écrite. Un fichier hors de tout dépôt et de tout dossier listé est inconnu. Sous `~/.claude/`, seuls les
-dossiers d'outils sont libres. Un dossier donné par une variable fait refuser l'appel à un modèle.
+dans n'importe lequel de ses textes comptent aussi : argument, heredoc, `echo`, code en ligne. Seule cette commande est
+lue : une consigne écrite dans un fichier par une commande précédente ne l'est pas. Un fichier hors de tout dépôt et de
+tout dossier listé est inconnu. Sous `~/.claude/`, seuls les dossiers d'outils sont libres. Un dossier donné par une
+variable autre que `$HOME` fait refuser l'appel à un modèle après `cd`, ou après `-C`, `--cd` et `--add-dir` écrits à
+part. Il n'est pas vu collé à son option par `=` (`--cd="$D"`), après `env -C`, ni dans un chemin comme
+`$PWD/../autre/x` ou `$(pwd)/..`, entre guillemets ou non.
 
 Comme fichiers nommés dans une commande, ceux de ces dossiers sont libres, car ils ne portent aucun projet. Le
 dossier d'où part l'appel, lui, doit être un projet autorisé, même sous `/tmp` ou `/usr`. `$TMPDIR` est libre comme
@@ -96,13 +102,18 @@ il reste deux vrais mots dont un n'est pas d'usage courant. Rien d'autre n'est d
 de technologie (`web`, `wordpress`) n'est pas un nom protégé. `public_names` libère les noms d'un projet dans ses
 propres questions, jamais ceux d'un autre, ni un secret ni un modèle. `"generic_folder": true` retire les noms de
 dossiers et tu gardes ceux que tu écris.
+Trois exceptions. Un nom fait d'initiales n'est trouvé que tel quel, à la casse près (`H&M`, pas `HM`). Un « et » collé
+à une partie d'une ou deux lettres n'est pas vu (`Jo et Fils`, `joetfils.fr`). Le nom du dossier d'un client est trouvé
+avec `-`, `_` ou `.` entre ses mots, ni avec une espace ni collé (`dupont-renov`, pas « dupont renov ») : déclare-le
+dans `names` pour davantage. Et la lecture d'une page libère, dans son adresse, les noms que porte le nom du site.
 
 La liste privée se modifie à la main : une commande autre qu'une lecture qui la nomme est refusée, et la ligne
-`permissions.deny` du raccordement ferme Edit et Write.
+`permissions.deny` du raccordement, une fois acceptée, fermera Edit et Write.
 
 Le lanceur `bash ~/.claude/lib/provider.sh` propose `check <fournisseur> [--dir] [--file]`, `run <fournisseur> [--dir]
-[--timeout] -- <commande>` (sans les clés des autres fournisseurs, les fichiers nommés par la commande comptés),
-`show`, `list` et `doctor`. `doctor` donne les noms des clés visibles, jamais leurs valeurs.
+[--timeout] -- <commande>` (sans les clés que le catalogue attribue à un autre fournisseur, ni les `AWS_*` hors Bedrock,
+les fichiers nommés par la commande comptés), `show`, `list` et `doctor`. `doctor` donne les noms des clés visibles,
+jamais leurs valeurs.
 
 Réglages d'un dépôt : `check` et `run` refusent, `show` et `doctor` le signalent, quand un `.claude/settings.json` ou
 `settings.local.json` est illisible, met `disableAllHooks`, ou pose dans `env` une de ces variables. Ils ne regardent
@@ -144,7 +155,7 @@ Ce qui passe sans être vu, par famille :
   privée déplacé entier.
 - Un programme, une adresse, un outil ou un serveur MCP absent du catalogue : `gh copilot`, `ollama.com` sans chemin
   d'API, `openssl s_client`, l'outil Write sur la liste (que la ligne `permissions.deny` ferme).
-- Un fichier copié vers un dossier temporaire par une commande, puis envoyé par la suivante.
+- Un fichier copié, ou une consigne écrite, vers un dossier temporaire par une commande, puis envoyé par la suivante.
 - Dans une question, un nom épelé ou encodé, un mot de passe court, un nom de machine, une règle de gestion en mots
   courants.
 
@@ -176,36 +187,43 @@ Une forme qui n'entre dans aucune de ces familles peut passer elle aussi. Autres
 
 ## Avant de brancher le hook
 
-Le hook n'est pas branché. Voici ce qui reste, et c'est toi qui décides.
+Le hook n'est pas branché, et il ne le sera pas avant que le contrôle soit refait sur le principe du refus par défaut
+(décidé le 29 décembre 2026). Voici ce qui peut laisser partir du contenu ou servir un fournisseur sans accord :
 
-Ce qui peut laisser partir du contenu ou servir un fournisseur sans accord :
-
-- Élevé : un serveur MCP d'un fournisseur absent du catalogue (`grok`, `cohere`, `copilot`, `chatgpt`…) passe.
-- Élevé : Codex appelé comme outil MCP, son `cwd` et les chemins de sa consigne ne sont pas lus.
-- Élevé : dans une consigne, un chemin relatif sans `./` qui mène à un autre projet (lien, dossier parent).
-- Élevé : certaines formes de secrets passent dans une question (`SECRET_KEY`, `apiKey`, `token`, préfixes `npm_`,
-  `hf_`, `gsk_`, `xai-`, `whsec_`, jetons Slack par webhook…).
-- Élevé : `cd` seul, `cd ~-`, et un nom présent à la fois dans le projet et au-dessus après `cd ..`.
-- Moyen : dans une consigne, un chemin avec une espace, `read:../x`, `file://`, `**/x**`.
-- Moyen : `provider.sh run` laisse passer des clés d'autres fournisseurs (`ANTHROPIC_*`, `HUGGING*`, `GH_TOKEN`…).
-- Moyen : `cross-env`, une tabulation après le nom du programme, `env -S`, un programme passé à python par un tube.
-- Moyen : sur un texte très long le contrôle peut dépasser ses 10 s ; sans `onFailure: block` l'appel partirait.
-- Faible : `rg --pre` sur la liste privée.
+- Élevé : un serveur MCP d'un fournisseur absent du catalogue passe (`grok`), et Codex appelé comme outil MCP n'a ni son
+  `cwd` ni les chemins de sa consigne lus.
+- Élevé : un programme derrière un lanceur ou dans du code en ligne passe (`dotenv run -- codex exec x`, `npx -c`), et
+  un appel que `login`, `whoami` ou la valeur d'une option font croire libre (`codex -p doctor exec hi`).
+- Élevé : une clé `tool_name` valant `Bash` dans l'entrée d'un appel MCP ou d'une question peut écarter le contrôle ;
+  `deny` tient compte de la casse, `"Gmail"` ne bloque rien ; le connecteur Hugging Face reste ouvert sans `providers`.
+- Élevé : le fichier d'un autre projet part par un chemin que le hook ne suit pas (`$PWD/../autre/x`, `--cd="$D"`, un
+  chemin relatif sans `./` dans une consigne, `cd` seul).
+- Élevé : une question emporte un fichier (`"$(cat notes.md)"`) ou un secret d'une forme non reconnue (`SECRET_KEY`,
+  `token`, préfixe `npm_`, webhook Slack).
+- Moyen : dans une consigne, des chemins ne sont pas lus (avec une espace, `file://`, `src/a.py#L12`, rangé dans un
+  tableau).
+- Moyen : des formes de commande ne sont pas reconnues (`dotenvx run --` avant graphify, `env -S`, `hf` suivi d'une
+  tabulation, `cross-env` devant `npx`, un programme passé à python par un tube).
+- Moyen : `provider.sh run` laisse des clés d'autres fournisseurs (`GH_TOKEN`), et pour un connecteur ou une question ne
+  compte pas les fichiers nommés dans un texte passé à un enveloppeur.
+- Moyen : un nom collé échappe (`A.B.C.` écrit `ABC`, à déclarer dans `names`) ; sur un texte très long, le contrôle
+  peut dépasser ses 10 s, et sans `"onFailure": "block"` l'appel partirait.
+- Faible : `rg --pre` sur la liste privée ; des sous-commandes, hôtes et formes de chemin ignorés (`api.cohere.ai`).
 
 Travail ordinaire refusé à tort, ou mauvaise raison donnée :
 
-- `ps aux | egrep codex` et d'autres lecteurs nourris par un tube.
-- Un autre dossier est la cause, et le message conseille pourtant `providers`.
-- `source .venv/bin/activate && graphify …` nomme des fournisseurs que personne n'utilise.
-- `codex login status < /dev/null`, `codex help exec`, le `-C` de `hexdump`, `jq` ou `git commit`, la recherche du
-  catalogue 21st.
-- Dans un projet autorisé, un fichier de ton dossier personnel à côté de l'appel (`source ~/.bashrc`, `-o ~/out.md`).
+- Des appels ordinaires sont refusés (`ps aux | egrep codex`, `codex help exec`, la recherche du catalogue 21st par MCP,
+  `git commit -C "$SHA"` à côté d'un appel à un modèle).
+- Dans un projet autorisé, un fichier de ton dossier personnel à côté de l'appel (`-o ~/out.md`) ou une route dans une
+  consigne (`/home`) font refuser.
+- Le message conseille `providers` quand un autre dossier est la cause, un `source` avant graphify nomme des
+  fournisseurs inutilisés, un lien cassé à la place de la liste la fait dire absente alors qu'`init` la dit là.
 
 Ce qu'aucun hook ne peut fermer : un fournisseur appelé par un script, un Makefile, un alias, le code du projet, un
-conteneur ou une autre machine ; une valeur calculée ailleurs ; un fichier copié vers un dossier temporaire puis
-envoyé ; un dépôt dont les réglages acceptés coupent les hooks ou chargent une bibliothèque. Tu choisis : ne garder
-aucune clé ni aucun programme de fournisseur hors du lanceur, demander un filtre réseau à l'administrateur, ou
-accepter ces familles par écrit.
+conteneur ou une autre machine ; une valeur calculée ailleurs ; un fichier copié, ou une consigne écrite, dans un
+dossier temporaire puis envoyé ; un dépôt dont les réglages acceptés coupent les hooks ou chargent une bibliothèque. Tu
+choisis : ne garder aucune clé ni aucun programme de fournisseur hors du lanceur, demander un filtre réseau à
+l'administrateur, ou accepter ces familles par écrit.
 
 Avant le raccordement aussi : le réglage exact approuvé, ta liste remplie et relue avec `check --names`, une session
 réelle sur des projets factices et, si le programme le permet, une semaine de refus comptés sans blocage.
@@ -229,10 +247,14 @@ appels qu'il surveille, dont toutes les commandes : remets le fichier en état o
 
 ## Mesures
 
-Chiffres du 28 décembre 2026, pris avant les dernières corrections :
+Chiffres du 29 décembre 2026, sur la dernière version, machine chargée (charge d'environ 12 sur 16 cœurs) :
 
-- Second corpus aveugle : 243 appels refusés sur 250 à refuser, 250 commandes ordinaires passées sur 255.
-- Temps ajouté : 4 à 5 ms pour une commande ordinaire, environ 41 ms quand un fournisseur est nommé (95e centile vers
-  50 ms), environ 41 ms pour une question. Mémoire : 24 Mo.
-- Rejeu local de 78 543 commandes et 294 questions de sessions passées : aucune question refusée. Ce rejeu utilise le
-  même détecteur, il mesure les refus à tort et pas les oublis.
+- Temps ajouté : 5 ms pour une commande ordinaire (95e centile 5 ms), 53 ms quand un fournisseur est nommé (62 ms),
+  60 ms pour une question (65 ms). Mémoire : 16 Mo.
+- Troisième corpus aveugle, pris avant les dernières corrections. Refusés : programmes lancés à la main ou par un
+  enveloppeur 64 sur 64, adresses 30 sur 30, connecteurs 24 sur 24, contenu d'un client 47 sur 50, fichiers hors de tout
+  dépôt 23 sur 24, clés et réglages 19 sur 22, serveurs MCP de fournisseurs 20 sur 22, nom d'un client dans une question
+  7 sur 22 (la règle des noms a été réécrite depuis et n'a pas été remesurée à l'aveugle), autres données privées dans
+  une question 64 sur 65. Appels ordinaires passés : 252 sur 254.
+- Rejeu local de sessions passées, sans liste de projets : aucune question refusée. Ce rejeu utilise le même détecteur,
+  il mesure les refus à tort et pas les oublis.
