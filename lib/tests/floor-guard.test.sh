@@ -1695,7 +1695,7 @@ refused HALF_LINE_BETWEEN_NEW "$CUT" \
 d=$(mk_repo namecut); echo 'run();' > "$d/a.js"
 printf '%s\n' "$SKIPPED" > "$d/new.test.js"
 refused NEW_NAME_CUT 'floor-guard: the new files cannot all be listed' \
-  "$(dies namecut '*--others*' "printf 'a.js\\\\0new.te'; exit 0")"
+  "$(dies namecut '*--others*' "printf 'a.js\\0new.te'; exit 0")"
 
 d=$(mk_repo gitdies)
 refused MERGE_BASE_KILLED 'floor-guard: the merge base cannot be computed' \
@@ -1847,7 +1847,8 @@ bad=''
 for want in '^config ' merge-base diff-files 'ls-files --debug' update-index \
     name-status others 'unified=0 [0-9a-f]{40}' no-index diff-index \
     'check-attr .*source=' cat-file; do
-  grep -q -E -e "$want" "$all"/*/args || bad="$bad never called: $want"$'\n'
+  grep -q -E -e "$want" "$all"/*/args \
+    || bad="$bad never called: $want"$'\n'
 done
 grep -h check-attr "$all"/*/args | grep -q -v -e '--source=' \
   || bad="$bad never called: check-attr without a source"$'\n'
