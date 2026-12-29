@@ -12,8 +12,10 @@ RESERVED = (r'(localhost(\.localdomain)?|127(\.\d{1,3}){3}'
             r'|([\w-]+\.)+(example|test|invalid|localhost))')
 # a password that hides one, or stands for one
 MASK = r'(?-i:[*xX\u2022\u2026]+|USER|PASSWORD|PASS|HOST)'
+# ${...} and <...>; a user name may be one, whatever ":" it holds
+VARIABLE = r'\$\{[^/\s@{}]*\}|<[^/\s@<>]*>'
 # all that excuses a password, as a whole: a mask, $VAR, ${...}, <...>
-STAND_IN = rf'(?:{MASK}|\$\w+|\$\{{[^/\s@{{}}]*\}}|<[^/\s@<>]*>)'
+STAND_IN = rf'(?:{MASK}|\$\w+|{VARIABLE})'
 # space, dot, dash, slash, en dash
 SEP = r'[ .\-/\u2013]'
 # nothing glued before a number, a word and its dot or hyphen excepted
@@ -44,6 +46,8 @@ IBAN = (r'[A-Z]{2}\d{2}(?:(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?'
 # base64 around a compact number; a "=" before it ends a key, it is no padding
 BEFORE = re.compile(r'[A-Za-z0-9+/]*\Z')
 AFTER = re.compile(r'[A-Za-z0-9+/=]{0,41}')
+# what tells an encoded blob from a second number or a BIC beside the first
+SMALL = re.compile('[a-z]')
 HEX = '[0-9a-f]'
 HASH = re.compile(rf'(?i){HEX}{{32}}|{HEX}{{40}}')
 UUID = f'{HEX}{{8}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{4}}-{HEX}{{12}}'
@@ -69,8 +73,9 @@ BLOCK = {
     'pasted-conversation': re.compile(
         rf'(?:<|&lt;)({TAGS})(?![\w-])[^<>]{{0,200}}?(?<![a-zA-Z])(id|from)='),
     'url-credentials': re.compile(
-        r'://[^/\s:@"\'<>{}$]{0,99}:'
-        rf'(?!{STAND_IN}@)[^/\s@]{{1,200}}@'
+        rf'://(?:{VARIABLE}|[^/\s:@"\'<>{{}}]){{0,99}}:'
+        # a quote with a comma or a colon after it ends the address
+        rf'(?!{STAND_IN}@)(?:(?!["\'][,:])[^/\s@]){{1,200}}@'
         rf'(?!(?i:{RESERVED})(?!\.?[\w-]))'),
     # labels up to the depth of a real host: a cut one would look reserved
     'email': re.compile(r'(?i)\b[a-z0-9._%+-]{1,64}@'
@@ -88,7 +93,8 @@ MASKED_LOGIN = re.compile(rf'(://[^/\s]*):(?:{MASK}|\$\w+)@')
 MONTHS = ('janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|'
           'septembre|octobre|novembre|d[eé]cembre|january|february|march|'
           'april|may|june|july|august|september|october|november|december')
-SHORT = r'(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)\.?'
+SHORT = (r'(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec'
+         r'|janv|f[eé]vr|avr|juil|d[eé]c)\.?')
 MONTH = f'(?:{MONTHS}|{SHORT})'
 BETWEEN = r'(?:,? (?:(?:à|at) )?|,)'
 # 14:32, 14h32, 14 h 32, 14h
@@ -99,15 +105,24 @@ DAY_FIRST = (r'(?<![\d/])(?<!\d\.)(?:[0-3]?\d(?P<by>[/.])[01]?\d(?P=by)'
 # month d, yyyy
 MONTH_FIRST = (rf'(?<![^\W\d_]){MONTH} +[0-3]?\d(?:st|nd|rd|th)?,?'
                r' 20\d\d')
+ISO_DATE = r'\b20\d\d-\d\d-\d\d'
 # an ISO date or one of those, followed by a clock; then the forms of logs:
 # access log, git and ctime, syslog
 CLOCK = re.compile(
     # a digit or the first letters of a month: long files stay fast
     r'(?i)(?=\d|jan|f[eé]|ma|a[pouv]|ju|sep|oct|nov|d[eé]c)(?:'
-    r'\b20\d\d-\d\d-\d\d(?:[T _]|, ?)\d\d:\d\d'
-    rf'|(?:{DAY_FIRST}|{MONTH_FIRST}){BETWEEN}{TIME}'
+    rf'{ISO_DATE}(?:[T _]|, ?)\d\d:\d\d'
+    rf'|(?:{ISO_DATE}|{DAY_FIRST}|{MONTH_FIRST}){BETWEEN}{TIME}'
     rf'|(?<![\d/])[0-3]?\d/{MONTH}/20\d\d:\d\d:\d\d'
     rf'|(?<![^\W\d_]){MONTH} +[0-3]?\d \d\d:\d\d:\d\d)')
+# seconds since 1970, from 1500000000 to 2100000000, under a key that says a
+# time: "end", ts, started_at, lastSeen (camelCase words set apart first)
+TEN_DIGITS = re.compile(r'\d{10}')
+EPOCH = re.compile(
+    r'(?i)(?<![a-z0-9])(?:ts|time|timestamp|since|until|end|start|started'
+    r'|ended|at|[acm]time|seen|date|created|updated|modified|expires|exp|iat)'
+    r'["\'\\]{0,3} ?[:=] ?["\'\\]{0,3}'
+    r'(?:(?:1[5-9]|20)\d{8}(?:\.\d+)?|2100000000(?:\.0+)?)(?!\w|\.\w)')
 # not an address of a person: reserved domains, machines, systemd units
 SAFE_MAIL = re.compile(
     r'(?i)^(git|no-?reply)@|@users\.noreply\.|'
@@ -142,16 +157,21 @@ def mod97(said):
 
 
 def in_base64(text, m):
-    """A compact number that is a piece of an encoded blob: a sign of base64
-    beside it, or a run of more than 40 such characters around it."""
+    """A compact number that is a piece of an encoded blob: padding after it,
+    or, on a side that holds a small letter, a sign of base64 beside it or a
+    run of more than 40 such characters around it."""
     word = re.split('[ -]', m.group(1))[0]
     if len(word) < 15:
         return False
     start, end = m.start(1), m.start(1) + len(word)
     head = BEFORE.search(text[max(0, start - 41):start]).group(0)
     tail = AFTER.match(text, end).group(0)
-    return head.endswith(('+', '/')) or tail.startswith(('+', '/', '=')) \
-        or len(head) + len(word) + len(tail) > 40
+    if tail.startswith('='):
+        return True
+    long = len(head) + len(word) + len(tail) > 40
+    return any(SMALL.search(side) and (long or sign)
+               for side, sign in ((head, head.endswith(('+', '/'))),
+                                  (tail, tail.startswith(('+', '/')))))
 
 
 def real_iban(text, encoded=True):
@@ -196,6 +216,12 @@ def fiction(said):
 def real_phone(text):
     return any(not fiction(m.group(0))
                for m in BLOCK['phone'].finditer(text)) or abroad(text)
+
+
+def real_clock(text):
+    """A date with its time, written out or in seconds since 1970."""
+    return bool(CLOCK.search(text) or TEN_DIGITS.search(text)
+                and EPOCH.search(HUMP.sub('_', text)))
 
 
 def real_session(text):

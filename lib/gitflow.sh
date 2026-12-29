@@ -1946,7 +1946,10 @@ gitflow_activate_hook() {
 # convenience: write + activate in one call (re-install / CLI 'install-hook').
 gitflow_install_hook() {
   local root
-  root=$(git rev-parse --show-toplevel 2>/dev/null) || root=.
+  root=$(git rev-parse --show-toplevel 2>/dev/null) || {
+    echo "gitflow: install-hook wants a git repository, nothing written" >&2
+    return 1
+  }
   _gitflow_write_hook "$root/.githooks" "$root" && gitflow_activate_hook
 }
 

@@ -738,6 +738,69 @@ class Gaps(Case):
             self.assertNotIn('Traceback', r.stderr, where)
 
 
+    def test_a_french_short_month_with_a_clock(self):
+        months = ('janv', 'f\u00e9vr', 'fevr', 'avr', 'juil', 'd\u00e9c')
+        self.refused('clock-time', *(
+            f'3 {month}{dot} 2026 14' + ':32'
+            for month in months for dot in ('', '.')))
+        self.free('3 janv. 2026', 'avr. 2026 14' + ':32')
+
+    def test_a_moment_in_seconds(self):
+        end, since = '17979' + '99999', '17979' + '90000'
+        low, high = '15000' + '00000', '21000' + '00000'
+        self.refused(
+            'clock-time', '{"end": ' + end + ', "since": ' + since + '}',
+            f'ts={end}', f'"mtime": {end}.25,', f"'startedAt': '{end}'",
+            f'last_seen: {since}', '{\\"timestamp\\": ' + end + '}',
+            f'created_at = {low}', f'"date":{high}')
+        self.assertIn('warning only, clock-time x1', self.check(
+            'lib/tests/a.test.sh', f'ts={end}', 0))
+        self.free(f'"size": {end}', f'order {end}', f'"backend": {end}',
+                  f'"format": {end}', f'"end": {end}1', f'"end": {end[:-1]}',
+                  '"end": 14999' + '99999', '"end": 21000' + '00001',
+                  f'"end": {end}.x', f'end of run {end}')
+
+    def test_an_iban_beside_its_bic_is_seen(self):
+        iban = 'FR' + '7630006000011234567890189'
+        other = 'DE' + '89370400440532013000'
+        self.refused('iban', iban + '/BNPAFRPP',
+                     'IBAN/BIC : ' + iban + '/AGRIFRPPXXX',
+                     f'{iban}/{other}', 'BNPAFRPP/' + iban,
+                     iban + '+BNPAFRPP')
+
+    def test_a_variable_as_user_name_hides_no_password(self):
+        tail = 's3cretpw' + '@' + 'intranet/x'
+        self.refused('url-credentials', *(
+            f'https://{user}:{tail}'
+            for user in ('$U', '${U}', '${U:-bob}', '<user>', 'a$b')))
+        self.free('https://$U:$P' + '@' + 'intranet/x',
+                  'https://${U}:<password>' + '@' + 'intranet/x')
+
+    def test_an_iso_date_with_a_written_clock(self):
+        day = '2026-12-' + '28'
+        self.refused('clock-time', day + ' \u00e0 14h32', day + ' 14h',
+                     day + ', \u00e0 14' + ':32', day + ' at 14' + ':32')
+        self.free(day + ' \u00e0 10 heures', day + ' 14 items', day)
+
+    def test_a_quote_and_a_comma_end_an_address(self):
+        at = '@'
+        for quote in ('"', "'"):
+            for sign in (',', ':'):
+                self.free(f'{quote}http://intranet:8080{quote}{sign}'
+                          f'{quote}lodash{at}4.17.21{quote}')
+        self.free('{"api":"http://localhost:8080","dep":"lodash'
+                  + at + '4.17.21"}')
+        # a quote without them is still a sign of the password
+        self.refused('url-credentials',
+                     'https://bob:p"w' + at + 'intranet/x')
+
+    def test_a_route_and_a_package_folder_are_no_home(self):
+        root = '/home/'
+        self.free(root + 'settings', f'href="{root}settings/a"',
+                  root + 'linuxbrew/.linuxbrew/bin')
+        self.refused('home-path', root + 'settingsbob/x')
+
+
 class Sessions(Case):
     """A bare id is refused only when this machine knows the session."""
     OTHER = '-'.join(['9f8e7d6c', '2222', '4333', '8444', '555566667777'])
@@ -1022,10 +1085,18 @@ class Hook(Case):
         self.assertIn('`bash ~/.claude/lib/project-policy.sh init`', said)
 
     def test_a_list_that_cannot_be_read_refuses(self):
+        check = '`bash ~/.claude/lib/project-policy.sh check`'
         self.policy(mode=0o644)
-        r = self.run_hook('fine')
-        self.assertEqual(r.returncode, 1)
-        self.assertIn('project-policy.sh init', r.stderr)
+        for spoil in ('rights', 'json'):
+            if spoil == 'json':
+                p = self.home + '/.claude/project-policy.json'
+                with open(p, 'w') as h:
+                    h.write('{')
+                os.chmod(p, 0o600)
+            r = self.run_hook('fine')
+            self.assertEqual(r.returncode, 1, spoil)
+            self.assertIn(check, r.stderr, spoil)
+            self.assertNotIn('project-policy.sh init', r.stderr, spoil)
 
     def test_a_missing_check_refuses(self):
         os.unlink(self.home + '/.claude/lib')

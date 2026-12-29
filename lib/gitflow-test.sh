@@ -522,6 +522,11 @@ chk "T20n then a private value is refused" \
 newrepo loose; echo '{}' >.commit-check.json; "${machine[@]}"
 chk "T20k the file untracked → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
+mkdir -p "$WORK/nowhere"; cd "$WORK/nowhere" || exit 1
+said=$(bash "$HERE/gitflow.sh" install-hook 2>&1); rc=$?
+chk "T20o install-hook outside a repository → refused" \
+    '[ "$rc" != 0 ] && grep -qF "wants a git repository" <<<"$said"'
+chk "T20p and nothing is written" '[ -z "$(ls -A)" ]'
 
 echo "T21 — pre-commit whitelist + per-repo protect opt-out"
 newrepo wl; echo a>a; hookon; gitflow_init >/dev/null 2>&1

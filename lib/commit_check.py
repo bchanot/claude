@@ -19,17 +19,18 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import project_policy
-from commit_shapes import (ALONE, BLOCK, CLOCK, TRANSCRIPT_KEYS, named,
-                           plain, real_iban, real_mail, real_phone,
+from commit_shapes import (ALONE, BLOCK, TRANSCRIPT_KEYS, named, plain,
+                           real_clock, real_iban, real_mail, real_phone,
                            real_session)
 
 CONFIG = '.commit-check.json'
 # a session that reads pathspecs literally would take the magic of ours for a
 # part of the file name, and hide those lines
 GIT_ENV = {**os.environ, 'GIT_LITERAL_PATHSPECS': '0'}
-# account names that are nobody's; Shared is no account
+# account names that are nobody's; Shared is no account, settings is a route
+# and linuxbrew a package folder
 NOBODY = ('user|username|you|me|runner|node|ubuntu|vscode|app|circleci'
-          '|Shared')
+          '|Shared|settings|linuxbrew')
 # the home of anybody: a path from the root, not a folder of that name under
 # another one
 ANYBODY = (r'(?<![\w.~)}>\]])(?<!\w-)/(?:home|Users)/'
@@ -191,7 +192,7 @@ def blocking(text, names):
 def ordinary(text, home):
     if home.search(text):
         yield 'home-path'
-    if CLOCK.search(text):
+    if real_clock(text):
         yield 'clock-time'
 
 
@@ -339,13 +340,15 @@ def show(found, names):
 
 def refusal(error):
     """What to tell about an unusable list, its command named once: the
-    message of an absent one names it already."""
+    message of an absent one names it already. One that is there is only to
+    be checked: init would leave it as it is."""
     init = 'project-policy.sh init'
-    run = f'`bash ~/.claude/lib/{init}`'
     said = str(error)
-    said = said.replace(init, run) if init in said \
-        else f'{said}. The user creates it with {run}'
-    return f'private project list: {said}, and lists their projects'
+    if init in said:
+        said = said.replace(init, f'`bash ~/.claude/lib/{init}`')
+        return f'private project list: {said}, and lists their projects'
+    return f'private project list: {said}. The user fixes it, then runs ' \
+        '`bash ~/.claude/lib/project-policy.sh check`'
 
 
 def names_or_fail():
