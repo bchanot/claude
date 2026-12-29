@@ -346,8 +346,9 @@ ledger() { # creates the ledger on its first line
 }
 
 name() { # a check or a reference: one short plain line, or refused
-  [ "$1" = "$(printf '%s' "$1" | clean)" ] && printf '%s' "$1" |
-    grep -qE '^[A-Za-z0-9][A-Za-z0-9 ._/#§-]{0,59}$' ||
+  local plain='^[A-Za-z0-9][A-Za-z0-9 ._/#§-]{0,59}$'
+  [ "$1" = "$(printf '%s' "$1" | clean)" ] || refuse 'a name is one line'
+  printf '%s' "$1" | grep -qE "$plain" ||
     refuse "not a plain name or reference: $1"
 }
 
