@@ -199,11 +199,16 @@ def judge_run(args):
                 session=folders(here[0]))
     if why:
         return why
-    found = gate.Finder(cat, clean_env(args.provider)).given(args.command)
+    found = gate.Finder(cat, clean_env(args.provider))
+    # the launch is itself a call: what its command names counts, whether
+    # or not the command is one the catalogue knows
+    found.calls.append(
+        gate.Call(args.provider, gate.family_of(cat, args.provider)))
+    found.given(args.command)
     for c in found.calls:
         if c.provider != args.provider:
             return f'the command calls {c.provider}, not {args.provider}'
-    return judge_named([own, *found.calls], [found], here, rights.Launched)
+    return judge_named(found.calls, [found], here, rights.Launched)
 
 
 def run(args):

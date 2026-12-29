@@ -5,6 +5,8 @@ import re
 # a path written in a sentence: absolute, from home, or from here
 NAMED = re.compile(r'(?<![^\s"\'`(\[{=@<,])(?:~|\$HOME|\$\{HOME\}|\.{1,2})?/'
                    r'[^\s"\'`()\[\]{}<>,;:|*?]*')
+# a newline or a tab written as an escape, which printf turns into one
+ESCAPE = re.compile(r'\\[nt]')
 
 
 def imports(code, lib):
@@ -51,6 +53,10 @@ def only_asks(code, lib):
 
 
 def named_files(words, bodies):
-    """Paths a text names: in a quoted word or in a heredoc."""
-    texts = [w for w in words[1:] if re.search(r'[\s"\'{]', w)] + bodies
+    """Paths a text names: in a quoted word or in a heredoc. Each is read as
+    written and with its escapes replaced by a space."""
+    said, bodies = [
+        [*some, *(ESCAPE.sub(' ', t) for t in some)]
+        for some in (words[1:], bodies)]
+    texts = [w for w in said if re.search(r'[\s"\'{]', w)] + bodies
     return [m.rstrip('.') for t in texts for m in NAMED.findall(t)]

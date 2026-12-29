@@ -25,6 +25,8 @@ MAX_PARTS, MAX_DEPTH = 4000, 6
 TOPLEVEL = re.compile(r'\s*git rev-parse --show-toplevel(\s+2>\s*/dev/null)?'
                       r'(\s*\|\|\s*(pwd|echo \.))?\s*')
 ROOT = '$(root)'
+# what `$'...'` turns these escapes into: a path may follow one
+ANSI = {'n': '\n', 't': '\t'}
 HEREDOC = re.compile(r'<<-?\s*["\'\\]?(\w+)["\']?')
 # a delimiter holding a quote or a backslash: its body is text. A backslash
 # that ends a line continues it, and quotes nothing.
@@ -199,7 +201,8 @@ class Splitter:
             if q == '"' and self.t.startswith('\\\n', self.i):
                 self.i += 2  # continued line: nothing stays
             elif c == '\\' and (q == '"' or dollar):
-                self.add(self.t[self.i + 1:self.i + 2])
+                said = self.t[self.i + 1:self.i + 2]
+                self.add(ANSI.get(said, said) if two == "$'" else said)
                 self.i += 2
             elif q == '"' and (c == '`' or self.t.startswith('$(', self.i)):
                 self.nested()

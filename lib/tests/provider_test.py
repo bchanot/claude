@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -708,7 +709,11 @@ def written_prompts(f):
         f'PROMPT=$(cat <<\'EOF\'\n{say}\nEOF\n)\ncodex exec "$PROMPT"',
         f'cat > /tmp/p.txt <<\'EOF\'\n{say}\nEOF\ncodex exec - < /tmp/p.txt',
         f'python3 -c "{code}" | codex exec -',
-        f'python3 - <<\'EOF\' | codex exec -\n{code}\nEOF')
+        f'python3 - <<\'EOF\' | codex exec -\n{code}\nEOF',
+        f"printf 'read:\\n{f}\\n' | codex exec -",
+        f"printf 'read:\\t{f}\\t' | codex exec -",
+        f"codex exec $'read:\\n{f}'",
+        f"codex exec $'read:\\t{f}\\n'")
 
 
 class Commands(Case):
@@ -3131,6 +3136,33 @@ class Launcher(Case):
         for name in ('bedrock', 'cohere', 'litellm', 'voyage', 'ctx7',
                      'websearch', 'gmail'):
             self.assertRegex(said, rf'[ ,]{name}(,|\n)')
+
+    def named_by_run(self, path):
+        """(provider, command of `run` whose prompt names the path): one
+        word, as the shell hands it over once a heredoc is expanded."""
+        say = f'open {path}\nand sum it up'
+        return (('codex', ('codex', 'exec', say)),
+                ('codex', ('mywrap', say)),
+                ('newmodel', ('mywrap', say)))
+
+    def test_run_counts_what_a_prompt_names_whatever_it_starts(self):
+        self.policy(mine={'providers': ['codex', 'newmodel']})
+        self.fake('mywrap')
+        self.write(self.work + '/a.py', 'x')
+        self.write(self.mine + '/a.py', 'x')
+        for name, command in self.named_by_run(self.work + '/a.py'):
+            with self.subTest(name, command=command[0]):
+                r = self.go('run', name, '--', *command)
+                self.assertEqual(r.returncode, 3, r.stderr)
+                self.assertIn('(client)', r.stderr)
+                typed = shlex.join(['bash', '~/.claude/lib/provider.sh',
+                                    'run', name, '--', *command])
+                self.assertIn('(client)', self.sh(typed))
+        self.assertFalse(self.reached())
+        for name, command in self.named_by_run(self.mine + '/a.py'):
+            with self.subTest(name, command=command[0]):
+                r = self.go('run', name, '--', *command)
+                self.assertEqual(r.returncode, 0, r.stderr)
 
     def test_run_says_that_the_folder_given_is_missing(self):
         self.policy(mine={'providers': ['codex']})

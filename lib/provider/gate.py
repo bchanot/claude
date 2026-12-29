@@ -321,9 +321,10 @@ class Finder:
 
     @property
     def quoted(self):
-        """What the texts of the reading name, once it calls a model: a
-        prompt may be written by any command of it."""
-        model = any(c.family == 'model' for c in self.calls)
+        """What the texts of the reading name, once it calls a model, or a
+        name whose family is not known: a prompt may be written by any
+        command of it."""
+        model = any(c.family in ('model', None) for c in self.calls)
         return self.said if model else []
 
     def one(self, c):
