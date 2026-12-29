@@ -192,7 +192,7 @@ _mem_has_id() {  # <file> <ID> → rc 0 when a heading carries the ID
 }
 
 _mem_next_id() {  # <file> <PREFIX> → max heading ID + 1, zero-padded
-  # every heading level, fenced or not (trucks_at_work writes `### BDR-001`;
+  # every heading level, fenced or not (project-d writes `### BDR-001`;
   # a stray fence hides headings). check --staged replays this max in line
   # order on a v2 HEAD: a new `## ` entry must be this max + 1. Holds when
   # memory.sh appends the entries; a hand-inserted ID line above a new entry,

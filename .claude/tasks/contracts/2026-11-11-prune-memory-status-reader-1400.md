@@ -7,7 +7,7 @@ D4 from .claude/tasks/TODO.md § Release 3.0.0 scope (user decision 2026-11-11 [
 
 ## CLARIFICATIONS
 Q: plan? / A: .claude/tasks/plans/2026-11-11-prune-memory-status-reader-1400.md r3 is binding (orchestrator, after two challenge rounds)
-Q: decision reader, given `memory.sh index decision` reads no status on game 107/107, config 19/19, faunosteo 76/80? / A: one classifier for decisions and blockers: generalize reconcile_blk_classify to a prefix (strict v2, one-word v1) (user, 2026-11-11) [gated]
+Q: decision reader, given `memory.sh index decision` reads no status on game 107/107, config 19/19, project-a 76/80? / A: one classifier for decisions and blockers: generalize reconcile_blk_classify to a prefix (strict v2, one-word v1) (user, 2026-11-11) [gated]
 Q: unreadable statuses in the plan? / A: one count line per registry, info only, outside "all", never written by the skill, word from the user per ID; dialect migration logged as a follow-up (user, 2026-11-11) [gated]
 Q: STEP 4 status drift check (round 2)? / A: dropped from D4, logged as follow-up (orchestrator, simplicity finding: ungated new gate)
 

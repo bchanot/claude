@@ -20,6 +20,6 @@ Bash denied the model often stops ("environment has no Bash"); a next
 version should allow a safe Bash subset in a clone with its origin remote
 removed.
 History (2026-09-23 → 10-24, 187 sessions): 10 code-writing bug/feature
-turns went through a skill, 11 coded inline (all long pasted faunosteo
+turns went through a skill, 11 coded inline (all long pasted project-a
 briefs). Listing: 124 skills, 46 name-only at the default budget;
 `SLASH_COMMAND_TOOL_CHAR_BUDGET=60000` → 0 name-only, listing 30k → 47k chars.

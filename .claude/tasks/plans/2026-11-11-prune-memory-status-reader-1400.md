@@ -15,7 +15,7 @@ Source: .claude/tasks/TODO.md § Release 3.0.0 scope, D4 (user 2026-11-11 [gated
 
 ## Context
 - skills/prune-memory/SKILL.md raw `status: …` wording at :33-34, :81-82, :87-89, :122-123, :130, :252, :260-261; "frontmatter" at :157, :159. v2 registries have no per-entry frontmatter: heading `## ID — title [status] (date)` + `- **Label**: value` lines + dated `- **Status (date)**:` lines. On v1 files `memory.sh add --status s` writes a `- **Status**: s` body line (lib/memory.sh:396-399).
-- Real data (read-only, challenge rounds): `memory.sh index decision` Status empty for game 107/107 (`format: 2` but `date: … · status:` dialect), config 19/19, faunosteo 76/80 (v1 words `closed`, `active`), faunosteo-v1-2 79/110. Most stay unreadable with any reader: hence the count line.
+- Real data (read-only, challenge rounds): `memory.sh index decision` Status empty for game 107/107 (`format: 2` but `date: … · status:` dialect), config 19/19, project-a 76/80 (v1 words `closed`, `active`), project-a-v1-2 79/110. Most stay unreadable with any reader: hence the count line.
 - `reconcile_blk_classify` (lib/reconcile.sh:116-137) is BLK-only. Column 2 is `open` for every known non-closed word; the word is column 3.
 - `memory_legacy_status <file> <ID> <end>` (lib/memory.sh:642-663) keeps the LAST line of the range matching `_MEM_LEGACY_RE='status|RESOLVED|REVERTED|upstream|resolved|[^a-z]open'` (case-insensitive in the `<end>` awk branch via `RE="$_MEM_LEGACY_RE"`); `_mem_v1_word` needs exactly ONE known word after a status/statut label, else empty.
 - run-deterministic.sh: RED-1,2,5,6,7 in Makefile SUITES; `extract_block` matches `"^## " h` unanchored, so "STEP 0" re-arms on `## STEP 0b` (step0.sh today also carries STEP 4's block). RED-6 pins HOME to a sandbox whose `.claude/lib` links this repo's lib. lib/tests/portability-census.test.sh flags `grep -…P` and `sed -i` in tracked *.sh. tests/BACKLOG.md already has a "RED-8 (candidate)": the new test is RED-9.
@@ -91,5 +91,5 @@ honors BDR-129 (strict v2, legacy v1, never the Index: one classifier, both regi
 lib/memory.sh, lib/reconcile.sh, skills/prune-memory/SKILL.md, skills/prune-memory/tests/run-deterministic.sh.
 
 ## Follow-ups (log in BUGS-FOUND / TODO, not done)
-- Dialect migration: `format: 2` registries in `date: … · status:` (game 107 decisions), v1 words outside `_MEM_WORDS` (`closed`, `active`, faunosteo), v1 date dialects invisible to the 90-day rule.
+- Dialect migration: `format: 2` registries in `date: … · status:` (game 107 decisions), v1 words outside `_MEM_WORDS` (`closed`, `active`, project-a), v1 date dialects invisible to the 90-day rule.
 - Status drift check at /prune-memory STEP 4 (classify HEAD vs working, expected-drift set from STEP 2 incl. merges, whole-file restore remedy): dropped from D4 round 2.
