@@ -7,8 +7,10 @@
 #    2 = <n> finding(s), <m> waived
 #    3 = usage error  (missing <base-ref>, or it does not resolve to a commit)
 #        or no result (a pathspec git refuses, no temporary file, a file, a
-#        folder, a diff or a list that cannot be read or written, a filter
-#        whose name cannot be turned off): never read it as clean
+#        folder, a diff or a list that cannot be read or written, a diff cut
+#        short, a parser that fails, a filter whose name cannot be turned
+#        off): never read it as clean
+# A parser the system kills keeps its own code (137 for one): never 0.
 #
 # WHY (BDR-100 class): "no weakened check in this diff" is exactly the kind
 # of judgment an LLM verifier can miss, or be talked past one line at a time
@@ -47,6 +49,11 @@
 # and settings that would take a line out of it or spoil a path or line number.
 # A carriage return inside a line starts another piece of the same line.
 #
+# The text of a file goes from git to the parser through a pipe, never through
+# a file: behind an encrypting filter the disk holds clear text. The last line
+# of the pipe says the diff is whole; without it there is no result. The
+# temporary files hold names, dates and object ids.
+#
 # Under a filter, working-tree-encoding or ident attribute git may store another
 # text than the one that runs. Such a file of the diff is also read on disk,
 # beside the text it had on the base, without starting a filter; what only the
@@ -77,6 +84,12 @@
 #   encoding on the file: as many marks as before
 # - a tracked file absent from the disk is named on stderr, not judged
 # - a line is read whole: one giant line costs its size in memory
+# - the memory of the machine (swap, crash dump) is not covered
+# - a git that ends with success after giving only a part of its lines cannot
+#   be told from a shorter diff; a cut inside a line is seen only when nothing
+#   follows it
+# - if the parser itself dies, a git still at work may leave the lock of our
+#   copy of the index in the temporary folder: names, dates and ids, no text
 # - behind a filter, a file changed on disk and not yet added is judged as the
 #   disk holds it, its driver is never started: no waiver counts there, and the
 #   lines the driver would have put back read as new. A date alone that moved
@@ -122,16 +135,16 @@ fi
 _fail() { echo "floor-guard: $1" >&2; exit 3; }
 
 # The names go through a file: a long list fits no environment.
-# TMPNEW holds our copy of the index first, then the names of the new files.
+# Names, dates and object ids only, never the text of a file.
 umask 077
-TMPDIFF=""; TMPLIST=""; TMPNEW=""; TMPHELD=""; TMPYOUNG=""
-trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPLIST:+"$TMPLIST"} \
-  ${TMPNEW:+"$TMPNEW" "$TMPNEW.lock"} \
+TMPLIST=""; TMPINDEX=""; TMPNEW=""; TMPHELD=""; TMPYOUNG=""
+trap 'rm -f ${TMPLIST:+"$TMPLIST"} \
+  ${TMPINDEX:+"$TMPINDEX" "$TMPINDEX.lock"} ${TMPNEW:+"$TMPNEW"} \
   ${TMPHELD:+"$TMPHELD"} ${TMPYOUNG:+"$TMPYOUNG"}' EXIT
 # a signal waits for the running command, a mktemp then has given its name
 trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
-TMPDIFF="$(mktemp)" || _fail "mktemp failed"
 TMPLIST="$(mktemp)" || _fail "mktemp failed"
+TMPINDEX="$(mktemp)" || _fail "mktemp failed"
 TMPNEW="$(mktemp)" || _fail "mktemp failed"
 
 TOP="$(git rev-parse --show-toplevel 2>/dev/null)" \
@@ -160,9 +173,9 @@ done < <(printf '%s\n' "$KEYS")
 _own_index() {
   local index; index="$(git rev-parse --git-path index 2>/dev/null)"
   [ -f "$index" ] || return 0
-  cat "$index" > "$TMPNEW" && touch -r "$index" "$TMPNEW" || return 1
-  case "$TMPNEW" in
-    /*) OWN_INDEX="$TMPNEW" ;; *) OWN_INDEX="$PWD/$TMPNEW" ;;
+  cat "$index" > "$TMPINDEX" && touch -r "$index" "$TMPINDEX" || return 1
+  case "$TMPINDEX" in
+    /*) OWN_INDEX="$TMPINDEX" ;; *) OWN_INDEX="$PWD/$TMPINDEX" ;;
   esac
 }
 _own_index || _fail "the index cannot be copied"
@@ -212,8 +225,15 @@ _driven() {   # names on stdin → those a driver governs
   git check-attr -z --stdin filter 2>/dev/null \
     | while IFS= read -r -d '' name && IFS= read -r -d '' _ \
         && IFS= read -r -d '' value; do
-        case "$DRIVERS" in *$'\n'"$value"$'\n'*) printf '%s\0' "$name" ;; esac
+        case "$DRIVERS" in
+          *$'\n'"$value"$'\n'*) printf '%s\0' "$name" || exit 1 ;;
+        esac
       done
+}
+_moved_driven() {   # → the files behind a filter the index holds as moved
+  _git diff-files --name-only -z --no-relative --ignore-submodules=all \
+    -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null \
+    | ( cd "$TOP" && _driven )
 }
 # <names>, the records of the index on stdin → the names whose file did not move
 # since git read it: same dates, to the last digit, and same size. No fraction
@@ -246,9 +266,7 @@ for name in filter(None, names):
 # the diff, as the disk holds them; their names are kept in TMPHELD.
 _set_apart() {
   [ -n "$OWN_INDEX" ] || return 0
-  _git diff-files --name-only -z --no-relative --ignore-submodules=all \
-    -- ${PATHSPEC[@]+"${PATHSPEC[@]}"} 2>/dev/null \
-    | ( cd "$TOP" && _driven ) > "$TMPHELD" || _diff_failed
+  _moved_driven > "$TMPHELD" || _diff_failed
   [ -s "$TMPHELD" ] || return 0
   ( cd "$TOP" && git ls-files --debug -z 2>/dev/null ) \
     | _unmoved "$TMPHELD" > "$TMPYOUNG" || return 1
@@ -261,9 +279,12 @@ if [ "${#DRIVERS_OFF[@]}" -gt 0 ]; then
   _set_apart || _fail "the files behind a filter cannot be set apart"
 fi
 
-_diff --unified=0 > "$TMPDIFF" 2>/dev/null || _diff_failed
-_diff --name-status -z > "$TMPLIST" 2>/dev/null \
-  || _fail "the deleted files cannot be listed"
+# The names are asked first. Should that fail, the diff itself is asked too: it
+# tells the better reason.
+if ! _diff --name-status -z > "$TMPLIST" 2>/dev/null; then
+  _diff --unified=0 > /dev/null 2>&1 || _diff_failed
+  _fail "the deleted files cannot be listed"
+fi
 
 # "working tree included" means brand-new, still-untracked files too: plain
 # `git diff <ref>` never shows them (git only diffs what it already tracks),
@@ -271,7 +292,6 @@ _diff --name-status -z > "$TMPLIST" 2>/dev/null \
 # to every kind below. --no-index against /dev/null emits the same unified
 # format as the tracked diff above (diff --git / +++ b/path / @@ hunks),
 # so the parser needs no separate code path for it.
-OWN_INDEX=""
 # Git answers 0 for a folder it could not open: only this warning tells. Its
 # others (a linked .gitignore it does not follow) list more files, not fewer.
 WARNED="$(LC_ALL=C git ls-files -z --others --exclude-standard \
@@ -288,26 +308,46 @@ _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
   [ -e "$1" ] || [ -L "$1" ] || return 2
   _git -c core.quotePath=false diff "${DIFF_OPTS[@]}" --no-index --unified=0 \
     -- /dev/null "$1" 2>/dev/null </dev/null
-  [ $? -le 1 ]
+  local rc=$?
+  [ "$rc" -eq 1 ] || return "$rc"
 }
-while IFS= read -r -d '' f; do
-  # another repository, a link to a folder or a pipe: no file of this branch
-  case "$f" in */) continue ;; -) f=./- ;; esac
-  [ -L "$f" ] && [ -e "$f" ] && [ ! -f "$f" ] && continue
-  _new_diff "$f" | cat 2>/dev/null >> "$TMPDIFF"
-  case "${PIPESTATUS[*]}" in
-    '0 0') ;;
-    *' 0') _fail "the new file $(printf %q "$f") cannot be read" ;;
-    *) _fail "the diff cannot be written" ;;
-  esac
-done < "$TMPNEW"
 if [ -n "$TMPHELD" ]; then
   _driven < "$TMPNEW" >> "$TMPHELD" || _fail "the attributes cannot be read"
+  # held open from here: a writer that outlives the parser makes no file anew
+  exec 4>> "$TMPHELD" || _fail "the files behind a filter cannot be set apart"
 fi
 
+_whole_diff() {   # → the diff of the branch, then that of each new file
+  local f
+  # 141, here and below: the parser is gone, git is not to blame
+  _diff --unified=0 2>/dev/null || { [ $? -ne 141 ] || exit 141; _diff_failed; }
+  # a file behind a filter saved since: its text above is that of the disk
+  if [ -n "$TMPHELD" ]; then
+    _moved_driven >&4 || _fail "the files behind a filter cannot be set apart"
+  fi
+  OWN_INDEX=""
+  while IFS= read -r -d '' f; do
+    # another repository, a link to a folder or a pipe: no file of this branch
+    case "$f" in */) continue ;; -) f=./- ;; esac
+    [ -L "$f" ] && [ -e "$f" ] && [ ! -f "$f" ] && continue
+    _new_diff "$f" && continue
+    [ $? -ne 141 ] || exit 141
+    _fail "the new file $(printf %q "$f") cannot be read"
+  done < "$TMPNEW" || _fail "the new files cannot all be listed"
+}
+# Its last line: the diff is whole, or it stopped and the reason is told (_fail,
+# rc 3). Git starts no line of a diff with a NUL: no content forges either one.
+_piped_diff() {
+  ( _whole_diff )
+  case $? in
+    0) printf '\0end\n' ;;
+    3) printf '\n\0told\n' ;;
+  esac
+}
+
 # -I: a module of the scanned repository is never imported
-python3 -I - "$TMPDIFF" "$TMPLIST" "$TMPNEW" "$TMPHELD" "$BASE" \
-  ${PATHSPEC[@]+"${PATHSPEC[@]}"} <<'PY'
+python3 -I - "$TMPLIST" "$TMPNEW" "$TMPHELD" "$BASE" \
+  ${PATHSPEC[@]+"${PATHSPEC[@]}"} 3< <(_piped_diff) <<'PY'
 import codecs
 import collections
 import fnmatch
@@ -366,6 +406,8 @@ WAIVER_RE = re.compile(r'floor-guard:\s*allow\s+(\S.*)$')
 HUNK_RE = re.compile(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@')
 
 # ── the disk, when git may store another text ──────────────────────────────
+DIFF_FD = 3
+DIFF_END, DIFF_TOLD = '\0end\n', '\0told\n'
 DISK_NOTE = 'on disk only, git stores other text'
 LINE_KINDS = ('SUPPRESS', 'STUB', 'SKIP')
 FOCUS_WORDS = ('xit', 'fit', 'xdescribe', 'fdescribe')
@@ -980,11 +1022,21 @@ def disk_findings(repo, found, reported, touched):
             for finding in judge_file(repo, item, by_path[item[0].path])]
 
 
+def whole_lines(fh):   # a diff without its last line is no result
+    last = ''
+    for last in fh:
+        yield last.rstrip('\n')
+    if last == DIFF_TOLD:
+        sys.exit(3)
+    if last != DIFF_END:
+        fail('the diff was cut short')
+
+
 # the reading of the stored text: → (findings, paths with a line in the diff)
-def stored_findings(diff, deleted):
+def stored_findings(deleted):
     findings, touched = [], set()
-    with open(diff, 'r', errors='replace', newline='\n') as fh:
-        for entry in parse_diff(line.rstrip('\n') for line in fh):
+    with open(DIFF_FD, 'r', errors='replace', newline='\n') as fh:
+        for entry in parse_diff(whole_lines(fh)):
             findings += classify_file(entry, deleted)
             if entry['adds'] or entry['dels']:
                 touched.add(effective_path(entry))
@@ -999,12 +1051,13 @@ def as_unsaved(finding):
 
 
 def main():
-    diff, listed, new, held, base, *pathspec = sys.argv[1:]
+    listed, new, held, base, *pathspec = sys.argv[1:]
     changes = load_changes(listed)
     repo = open_repo(base)
-    check_gone(repo, gone_names(*changes) | index_names(base, pathspec))
     findings, touched = stored_findings(
-        diff, {displayed(name) for name in changes[0]})
+        {displayed(name) for name in changes[0]})
+    # after the diff is read to its end: its own failure is told first
+    check_gone(repo, gone_names(*changes) | index_names(base, pathspec))
     found = candidates(repo, changes[1], load_new(new))
     on_disk = disk_findings(repo, found, findings, touched)
     # `-` names a file git holds, `./-` a new one
@@ -1017,4 +1070,6 @@ if __name__ == '__main__':
     sys.exit(main())
 PY
 rc=$?
+# 1 is python's own failure, or a script the shell could not hand over
+[ "$rc" -ne 1 ] || _fail "the diff could not be judged"
 exit "$rc"
