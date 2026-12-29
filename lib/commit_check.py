@@ -19,9 +19,9 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import project_policy
-from commit_shapes import (ALONE, BLOCK, TRANSCRIPT_KEYS, named, plain,
-                           real_clock, real_iban, real_mail, real_phone,
-                           real_session)
+from commit_shapes import (ALONE, BLOCK, TRANSCRIPT_KEYS, conversation_record,
+                           named, plain, real_clock, real_iban, real_mail,
+                           real_phone, real_session)
 
 CONFIG = '.commit-check.json'
 # a session that reads pathspecs literally would take the magic of ours for a
@@ -226,12 +226,13 @@ def file_findings(files, names):
 def line_findings(diff, names):
     home, keys = home_rule(), collections.defaultdict(set)
     for path, n, text, hunk in added(diff):
-        seen = keys[hunk]
+        seen, line = keys[hunk], plain(text)
         fresh = set(TRANSCRIPT_KEYS.findall(text)) - seen
-        if fresh and (fresh & ALONE or len(seen | fresh) > 1):
+        if fresh and (fresh & ALONE or len(seen | fresh) > 1) \
+                or conversation_record(line):
             yield 'block', 'transcript-record', path, n, text
         seen |= fresh
-        runs = plain(text).split(RUNS)
+        runs = line.split(RUNS)
         for rule in dict.fromkeys(r for run in runs
                                   for r in blocking(run, names)):
             yield 'block', rule, path, n, text

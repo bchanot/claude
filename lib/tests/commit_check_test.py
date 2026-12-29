@@ -613,14 +613,14 @@ class BlindTrial(Case):
                  'December 3, 2026 at 2:00 AM', 'March 3, 2026 14:32 UTC',
                  'Jan. 3rd, 2026, 14:32', f'{day}.01.2027 09:00',
                  '12 janvier 2027 \u00e0 10h', '12 janvier 2027 \u00e0 14 h 32',
-                 f'{day}/01/2027 14 h', '12 janvier 2027 \u00e0 14h32min',
+                 f'{day}/01/2027 14 h 32', '12 janvier 2027 \u00e0 14h32min',
                  '2026-12-03, 14:32', f'Dec 27 {at} host sshd[1]: x')
         self.refused('clock-time', *lines)
         self.assertIn('warning only, clock-time x1',
                       self.check('lib/tests/a.test.sh', lines[0], 0))
         self.free('December 3, 2026', '12 janvier 2027 \u00e0 10 heures',
-                  '14.01.2027', 'March 2026 14:32', 'Dec 27 release',
-                  'kmar 3 ' + at, '2026-12-03, 14 items',
+                  f'{day}/01/2027 14 h', '14.01.2027', 'March 2026 14:32',
+                  'Dec 27 release', 'kmar 3 ' + at, '2026-12-03, 14 items',
                   '12 janvier 2027, 10hosts')
 
     def test_reserved_numbers_of_fiction_pass(self):
@@ -778,9 +778,10 @@ class Gaps(Case):
 
     def test_an_iso_date_with_a_written_clock(self):
         day = '2026-12-' + '28'
-        self.refused('clock-time', day + ' \u00e0 14h32', day + ' 14h',
+        self.refused('clock-time', day + ' \u00e0 14h32', day + ' at 14h',
                      day + ', \u00e0 14' + ':32', day + ' at 14' + ':32')
-        self.free(day + ' \u00e0 10 heures', day + ' 14 items', day)
+        self.free(day + ' \u00e0 10 heures', day + ' 14 items', day,
+                  day + ' 14h')
 
     def test_a_quote_and_a_comma_end_an_address(self):
         at = '@'
@@ -803,6 +804,70 @@ class Gaps(Case):
             self.policy({'path': '/srv/web', 'class': 'client',
                          'names': [name]})
             self.refused('private-name', said)
+
+    def test_a_record_cut_short(self):
+        role = '"role":"%s","content":'
+        user = role % 'user' + '"x"'
+        records = [
+            '{"type":"%s","message":{%s},"cwd":"/srv/x","git%s":"main"}'
+            % ('user', user, 'Branch'),
+            '{"type":"%s","message":{"id":"msg_x","type":"message",%s'
+            '[{"type":"text","text":"x"}]},"request%s":"req_x"}'
+            % ('assistant', role % 'assistant', 'Id'),
+            '{"type":"%s","message":{%s[{"type":"tool_result",'
+            '"content":"x"}]}}' % ('user', role % 'user'),
+            '{"type": "%s", "message": {%s' % ('user', user[:-1])]
+        for line in records:
+            self.refused('transcript-record', line,
+                         line.replace('"', '\\"'))
+        self.free('{%s}' % user, '{"type":"message",%s[]}'
+                  % (role % 'assistant'), '{"type": "user"}',
+                  '{"type":"text","message":{%s}}' % user,
+                  '{"type":"%s","message":"x"}' % 'user')
+
+    def test_the_two_request_keys(self):
+        ref, req = '"request' + 'Ref": "a"', '"request' + 'Id": "b"'
+        self.refused('transcript-record', '{' + ref + ', ' + req + '}')
+        self.free('{' + req + '}', '{' + ref + '}')
+
+    def test_three_more_date_forms(self):
+        at = ' 14' + ':32'
+        self.refused(
+            'clock-time', '2026/12/' + '28' + at + ':01',
+            'Dec 28' + at, 'Dec  8 09' + ':05 notes.txt',
+            '12/28/' + '2026, 2:32:07 PM', '12/28/' + '2026' + at,
+            '3 juill. 2026' + at, '3 juill 2026' + at)
+        self.free('2026/12/28', '12/28/2026', '13/28/2026' + at,
+                  'Dec 28 25:00', 'Dec 28 1432', 'Dec 28 14:325')
+
+    def test_a_bare_hour_is_a_clock_after_a_word_only(self):
+        day = '2026-12-' + '28'
+        self.refused('clock-time', '12 janvier 2027 \u00e0 10h',
+                     day + ' at 9h', day + ', \u00e0 10 h', day + ' 14h32',
+                     day + ' 14 h 32')
+        self.free(f'- {day} 3h de travail', f'{day}, 2h',
+                  f'## {day} 7 h restantes')
+
+    def test_a_phone_in_a_field_of_an_export(self):
+        number, other = '336' + '12345678', '337' + '12345678'
+        self.refused('phone', number, other, *(
+            f'a{sep}{number}{sep}b' for sep in ',;\t|'),
+            f'"{number}"', f"'{other}',x", f'x;{number}')
+        self.free(f'id {number}', f'a, {number}, b', number + '1',
+                  number[:-1], '338' + '12345678', f'a,{number}.5,b',
+                  'a,33' + '639981234,b')
+
+    def test_a_mobile_written_four_three_three(self):
+        self.refused('phone', '0636 236 ' + '847', '0736-236-' + '847')
+        self.free('0636 236.847', '0536 236 847', '0639 981 234',
+                  '0636 236 8470')
+
+    def test_a_mail_with_an_accent_before_the_at(self):
+        host = '@' + 'orange.fr'
+        self.refused('email', '\u00e9mile.durand' + host, 'jos\u00e9' + host,
+                     'jose\u0301' + host)
+        self.free('\u00e9mile@example.com',
+                  'jos\u00e9@users.noreply.github.com')
 
     def test_a_route_and_a_package_folder_are_no_home(self):
         root = '/home/'

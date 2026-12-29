@@ -31,7 +31,10 @@ PHONE = (r'(?=[(+0])' + START + r'(?:'
          r'(?:\((?:\+|00)33\)|(?:\+|00)33)~?(?:\(0\)~?)?[1-9](?:~?\d\d){4}'
          r'|(?<!(?:19|20)\d\d[ .\-/])0[1-9](?P<sep>~)\d\d(?:(?P=sep)\d\d){3}'
          r'|0[67]\d{8}'
+         r'|0[67]\d\d(?P<four>~)\d{3}(?P=four)\d{3}'
          r')(?!\w|[.\-]\d)').replace('~', SEP)
+# a French mobile as an export holds it, without "+": a whole field only
+FIELD_PHONE = r'(?<![^\t,;|"\'])33[67]\d{8}(?![^\t,;|"\'\r])'
 # any other country: "+", its code, then groups counted one by one
 ABROAD = re.compile(r'(?=[(+])' + START
                     + r'(\()?\+(?!33)([1-9]\d{0,2})(?(1)\))(?!\w)')
@@ -57,10 +60,14 @@ REPEATED = re.compile(
 ID_WORD = '(session|transcript|resume)'
 TRANSCRIPT_KEYS = re.compile(
     r'\\?"(parentUuid|isSidechain|toolUseResult|requestRef|promptId|'
-    r'attributionSkill|sessionId|leafUuid|logicalParentUuid|gitBranch)'
-    r'\\?"\s*:')
+    r'attributionSkill|sessionId|leafUuid|logicalParentUuid|gitBranch|'
+    r'requestId)\\?"\s*:')
 # keys no other format uses: one is enough, else two are asked
 ALONE = {'leafUuid', 'toolUseResult'}
+# a line of a conversation, whole or cut short, whatever its other keys
+SPOKEN = re.compile(r'\\?"type\\?"\s*:\s*\\?"(?:user|assistant)\\?"')
+MESSAGE = re.compile(r'\\?"message\\?"\s*:\s*\{')
+ROLE = re.compile(r'\\?"role\\?"\s*:')
 TAGS = ('system-reminder|pasted_content|task-notification|'
         'cross-session-message|agent-message|teammate-message|channel')
 BLOCK = {
@@ -78,10 +85,11 @@ BLOCK = {
         rf'(?!{STAND_IN}@)(?:(?!["\'][,:])[^/\s@]){{1,200}}@'
         rf'(?!(?i:{RESERVED})(?!\.?[\w-]))'),
     # labels up to the depth of a real host: a cut one would look reserved
-    'email': re.compile(r'(?i)\b[a-z0-9._%+-]{1,64}@'
+    # the part before "@" takes accents, composed or not
+    'email': re.compile(r'(?i)\b[\w.%+\u0300-\u036f-]{1,64}@'
                         r'((?:-|[^\W_]){1,63}\.){1,40}[^\W\d_]{2,24}'
                         r'(?![^\W_])'),
-    'phone': re.compile(PHONE),
+    'phone': re.compile(f'{PHONE}|{FIELD_PHONE}'),
     'known-session': re.compile(rf'(?i)(?<![^\W_]){UUID}(?![^\W_])'),
     # every start is tried: a false candidate must not swallow the next one
     'iban': re.compile(rf'(?i)(?=[A-Z]{{2}}\d)(?:\b|(?<=IBAN))(?=({IBAN}))'),
@@ -94,11 +102,17 @@ MONTHS = ('janvier|f[eé]vrier|mars|avril|mai|juin|juillet|ao[uû]t|'
           'septembre|octobre|novembre|d[eé]cembre|january|february|march|'
           'april|may|june|july|august|september|october|november|december')
 SHORT = (r'(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec'
-         r'|janv|f[eé]vr|avr|juil|d[eé]c)\.?')
+         r'|janv|f[eé]vr|avr|juill?|d[eé]c)\.?')
 MONTH = f'(?:{MONTHS}|{SHORT})'
 BETWEEN = r'(?:,? (?:(?:à|at) )?|,)'
-# 14:32, 14h32, 14 h 32, 14h
-TIME = r'(?:[01]?\d|2[0-3])(?::[0-5]\d(?!\d)| ?h(?: ?[0-5]\d(?!\d)|(?![^\W_])))'
+HOUR = r'(?:[01]?\d|2[0-3])'
+# 14:32, 14h32, 14 h 32
+TIME = HOUR + r'(?::[0-5]\d(?!\d)| ?h ?[0-5]\d(?!\d))'
+# "3h" alone is as often a duration: a clock after "à" or "at" only
+BARE = rf',? (?:à|at) {HOUR} ?h(?![^\W_])'
+# yyyy/mm/dd, and mm/dd/yyyy with a day that is no month
+SLASHED = (r'(?<![\d/])(?:20\d\d/[01]\d/[0-3]\d'
+           r'|(?:0?[1-9]|1[0-2])/(?:1[3-9]|2\d|3[01])/20\d\d)')
 # d/m/yyyy, d.m.yyyy, d month yyyy
 DAY_FIRST = (r'(?<![\d/])(?<!\d\.)(?:[0-3]?\d(?P<by>[/.])[01]?\d(?P=by)'
              rf'|(?:1er|[0-3]?\d) {MONTH} )20\d\d')
@@ -107,14 +121,15 @@ MONTH_FIRST = (rf'(?<![^\W\d_]){MONTH} +[0-3]?\d(?:st|nd|rd|th)?,?'
                r' 20\d\d')
 ISO_DATE = r'\b20\d\d-\d\d-\d\d'
 # an ISO date or one of those, followed by a clock; then the forms of logs:
-# access log, git and ctime, syslog
+# access log, git, ctime, syslog and "ls -l"
 CLOCK = re.compile(
     # a digit or the first letters of a month: long files stay fast
     r'(?i)(?=\d|jan|f[eé]|ma|a[pouv]|ju|sep|oct|nov|d[eé]c)(?:'
     rf'{ISO_DATE}(?:[T _]|, ?)\d\d:\d\d'
-    rf'|(?:{ISO_DATE}|{DAY_FIRST}|{MONTH_FIRST}){BETWEEN}{TIME}'
+    rf'|(?:{ISO_DATE}|{DAY_FIRST}|{MONTH_FIRST}|{SLASHED})'
+    rf'(?:{BETWEEN}{TIME}|{BARE})'
     rf'|(?<![\d/])[0-3]?\d/{MONTH}/20\d\d:\d\d:\d\d'
-    rf'|(?<![^\W\d_]){MONTH} +[0-3]?\d \d\d:\d\d:\d\d)')
+    rf'|(?<![^\W\d_]){MONTH} +[0-3]?\d (?:[01]\d|2[0-3]):[0-5]\d(?!\d))')
 # seconds since 1970, from 1500000000 to 2100000000, under a key that says a
 # time: "end", ts, started_at, lastSeen (camelCase words set apart first)
 TEN_DIGITS = re.compile(r'\d{10}')
@@ -140,6 +155,13 @@ def named(text, names):
     """A private name, as written or with its camelCase words apart."""
     return bool(names and (names.search(text)
                            or names.search(HUMP.sub(' ', text))))
+
+
+def conversation_record(text):
+    """Its type, and a message object that holds a role."""
+    message = MESSAGE.search(text)
+    return bool(message and ROLE.search(text, message.end())
+                and SPOKEN.search(text))
 
 
 def real_mail(text):
