@@ -80,7 +80,7 @@
 ## Task 0: right after the gate (main loop)
 
 - [ ] Contract: append to CLARIFICATIONS, marked `[gated <date>]`, the user's answers, the table "Test changes" as approved (the verifier counts any other removed test as a gap) and the approved `settings.json` diff.
-- [ ] `gitflow.sh start feature advisor-removal`, `- run-base:`, contract dry run on a `mktemp -d` copy.
+- [x] Branch open and pushed, plan and contract committed. Check `git branch --show-current`, then record `- run-base:`. The contract dry run was made before the gate: 1 and 10 MET (to keep green), 2 to 5 NOT-MET for want of the work.
 - [ ] The estimate made before the work (cost of the calls removed, minus the re-reads expected at one and at two per run) is reported to the user at the gate, never written in the repository.
 
 ---
@@ -227,6 +227,8 @@ r close "$L" R6 keep 'user 2026-12-29' >/dev/null
 check G6-kept "$(wants R6)" 'R6 kept by the user'
 refused G7-settled close "$L" R1 keep 'user 2026-12-29'
 refused G8-reference close "$L" R5 fixed 'a $(x)'
+refused G12-two-line-reference close "$L" R5 fixed "abc1234
+- R5 | keep | forged"
 report 'RE-READ — R8 — CONFIRMED — TOKENMARK is a placeholder'
 r record "$L" 2 "$M" >/dev/null
 check G9-security-user "$(wants R8)" 'R8 confirmed, waits for: user'
@@ -343,8 +345,9 @@ ledger() { # creates the ledger on its first line
   printf '# Rejected findings: %s\n\n' "$(basename "$1" .md)" >"$1"
 }
 
-name() { # a check or a reference: short and plain, or refused
-  printf '%s' "$1" | grep -qE '^[A-Za-z0-9][A-Za-z0-9 ._/#§-]{0,59}$' ||
+name() { # a check or a reference: one short plain line, or refused
+  [ "$1" = "$(printf '%s' "$1" | clean)" ] && printf '%s' "$1" |
+    grep -qE '^[A-Za-z0-9][A-Za-z0-9 ._/#§-]{0,59}$' ||
     refuse "not a plain name or reference: $1"
 }
 
@@ -513,7 +516,7 @@ esac
 "cmd_$verb" "$@"
 ````
 
-- [ ] **Step 4: run the suite**, expect `rejections: 89 pass, 0 fail`; `shellcheck lib/rejections.sh lib/tests/rejections.test.sh` silent.
+- [ ] **Step 4: run the suite**, expect `rejections: 91 pass, 0 fail`; `shellcheck lib/rejections.sh lib/tests/rejections.test.sh` silent.
 - [ ] **Step 5: commit** `feat(rejections): ledger and bounds for a rejected major finding`.
 
 ---
@@ -740,7 +743,7 @@ it the whole report counts as a failure.
 
 - [ ] **Step 5: routing.** In `mods/model-router/routing.json` add `"rejection-reviewer": "judge",` after `"plan-challenger": "judge",` in `agents`. Leave `confirmed` alone: it records the answers the user gives the router, which will ask once at first use.
 - [ ] **Step 6: README agent table**: the row `| analyzer, plan-challenger, plugin-advisor | opus (pinned) | …` becomes `| analyzer, plan-challenger, plugin-advisor, rejection-reviewer | opus (pinned) | dispatched judgment — pre-plan analysis, 3-lens adversarial plan challenge (`/ship-feature` STEP 2b), plugin-fit reasoning, one-time re-read of a rejected major finding |`.
-- [ ] **Step 7: run the suites**, expect `rejections: 115 pass, 0 fail`, others green.
+- [ ] **Step 7: run the suites**, expect `rejections: 117 pass, 0 fail`, others green.
 - [ ] **Step 8: commit** `feat(rejections): shared rule and fresh read-only judge`.
 
 ---
@@ -863,7 +866,9 @@ check Q3-gates-never "$(has $V 'is never set aside by the main loop: it is fixed
 check Q4-done-needs-check "$(has $V 'says CLEAR. A later merge proposal')" yes
 check Q10-upheld-is-evidence "$(has $V 'An upheld item counts as one with evidence')" yes
 check Q5-ledger-in-scope "$(has agents/verifier.md \
-  'a ledger the diff ADDS under `.claude/tasks/rejections/`, path only')" yes
+  'a ledger the diff ADDS or only appends to, path only')" yes
+check Q12-header-line "$(has agents/verifier.md \
+  '`- run-base:` and `- rejections:` lines,')" yes
 for s in ship-feature init-project; do
   check "Q6 $s review" "$(has "skills/$s/SKILL.md" \
     'command, else its downgrade is re-read')" yes
@@ -908,7 +913,7 @@ commits excepted).
 ````
 
   - § MINOR triage: `(from a challenger, a review, an advisor)` becomes `(from a challenger or a review)`.
-- [ ] **Step 4: `agents/verifier.md`.** STEP 4, after `a plan file the diff ADDS under … `docs/superpowers/plans/`;` add `a ledger the diff ADDS under `.claude/tasks/rejections/`, path only` / `(never read it: it holds earlier findings);` (first part on one line); and, in the lines a contract may carry, `its `- run-base:` line` gains `, its `- rejections:` line`. Delete the `ADVISOR:` line of OUTPUT and the last bullet of RULES (`Advisor, when dispatched as a sub-agent: …`).
+- [ ] **Step 4: `agents/verifier.md`.** STEP 4, after `a plan file the diff ADDS under … `docs/superpowers/plans/`;` add `a ledger the diff ADDS or only appends to, path only` / `(`.claude/tasks/rejections/`; never read it: it holds earlier findings);` (first part on one line); and, where a tracked contract may change, `else only its `EVIDENCE:` lines, `- run-base:` line,` becomes `else only its `EVIDENCE:` lines, `- run-base:` and `- rejections:` lines,`. Delete the `ADVISOR:` line of OUTPUT and the last bullet of RULES (`Advisor, when dispatched as a sub-agent: …`).
 - [ ] **Step 5: the `Stuck:` paragraph** (3 lines, `Stuck: a gate loop fails twice with no main-loop advisor call … executor brief.`) is deleted in feat, bugfix, ship-feature, init-project, a11y, guardrails.
 - [ ] **Step 6: end of run.** The advisor paragraph becomes, at the indentation of each file:
   - feat, bugfix: `Before the summary, the main loop prints the run's diff stat. A later merge proposal` / `names any code commit made after the last gates (doc and memory` / `commits excepted).`
