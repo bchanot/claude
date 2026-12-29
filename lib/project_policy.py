@@ -260,9 +260,9 @@ def subfolders(folder):
 
 
 def lacking(e, listed):
-    """First folders of a client entry that no protected name covers: no
-    repository found in them, or one whose folders are all usual words, and
-    no declared name that looks like theirs. For `check`, which tells them."""
+    """First folders of a client entry whose own name is not protected: a
+    usual word, or no repository found in them, and no declared name that
+    looks like theirs. For `check`, which tells them."""
     here, said = e['path'], [whole(word(n, True)) for n in e.get('names', [])]
     if os.path.exists(os.path.join(here, '.git')):
         return []
@@ -271,8 +271,8 @@ def lacking(e, listed):
     for name in subfolders(here):
         top = os.path.join(here, name)
         below = [r for r in repos if r == top or r.startswith(top + os.sep)]
-        if top in listed or below and all(chain(e, r) for r in below) \
-                or any(re.search(w, name) for w in said):
+        kept = below and folder_name(name) and not e.get('generic_folder')
+        if top in listed or kept or any(re.search(w, name) for w in said):
             continue
         out.append(name)
     return out

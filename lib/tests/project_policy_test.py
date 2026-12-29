@@ -275,7 +275,7 @@ class Lookup(Case):
             'acmecorp', 'betalab', 'betalab-shop', 'gamma', 'shop-theme'])
         self.assertEqual(pp.unnamed(e), [])
         self.assertEqual(pp.lacking(e[0], set()), ['2026'])
-        self.assertEqual(pp.lacking(e[1], set()), [])
+        self.assertEqual(pp.lacking(e[1], set()), ['web'])
         deep = pp.names_pattern(e, roots=[self.d + '/clients/x/delta/y/web'])
         self.assertTrue(re.search(deep, 'notes for delta'))
         e[1]['public_names'] = True
@@ -316,6 +316,15 @@ class Lookup(Case):
             e = self.projects({**one, **change}, own)
             self.assertEqual(pp.lacking(e[0], listed), left, change)
             self.assertEqual(pp.unnamed(e), [])
+
+    def test_a_client_folder_with_a_usual_name_is_listed(self):
+        for r in ('clients/angular/tracker', 'clients/2026/acmecorp',
+                  'freelance/angular', 'freelance/betalab'):
+            self.git('init', '-q', f'{self.d}/{r}')
+        for top, left in (('clients', ['2026', 'angular']),
+                          ('freelance', ['angular'])):
+            e = self.projects({'path': f'{self.d}/{top}', 'class': 'client'})
+            self.assertEqual(pp.lacking(e[0], set()), left, top)
 
     def test_a_client_that_protects_no_name_is_told(self):
         for r in ('clients/web', 'clients/api'):
