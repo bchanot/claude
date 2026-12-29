@@ -217,7 +217,7 @@ Une forme hors du tableau des formes reconnues n'est pas vue : le contrôle aide
 | conversation recopiée en Python, JavaScript ou YAML, ou sans ses balises | une conversation privée | haute |
 | secret que gitleaks ne voit pas : mot de passe dans du code, `Bearer`, `curl -u` | un accès | haute |
 | clé OpenAI de projet longue (164 vus), même après `OPENAI_API_KEY=` (gitleaks, comme avant) | un accès | haute |
-| clé OpenAI de projet courte hors de `OPENAI_API_KEY=`, clé Anthropic d'un autre dépôt ou coupée | un accès | haute |
+| clé OpenAI de projet courte sans nom de clé ou jeton devant ; clé Anthropic d'ailleurs ou coupée | un accès | haute |
 | mot de passe en paramètre d'adresse, ou contenant `/` devant un hôte sans point | un accès | haute |
 | client ou projet absent de la liste, information confidentielle en langage courant | un client | haute |
 | alias que personne n'a déclaré, nom écrit en partie ou abrégé autrement | un client | haute |
@@ -230,7 +230,7 @@ Une forme hors du tableau des formes reconnues n'est pas vue : le contrôle aide
 | IBAN groupé autrement que ci-dessus, ou compact collé à `/` ou `+` avec une minuscule | un compte | moyenne |
 | `(0)6 12 34 …` sans indicatif, `+33 6NN NNN NNN`, fixe collé, étranger sans `+` | un numéro | moyenne |
 | `336…` entouré d'espaces (tableau Markdown) | un numéro | moyenne |
-| dossier personnel après `>`, ou encodé dans un nom de dossier (`-home-<nom>-…`) | un nom de compte | moyenne |
+| dossier d'autrui après `>` ; tout dossier personnel encodé en nom de dossier (`-home-<nom>-…`) | un compte | moyenne |
 | enregistrement coupé avant son `role`, ou avec une seule autre clé d'enregistrement | une conversation | moyenne |
 | ligne voisine d'un enregistrement dérogé, sans clé nouvelle | une conversation | moyenne |
 | UTF-16, Latin-1, texte d'un PDF, messages de commit, nom de branche, contenu publié | tout ce qui précède | moyenne |
