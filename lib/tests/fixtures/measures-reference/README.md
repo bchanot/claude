@@ -22,10 +22,10 @@ It does not prove that the private figures of the first measure (lot 1) are righ
   made on. Its check is local, made by the main loop, and accepted by the user as such; no independent reader can repeat it.
 - The computation can still be repeated there in full, from the stored rows of the reference: 82 of 82 identical on
   29 December 2026.
-- The extraction can only be repeated for transcripts still on disk. On 28 December, 78,243 requests and 100,473 tool calls
-  were read again, all identical, one session being already gone. On 29 December the native sweep (7 days) had taken more
-  files: 74,098 requests and 94,737 tool calls, all identical, 5 to 6 % fewer. This part shrinks every day and ends when the
-  sweep has taken every session of the period.
+- The extraction can only be repeated for transcripts still on disk. The first check, on 28 December, was identical, one
+  session being already gone. The native sweep (7 days) then took more files: about 95 % of the requests and 94 % of the
+  tool calls of the first check could still be read again the next day, all identical. This part shrinks every day and
+  ends when the sweep has taken every session of the period.
 - One known difference, explained: one agent and two events more, a sub-agent started before the cut-off whose requests all
   ended after it. No indicator changes.
 - A session already swept is lost for good: its stored rows remain, their extraction can no longer be checked.
