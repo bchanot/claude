@@ -30,8 +30,8 @@ une liste absente ou mal formée donne ce traitement à tous. `project-policy.sh
 Déclare dans `names` chaque nom et chaque alias (trois caractères au moins), y compris pour un projet `personal`. Sans
 que tu les déclares, sont aussi trouvés : majuscules, accents, signes entre les mots, « et », `and` ou `&`, et le nom
 sans sa forme juridique quand il reste deux vrais mots, dont un qui n'est pas de tous les jours. Un nom fait de seules
-initiales n'est trouvé que tel quel. Rien d'autre n'est deviné : `check` compte, par entrée, les variantes que rien ne
-protège, `check --names` les liste, et tu ajoutes à `names` celles que les gens écrivent.
+initiales n'est trouvé que tel quel. Rien d'autre n'est deviné : `check` compte, par entrée client, les variantes que
+rien ne protège, `check --names` les liste, et tu ajoutes à `names` celles que les gens écrivent.
 Avec `"names": ["SARL Boulangerie Marchetti", "Marchetti"]`, « Boulangerie Marchetti » est trouvé (forme juridique
 retirée) et « Marchetti » parce qu'il est déclaré. Avec `"names": ["Cabinet Verdier & Associés"]`, `check --names`
 propose `Verdier Associés`, `Cabinet Verdier` et `Verdier`, non protégés avant leur ajout. Ces noms sont inventés.
@@ -68,7 +68,8 @@ terminal (hors lecture automatique) et la limite de 30 minutes arrêtent la lect
 Après un `KILL`, ses processus s'arrêtent vite et `status` dit `unfinished`. Un échec n'écrit que son type.
 
 ### Ce qui est gardé
-Des compteurs, des durées, des dates, des modèles, et les noms d'agents, de skills et d'outils intégrés ou publiés par
+Des compteurs, des durées, des dates, des modèles, la version du programme, les phases du routeur, le premier mot d'une
+commande quand il est dans une liste publique fixe, et les noms d'agents, de skills et d'outils intégrés ou publiés par
 cette configuration ; tout autre nom devient `autre`. Un projet client ou non déclaré reçoit un identifiant tiré au
 hasard, lié au dossier dans `projects.json` seulement ; reclassé, il en change à la lecture suivante. La base garde des
 empreintes salées des identifiants, des chemins lus et des résultats d'outils. Les requêtes d'un dossier dont le chemin
@@ -97,12 +98,13 @@ Sous `.claude/` veut dire le dossier à la racine du dépôt. Un fichier est un 
 
 ### Formes reconnues
 Ce sont les formes refusées, et les seules que cette page promet. Les marques : `N` un chiffre (après un `0`, un `33` ou
-un `+`, le premier vaut 1 à 9), `X` une majuscule, `x` une minuscule, `KK` la clé d'un IBAN (mod 97) ; `AAAA` l'année,
-`MM`, `JJ`, `hh`, `mm`, `ss` le mois, le jour, l'heure, les minutes, les secondes sur deux chiffres, `J`, `M`, `H` le
-jour, le mois, l'heure sur un chiffre (`hhhmm` se lit `hh`, la lettre h, `mm` ; dans `MM/JJ/AAAA` le jour vaut 13
-à 31) ; `<16h>` seize chiffres hexadécimaux, `<uuid>` un UUID, `<secondes>` des secondes depuis 1970 (1500000000 à
-2100000000), `<clé>` 20 caractères de clé au moins ; `<=>` le signe égal et `<:>` le deux-points, écrits ainsi pour que
-cette page passe. Les autres `<...>` sont des mots de ton choix. Les mois reconnus, à la place des deux marques :
+un `+`, le premier vaut 1 à 9), `X` une majuscule, `x` une minuscule, `KK` la clé d'un IBAN (mod 97) ; `AAAA` l'année
+(de 2000 à 2099), `MM`, `JJ`, `hh`, `mm`, `ss` le mois, le jour, l'heure, les minutes, les secondes sur deux chiffres,
+`J`, `M`, `H` le jour, le mois, l'heure sur un chiffre (`hhhmm` se lit `hh`, la lettre h, `mm` ; dans `MM/JJ/AAAA` le
+jour vaut 13 à 31) ; `<16h>` seize chiffres hexadécimaux, `<uuid>` un UUID, `<secondes>` des secondes depuis 1970
+(1500000000 à 2100000000), `<clé>` 20 caractères de clé au moins ; `<=>` le signe égal et `<:>` le deux-points, écrits
+ainsi pour que cette page passe. Les autres `<...>` sont des mots de ton choix ; `<client>` et `<mot>` (ou `<Client>` et
+`<Mot>`) sont les deux mots d'un même nom déclaré. Les mois reconnus, à la place des deux marques :
 - `<mois>` : `janvier`, `février`, `fevrier`, `mars`, `avril`, `mai`, `juin`, `juillet`, `août`, `aout`, `septembre`,
   `octobre`, `novembre`, `décembre`, `decembre`, `january`, `february`, `march`, `april`, `may`, `june`, `july`,
   `august`, `september`, `october`, `november`, `december`
@@ -156,14 +158,17 @@ cette page passe. Les autres `<...>` sont des mots de ton choix. Les mois reconn
 
 ### Ce qui passe, et comment les fichiers sont lus
 Un avertissement n'arrête pas un commit. Un refus donne fichier, ligne et règle, jamais la valeur, même en chemin.
-- Un hôte réservé entier (`localhost`, `localhost.localdomain`, `.test`, `example.com` et ses sous-domaines) excuse une
-  adresse ou un mot de passe. Sont aussi excusés comme adresses : `git@`, `noreply@`, `…@users.noreply.github.com`,
-  `.local`, `.tld`, les unités systemd et les images à l'échelle (`bg@2x.png`).
+- Un hôte réservé entier excuse une adresse ou un mot de passe : `localhost`, `localhost.localdomain`, `127.x.x.x`,
+  `example.com`, `example.org`, `example.net` et leurs sous-domaines, un nom en `.test`, `.example`, `.invalid` ou
+  `.localhost`. Sont aussi excusés comme adresses : `git@`, `noreply@`, `no-reply@`, `…@users.noreply.…`, `.local`,
+  `.tld`, les unités systemd (`.service`, `.timer`, `.socket`, `.mount`, `.target`, `.path`, `.slice`, `.scope`) et les
+  images à l'échelle (`bg@2x.png`).
 - Seul passe un mot de passe qui est en entier un masque (`*`, `x`, `•`, `…`), une variable (`$VAR`, `${…}`), `<…>`,
   `USER`, `PASSWORD`, `PASS` ou `HOST`. Une adresse mail comme nom d'utilisateur reste refusée, et une variable comme
   nom d'utilisateur n'excuse rien. Un guillemet suivi d'une virgule ou de deux-points termine l'adresse.
-- Dossier personnel : le tien est refusé partout ; passent `user`, `username`, `you`, `me`, `runner`, `node`, `ubuntu`,
-  `vscode`, `app`, `circleci`, `Shared`, `settings`, `linuxbrew`, `<…>`, `$USER`, `…`, `*`.
+- Dossier personnel : le tien est reconnu n'importe où dans un chemin (sous `.claude/` et dans les tests, il avertit
+  seulement) ; passent `user`, `username`, `you`, `me`, `runner`, `node`, `ubuntu`, `vscode`, `app`, `circleci`,
+  `Shared`, `settings`, `linuxbrew`, `<…>`, `$USER`, `…`, `*`.
 - Une clé Anthropic qui n'est, après son type (`api03-`), qu'un seul caractère répété est un exemple et passe.
 - Les numéros réservés à la fiction passent : `01 99 00`, `02 61 91`, `03 53 01`, `04 65 71`, `05 36 49`, `06 39 98`
   suivis de quatre chiffres, et `+1` suivi de `555-01XX`. Un MD5 n'est pas un IBAN, ni un IBAN compact pris dans du
@@ -175,16 +180,19 @@ Un avertissement n'arrête pas un commit. Un refus donne fichier, ligne et règl
   Aucun transcript n'est ouvert ; une source illisible ne refuse rien. Une liste inutilisable, elle, refuse le commit.
 - Les fichiers binaires pour git sont lus, sauf images, PDF et polices ; avec des octets NUL, les lignes non textuelles
   le sont par suites imprimables de 16 caractères au moins. SQLite est aussi reconnu à son en-tête.
-- Coût par commit : +52 ms en médiane (154 ms contre 102 avec le hook simple), 95e centile 186 ms contre 122. Mesuré le
-  28 décembre 2026, 40 commits de chaque. Mémoire : 20 Mo, ou 110 à 320 Mo pour un fichier de 20 Mo.
+- Coût par commit : +58 ms en médiane (157 ms contre 99 avec le hook simple), 95e centile 188 ms contre 113. Mesuré le
+  29 décembre 2026, 40 commits de chaque, machine chargée. Mémoire : 20 Mo, ou 110 à 320 Mo pour un fichier de 20 Mo.
 
 ### Autoriser une ligne légitime
 L'accord vient de toi. Puis une entrée s'ajoute à la liste `allow` de `.commit-check.json` : `rule`, `path`, `key` et
 `why` (obligatoire). `bash ~/.claude/lib/commit-check.sh key <fichier>:<ligne>` donne la clé ; pour un fichier de
 données, `key` vaut `file`. Un refus qui vient du nom (nom protégé, adresse, identifiant, numéro, IBAN, session, clé) ne
-se déroge jamais : renomme le fichier. L'entrée se commite seule, avant la ligne qu'elle autorise, le hook l'annonce
-(`NEW EXEMPTION`), et elle vaut pour cette règle et ce texte de ligne dans ce fichier. `git log -p --
-.commit-check.json` en donne la trace. Un fichier mal formé se répare en commitant seul un fichier valide.
+se déroge jamais : renomme le fichier. L'entrée se commite seule, sur une branche de travail (`develop` refuse les
+commits directs), avant la ligne qu'elle autorise ; le hook l'annonce (`NEW EXEMPTION`). Elle vaut pour cette règle et
+ce texte de ligne dans ce fichier. Pour `transcript-record`, passent aussi, dans le même bloc de lignes ajoutées, les
+lignes qui n'apportent aucune clé d'enregistrement nouvelle, sauf une ligne de conversation entière (`type` et `role`).
+`git log -p -- .commit-check.json` en donne la trace. Un fichier mal formé se répare en commitant seul un fichier
+valide.
 
 ### Arrêter le contrôle
 Sur une branche de travail, commite la seule suppression de `.commit-check.json` : ce commit ne demande ni liste, ni
@@ -196,8 +204,9 @@ fusionner une branche qui change `.githooks/`, n'ouvre pas de session dans son w
 ### Conservation des transcripts
 Le réglage natif est de 7 jours partout : une cible, **pas une garantie de suppression**. Aucun de ces outils ne
 supprime un transcript. Observé le 28 décembre 2026 sur des sessions factices (2.1.358, un essai par cas) : la purge
-part 10 minutes environ après une session interactive, jamais sans elle, avec sa durée pour toute la machine ; une
-session longue active garde les rapports d'agents plus anciens ; une session réelle a dépassé la durée sans explication.
+part 10 minutes environ après l'ouverture d'une session interactive, jamais sans elle, avec sa durée pour toute la
+machine ; une session longue active garde les rapports d'agents plus anciens ; une session réelle a dépassé la durée
+sans explication.
 `overdue` juge à la date de modification, qui peut cacher des échanges plus anciens.
 
 ### Ce que le contrôle ne voit pas
@@ -207,19 +216,23 @@ Une forme hors du tableau des formes reconnues n'est pas vue : le contrôle aide
 |---|---|---|
 | conversation recopiée en Python, JavaScript ou YAML, ou sans ses balises | une conversation privée | haute |
 | secret que gitleaks ne voit pas : mot de passe dans du code, `Bearer`, `curl -u` | un accès | haute |
-| clé OpenAI de projet hors de `OPENAI_API_KEY=`, clé Anthropic d'un autre dépôt ou coupée | un accès | haute |
+| clé OpenAI de projet longue (164 caractères observés), même derrière `OPENAI_API_KEY=` | un accès | haute |
+| clé OpenAI de projet courte hors de `OPENAI_API_KEY=`, clé Anthropic d'un autre dépôt ou coupée | un accès | haute |
 | mot de passe en paramètre d'adresse, ou contenant `/` devant un hôte sans point | un accès | haute |
 | client ou projet absent de la liste, information confidentielle en langage courant | un client | haute |
 | alias que personne n'a déclaré, nom écrit en partie ou abrégé autrement | un client | haute |
+| nom déclaré collé à un mot ou un nombre sans majuscule entre (`acmecorpsite`, `acmecorp2026`) | un client | haute |
 | branche partie avant le contrôle | tout ce qui précède | haute |
 | mot de passe coupé par `",` ; premier commit d'une branche orpheline, sans gitleaks | un accès | moyenne |
 | nom avec des accents encodés (`\u00e9`, `%C3%A9`) ou coupé sur deux lignes | un client | moyenne |
 | nom de personne, adresse postale | une personne | moyenne |
+| collé à un `\n` écrit : numéro, IBAN, certaines dates, dossier d'autrui, client en minuscules | un tiers | moyenne |
 | IBAN groupé autrement que ci-dessus, ou compact collé à `/` ou `+` avec une minuscule | un compte | moyenne |
 | `(0)6 12 34 …` sans indicatif, `+33 6NN NNN NNN`, fixe collé, étranger sans `+` | un numéro | moyenne |
 | `336…` entouré d'espaces (tableau Markdown) | un numéro | moyenne |
 | dossier personnel après `>`, ou encodé dans un nom de dossier (`-home-<nom>-…`) | un nom de compte | moyenne |
 | enregistrement coupé avant son `role`, ou avec une seule autre clé d'enregistrement | une conversation | moyenne |
+| ligne voisine d'un enregistrement dérogé, sans clé nouvelle | une conversation | moyenne |
 | UTF-16, Latin-1, texte d'un PDF, messages de commit, nom de branche, contenu publié | tout ce qui précède | moyenne |
 | `cherry-pick`, `rebase`, `--no-verify`, texte écrit en résolvant un conflit | tout ce qui précède | moyenne |
 | numéro collé précédé d'un chiffre puis d'un point ou d'un tiret, en `0` après une année | un numéro | faible |
