@@ -91,9 +91,12 @@ BLOCK = {
                         r'(?![^\W_])'),
     'phone': re.compile(f'{PHONE}|{FIELD_PHONE}'),
     'known-session': re.compile(rf'(?i)(?<![^\W_]){UUID}(?![^\W_])'),
+    'anthropic-key': re.compile(r'(?<![^\W_])sk-ant-[A-Za-z0-9_-]{20,}'),
     # every start is tried: a false candidate must not swallow the next one
     'iban': re.compile(rf'(?i)(?=[A-Z]{{2}}\d)(?:\b|(?<=IBAN))(?=({IBAN}))'),
 }
+# the last part of a key when it only holds the place of one
+FILLER = re.compile(r'(.)\1+')
 # the at sign as an address or a JSON string writes it
 AT = re.compile(r'%40|(?<!\\)\\+u0040')
 # the masked password of a login; the user name stays, it can be a mail
@@ -171,6 +174,12 @@ def real_mail(text):
     text = MASKED_LOGIN.sub(r'\1:#', AT.sub('@', text))
     return any(not SAFE_MAIL.search(x.group(0))
                for x in BLOCK['email'].finditer(text))
+
+
+def real_key(text):
+    """A key, unless what follows its last "-" is one repeated character."""
+    return any(not FILLER.fullmatch(m.group(0).rsplit('-', 1)[1])
+               for m in BLOCK['anthropic-key'].finditer(text))
 
 
 def mod97(said):

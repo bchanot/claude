@@ -20,8 +20,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import project_policy
 from commit_shapes import (ALONE, BLOCK, TRANSCRIPT_KEYS, conversation_record,
-                           named, plain, real_clock, real_iban, real_mail,
-                           real_phone, real_session)
+                           named, plain, real_clock, real_iban, real_key,
+                           real_mail, real_phone, real_session)
 
 CONFIG = '.commit-check.json'
 # a session that reads pathspecs literally would take the magic of ours for a
@@ -41,7 +41,7 @@ PICTURE = re.compile(r'(?i)\.(png|jpe?g|gif|webp|ico|pdf|woff2?|ttf|otf)$')
 WHOLE = 'file'
 # rules that judge the name of an added file too
 IN_NAMES = ('email', 'session-id', 'agent-id', 'phone', 'iban',
-            'known-session')
+            'known-session', 'anthropic-key')
 # what breaks a line of a NUL file: controls, and bytes that are not UTF-8
 UNREADABLE = re.compile(r'[\x00-\x08\x0a-\x0c\x0e-\x1f\x7f-\x9f\ud800-\udfff]+')
 # between the runs of such a line, a byte no kept run can hold
@@ -174,7 +174,8 @@ def known_session(text):
 
 # rules whose shape alone is not enough
 JUDGES = {'email': real_mail, 'iban': real_iban, 'phone': real_phone,
-          'session-id': real_session, 'known-session': known_session}
+          'session-id': real_session, 'known-session': known_session,
+          'anthropic-key': real_key}
 
 
 def holds(rule, text):

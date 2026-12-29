@@ -23,6 +23,9 @@ STAMP = '-'.join(['2026', '12', '03']) + 'T10:4' + '1:07'
 MAIL = '@'.join(['jeanne.martin', 'orange.fr'])
 PAIRS = ' '.join(['12', '34', '56', '78'])
 UK = '+44 20 ' + '7946 0958'
+# an Anthropic key in shape only, never one
+PREFIX = 'sk-' + 'ant-'
+KEY = PREFIX + 'api03-' + 'Ab1_cD2-eF3gH4iJ5kL6mN7oP8'
 # (path, line, expected code) -> code seen, for the line the suite prints
 CASES = {}
 
@@ -891,6 +894,35 @@ class Gaps(Case):
         self.refused('home-path', root + 'settingsbob/x')
 
 
+class Keys(Case):
+    """Anthropic keys, in this repository."""
+    BODY = 'Ab1cD2eF3gH4iJ5kL6mN'  # 20 characters, the least
+
+    def test_a_key_is_refused_in_every_folder(self):
+        for path in ('docs/a.md', '.claude/memory/a.md', 'lib/tests/a.sh'):
+            said = self.check(path, f'key = "{KEY}"', 1)
+            self.assertIn(f'{path}:3 (anthropic-key)', said)
+            self.assertNotIn(KEY, said)
+        self.refused('anthropic-key', PREFIX + self.BODY, f'K={KEY}',
+                     f'MY_{KEY}', f'{KEY}.', PREFIX + self.BODY + '-A',
+                     f'{PREFIX}xxxx {KEY}')
+
+    def test_a_placeholder_or_a_shorter_run_passes(self):
+        x = 'x' * 24
+        self.free(PREFIX + x, f'{PREFIX}api03-{x}', PREFIX + '\u2026',
+                  PREFIX + '<key>', f'{PREFIX}api03-<key>', PREFIX + '$KEY',
+                  PREFIX + '${KEY}', PREFIX + self.BODY[:-1],
+                  'ta' + PREFIX + self.BODY, '1' + PREFIX + self.BODY)
+
+    def test_a_key_in_the_name_of_an_added_file(self):
+        said = self.check(f'docs/{KEY}.md', 'x', 1)
+        self.assertIn('a file, by its name (anthropic-key), rename it', said)
+        self.assertNotIn(KEY, said)
+        said = self.check(f'docs/{KEY}.md', MAIL, 1)
+        self.assertIn('a file with a private name:3 (email)', said)
+        self.assertNotIn(KEY, said)
+
+
 class Sessions(Case):
     """A bare id is refused only when this machine knows the session."""
     OTHER = '-'.join(['9f8e7d6c', '2222', '4333', '8444', '555566667777'])
@@ -1114,6 +1146,21 @@ class Hook(Case):
         for tool in ('git', 'sh', 'bash', 'python3', 'dirname', 'grep'):
             os.symlink(shutil.which(tool), f'{d}/{tool}')
         self.env['PATH'] = d
+
+    def test_gitleaks_is_still_asked_first_and_still_required(self):
+        self.without_gitleaks()
+        r = self.run_hook(KEY)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn('gitleaks is required', r.stderr)
+        self.assertNotIn('anthropic-key', r.stderr)
+        shim = self.home + '/bin/gitleaks'
+        with open(shim, 'w') as h:
+            h.write('#!/bin/sh\necho "$@" >>"$HOME/gitleaks.log"\n')
+        os.chmod(shim, 0o700)
+        self.assertEqual(self.run_hook('fine').returncode, 0)
+        with open(self.home + '/gitleaks.log') as h:
+            self.assertIn('git --staged --no-banner', h.read())
+        self.assertIn('(anthropic-key)', self.run_hook(KEY).stderr)
 
     def without_lib(self):
         os.unlink(self.home + '/.claude/lib')
