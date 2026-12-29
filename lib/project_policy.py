@@ -28,6 +28,15 @@ nestjs next nextjs nginx node nodejs nuxt odoo php postgres postgresql
 prestashop prisma python rails react redis remix ruby rust shopify spring
 storybook strapi stripe supabase svelte swift symfony tailwind terraform
 typescript vite vue vuejs webpack woocommerce wordpress'''.split())
+# what people leave out of a client's name: its legal form at either end,
+# then its trade and its article at the start
+LEGAL = set('''eurl gie gmbh inc llc ltd sa sarl sas sasu sci scop scp selarl
+snc sprl srl'''.split())
+OPENING = LEGAL | set('''agence association atelier ateliers auberge boucherie
+boulangerie brasserie cabinet cafe camping clinique compagnie domaine
+entreprise etablissements ets garage groupe hotel institut librairie maison
+patisserie pharmacie restaurant salon societe traiteur
+d de des du l la le les the'''.split())
 FLAGS = ('public_names', 'generic_folder')
 KEYS = {'path', 'class', *FLAGS, *LISTS}
 
@@ -98,6 +107,38 @@ def check_file(path):
         raise PolicyError('list inside a git repository')
 
 
+def bare(text):
+    """Small letters without their accents."""
+    return ''.join(c for c in unicodedata.normalize('NFD', text.lower())
+                   if not unicodedata.combining(c))
+
+
+def core(name):
+    """Words of a name once its usual opening and legal form are gone."""
+    words = [w for w in re.split(r'[\W_]+', name) if w]
+    while words and bare(words[-1]) in LEGAL:
+        words.pop()
+    while words and bare(words[0]) in OPENING:
+        words.pop(0)
+    return words
+
+
+def with_short_forms(names):
+    """The declared names, and the short form of each. A single word left
+    (`Martin`) is too common to be forbidden unasked: `check` tells it.
+    Usual words only (`web shop`) are no name either."""
+    short = (' '.join(w) for w in map(core, names)
+             if len(w) > 1 and not {bare(x) for x in w} <= GENERIC | TOOLS)
+    return list(dict.fromkeys([*names, *short]))
+
+
+def shortened(names):
+    """Declared names whose short form is one word nobody declared."""
+    known = {bare(n) for n in names}
+    return [n for n in names if len(core(n)) == 1
+            and bare(core(n)[0]) not in known]
+
+
 def check_entry(e, n):
     if not isinstance(e, dict) or set(e) - KEYS:
         raise PolicyError(f'entry {n}: unknown key')
@@ -115,7 +156,8 @@ def check_entry(e, n):
     for k in FLAGS:
         if not isinstance(e.get(k, False), bool):
             raise PolicyError(f'entry {n}: {k} must be true or false')
-    return {**e, 'path': os.path.realpath(os.path.expanduser(p))}
+    return {**e, 'names': with_short_forms(e.get('names', [])),
+            'path': os.path.realpath(os.path.expanduser(p))}
 
 
 def load(path=None):
@@ -222,7 +264,7 @@ def lacking(e, listed):
     repository found in them, or one whose folders are all usual words, and
     no declared name that looks like theirs. For `check`, which tells them."""
     here, said = e['path'], [whole(word(n, True)) for n in e.get('names', [])]
-    if chain(e, here) or os.path.exists(os.path.join(here, '.git')):
+    if os.path.exists(os.path.join(here, '.git')):
         return []
     repos = covered(e, listed)
     out = []
@@ -327,17 +369,35 @@ def init():
     return 0
 
 
+def remarks(e, left):
+    """(serious, sentence) about the folders left without a name. Under an
+    entry with a name of its own, they may be parts of one client."""
+    if chain(e, e['path']):
+        kinds = [(False, left, 'covered by the name of the entry only')]
+    else:
+        usual = [n for n in left if not folder_name(n)]
+        kinds = [(True, [n for n in left if n not in usual],
+                  'without a protected name'),
+                 (False, usual, 'with a usual name')]
+    return [(serious, f'{len(n)} folder{"s" * (len(n) > 1)} {what}')
+            for serious, n, what in kinds if n]
+
+
 def tell(k, e, listed, shown):
     """What check says of one client entry; whether something is missing."""
     names, left = sorted(names_of(e, listed)), lacking(e, listed)
     print(f'entry {k}, client: {len(names)} protected names')
-    if left:
-        print(f'WARNING entry {k}: {len(left)} folders without a protected '
-              'name, add the clients to "names" (check --names lists them)')
+    said = remarks(e, left)
+    for serious, what in said:
+        print(f'{"WARNING" if serious else "note"} entry {k}: {what}: a '
+              'client goes to "names" (check --names lists them)')
+    if alone := len(shortened(e['names'])):
+        print(f'note entry {k}: {alone} name{"s" * (alone > 1)} found in '
+              'full only: add to "names" the short form you use')
     if shown:
         print(f'entry {k} protects: ' + ', '.join(names))
         print(f'entry {k} leaves out: ' + (', '.join(left) or 'nothing'))
-    return bool(left)
+    return any(serious for serious, _ in said)
 
 
 def check(shown=False):

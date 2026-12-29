@@ -794,6 +794,16 @@ class Gaps(Case):
         self.refused('url-credentials',
                      'https://bob:p"w' + at + 'intranet/x')
 
+    def test_a_client_is_found_under_its_short_name(self):
+        for name, said in (
+                ('SCI Les Trois Ch\u00eanes', 'relancer les trois ch\u00eanes'),
+                ('Boulangerie Lef\u00e8vre-Marchand', 'lefevre-marchand.fr'),
+                ('Lef\u00e8vre Marchand SARL', 'lefevre.marchand-x'),
+                ("Cabinet de l'Orme Rouge", 'orme_rouge')):
+            self.policy({'path': '/srv/web', 'class': 'client',
+                         'names': [name]})
+            self.refused('private-name', said)
+
     def test_a_route_and_a_package_folder_are_no_home(self):
         root = '/home/'
         self.free(root + 'settings', f'href="{root}settings/a"',
