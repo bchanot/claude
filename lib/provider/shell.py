@@ -91,12 +91,10 @@ class Splitter:
             self.comment()
         elif c in '<>' or two == '&>':
             self.redirect()
-        elif c in '()|&' and self.i < self.test_end:
-            self.add(c)  # inside `[[ ]]` they join no commands
-            self.i += 1
         elif c == '(' and self.word and ASSIGN.fullmatch(self.word):
             self.array()
-        elif c in OPS:
+        # inside `[[ ]]` these join no commands
+        elif c in OPS and not (c in '()|' and self.i < self.test_end):
             self.separator(c, two)
         elif c in ' \t\r':
             self.end_word()
@@ -355,6 +353,7 @@ RUNNERS = {'npx', 'bunx', 'uvx', 'dlx', 'x', 'run', 'exec'}
 VALUES = {'xargs': 'IEdLnPs', 'sudo': 'ugpCh', 'nice': 'n', 'env': 'uC',
           'timeout': 'ks', 'stdbuf': 'ioe', 'ionice': 'cnp', 'exec': 'a'}
 RUNNER_PARENTS = {'pnpm', 'yarn', 'npm', 'bun', 'pipx', 'uv', 'poetry'}
+SCRIPTS = {('npm', 'run'), ('pnpm', 'run')}
 # options of `uv run` and `uvx` that take the next word
 UV_VALUED = {'-w', '-p', '--with', '--with-editable', '--with-requirements',
              '--python', '--from', '--project', '--directory', '--env-file',
@@ -383,11 +382,11 @@ def bare(words):
             words = after_uv(words[2:])
         elif w == 'uv' and words[1:3] == ['tool', 'run']:
             words = after_uv(words[3:])
-        elif w in ('npm', 'pnpm') and words[1:2] == ['run']:
-            return words  # what follows is the name of a script
         elif w in WRAPPERS or w in RUNNERS - {'x', 'run', 'exec'}:
             words = after_options(words[1:], VALUES.get(w, ''))
-        elif w in RUNNER_PARENTS and words[1:2] and words[1] in RUNNERS:
+        # after `npm run` and `pnpm run` comes the name of a script
+        elif w in RUNNER_PARENTS and words[1:2] and words[1] in RUNNERS \
+                and (w, words[1]) not in SCRIPTS:
             words = after_options(words[2:])
         elif w == 'function':
             words = words[2:]

@@ -323,9 +323,7 @@ class Finder:
         names = {w.split('=')[0] for w in c.words if shell.ASSIGN.match(w)}
         if any(map(LIST.search, c.writes)):
             self.edits_list = True
-        front = c.words[:len(c.words) - len(words)] if words else c.words
-        for p in self.given_on.read(front, words):
-            self.calls.append(Call(p, 'model', ''))
+        self.addresses(c, words)
         if not words:
             self.paths += cited(c)
             return
@@ -334,6 +332,7 @@ class Finder:
         if INTERPRETERS.match(prog) and any(map(LIST.search, c.bodies)):
             self.edits_list = True
         prose = takes_prose(words)
+        front = c.words[:len(c.words) - len(words)]
         if any(names_list(w, prose) for w in words[1:]) \
                 and not only_reads(prog, words, front):
             self.edits_list = True
@@ -346,6 +345,12 @@ class Finder:
         if words[0] == '$()' and '-c' in words:
             prog = 'python3'  # "$(cat .graphify_python) -c": an interpreter
         self.carried(prog, words, c, before)
+
+    def addresses(self, c, words):
+        """A provider's address given by an assignment counts as a call."""
+        front = c.words[:len(c.words) - len(words)] if words else c.words
+        for p in self.given_on.read(front, words):
+            self.calls.append(Call(p, 'model', ''))
 
     def carried(self, prog, words, c, before):
         """What leaves with the command: the address a request goes to, and
