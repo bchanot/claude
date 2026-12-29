@@ -141,6 +141,9 @@ def lines(cat, policy):
     yield f'class: {policy.kind()}'
     if len(policy.roots) > 1:
         yield f'judged: {len(policy.roots)} projects, the strictest counts'
+    if policy.broken:
+        yield 'list: cannot be used, questions are refused too: ' \
+            'bash ~/.claude/lib/project-policy.sh check'
     if policy.off:
         yield f'hooks: {policy.off}: check and run refuse every provider'
     for family, names in names_by_family(cat, policy).items():

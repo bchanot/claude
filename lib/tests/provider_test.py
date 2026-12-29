@@ -993,7 +993,8 @@ class Projects(Case):
             h.write('#!/bin/sh\nexec sleep 30\n')
         os.chmod(f'{self.bin}/git', 0o755)
         begin = time.monotonic()
-        said = self.sh('codex exec x')
+        # two folders, so two git calls: more than the whole budget
+        said = self.sh('cd ../other && codex exec x')
         self.assertLess(time.monotonic() - begin, 8)
         self.assertIn('took more than', said)
 
@@ -2075,6 +2076,54 @@ class PlantedList(Case):
     def test_with_a_relative_home(self):
         self.planted(self.mine + '/fake')
         self.refused_both('./fake')
+
+
+class Unusable(Case):
+    """A list that is there and cannot be used: its client names and its
+    "deny" are lost, so questions are refused too."""
+    QUESTION = ('WebSearch', {'query': 'css grid gap'})
+    REPAIR = 'bash ~/.claude/lib/project-policy.sh check'
+
+    def breakages(self):
+        """(words of the reason, what makes the list so)."""
+        path = self.home + '/.claude/project-policy.json'
+        yield 'chmod 600', lambda: os.chmod(path, 0o644)
+        yield 'unparsable', lambda: os.chmod(path, 0)
+        yield 'unparsable', lambda: self.write(path, '{"Zebulon SA')
+        yield 'three characters', lambda: self.policy(mine={'names': ['Zb']})
+        yield 'inside a git repository', lambda: self.write(
+            self.home + '/.claude/.git', '')
+
+    def refusals(self):
+        """What the hook, check and show say."""
+        said = [self.ask(*self.QUESTION), self.sh('codex exec x'),
+                self.ask('mcp__claude_ai_Gmail__send', {})]
+        for name in ('websearch', 'codex', 'gmail'):
+            r = self.go('check', name)
+            self.assertEqual(r.returncode, 3, r.stdout)
+            said.append(r.stdout)
+        shown = self.go('show').stdout
+        self.assertIn('question open: none', shown)
+        return [*said, shown]
+
+    def test_it_refuses_questions_and_says_why(self):
+        for why, breaking in self.breakages():
+            os.unlink(self.home + '/.claude/project-policy.json')
+            self.policy()
+            breaking()
+            with self.subTest(why):
+                for said in self.refusals():
+                    self.assertIn(why, said)
+                    self.assertIn(self.REPAIR, said)
+                    self.assertNotIn('zebulon', said.lower())
+                    self.assertNotIn(self.home, said)
+
+    def test_an_absent_list_leaves_questions_open(self):
+        os.unlink(self.home + '/.claude/project-policy.json')
+        self.assertEqual(self.ask(*self.QUESTION), '')
+        self.assertEqual(self.go('check', 'websearch').returncode, 0)
+        self.assertNotIn(self.REPAIR, self.go('show').stdout)
+        self.assertIn('list absent', self.sh('codex exec x'))
 
 
 class GitFails(Case):

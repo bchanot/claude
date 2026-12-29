@@ -670,16 +670,29 @@ def named(entry, key, name):
     return dashed(name) in map(dashed, entry.get(key, []))
 
 
+def absent(path):
+    """No list at all: the one case where questions stay open."""
+    try:
+        os.lstat(path or project_policy.default_path())
+    except FileNotFoundError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
 class Policy:
     """Strictest answer over every project the call touches."""
 
     def __init__(self, folders, path=None, unread=False):
         """unread: a folder of the call is missing from folders."""
-        self.why, self.unread = '', unread
+        # broken: a list is there and cannot be used
+        self.why, self.unread, self.broken = '', unread, False
         try:
             self.entries = project_policy.load(path)
         except project_policy.PolicyError as e:
             self.entries, self.why = [], str(e)
+            self.broken = not absent(path)
         self.roots = sorted({client_inside(
             self.entries, f, project_policy.project_root(f)
             or os.path.realpath(f)) for f in folders}) or ['']
@@ -715,6 +728,8 @@ class Policy:
 
     def step(self, call):
         """What a refusal of this call asks of the user."""
+        if self.broken:
+            return 'list'
         return 'denied' if self.denied(call) else call.family or 'unknown'
 
     def allows(self, call):
@@ -754,6 +769,9 @@ class Policy:
             r'(?![a-z0-9])', host)}
 
     def question(self, call):
+        if self.broken:  # its client names and its "deny" are lost
+            return f'{call.provider} question refused: the private list ' \
+                f'cannot be used ({self.why})'
         free = own = self.free_names()
         if call.provider == 'webfetch':  # a site may carry its own name
             own = free | self.in_host(host_of(call.text))
