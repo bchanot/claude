@@ -696,6 +696,21 @@ def moved_forms(work, f):
         f'codex exec --cd {work}/src x')
 
 
+def written_prompts(f):
+    """A file named where the prompt is written, not in the model's call."""
+    say = f'open {f} and sum it up'
+    code = f"print(open('{f}').read())"
+    return (
+        f'codex exec "$(cat <<\'EOF\'\n{say}\nEOF\n)"',
+        f'cat <<\'EOF\' | codex exec -\n{say}\nEOF',
+        f"echo 'read {f} and sum it up' | codex exec -",
+        f"printf '%s' 'read {f} and sum it up' | codex exec -",
+        f'PROMPT=$(cat <<\'EOF\'\n{say}\nEOF\n)\ncodex exec "$PROMPT"',
+        f'cat > /tmp/p.txt <<\'EOF\'\n{say}\nEOF\ncodex exec - < /tmp/p.txt',
+        f'python3 -c "{code}" | codex exec -',
+        f'python3 - <<\'EOF\' | codex exec -\n{code}\nEOF')
+
+
 class Commands(Case):
     def test_calls_are_refused_without_an_agreement(self):
         for c, said in zip(CALLS, self.together(self.sh, CALLS)):
@@ -2218,6 +2233,16 @@ class Reach(Counted):
             with self.subTest(c):
                 self.assertEqual(self.sh(c), '')
 
+    def test_a_prompt_written_elsewhere_may_name_what_is_ours(self):
+        self.policy(mine={'providers': ['codex']})
+        self.write(self.mine + '/src/a.py', 'x')
+        rows = [c for f in (self.mine + '/src/a.py', './src/a.py',
+                            './nothing/here.py', 'https://example.com/a/b')
+                for c in written_prompts(f)]
+        for c, said in zip(rows, self.together(self.sh, rows)):
+            with self.subTest(c):
+                self.assertEqual(said, '')
+
     def test_a_prompt_naming_another_repository(self):
         self.policy(mine={'providers': ['codex']})
         subprocess.run(['git', 'init', '-q', self.home + '/elsewhere'],
@@ -2312,7 +2337,7 @@ class ExpectedRefusals(Counted):
         holding = ('codex exec x notes/a', 'grep -r x . | codex exec -')
         return bare + [bash(c) for c in (
             *handed_forms(f), *moved_forms(self.work, f), *links,
-            *prompts, *folders, *holding)]
+            *prompts, *folders, *holding, *written_prompts(f))]
 
     def home_folders(self):
         """Forms that reach the home folder or the root, or a folder of them:
@@ -2324,7 +2349,9 @@ class ExpectedRefusals(Counted):
                  'cat ../{zebulon,other}/src/a.py | codex exec -')
         above = ('tar c .. | codex exec -', 'tar c / | codex exec -',
                  'grep -r x / | codex exec -', 'codex exec x --add-dir=/')
-        return [bash(c) for c in (*globs, *above, *OUTSIDE_CALLS)]
+        away = f'{self.home}/{OUTSIDE[0]}'
+        return [bash(c) for c in (
+            *globs, *above, *OUTSIDE_CALLS, *written_prompts(away))]
 
     def private_files(self):
         files = [f'~/{f}' for f in Private.KEPT]

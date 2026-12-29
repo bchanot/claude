@@ -299,9 +299,9 @@ class Finder:
         self.fed = False
         self.calls, self.dirs, self.edits_list = [], [], False
         self.paths, self.here, self.design = [], set(), False
-        # words of a `cd`, paths a prompt names, words of a program that
+        # words of a `cd`, paths a text names, words of a program that
         # takes `/` for a delimiter
-        self.moves, self.quoted, self.delimited = [], [], []
+        self.moves, self.said, self.delimited = [], [], []
         self.given_on = given.Given(
             [(host_pattern(h), p) for h, p in cat['hosts'].items()])
 
@@ -318,7 +318,16 @@ class Finder:
             self.one(c)
         return self
 
+    @property
+    def quoted(self):
+        """What the texts of the reading name, once it calls a model: a
+        prompt may be written by any command of it."""
+        model = any(c.family == 'model' for c in self.calls)
+        return self.said if model else []
+
     def one(self, c):
+        # '' stands for the program: every other word may be a text
+        self.said += outgoing.named_files(['', *c.words], c.bodies)
         words = shell.bare(c.words)
         names = {w.split('=')[0] for w in c.words if shell.ASSIGN.match(w)}
         if any(map(LIST.search, c.writes)):
@@ -337,14 +346,13 @@ class Finder:
                 and not only_reads(prog, words, front):
             self.edits_list = True
         self.launcher(words)
-        before = len(self.calls)
         if prog == 'find':
             self.paths += cited(c)
             return self.find(words)
         self.direct(c, prog, words, names)
         if words[0] == '$()' and '-c' in words:
             prog = 'python3'  # "$(cat .graphify_python) -c": an interpreter
-        self.carried(prog, words, c, before)
+        self.carried(prog, words, c)
 
     def addresses(self, c, words):
         """A provider's address given by an assignment counts as a call."""
@@ -352,16 +360,13 @@ class Finder:
         for p in self.given_on.read(front, words):
             self.calls.append(Call(p, 'model', ''))
 
-    def carried(self, prog, words, c, before):
-        """What leaves with the command: the address a request goes to, and
-        the files its prompt names once it calls a model."""
+    def carried(self, prog, words, c):
+        """The address a request leaving with this command goes to."""
         if prog in FETCHERS or INTERPRETERS.match(prog):
             # curl can take its address from what is piped to it
             piped = [runs.written(shell.bare(c.fed))] \
                 if prog == 'curl' else []
             self.network(prog, words, c.bodies + piped)
-        if any(x.family == 'model' for x in self.calls[before:]):
-            self.quoted += outgoing.named_files(words, c.bodies)
 
     def direct(self, c, prog, words, names):
         """The call of the command itself, then the paths it names."""

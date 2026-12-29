@@ -51,6 +51,6 @@ def only_asks(code, lib):
 
 
 def named_files(words, bodies):
-    """Paths a prompt names: in a quoted text or in a heredoc."""
+    """Paths a text names: in a quoted word or in a heredoc."""
     texts = [w for w in words[1:] if re.search(r'[\s"\'{]', w)] + bodies
     return [m.rstrip('.') for t in texts for m in NAMED.findall(t)]
