@@ -47,6 +47,7 @@
   },
   "packages": {
     "@openai/codex": "codex", "@google/gemini-cli": "gemini",
+    "@github/copilot": "copilot",
     "@qwen-code/qwen-code": "qwen", "@higgsfield/cli": "higgsfield",
     "@21st-dev/cli": "21st", "ctx7": "ctx7", "aider-chat": "aider",
     "opencode-ai": "opencode"

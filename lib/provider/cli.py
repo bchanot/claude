@@ -82,13 +82,17 @@ def refuse(reason):
     return 0
 
 
-def judge(calls, dirs, unread=False, rules=gate.Policy):
+def judge(calls, dirs, unread=False, rules=gate.Policy, session=()):
+    """session: the folders the agent works in, when the command names more."""
     policy = rules(dirs, unread=unread)
     for c in calls:
         if c.family is None:
             c.family = policy.family(gate.catalog(), c.provider)
         why = policy.allows(c)
         if why:
+            if session and not rules(session, unread=unread).allows(c):
+                why = why.replace('for this project',
+                                  'for a folder or file of this command')
             return f'{why}. {NEXT[policy.step(c)]}'
     return ''
 
@@ -97,7 +101,8 @@ def judge_shell(command, cwd):
     if len(command) > MAX_COMMAND:
         return 'command too long to check: put the text in a file.'
     try:
-        found = list(gate.readings(gate.catalog(), os.environ, command))
+        cat = gate.catalog()
+        found = list(gate.readings(cat, os.environ, command, cwd))
     except shell.ManyValues:
         return ('a variable takes too many values to check: split the '
                 'command.')
@@ -119,7 +124,8 @@ def judge_named(calls, found, here, rules=gate.Policy):
         dirs, whole = dirs + named, whole and all_read
     if not whole and any(c.family != 'question' for c in calls):
         return UNREADABLE
-    return judge(calls, folders(*here, *dirs), not whole, rules)
+    session = folders(here[0])
+    return judge(calls, folders(*here, *dirs), not whole, rules, session)
 
 
 def hook():
@@ -160,7 +166,8 @@ def check(args):
         why = 'a file given with --file cannot be read'
     else:
         dirs = folders(os.getcwd(), args.dir, *sum(files, []))
-        why = judge([call], dirs, rules=rights.Launched)
+        why = judge([call], dirs, rules=rights.Launched,
+                    session=folders(os.getcwd()))
     said = f'refused: {why}' if why else 'allowed'
     print(said + listed_twice(call, dirs))
     return 3 if why else 0
@@ -182,10 +189,12 @@ def judge_run(args):
     cat = gate.catalog()
     own = gate.Call(args.provider, None)
     here = (os.getcwd(), args.dir)
-    why = judge([own], folders(*here), rules=rights.Launched)
+    why = judge([own], folders(*here), rules=rights.Launched,
+                session=folders(here[0]))
     if why:
         return why
-    found = gate.Finder(cat, clean_env(args.provider)).given(args.command)
+    finder = gate.Finder(cat, clean_env(args.provider), args.dir)
+    found = finder.given(args.command)
     for c in found.calls:
         if c.provider != args.provider:
             return f'the command calls {c.provider}, not {args.provider}'
@@ -255,12 +264,14 @@ def show(args):
 
 
 def gstack_setting(key):
+    """As gstack reads it: where it keeps it, the last line of a key."""
+    home = os.environ.get('GSTACK_HOME') or os.path.expanduser('~/.gstack')
     try:
-        with open(os.path.expanduser('~/.gstack/config.yaml')) as h:
-            m = re.search(rf'(?m)^{key}:\s*(\S+)', h.read())
+        with open(os.path.join(home, 'config.yaml')) as h:
+            said = re.findall(rf'(?m)^{key}:\s*(\S+)', h.read())
     except OSError:
         return 'off'
-    return m.group(1).strip('"\'') if m else 'off'
+    return said[-1].strip('"\'') if said else 'off'
 
 
 def doctor(args):
@@ -289,6 +300,10 @@ def doctor_project(policy):
     warning = project_policy.unnamed_warning(policy.entries)
     if warning:
         print(f'warning: {warning}')
+    ranks = rights.unknown_names(gate.catalog(), policy.entries)
+    if ranks:
+        print(f'warning: entry {ranks} of the private list names a provider '
+              'or connector the catalogue does not know (a typo?)')
     if policy.off:
         print(f'hooks: {policy.off}')
     return bool(policy.off)

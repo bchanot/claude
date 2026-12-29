@@ -76,7 +76,7 @@ def secret(text):
     return any(told(''.join(m.groups(''))) for m in ASSIGNED.finditer(text))
 
 
-def private_part(text, bare, names):
+def private_part(text, bare, names, clients):
     """What this reading of a question holds that must stay, or ''. bare: the
     same without the address of its URLs."""
     if secret(text):
@@ -88,17 +88,21 @@ def private_part(text, bare, names):
     hit = re.search(names, text) if names else None
     if hit:
         rank = len(text[:hit.start()].split()) + 1
-        return f'it names a client project (word {rank})'
+        theirs = clients()
+        said = 'names a client project' if theirs and re.fullmatch(
+            theirs, hit.group(0)) else 'holds a protected name'
+        return f'it {said} (word {rank})'
     return ''
 
 
-def problem(text, names, sized=True):
+def problem(text, names, clients, sized=True):
     """Why this question must not leave as it is, '' when it may. Read as
-    written and as a URL decodes it. sized: a long text is refused."""
+    written and as a URL decodes it. names: pattern of every protected name;
+    clients: gives that of the clients' own. sized: a long text is refused."""
     if sized and len(text) > LONGEST:
         return f'longer than {LONGEST} characters, probably code or a file'
     # URLs come off first: decoding would cut them short
     bare = re.sub(r'https?://[^\s?#]+', ' ', text)
     decode = urllib.parse.unquote_plus
-    return private_part(text, bare, names) or private_part(
-        decode(text), decode(bare), names)
+    return private_part(text, bare, names, clients) or private_part(
+        decode(text), decode(bare), names, clients)

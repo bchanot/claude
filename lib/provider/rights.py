@@ -96,6 +96,15 @@ def catalogue_names(cat):
     return names - {None} | {*cat['connectors'], 'websearch', 'webfetch'}
 
 
+def unknown_names(cat, entries):
+    """Ranks of the entries holding a name the catalogue does not know."""
+    known = set(map(gate.dashed, catalogue_names(cat)))
+    return ', '.join(
+        str(n) for n, e in enumerate(entries, 1) if not known.issuperset(
+            gate.dashed(x) for k in ('providers', 'connectors', 'deny')
+            for x in e.get(k, [])))
+
+
 def names_by_family(cat, policy):
     """The catalogue's names, and those this project lists itself."""
     found = [e for e in policy.found if e]

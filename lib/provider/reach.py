@@ -24,9 +24,11 @@ UNLISTED = '/dev/null/private'
 # hold no project: the system and the temporary folders, outside the home one
 SYSTEM = ('/dev', '/proc', '/sys', '/usr', '/bin', '/sbin', '/lib', '/lib32',
           '/lib64', '/libx32', '/opt', '/tmp', '/var/tmp')
-# nor do caches and program folders; the last two serve gstack's own blocks
+# nor do caches and program folders, nor the one folder gstack's blocks name
 HOLDS_NONE = ('~/.cache', '~/.nvm', '~/.local/bin', '~/.cargo/bin', '~/.bun',
-              '~/.gstack', '~/.codex')
+              '~/.codex/logs')
+# a value given to an option or a name: `-F file=@<path>`, `-i<path>`
+VALUE = re.compile(r'(?:[^\s=@<]*[=@<]+|-\w)["\']?(?P<value>[^;]*)', re.S)
 # named in a prompt to be left alone
 LEFT_ALONE = ('~/.claude', '~/.agents')
 EDGES = string.whitespace + '"\''
@@ -186,10 +188,18 @@ def known(folder):
     return folder == UNLISTED or in_git(folder) or bool(project_of(folder))
 
 
-def sentence(word, base):
-    """A text with white space that is not the name of a file."""
-    return bool(re.search(r'\s', word)) \
-        and not os.path.exists(os.path.join(base, expanded(word)))
+def sentence(word, path, base):
+    """Whether this path of a word comes from a text, not from a name: the
+    path itself decides, when it is the word or the value given in it."""
+    if not re.search(r'\s', word):
+        return False
+    if os.path.exists(os.path.join(base, expanded(word))):
+        return False
+    given = VALUE.fullmatch(word)
+    if not given or expanded(given['value'].strip(EDGES)) != path:
+        return True
+    full = os.path.join(base, path)
+    return not os.path.isdir(os.path.dirname(full))
 
 
 def read_from(path, bases, absent):
@@ -221,7 +231,7 @@ def behind(word, bases, handed):
         for reading in readings:
             said, full, base = reading
             if handed < 0 or stays or reading not in there \
-                    or sentence(word, base):
+                    or sentence(word, path, base):
                 said = filter(known, said)
             yield from (d for d in said if d != '/' or root_too)
             yield from held(full, root_too) if handed > 0 else []

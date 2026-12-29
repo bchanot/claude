@@ -82,6 +82,9 @@ class Splitter:
             self.comment()
         elif c in '<>' or two == '&>':
             self.redirect()
+        elif c in '()|&' and self.testing():
+            self.add(c)  # inside `[[ ]]` they join no commands
+            self.i += 1
         elif c == '(' and self.word and ASSIGN.fullmatch(self.word):
             self.array()
         elif c in OPS:
@@ -92,6 +95,13 @@ class Splitter:
         else:
             self.add(c)
             self.i += 1
+
+    def testing(self):
+        """Whether a `[[` of this command is still open."""
+        words = self.cmd.words
+        # it opens the command, after keywords at most: no long list is read
+        return '[[' in words[:4] and bare(words)[:1] == ['[['] \
+            and ']]' not in (*words, self.word)
 
     def comment(self):
         end = self.t.find('\n', self.i)
@@ -357,6 +367,8 @@ def bare(words):
             words = after_uv(words[2:])
         elif w == 'uv' and words[1:3] == ['tool', 'run']:
             words = after_uv(words[3:])
+        elif w in ('npm', 'pnpm', 'yarn') and words[1:2] == ['run']:
+            return words  # what follows is the name of a script
         elif w in WRAPPERS or w in RUNNERS - {'x', 'run', 'exec'}:
             words = after_options(words[1:], VALUES.get(w, ''))
         elif w in RUNNER_PARENTS and words[1:2] and words[1] in RUNNERS:

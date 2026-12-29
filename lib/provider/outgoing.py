@@ -26,8 +26,12 @@ def imports(code, lib):
 
 
 def required(words, lib):
-    """`ruby -r<lib>` loads it before any code."""
-    return words[0].rsplit('/', 1)[-1] == 'ruby' and f'-r{lib}' in words
+    """`ruby -r <lib>`, glued or not, loads it before any code."""
+    if words[0].rsplit('/', 1)[-1] != 'ruby':
+        return False
+    said = [w[2:] or ''.join(words[k + 1:k + 2])
+            for k, w in enumerate(words) if w.startswith('-r')]
+    return any(w == lib or w.startswith(lib + '/') for w in said)
 
 
 def only_asks(code, lib):

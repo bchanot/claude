@@ -3,6 +3,7 @@
 Two questions, apart: what does this call reach (find_calls, find_tool), and
 does the project allow it (Policy). Text that only names a provider is not a
 call. What cannot be read once a provider is recognised is refused."""
+import functools
 import json
 import os
 import re
@@ -24,6 +25,15 @@ ACCOUNT = {'completion', 'login', 'logout', 'whoami'}
 PATH_LIST = re.compile(r'[A-Za-z_]*PATH\+?=')
 # what runs a script of a tool: `bun run <path>`
 SCRIPT_RUNNERS = {'bun', 'deno', 'node', 'tsx'}
+# what follows a program given to an unknown one, when it is used as one;
+# the subcommands of the catalogue come on top
+USES = {'exec', 'e', 'review', 'resume', 'run', 'chat', '-p', '-m', '-i',
+        '--model', '--prompt', '--message', '--print', '--yes', '--full-auto',
+        '--yolo', '--sandbox', '--search'}
+# `-C <dir>` is a folder for these; elsewhere it counts lines or copies
+C_FOLDER = {'git', 'make', 'gmake', 'tar', 'codex', 'ninja', 'cargo', 'npm',
+            'pnpm'}
+FOLDER_FLAGS = {'--cd', '--add-dir', '--include-directories'}
 FETCHERS = {'curl', 'wget', 'http', 'https', 'xh', 'httpie'}
 INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
 # the only programs that may name the private list; default deny
@@ -94,10 +104,32 @@ def script_of(words, programs):
     return [name, *words[k + 1:]] if tool else words
 
 
-def harmless(words):
-    """Whether what follows the program sends nothing."""
-    return len(words) > 1 and (words[1] in ACCOUNT
+def harmless(words, fed):
+    """Whether what follows the program sends nothing. fed: something is
+    piped or redirected into it."""
+    return len(words) > 1 and (words[1] in ACCOUNT and not fed
                                or len(words) == 2 and words[1] in HARMLESS)
+
+
+def before_subcommand(words, k):
+    """Whether words[k] stands among git's own options."""
+    return all(w.startswith('-') or words[j - 1] in ('-C', '-c')
+               for j, w in enumerate(words[1:k], 1))
+
+
+def folders_given(words):
+    """The folders these words move to, or hand to the program."""
+    prog = os.path.basename(words[0])
+    if prog in ('cd', 'pushd') and len(words) > 1:
+        yield words[-1]
+    takes_c = prog in C_FOLDER or prog.startswith('$')
+    for k, w in enumerate(words):
+        after = words[k + 1:k + 2]
+        if w in FOLDER_FLAGS or w == '-C' and takes_c and (
+                prog != 'git' or before_subcommand(words, k)):
+            yield from after
+        elif takes_c and prog != 'git' and w.startswith('-C') and len(w) > 2:
+            yield w[2:]
 
 
 def takes_prose(words):
@@ -122,10 +154,12 @@ def names_list(word, prose):
         or said.startswith(('/', '~', '$', '.'))
 
 
-def git_acts(word):
+def git_acts(word, sub):
     """An option of a subcommand that writes a file or starts a program; git
     takes any beginning of a long one."""
     name = word.split('=')[0]
+    if sub in ('log', 'diff', 'show') and re.match('-[SG]', name):
+        return False  # what is searched for is glued to it
     if not name.startswith('--'):
         return bool(re.match(r'-[a-zA-Z0-9]*[oO]', name))
     return len(name) > 2 and any(o.startswith(name) for o in GIT_ACTIONS)
@@ -147,7 +181,7 @@ def git_reads(words, front):
     sub = ''.join(rest[:1])
     reads = sub in GIT_READS or sub in GIT_MESSAGES and only_message(rest)
     return not any(map(shell.ASSIGN.match, front)) \
-        and reads and not any(map(git_acts, rest))
+        and reads and not any(git_acts(w, sub) for w in rest)
 
 
 def in_c_text(words):
@@ -252,8 +286,9 @@ def graphify_command(words, known):
 class Finder:
     """Calls of a shell command. env: names of the variables visible to it."""
 
-    def __init__(self, cat, env):
-        self.cat, self.env = cat, set(env)
+    def __init__(self, cat, env, cwd=None):
+        self.cat, self.env, self.cwd = cat, set(env), cwd
+        self.fed = False
         self.calls, self.dirs, self.edits_list = [], [], False
         self.paths, self.here, self.design = [], set(), False
         # words of a `cd`, paths a prompt names, words of a program that
@@ -287,7 +322,7 @@ class Finder:
             self.paths += cited(c)
             return
         prog = os.path.basename(words[0])
-        self.folder(prog, words)
+        self.fed = bool(c.fed or c.reads or c.bodies)
         if INTERPRETERS.match(prog) and any(map(LIST.search, c.bodies)):
             self.edits_list = True
         prose = takes_prose(words)
@@ -318,6 +353,7 @@ class Finder:
     def direct(self, c, prog, words, names):
         """The call of the command itself, then the paths it names."""
         run = self.started(prog, words)
+        self.dirs += folders_given(run)
         before = len(self.calls)
         self.program(prog, run, names)
         named = cited(c, run if len(self.calls) > before else ())
@@ -337,14 +373,6 @@ class Finder:
                     self.given(words[begin:k])
                 begin = k + 1 if w.startswith('-') else None
 
-    def folder(self, prog, words):
-        """Folders the command moves to, or hands to the provider."""
-        if prog in ('cd', 'pushd') and len(words) > 1:
-            self.dirs.append(words[-1])
-        for k, w in enumerate(words[:-1]):
-            if w in ('-C', '--cd', '--add-dir', '--include-directories'):
-                self.dirs.append(words[k + 1])
-
     def started(self, prog, words):
         """What an unknown program is given to start: a shell function such
         as `_with_timeout 330 codex exec` hides nothing."""
@@ -354,8 +382,20 @@ class Finder:
             return words
         rest = shell.after_options(words[1:])
         inner = named_program(rest[0]) if rest else ''
-        return rest if inner in self.cat['programs'] and len(rest) > 1 \
-            and inner != 'design' else words
+        return rest if inner in self.cat['programs'] and inner != 'design' \
+            and self.used(rest) else words
+
+    def used(self, words):
+        """Whether a program's name is followed as a use of it, and is no
+        folder or file of the project (`exec` right after it apart)."""
+        if words[1:2] == ['exec']:
+            return True
+        rules = self.cat['programs'].values()
+        subcommands = {w for r in rules for w in r.get('calls', [])}
+        if not (USES | subcommands).intersection(words[1:]):
+            return False
+        return '/' in words[0] or not self.cwd \
+            or not os.path.exists(os.path.join(self.cwd, words[0]))
 
     def launcher(self, words):
         """Our own launchers check too, but only see their own folder."""
@@ -427,7 +467,8 @@ class Finder:
         if 'calls' in rule:
             return self.subcommand(rule, said, text)
         if ''.join(said[:1]) not in rule.get('open', []) \
-                and '--help' not in words and not harmless(words) \
+                and '--help' not in words \
+                and not harmless(words, self.fed) \
                 and ''.join(words[1:2]) not in rule.get('free_first', []):
             self.calls.append(Call(rule['provider'], rule['family'], text))
 
@@ -507,14 +548,14 @@ def host_pattern(host):
     return re.compile(rf'(?i)(?<!\w){site}{path}(?![\w-])')
 
 
-def readings(cat, env, text):
+def readings(cat, env, text, cwd=None):
     """The command as written, then with the values it sets put in, one
     reading for each value: these only add to the first."""
-    yield Finder(cat, env).read(text)
+    yield Finder(cat, env, cwd).read(text)
     choice, most = 0, 1 if values.worth(text) else 0
     while choice < most:
         known = values.Values(choice)
-        yield Finder(cat, env).read(text, known)
+        yield Finder(cat, env, cwd).read(text, known)
         choice, most = choice + 1, known.most
         if most > values.MOST:
             raise shell.ManyValues
@@ -694,10 +735,14 @@ class Policy:
             own = free | self.in_host(host_of(call.text))
         # what a fetched page is asked is no file: no limit of length
         page = call.provider == 'webfetch'
+        clients = [e for e in self.entries if e['class'] == 'client']
         for text, said, sized in ((call.text, own, True),
                                   (call.also, free, not page)):
-            why = questions.problem(text, project_policy.names_pattern(
-                self.entries, said, self.roots), sized)
+            names = project_policy.names_pattern(
+                self.entries, said, self.roots)
+            why = questions.problem(text, names, functools.partial(
+                project_policy.names_pattern, clients, said, self.roots),
+                sized)
             if why:
                 return f'{call.provider} question refused: {why}'
         return ''
