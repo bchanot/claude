@@ -32,8 +32,9 @@ les instructions des agents, les limites connues et ce que personne n'a vérifi�
 Un projet est `personal` ou `client`. Une entrée `personal` couvre son dépôt, worktrees compris. Une entrée `client`
 couvre aussi tout ce qui est sous son dossier. Un dossier hors dépôt se déclare comme un projet. Un projet non listé
 est inconnu : ses modèles et ses connecteurs sont refusés, dans ton dossier personnel aussi. Un refus dit pourquoi.
-Pour autoriser, tu ajoutes le nom à `providers` ou `connectors`. Un nom mis dans `deny` reste refusé. Un dépôt peut
-se restreindre avec `permissions.deny`, jamais s'autoriser.
+Pour autoriser, tu ajoutes le nom à `providers` ou `connectors`. Un nom mis dans `deny` reste refusé, à condition d'être
+écrit en minuscules comme dans le catalogue (`gmail`, pas `Gmail`). Un dépôt peut se restreindre avec
+`permissions.deny`, jamais s'autoriser.
 
 Une liste absente laisse les questions ouvertes et refuse modèles et connecteurs. Une liste présente mais
 inutilisable (droits trop larges, illisible, mal formée, rangée dans un dépôt Git, nom de moins de trois
@@ -74,9 +75,10 @@ les options de dossier et les fichiers cités. Quand la commande appelle un mod�
 dans n'importe lequel de ses textes comptent aussi : argument, heredoc, `echo`, code en ligne. Seule cette commande est
 lue : une consigne écrite dans un fichier par une commande précédente ne l'est pas. Un fichier hors de tout dépôt et de
 tout dossier listé est inconnu. Sous `~/.claude/`, seuls les dossiers d'outils sont libres. Un dossier donné par une
-variable autre que `$HOME` fait refuser l'appel à un modèle après `cd`, ou après `-C`, `--cd` et `--add-dir` écrits à
-part. Il n'est pas vu collé à son option par `=` (`--cd="$D"`), après `env -C`, ni dans un chemin comme
-`$PWD/../autre/x` ou `$(pwd)/..`, entre guillemets ou non.
+variable autre que `$HOME`, sauf la racine du dépôt (`$(git rev-parse --show-toplevel)`), fait refuser l'appel à un
+modèle après `cd`, ou après `-C`, `--cd` et `--add-dir` écrits à part. Si sa valeur n'est pas écrite dans la même
+commande, il n'est pas vu collé à son option par `=` (`--cd="$D"`) ni après `env -C`. Un chemin comme `$PWD/../autre/x`
+ou `$(pwd)/..` n'est pas vu non plus, entre guillemets ou non.
 
 Comme fichiers nommés dans une commande, ceux de ces dossiers sont libres, car ils ne portent aucun projet. Le
 dossier d'où part l'appel, lui, doit être un projet autorisé, même sous `/tmp` ou `/usr`. `$TMPDIR` est libre comme
@@ -154,7 +156,7 @@ Ce qui passe sans être vu, par famille :
 - Un mot encodé ou coupé : `base64 -d | sh`, `{codex,exec}`, un joker à la place d'un nom, le dossier de la liste
   privée déplacé entier.
 - Un programme, une adresse, un outil ou un serveur MCP absent du catalogue : `gh copilot`, `ollama.com` sans chemin
-  d'API, `openssl s_client`, l'outil Write sur la liste (que la ligne `permissions.deny` ferme).
+  d'API, `openssl s_client`, l'outil Write sur la liste (que la ligne `permissions.deny` fermera, une fois acceptée).
 - Un fichier copié, ou une consigne écrite, vers un dossier temporaire par une commande, puis envoyé par la suivante.
 - Dans une question, un nom épelé ou encodé, un mot de passe court, un nom de machine, une règle de gestion en mots
   courants.
@@ -189,7 +191,6 @@ Une forme qui n'entre dans aucune de ces familles peut passer elle aussi. Autres
 
 Le hook n'est pas branché, et il ne le sera pas avant que le contrôle soit refait sur le principe du refus par défaut
 (décidé le 29 décembre 2026). Voici ce qui peut laisser partir du contenu ou servir un fournisseur sans accord :
-
 - Élevé : un serveur MCP d'un fournisseur absent du catalogue passe (`grok`), et Codex appelé comme outil MCP n'a ni son
   `cwd` ni les chemins de sa consigne lus.
 - Élevé : un programme derrière un lanceur ou dans du code en ligne passe (`dotenv run -- codex exec x`, `npx -c`), et
@@ -211,7 +212,6 @@ Le hook n'est pas branché, et il ne le sera pas avant que le contrôle soit ref
 - Faible : `rg --pre` sur la liste privée ; des sous-commandes, hôtes et formes de chemin ignorés (`api.cohere.ai`).
 
 Travail ordinaire refusé à tort, ou mauvaise raison donnée :
-
 - Des appels ordinaires sont refusés (`ps aux | egrep codex`, `codex help exec`, la recherche du catalogue 21st par MCP,
   `git commit -C "$SHA"` à côté d'un appel à un modèle).
 - Dans un projet autorisé, un fichier de ton dossier personnel à côté de l'appel (`-o ~/out.md`) ou une route dans une
