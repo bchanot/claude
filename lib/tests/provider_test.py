@@ -1683,13 +1683,14 @@ class Private(Case):
         self.assertIn('(unknown', r.stdout)
 
     def test_a_git_that_times_out_proves_nothing(self):
-        sys.path[:0] = [f'{ROOT}/lib/provider']
-        self.addCleanup(sys.path.pop, 0)
-        import cli
+        keep = list(sys.path)
+        self.addCleanup(lambda: sys.path.__setitem__(slice(None), keep))
+        sys.path[:0] = [f'{ROOT}/lib/provider', f'{ROOT}/lib']
+        import reach
         late = subprocess.TimeoutExpired('git', 5)
         with mock.patch.object(subprocess, 'run', side_effect=late), \
                 mock.patch.dict(os.environ, {'HOME': self.home}):
-            self.assertTrue(cli.belongs(self.home + '/plain'))
+            self.assertTrue(reach.belongs(self.home + '/plain'))
 
 
 class Links(Case):
