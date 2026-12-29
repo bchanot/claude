@@ -19,14 +19,10 @@ OPS = ';|&()\n'
 KEYWORDS = {'if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{',
             '}', 'time', 'fi', 'done'}
 MAX_PARTS, MAX_DEPTH = 4000, 6
-# `[[ ]]`: what may stand before it where a command starts, and the pieces
-# read to find its end, quoted ones apart
-BEFORE_TEST = {'if', 'while', 'until', '!', 'then', 'do', 'else', 'elif', '{',
-               'time'}
-TEST_PIECE = re.compile(
-    r'''\\.|'[^']*'|"(?:\\.|[^"\\])*"|(?<=\s)\]\](?![^\s;&|()<>])|.''', re.S)
-# a longer one is split like any command, which only adds refusals
-LONGEST_TEST = 2000
+# `[[ "$name" =~ ^(word|word)$ ]]`: the one test set apart before the
+# splitting. It can start nothing, whatever stands around it.
+MATCHING = re.compile(r'\[\[ ("?)\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})\1 =~ '
+                      r'\^?\([\w.|-]*\)\$? \]\]')
 
 
 # the top of the project and nothing else: what follows could change it
@@ -66,7 +62,6 @@ class Splitter:
         self.target, self.open, self.runs = '', 0, False
         self.cases, self.label = 0, False
         self.known, self.feed = known, []
-        self.test_end = 0  # place of the `]]` of an open test
 
     def run(self):
         while self.i < self.n:
@@ -93,8 +88,7 @@ class Splitter:
             self.redirect()
         elif c == '(' and self.word and ASSIGN.fullmatch(self.word):
             self.array()
-        # inside `[[ ]]` these join no commands
-        elif c in OPS and not (c in '()|' and self.i < self.test_end):
+        elif c in OPS:
             self.separator(c, two)
         elif c in ' \t\r':
             self.end_word()
@@ -102,18 +96,6 @@ class Splitter:
         else:
             self.add(c)
             self.i += 1
-
-    def closing(self):
-        """The place of the `]]` that closes the `[[` just read, 0 unless it
-        is unquoted, where a command starts, and closed."""
-        opened = self.t[max(0, self.i - 3):self.i]
-        if not re.fullmatch(r'[\s;&|()]?\[\[', opened) \
-                or not BEFORE_TEST.issuperset(self.cmd.words[:-1]):
-            return 0
-        for m in TEST_PIECE.finditer(self.t, self.i, self.i + LONGEST_TEST):
-            if m.group() in (']]', ';'):
-                return m.start() if m.group() == ']]' else 0
-        return 0
 
     def comment(self):
         end = self.t.find('\n', self.i)
@@ -186,8 +168,6 @@ class Splitter:
             self.target = ''
         else:
             self.cmd.words.append(self.word)
-            if self.word == '[[':
-                self.test_end = self.closing()
         self.word = None
 
     def end_command(self):
@@ -398,7 +378,9 @@ def bare(words):
 
 
 def split_into(text, out, depth=0, known=None):
-    return Splitter(joined.lines(text), out, depth, known=known).run()
+    # the quotes of the variable stay: nothing around changes its quoting
+    text = MATCHING.sub(r'[[ \1v\1 ]]', joined.lines(text))
+    return Splitter(text, out, depth, known=known).run()
 
 
 def split(text, known=None):

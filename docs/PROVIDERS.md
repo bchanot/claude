@@ -33,7 +33,7 @@ peut se restreindre avec `permissions.deny`, jamais s'autoriser.
 
 ## Appliqué et testé
 
-Chaque ligne de cette partie a son test.
+Ces règles ont leurs tests. Le dernier paragraphe vient d'un essai en sessions factices.
 
 | Famille | Exemples | Personnel | Client | Inconnu |
 |---|---|---|---|---|
@@ -48,7 +48,7 @@ Ce qui est reconnu dans une commande : les programmes de `lib/provider/catalog.j
 lanceur de paquets ; leurs adresses, par `curl`, `wget`, du code Python ou Node en ligne, une affectation, `export` ou
 `env` ; leurs bibliothèques importées par du code en ligne ; graphify avec un backend externe, une clé visible ou
 posée plus tôt, ou un fichier chargé par `source` avant sans `--backend` ; la mémoire et le comparateur de gstack.
-`--version`, `which` et la connexion à un compte restent libres.
+`--version` et `which` restent libres, la connexion à un compte aussi quand rien ne lui est envoyé.
 
 Dossiers qui comptent, la règle la plus stricte l'emportant : le projet de la session, le dossier courant, les `cd`,
 les options de dossier, les fichiers cités et, dans la consigne d'un modèle, les fichiers et dossiers nommés. Un
@@ -128,6 +128,7 @@ Autres limites :
 - Refus à tort gardés : l'adresse d'un fournisseur dans le corps d'un `curl` vers un autre hôte ; du code en ligne qui
   ne fait que manier cette adresse ; un dossier parent de tes projets à côté d'un appel à un modèle ; `/etc` ; un
   `source` avant graphify sans `--backend` ; un nom de fournisseur suivi d'une phrase, passé à un programme inconnu ;
+  un test `[[ … ]]` qui nomme des fournisseurs sous une autre forme que `[[ "$x" =~ ^(a|b)$ ]]` ;
   plus de 60 dossiers, de 6 s de contrôle ou de dix valeurs par variable.
 
 ## Non vérifié

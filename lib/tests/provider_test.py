@@ -433,6 +433,10 @@ CALLS = {  # command: provider that must be in the list to let it go
     '[[ -f x && codex exec x': 'codex',
     '[[ -n x "]]" || codex exec x': 'codex',
     '[[ -f x ]] || codex exec x': 'codex',
+    '[[ (-n x)]] && codex exec x ]]': 'codex',
+    '< f [[ x | codex exec - ]]': 'codex',
+    '\\time [[ x | codex exec - ]]': 'codex',
+    "'!' [[ x | codex exec - ]]": 'codex',
 }
 MCP_NAMED = (  # a server that carries a provider's name, however prefixed
     'plugin_openai_x', 'my-openai', 'plugin_replicate_replicate',
@@ -534,9 +538,8 @@ FREE = (
     'whereis codex gemini', 'dpkg -l codex gemini', 'ps -C codex -o pid',
     'require_cmd codex npm', 'check codex 0',
     'while [[ $x =~ (codex|llm) ]]; do break; done',
-    '! [[ -z $x || $y == @(gemini|codex) ]] && echo y',
+    '! [[ "${tool}" =~ ^(gemini|codex|gpt-4.1)$ ]] && echo y',
     'assert_eq codex "$out"', '[[ "$x" =~ ^(codex|gemini)$ ]]',
-    'if [[ $x == @(codex|gemini) ]]; then echo y; fi',
     # the name of a script
     'npm run llm', 'pnpm run codex', 'yarn run build',
     'codex completion bash > f', 'codex login status', 'gemini --help')
@@ -2469,6 +2472,8 @@ class FalseAlarms(Counted):
         ('name then a sentence', "require_cmd gemini 'install it first'",
          'not allowed'),
         ('sourced file', 'source a.sh && graphify extract .', 'not allowed'),
+        ('other test', 'if [[ $x == @(codex|gemini) ]]; then echo y; fi',
+         'not allowed'),
         ('list copy', f'cp {P} /tmp/copy', 'edited by the user only'),
         ('many values', ''.join(f'C=a{n}; ' for n in range(11))
          + '$C -l; codex --version', 'takes too many values to check'))
