@@ -1659,6 +1659,57 @@ d=$(mk_repo earlyold); printf 'xx(%s);\n' {1..100000} >> "$d/src/index.js"
 out=$(cd "$d" && PATH="$early:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
 check_kind PARSER_GONE_TRACKED "$rc" 9 "[$out]" '[]'
 
+# ── a git that dies midway is never read as clean ──────────────────────────
+# dies <name> <git arguments> <how git ends> → a git that does nothing but that
+dies() {
+  stub "$1" git "case \"\$*\" in $2) $3 ;; esac
+exec $real_git \"\$@\""
+}
+# the old text is what only the disk can be compared with
+killed=$(dies blobkill '*cat-file\ blob*' 'kill -KILL $$')
+ends=$(dies blob128 '*cat-file\ blob*' 'exit 128')
+for lost in baseassert:enc.test.js basethr:jest.config.js; do
+  d="$WORK/${lost%:*}"
+  said="floor-guard: the old text of ${lost#*:} cannot be read"
+  refused BASE_TEXT_KILLED "$said" "$killed"
+  refused BASE_TEXT_KILLED "$said" "$ends"
+done
+# a submodule had no text on the base: nothing is lost, nothing refused
+d=$(mk_attr subfile 'mod.js ident')
+git -C "$d" update-index --add \
+  --cacheinfo "160000,$(printf 'a%.0s' {1..40}),mod.js"
+git -C "$d" commit -q -m sub
+echo 'run();' > "$d/mod.js"; git -C "$d" add mod.js
+ran BASE_SUBMODULE "$d" 0 'FLOOR GUARD: clean'
+
+# half a line, then the diff of another file: the end mark still comes last
+d=$(mk_repo halfbefore); long_tail "$d/sample.test.js"
+echo 'run();' > "$d/new.js"
+refused HALF_LINE_BEFORE_NEW "$CUT" \
+  "$(halved halfb '*--unified=0\ [0-9a-f]*' 'exit 0')"
+d=$(mk_repo halfbetween); long_tail "$d/a.test.js"; echo 'run();' > "$d/b.js"
+refused HALF_LINE_BETWEEN_NEW "$CUT" \
+  "$(halved halfm '*/dev/null\ a.test.js' 'exit 1')"
+
+# the last name of the list has no end: it is not left out without a word
+d=$(mk_repo namecut); echo 'run();' > "$d/a.js"
+printf '%s\n' "$SKIPPED" > "$d/new.test.js"
+refused NEW_NAME_CUT 'floor-guard: the new files cannot all be listed' \
+  "$(dies namecut '*--others*' "printf 'a.js\\\\0new.te'; exit 0")"
+
+d=$(mk_repo gitdies)
+refused MERGE_BASE_KILLED 'floor-guard: the merge base cannot be computed' \
+  "$(dies mbkill '*merge-base*' 'kill -KILL $$')"
+# without its own copy, git would write the index of the user
+refused INDEX_PATH_KILLED 'floor-guard: the index cannot be copied' \
+  "$(dies idxkill '*--git-path*' 'kill -KILL $$')"
+
+# a branch with no commit yet has no merge base: compared from the base's tip
+d=$(mk_repo unborn); git -C "$d" branch trunk
+git -C "$d" checkout -q --orphan alone
+printf '%s\n' "$SKIPPED" >> "$d/sample.test.js"
+since UNBORN_HEAD "$d" trunk 2 'FLOOR SKIP sample.test.js:4 '
+
 # ── a long line is read once ───────────────────────────────────────────────
 # run a command in its own session, killed whole after <seconds>
 cat > "$WORK/bounded.py" <<'PY'

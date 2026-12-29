@@ -83,11 +83,11 @@
 # - a mark moved from one test to another in the very change that puts an
 #   encoding on the file: as many marks as before
 # - a tracked file absent from the disk is named on stderr, not judged
-# - a settings file and one giant line are still held whole in memory
+# - a settings file, one giant line and the base text of a file behind a
+#   filter, an encoding or ident are still held whole in memory
 # - the memory of the machine (swap, crash dump) is not covered
-# - a git that ends with success after giving only a part of its lines cannot
-#   be told from a shorter diff; a cut inside a line is seen only when nothing
-#   follows it
+# - a git that ends with success after giving only a part of its lines, the
+#   last one whole, cannot be told from a shorter diff
 # - if the parser itself dies, a git still at work may leave the lock of our
 #   copy of the index in the temporary folder: names, dates and ids, no text
 # - behind a filter, a file changed on disk and not yet added is judged as the
@@ -120,7 +120,18 @@ if [ $# -gt 0 ]; then
 fi
 BASE_SHA="$(git rev-parse --verify -q "${BASE_REF}^{commit}" 2>/dev/null)" \
   || _usage
-BASES="$(git merge-base --all "$BASE_SHA" HEAD 2>/dev/null)"
+_fail() { echo "floor-guard: $1" >&2; exit 3; }
+# rc 0 and 1 are answers, a HEAD with no commit yet has none to give
+_merge_bases() {
+  git rev-parse --verify -q HEAD >/dev/null 2>&1
+  case $? in
+    0) git merge-base --all "$BASE_SHA" HEAD 2>/dev/null ;;
+    1) return 1 ;;
+    *) return 2 ;;
+  esac
+}
+BASES="$(_merge_bases)"
+[ $? -le 1 ] || _fail "the merge base cannot be computed"
 BASE="$BASE_SHA"
 case "$BASES" in
   *$'\n'*) echo "floor-guard: several merge bases with $BASE_REF," \
@@ -131,8 +142,6 @@ if [ "$BASE" != "$BASE_SHA" ]; then
   echo "floor-guard: $BASE_REF moved ahead, comparing from" \
     "$(git rev-parse --short "$BASE")" >&2
 fi
-
-_fail() { echo "floor-guard: $1" >&2; exit 3; }
 
 # The names go through a file: a long list fits no environment.
 # Names, dates and object ids only, never the text of a file.
@@ -171,7 +180,8 @@ while IFS= read -r key; do
 done < <(printf '%s\n' "$KEYS")
 # git diff writes the dates it saw in the index: ours, never the user's
 _own_index() {
-  local index; index="$(git rev-parse --git-path index 2>/dev/null)"
+  local index
+  index="$(git rev-parse --git-path index 2>/dev/null)" || return 1
   [ -f "$index" ] || return 0
   cat "$index" > "$TMPINDEX" && touch -r "$index" "$TMPINDEX" || return 1
   case "$TMPINDEX" in
@@ -317,10 +327,13 @@ if [ -n "$TMPHELD" ]; then
   exec 4>> "$TMPHELD" || _fail "the files behind a filter cannot be set apart"
 fi
 
+# closes the diff of git: half a line then ends with the mark
+_mark() { printf '\0floor-guard part\n' 2>/dev/null || exit 141; }
 _whole_diff() {   # → the diff of the branch, then that of each new file
   local f
   # 141, here and below: the parser is gone, git is not to blame
   _diff --unified=0 2>/dev/null || { [ $? -ne 141 ] || exit 141; _diff_failed; }
+  _mark
   # a file behind a filter saved since: its text above is that of the disk
   if [ -n "$TMPHELD" ]; then
     _moved_driven >&4 || _fail "the files behind a filter cannot be set apart"
@@ -330,10 +343,12 @@ _whole_diff() {   # → the diff of the branch, then that of each new file
     # another repository, a link to a folder or a pipe: no file of this branch
     case "$f" in */) continue ;; -) f=./- ;; esac
     [ -L "$f" ] && [ -e "$f" ] && [ ! -f "$f" ] && continue
-    _new_diff "$f" && continue
+    _new_diff "$f" && { _mark; continue; }
     [ $? -ne 141 ] || exit 141
     _fail "the new file $(printf %q "$f") cannot be read"
   done < "$TMPNEW" || _fail "the new files cannot all be listed"
+  # a name without its end: the list was cut, `read` left it out
+  [ -z "$f" ] || _fail "the new files cannot all be listed"
 }
 # Its last line: the diff is whole, or it stopped and the reason is told (_fail,
 # rc 3). Git starts no line of a diff with a NUL: no content forges either one.
@@ -422,6 +437,7 @@ HUNK_RE = re.compile(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@')
 # ── the disk, when git may store another text ──────────────────────────────
 DIFF_FD = 3
 DIFF_END, DIFF_TOLD = '\0end\n', '\0told\n'
+DIFF_PART = '\0floor-guard part\n'
 DISK_NOTE = 'on disk only, git stores other text'
 LINE_KINDS = ('SUPPRESS', 'STUB', 'SKIP')
 ATTRS = ('working-tree-encoding', 'filter', 'ident')
@@ -944,18 +960,31 @@ def reading(path, blocks_of, encoding):   # → Summary, assertions counted
     return found._replace(assertions=count)
 
 
+# → the bytes of the file on the base, None when it had no text there
+def base_text(repo, target):
+    blob = repo.base.encode() + b':' + target.old
+    done = git(repo.root, ['cat-file', 'blob', blob])
+    if not done.returncode:
+        return done.stdout
+    why = 'the old text of %s cannot be read' % target.path
+    entry = git_out(repo.root, ['--literal-pathspecs', 'ls-tree', '-z',
+                                repo.base, '--', target.old], why)
+    if entry and not entry.startswith(b'160000 '):   # 160000: a submodule
+        fail(why)
+    return None
+
+
 # the file as it ran on the base; unknown base values: both readings
 def base_readings(repo, target, then, now):   # → [Summary]
     if target.old is None:
         return []
-    blob = repo.base.encode() + b':' + target.old
-    done = git(repo.root, ['cat-file', 'blob', blob])
-    if done.returncode:
+    stored = base_text(repo, target)
+    if stored is None:
         return []
     encodings = {None, now.encoding} if then is None else {then.encoding}
     return [
         reading(target.path, functools.partial(
-            data_blocks, encoded_back(done.stdout, encoding)), encoding)
+            data_blocks, encoded_back(stored, encoding)), encoding)
         for encoding in encodings]
 
 
@@ -1064,6 +1093,10 @@ def disk_findings(repo, found, reported, touched):
 def whole_lines(fh):   # a diff without its last line is no result
     last = ''
     for last in fh:
+        if last == DIFF_PART:
+            continue
+        if last.endswith(DIFF_PART):
+            fail('the diff was cut short')
         yield last.rstrip('\n')
     if last == DIFF_TOLD:
         sys.exit(3)
