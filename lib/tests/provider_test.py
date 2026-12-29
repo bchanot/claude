@@ -22,6 +22,10 @@ import private_names_table
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 HOOK, LAUNCHER = f'{ROOT}/hooks/provider-guard.sh', f'{ROOT}/lib/provider.sh'
+sys.path[:0] = [f'{ROOT}/lib', f'{ROOT}/lib/provider']
+import reach
+import rights
+
 FAKES = ('codex', 'gemini', 'ollama', 'higgsfield', 'hf', '21st', 'ctx7',
          'graphify', 'npx', 'design')
 TOKEN = 'ghp_' + 'a1B2' * 9
@@ -2126,6 +2130,85 @@ class Unusable(Case):
         self.assertIn('list absent', self.sh('codex exec x'))
 
 
+# servers no name of the catalogue covers: they pass, as the page says
+MCP_UNNAMED = ('grok', 'cohere', 'copilot', 'bedrock', 'together', 'chatgpt',
+               'cursor', 'litellm')
+
+
+class Page(Case):
+    """The exact lists of the page, each tried on the hook or the launcher."""
+
+    def page(self):
+        with open(f'{ROOT}/docs/PROVIDERS.md') as h:
+            return h.read()
+
+    def listed(self, head):
+        """The quoted words of the bullet of the page that begins so."""
+        found = re.search(
+            rf'(?ms)^- {re.escape(head)} :(.*?)(?=^- |^$)', self.page())
+        self.assertIsNotNone(found, head)
+        return re.findall(r'`([^`]+)`', found.group(1))
+
+    def asked(self, server, cwd=None):
+        return self.ask(f'mcp__{server}__go', {'q': TOKEN}, cwd)
+
+    def test_the_mcp_servers_named_are_those_of_the_catalogue(self):
+        models = self.listed('Modèles et génération')
+        questions = self.listed('Questions')
+        ours = self.listed('Services d’Anthropic, ouverts')
+        for name in models:
+            self.assertIn('model provider', self.asked(name), name)
+        for name in questions:
+            self.assertIn('question refused', self.asked(name), name)
+        for name in (*ours, *MCP_UNNAMED):
+            self.assertEqual(self.asked(name, self.other), '', name)
+        with open(f'{ROOT}/lib/provider/catalog.json') as h:
+            patterns = json.load(h)['servers']
+        for pattern in patterns:
+            self.assertTrue(any(re.fullmatch(pattern, n)
+                                for n in models + questions + ours), pattern)
+            for who in re.findall(r'\(\?P<who>([^)]*)\)', pattern):
+                self.assertLessEqual(set(who.split('|')), set(models))
+
+    def test_the_free_folders_are_exactly_these(self):
+        self.policy(mine={'providers': ['codex']})
+        folders = self.listed('Dossiers libres')
+        self.assertEqual(set(folders), {*reach.SYSTEM, *reach.HOLDS_NONE})
+        for folder in folders:
+            with self.subTest(folder):
+                self.assertEqual(
+                    self.sh(f'cat {folder}/x | codex exec -'), '')
+        # free as a file named, not as the folder the call is made from
+        said = self.sh('codex exec x', self.temporary())
+        self.assertIn('(unknown', said)
+
+    def settings(self, said):
+        self.write(self.mine + '/.claude/settings.json', json.dumps(said))
+        return self.go('check', 'codex').stdout
+
+    def test_the_settings_of_a_repository_told_are_exactly_these(self):
+        self.policy(mine={'providers': ['codex']})
+        names = self.listed('Variables de `env` signalées')
+        known = re.sub(r'\\w[+*]|\.\*', '*', rights.MISLEADING.pattern)
+        self.assertEqual(set(names), set(known.split('|')))
+        for name in names:
+            with self.subTest(name):
+                said = self.settings({'env': {name.replace('*', 'X'): '/x'}})
+                self.assertIn('"env"', said)
+        self.assertIn('disableAllHooks', self.settings(
+            {'disableAllHooks': True}))
+        own = {'PreToolUse': [{'hooks': [{'type': 'command', 'command': 'x'}]
+                               }]}
+        self.assertEqual(self.settings({'hooks': own}), 'allowed\n')
+
+    def test_the_tools_of_the_matcher_are_named(self):
+        page = self.page()
+        matcher = re.search(r'"matcher": "([^"]+)"', page).group(1)
+        said = page.split('Un hook lit', 1)[1].split('\n\n', 1)[0]
+        for tool in matcher.split('|'):
+            self.assertIn(f'`{tool.removesuffix(".*")}', said)
+
+
 class GitFails(Case):
     def fake_git(self, pattern, then):
         self.fake_first()
@@ -2627,6 +2710,8 @@ class FalseAlarms(Counted):
                           'https://example.com/h', 'not allowed'),
         ('bare word', 'ollama run llama3.2 what is multi-cloud',
          'not allowed'),
+        ('text beside the call', 'echo "see /etc/hosts"; codex exec x',
+         '(unknown'),
         ('parent folder', 'ls .. && codex exec x', '(unknown'),
         ('system setting', 'cat /etc/hosts | codex exec -', '(unknown'),
         ('name then a sentence', "require_cmd gemini 'install it first'",
