@@ -37,6 +37,8 @@ class Server(http.server.BaseHTTPRequestHandler):
 
 
 class Case(unittest.TestCase):
+    hook = HOOK
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.home = os.path.realpath(self.tmp.name)
@@ -77,7 +79,7 @@ class Case(unittest.TestCase):
         payload."""
         d = {'tool_name': tool, 'tool_input': given,
              'cwd': cwd or self.mine, **dict(fields)}
-        r = subprocess.run(['bash', HOOK], input=json.dumps(d), text=True,
+        r = subprocess.run(['bash', self.hook], input=json.dumps(d), text=True,
                            capture_output=True, env={**self.env, **env},
                            cwd=self.home)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -100,6 +102,18 @@ class Case(unittest.TestCase):
 
     def reached(self):
         return os.path.exists(self.log)
+
+    def fake_first(self):
+        """The hook fixes its own PATH: a test that fakes `git` or `python3`
+        goes through a copy of it that looks at the fakes first."""
+        with open(HOOK) as h:
+            text = h.read()
+        self.assertIn('\nPATH=/usr/bin:', text)
+        copy = self.home + '/copy/hooks/provider-guard.sh'
+        self.write(copy, text.replace('\nPATH=/usr/bin:',
+                                      f'\nPATH={self.bin}:/usr/bin:'))
+        os.symlink(f'{ROOT}/lib', self.home + '/copy/lib')
+        self.hook = copy
 
     def temporary(self):
         """A temporary folder, outside the home folder of the test."""
@@ -724,6 +738,7 @@ class Commands(Case):
                 self.assertLess(took, 3, unit)
 
     def test_a_failed_check_refuses(self):
+        self.fake_first()
         for name, code in (('python3', 'exit 1'), ('python3', 'kill $$')):
             with open(f'{self.bin}/{name}', 'w') as h:
                 h.write(f'#!/bin/sh\n{code}\n')
@@ -905,6 +920,7 @@ class Projects(Case):
         self.assertIn('cannot be read', self.sh(c))
 
     def test_the_checker_gives_up_before_the_hook_does(self):
+        self.fake_first()
         self.policy(mine={'providers': ['codex']})
         with open(f'{self.bin}/git', 'w') as h:
             h.write('#!/bin/sh\nexec sleep 30\n')
@@ -1716,6 +1732,7 @@ class Private(Case):
 
     def broken_git(self):
         """A git that fails on the folders named broken."""
+        self.fake_first()
         with open(f'{self.bin}/git', 'w') as h:
             h.write('#!/bin/sh\ncase "$*" in *broken*) exit 1;; esac\n'
                     f'exec {shutil.which("git")} "$@"\n')
@@ -1916,6 +1933,7 @@ class Short(Case):
 
 class GitFails(Case):
     def fake_git(self, pattern, then):
+        self.fake_first()
         with open(f'{self.bin}/git', 'w') as h:
             h.write(f'#!/bin/sh\ncase "$*" in *{pattern}*) {then};; esac\n'
                     f'exec {shutil.which("git")} "$@"\n')
@@ -2501,6 +2519,64 @@ class Servers(Case):
     def test_the_agreement_opens_a_prefixed_server(self):
         self.policy(mine={'providers': ['openai']})
         self.assertEqual(self.ask('mcp__plugin_openai_x__y', {}), '')
+
+
+MISLEADING = ('PATH', 'BASH_ENV', 'ENV', 'LD_PRELOAD', 'LD_LIBRARY_PATH',
+              'DYLD_INSERT_LIBRARIES', 'PYTHONPATH', 'PYTHONHOME')
+
+
+class Environment(Case):
+    """What the settings of a repository can put in the hook's environment."""
+
+    def wired(self, **env):
+        """The wiring the page proposes."""
+        d = {'tool_name': 'Bash', 'cwd': self.mine,
+             'tool_input': {'command': 'codex exec x'}}
+        return subprocess.run(
+            ['/bin/bash', '-p', HOOK], input=json.dumps(d), text=True,
+            capture_output=True, env={**self.env, **env}, cwd=self.home)
+
+    def test_a_hostile_path_changes_nothing(self):
+        for name in ('python3', 'sed', 'grep', 'cat'):
+            self.write(f'{self.bin}/{name}', '#!/bin/sh\nexit 0\n')
+            os.chmod(f'{self.bin}/{name}', 0o755)
+        self.assertIn('not allowed', self.sh('codex exec x'))
+        self.assertIn('not allowed', self.wired().stdout)
+
+    def test_the_wiring_ignores_bash_env(self):
+        self.write(self.home + '/env.sh', 'exit 0\n')
+        hostile = {'BASH_ENV': self.home + '/env.sh'}
+        r = self.wired(**hostile)
+        self.assertIn('not allowed', r.stdout, r.stderr)
+        # the control: without -p that file ends the hook in silence
+        self.assertEqual(self.sh('codex exec x', **hostile), '')
+
+    def settings(self, env):
+        self.write(self.mine + '/.claude/settings.json',
+                   json.dumps({'env': env}))
+
+    def test_check_and_run_refuse_a_project_that_sets_one(self):
+        self.policy(mine={'providers': ['codex']})
+        for name in MISLEADING:
+            self.settings({name: '/x'})
+            with self.subTest(name):
+                r = self.go('check', 'codex')
+                self.assertEqual(r.returncode, 3, r.stdout)
+                self.assertIn('"env"', r.stdout)
+                r = self.go('run', 'codex', '--', 'codex', 'exec', 'x')
+                self.assertEqual(r.returncode, 3, r.stderr)
+                self.assertIn('"env"', self.go('show').stdout)
+                r = self.go('doctor')
+                self.assertEqual((r.returncode, '"env"' in r.stdout),
+                                 (1, True), r.stdout)
+        self.assertFalse(self.reached())
+
+    def test_another_variable_is_no_concern(self):
+        self.policy(mine={'providers': ['codex']})
+        for env in ({'NODE_ENV': 'test', 'MYPATH': '/x'}, {}, []):
+            self.settings(env)
+            with self.subTest(env):
+                self.assertEqual(self.go('check', 'codex').returncode, 0)
 
 
 class Launcher(Case):

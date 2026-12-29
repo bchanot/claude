@@ -13,6 +13,8 @@
 # connector outside claude.ai whose name is not in the catalogue. Published
 # in docs/PROVIDERS.md. Only a network filter of the system would close them.
 set -u
+# a repository's settings can set PATH: no program is looked up in theirs
+PATH=/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin
 
 input=$(cat)
 # an MCP tool that is neither a claude.ai connector nor a known provider

@@ -50,8 +50,8 @@ NEXT = {key: text + WHY for key, text in {
                'alone writes it. A claude.ai connector of that name follows '
                'the class of the project: allowed in a personal one unless '
                'denied, refused elsewhere.',
-    'hooks': 'No hook would check its calls: the user repairs that file. Go '
-             'on as if this provider were not installed.'}.items()}
+    'hooks': 'No hook would check its calls reliably: the user repairs that '
+             'file. Go on as if this provider were not installed.'}.items()}
 UNREADABLE = ('a folder of this call to a provider cannot be read: write '
               'it literally, without a variable, or split a command that '
               'names many.')

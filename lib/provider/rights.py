@@ -1,13 +1,18 @@
 """What a project may do and why (`provider.sh show`), and the settings of a
-repository that take the hook away. Every verdict comes from Policy.allows."""
+repository that take the hook away or mislead it. Every verdict comes from
+Policy.allows."""
 import json
 import os
 import pathlib
+import re
 
 import gate
 import project_policy
 
 SETTINGS = ('settings.json', 'settings.local.json')
+# variables that decide which program or code the hook runs
+MISLEADING = re.compile(
+    r'PATH|BASH_ENV|ENV|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_\w+|PYTHON\w*')
 FAMILIES = ('model', 'connector', 'question')
 # stands for every name no list holds: too short to be listed
 OTHER = '*'
@@ -20,13 +25,19 @@ CHANGE = ('change: only the user, in ~/.claude/project-policy.json '
 def settings_problem(path, name):
     try:
         with open(path, encoding='utf-8-sig') as h:
-            off = json.load(h).get('disableAllHooks') is True
+            said = json.load(h)
+        off = said.get('disableAllHooks') is True
+        env = said.get('env')
     except (FileNotFoundError, NotADirectoryError):
         return ''
     except (OSError, ValueError, AttributeError, RecursionError):
         return f'.claude/{name} of this project cannot be parsed'
-    return f'.claude/{name} of this project sets disableAllHooks' if off \
-        else ''
+    if off:
+        return f'.claude/{name} of this project sets disableAllHooks'
+    if isinstance(env, dict) and any(map(MISLEADING.fullmatch, env)):
+        return f'.claude/{name} of this project sets in "env" a variable ' \
+            'that can mislead the hook'
+    return ''
 
 
 def nearest_git(folder):
