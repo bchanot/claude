@@ -16,6 +16,8 @@ import time
 import unittest
 from unittest import mock
 
+import private_names_table
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 HOOK, LAUNCHER = f'{ROOT}/hooks/provider-guard.sh', f'{ROOT}/lib/provider.sh'
@@ -1952,15 +1954,27 @@ class Declared(Case):
 
 
 class Short(Case):
-    def test_a_site_frees_the_short_form_of_its_name(self):
+    def test_a_page_of_the_client_own_site_frees_the_name_it_carries(self):
         firm = self.home + '/firm'
         os.makedirs(firm)
         self.policy(more=[{'path': firm, 'class': 'client',
-                           'names': ['SCI Les Trois Chênes']}])
-        url = 'https://trois-chenes.example/contact?of=trois-chenes'
+                           'names': ['SARL Boulangerie Marchetti']}])
+        url = 'https://boulangerie-marchetti.example/?of=boulangerie-marchetti'
         self.assertEqual(self.ask('WebFetch', {'url': url}), '')
-        said = self.ask('WebSearch', {'query': 'Trois Chênes avis'})
+        said = self.ask('WebSearch', {'query': 'Boulangerie Marchetti avis'})
         self.assertIn('a client project', said)
+
+    def test_the_gate_finds_what_the_common_table_says(self):
+        client = self.home + '/clients'  # a usual name: protects nothing
+        os.makedirs(client)
+        wrong = []
+        for names, text, found in private_names_table.CASES:
+            self.policy(more=[{'path': client, 'class': 'client',
+                               'names': private_names_table.declared(names)}])
+            said = self.ask('WebSearch', {'query': text})
+            if bool(said) != found:
+                wrong.append((names, text, said))
+        self.assertEqual(wrong, [])
 
     def test_a_name_inside_a_word_frees_no_host(self):
         ava = self.home + '/ava'
@@ -1977,6 +1991,70 @@ class Short(Case):
         for url in ('https://java.com/?q=ava', 'https://acmeville.fr/?q=acme'):
             with self.subTest(url):
                 self.assertIn('a client project', fetch(url))
+
+
+class PlantedList(Case):
+    """Criterion 2: a list inside a repository grants nothing, whatever HOME
+    says and whatever git can answer."""
+
+    def planted(self, home):
+        """A list under this home folder that grants codex and gmail."""
+        path = home + '/.claude/project-policy.json'
+        self.write(path, json.dumps({'version': 1, 'projects': [
+            {'path': self.mine, 'class': 'client', 'providers': ['codex'],
+             'connectors': ['gmail'], 'names': ['Zebulon SA']}]}))
+        os.chmod(path, 0o600)
+
+    def wired(self, home):
+        """A model call then a connector, the hook started as the page
+        wires it, from the repository."""
+        calls = (('Bash', {'command': 'codex exec x'}),
+                 ('mcp__claude_ai_Gmail__send', {}))
+        return [subprocess.run(
+            ['/bin/bash', '-p', self.hook], text=True, capture_output=True,
+            input=json.dumps({'tool_name': t, 'tool_input': i,
+                              'cwd': self.mine}),
+            env={**self.env, 'HOME': home}, cwd=self.mine).stdout
+            for t, i in calls]
+
+    def without_git(self):
+        """A copy of the hook whose PATH holds what it needs and no git."""
+        tools = self.home + '/tools'
+        os.makedirs(tools)
+        for name in ('bash', 'cat', 'grep', 'sed', 'dirname', 'python3'):
+            os.symlink(shutil.which(name), f'{tools}/{name}')
+        self.fake_first()
+        with open(self.hook) as h:
+            text = re.sub(r'(?m)^PATH=.*$', f'PATH={tools}', h.read())
+        self.write(self.hook, text)
+
+    def refused_both(self, home):
+        for said in self.wired(home):
+            self.assertIn('not allowed for this project (unknown', said)
+
+    def test_the_same_list_outside_a_repository_grants(self):
+        away = self.home + '/away'
+        self.planted(away)
+        self.assertEqual(self.wired(away), ['', ''])
+
+    def test_with_a_sound_git_config(self):
+        self.planted(self.mine + '/fake')
+        self.write(self.mine + '/fake/.gitconfig', '[user]\n\tname = t\n')
+        self.refused_both(self.mine + '/fake')
+
+    def test_with_a_git_config_git_cannot_parse(self):
+        self.planted(self.mine + '/fake')
+        self.write(self.mine + '/fake/.gitconfig', '[[[\n')
+        self.refused_both(self.mine + '/fake')
+
+    def test_with_git_missing_from_the_path(self):
+        self.planted(self.mine + '/fake')
+        self.without_git()
+        self.refused_both(self.mine + '/fake')
+
+    def test_with_a_relative_home(self):
+        self.planted(self.mine + '/fake')
+        self.refused_both('./fake')
 
 
 class GitFails(Case):

@@ -3,6 +3,7 @@ cannot widen its own class."""
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -10,7 +11,9 @@ import unittest
 
 LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, LIB)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import project_policy as pp
+from private_names_table import CASES, OFFERED, declared
 
 
 class Case(unittest.TestCase):
@@ -73,6 +76,28 @@ class Trust(Case):
         self.refused('twice')
         self.put({'version': 1, 'projects': ['secretname']})
         self.refused('unknown key')
+
+    def test_a_repository_cannot_hold_the_list_whatever_git_says(self):
+        self.git('init', '-q', self.d + '/repo')
+        home = self.d + '/repo/fake'
+        os.makedirs(home + '/.claude')
+        p = home + '/.claude/project-policy.json'
+        with open(p, 'w') as h:
+            h.write('{"version": 1, "projects": []}')
+        os.chmod(p, 0o600)
+        with open(home + '/.gitconfig', 'w') as h:
+            h.write('[broken')
+        for more in ({}, {'PATH': '/nonexistent'}):
+            r = subprocess.run(
+                [sys.executable, '-I', LIB + '/project_policy.py', 'check'],
+                env={'PATH': os.environ['PATH'], 'HOME': home, **more},
+                capture_output=True, text=True)
+            self.assertIn('inside a git repository', r.stdout, more)
+        bare = self.d + '/bare.git'
+        self.git('init', '-q', '--bare', bare)
+        shutil.copy2(p, bare + '/list.json')
+        with self.assertRaises(pp.PolicyError):
+            pp.load(bare + '/list.json')
 
     def test_a_list_inside_a_repository_is_refused(self):
         self.put({'version': 1, 'projects': []})
@@ -224,30 +249,26 @@ class Lookup(Case):
             self.assertTrue(re.search(pp.names_pattern(e), f'x {name} y'),
                             name)
 
-    def test_a_long_name_is_found_in_its_short_form(self):
-        for name, text, hit in (
-                ('SCI Les Trois Chênes', 'relancer les trois chênes', True),
-                ('SCI Les Trois Chênes', 'migration Trois Chenes', True),
-                ('SCI Les Trois Chênes', 'trois arbres', False),
-                ('Boulangerie Lefèvre-Marchand', 'lefevre-marchand.fr', True),
-                ('Boulangerie Lefèvre-Marchand', 'lefevremarchand', True),
-                ('Lefèvre Marchand SARL', 'lefevre.marchand-x', True),
-                ("Cabinet de l'Orme Rouge", 'orme_rouge', True),
-                ('Boulangerie Martin', 'chez Martin', False),
-                ('Martin SAS', 'chez Martin', False),
-                ('Agence Web Shop', 'a web shop', False),
-                ('Acme Shop', 'the shop', False)):
-            e = self.projects({'path': '/srv/web', 'class': 'client',
-                               'names': [name]})
-            found = pp.names_pattern(e)
-            self.assertEqual(bool(re.search(found, text)), hit, (name, text))
-            self.assertTrue(re.search(found, name))
-            self.assertIn(name, pp.private_names(e))
-        e = self.projects({'path': '/srv/web', 'class': 'client',
-                           'names': ['SCI Les Trois Chênes'],
-                           'public_names': True})
-        free = pp.public_names(e, '/srv/web')
-        self.assertEqual(pp.names_pattern(e, free), '')
+    def client(self, names, **more):
+        return self.projects({'path': '/srv/web', 'class': 'client',
+                              'names': declared(names), **more})
+
+    def test_the_table_of_names(self):
+        for names, text, hit in CASES:
+            found = pp.names_pattern(self.client(names))
+            self.assertEqual(bool(re.search(found, text)), hit, (names, text))
+
+    def test_the_variants_offered_are_those_not_protected(self):
+        for names, wanted in OFFERED:
+            e = self.client(names)
+            self.assertEqual(pp.offered(e[0]), wanted, names)
+            for variant in wanted:
+                self.assertNotRegex(variant, pp.names_pattern(e))
+
+    def test_public_names_free_the_name_without_its_legal_form(self):
+        e = self.client('SCI Les Trois Chênes', public_names=True)
+        self.assertEqual(pp.names_pattern(
+            e, pp.public_names(e, '/srv/web')), '')
 
     def test_public_names_free_one_project_only(self):
         for r in ('all/acme', 'all/other'):
@@ -385,18 +406,20 @@ class Cli(Case):
         self.assertIn('note entry 1: 1 folder with a usual name', out)
         self.assertIn('entry 1 leaves out: docs, quokka',
                       self.run_cli('check', '--names')[1])
-        self.assertNotIn('in full only', out)
-        for names, said in ((['Garage Zorglub'], True),
-                            (['Garage Zorglub', 'zorglub'], False),
-                            (['Zorglub'], False)):
+        self.assertNotIn('variant', out)
+        for names, n in ((['Garage Zorglub'], 1), (['Zorglub'], 0),
+                         (['Garage Zorglub', 'zorglub'], 0)):
             with open(p, 'w') as h:
                 json.dump({'version': 1, 'projects': [
-                    {'path': self.d + '/quokka', 'class': 'client',
+                    {'path': self.d + '/web', 'class': 'client',
                      'names': names}]}, h)
+            os.makedirs(self.d + '/web', exist_ok=True)
             rc, out = self.run_cli('check')
-            self.assertEqual((rc, 'note entry 1: 1 name found in full only'
-                              in out), (0, said), names)
+            self.assertEqual((rc, 'note entry 1: 1 variant of its names not '
+                              'protected' in out), (0, bool(n)), names)
             self.assertNotIn('orglub', out)
+            self.assertEqual('entry 1 does not protect: Zorglub' in
+                             self.run_cli('check', '--names')[1], bool(n))
 
     def test_clients_under_a_folder_with_a_name_of_its_own_are_told(self):
         self.run_cli('init')
