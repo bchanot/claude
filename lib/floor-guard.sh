@@ -7,9 +7,10 @@
 #    2 = <n> finding(s), <m> waived
 #    3 = usage error  (missing <base-ref>, or it does not resolve to a commit)
 #        or no result (a pathspec git refuses, no temporary file, a file, a
-#        folder, a diff or a list that cannot be read or written, a diff cut
-#        short, a parser that fails, a filter whose name cannot be turned
-#        off): never read it as clean
+#        folder, a diff, a list or the attributes of the base that cannot be
+#        read or written, a diff cut inside a line, a list cut inside a name,
+#        a parser that fails, a filter whose name cannot be turned off):
+#        never read it as clean
 # A parser the system kills keeps its own code (137 for one): never 0.
 #
 # WHY (BDR-100 class): "no weakened check in this diff" is exactly the kind
@@ -84,10 +85,14 @@
 #   encoding on the file: as many marks as before
 # - a tracked file absent from the disk is named on stderr, not judged
 # - a settings file, one giant line and the base text of a file behind a
-#   filter, an encoding or ident are still held whole in memory
+#   filter, an encoding or ident are still held whole in memory, and so is
+#   every line that holds a trigger word: memory grows with them
 # - the memory of the machine (swap, crash dump) is not covered
-# - a git that ends with success after giving only a part of its lines, the
-#   last one whole, cannot be told from a shorter diff
+# - a git that says success after giving only a part is seen when it stops
+#   inside a line of the diff or inside a name of the two lists of files,
+#   not otherwise
+# - with a git before 2.40 the attributes of the base are unknown: a trigger
+#   that only the disk shows can be missed
 # - if the parser itself dies, a git still at work may leave the lock of our
 #   copy of the index in the temporary folder: names, dates and ids, no text
 # - behind a filter, a file changed on disk and not yet added is judged as the
@@ -712,7 +717,10 @@ def name_records(fields):   # → (status letter, old name, name)
 
 def load_changes(path):   # → (deleted names, {name: old name or None})
     with open(path, 'rb') as fh:
-        fields = iter(fh.read().split(b'\0'))
+        data = fh.read()
+    if data and not data.endswith(b'\0'):
+        fail('the list of changed files was cut short')
+    fields = iter(data.split(b'\0'))
     deleted, changed = set(), {}
     for status, old, name in name_records(fields):
         if status == b'D':
@@ -793,12 +801,21 @@ def in_force(seen):   # → Values
     return Values(encoding, driver, seen['ident'] == 'set')
 
 
-# → {name: Values}, None when git refuses (--source is git 2.40)
+def predates_source(root):   # check-attr --source came with git 2.40
+    out = git_out(root, ['version'],
+                  'the attributes of the base cannot be read')
+    found = re.match(rb'git version (\d+)\.(\d+)', out)
+    return bool(found) and (int(found[1]), int(found[2])) < (2, 40)
+
+
+# → {name: Values}, None when git refuses (a source before git 2.40)
 def attribute_values(root, names, source=None):
     args = ['check-attr', '-z', '--stdin']
     args += ['--source=' + source] if source else []
     done = git(root, args + list(ATTRS), b''.join(n + b'\0' for n in names))
     if done.returncode:
+        if source and not predates_source(root):
+            fail('the attributes of the base cannot be read')
         return None
     fields = done.stdout.split(b'\0')
     raw = collections.defaultdict(dict)

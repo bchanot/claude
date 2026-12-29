@@ -1775,5 +1775,94 @@ ran ASSERT_LINE_PLUS "$d" 2 "$DROP:3 assertion lines 2 -> 0"
 d=$(: | replaced dropnone sample.test.js 2 3)
 ran ASSERT_LINE_NONE "$d" 2 "$DROP:1 assertion lines 2 -> 0"
 
+# ── a failed read of the base gives no result ──────────────────────────────
+# the skipped test ran under an encoding of the base, the diff does not add it
+d=$(mk_attr baseattr "s.test.js $U16")
+{ wide_line le 'it.skip(1)' # floor-guard: allow flip-test fixture
+  wide_line le 'run();'; } > "$d/s.test.js"
+commit_all "$d"; echo 's.test.js ident' > "$d/.gitattributes"
+printf 'it.%s(1)\nrun();\nmore();\n' skip > "$d/s.test.js"
+ran BASE_ATTR_KILLED "$d" 2 "FLOOR SKIP s.test.js:1 $ON"
+said='floor-guard: the attributes of the base cannot be read'
+refused BASE_ATTR_KILLED "$said" \
+  "$(dies attrkill '*--source=*' 'kill -KILL $$')"
+refused BASE_ATTR_KILLED "$said" "$(dies attr128 '*--source=*' 'exit 128')"
+
+# a git before 2.40 knows no --source: the base is read both ways, as before
+old=$(stub oldgit git "case \"\$*\" in
+*\\ version) echo 'git version 2.39.0'; exit 0 ;;
+*--source=*) exit 129 ;; esac
+exec $real_git \"\$@\"")
+out=$(cd "$d" && PATH="$old:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind OLD_GIT "$rc" 0 "$out" 'FLOOR GUARD: clean'
+out=$(cd "$WORK/baseassert" && PATH="$old:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind OLD_GIT "$rc" 2 "$out" "FLOOR ASSERT_DROP enc.test.js:1 $ON"
+
+# the list of names ends inside a name: the deleted test is not left out
+d=$(mk_repo listcut); : > "$d/empty.test.js"; commit_all "$d"
+rm "$d/empty.test.js"
+refused NAME_LIST_CUT 'floor-guard: the list of changed files was cut short' \
+  "$(dies listcut '*--name-status*' "printf 'D\\0empty.te'; exit 0")"
+
+# ── no git call fails without a word ───────────────────────────────────────
+# the fixture reaches every git call of a run that succeeds
+d=$(mk_attr everycall "s.test.js $U16" "enc.test.js $U16" '*.sec filter=seal')
+git -C "$d" config filter.seal.clean 'tr a-z n-za-m'
+{ wide_line le 'it.skip(1)' # floor-guard: allow flip-test fixture
+  wide_line le 'run();'; } > "$d/s.test.js"
+printf 'expect(%s);\n' 1 2 3 > "$d/enc.test.js"; even "$d/enc.test.js"
+: > "$d/empty.test.js"
+echo 'run(1);' > "$d/v.sec"; echo 'run(2);' > "$d/young.sec"; commit_all "$d"
+printf '%s\n' 's.test.js ident' "enc.test.js $U16" '*.sec filter=seal' \
+  > "$d/.gitattributes"
+printf 'it.%s(1)\nrun();\nmore();\n' skip > "$d/s.test.js"
+printf 'expect(1);\n' > "$d/enc.test.js"; even "$d/enc.test.js"
+rm "$d/empty.test.js"; echo 'run(3);' >> "$d/v.sec"
+printf 'it.%s(2) // floor-guard: allow x\n' skip >> "$d/sample.test.js"
+printf 'it.%s(3)\n' skip > "$d/new.test.js"
+# a git that numbers its calls, the NTH one dies as HOW says
+mkdir "$WORK/nth"
+cat > "$WORK/nth/git" <<STUB
+#!/bin/sh
+i=1; until mkdir "\$CALLS/\$i" 2>/dev/null; do i=\$((i+1)); done
+echo "\$*" > "\$CALLS/\$i/args"
+[ "\$i" != "\$NTH" ] || case "\$HOW" in
+  kill) kill -KILL \$\$ ;;
+  *) exit 128 ;;
+esac
+exec $real_git "\$@"
+STUB
+chmod +x "$WORK/nth/git"
+# nth <n> <how> → out, rc, found (its FLOOR and WAIVED lines), calls
+nth() {
+  calls="$WORK/calls-$2-$1"; mkdir "$calls"
+  out=$(cd "$d" && CALLS="$calls" NTH="$1" HOW="$2" PATH="$WORK/nth:$PATH" \
+    bash "$LIB" HEAD 2>"$ERR"); rc=$?
+  found=$(printf '%s\n' "$out" | grep -E '^(FLOOR|WAIVED)')
+}
+nth 0 none; whole=$found; whole_rc=$rc; all=$calls
+check_kind EVERY_GIT_CALL "$rc" 2 "$out" "FLOOR SKIP s.test.js:1 $ON"
+check_kind EVERY_GIT_CALL "$rc" 2 "$out" "FLOOR ASSERT_DROP enc.test.js:1 $ON"
+bad=''
+for want in '^config ' merge-base diff-files 'ls-files --debug' update-index \
+    name-status others 'unified=0 [0-9a-f]{40}' no-index diff-index \
+    'check-attr .*source=' cat-file; do
+  grep -q -E -e "$want" "$all"/*/args || bad="$bad never called: $want"$'\n'
+done
+grep -h check-attr "$all"/*/args | grep -q -v -e '--source=' \
+  || bad="$bad never called: check-attr without a source"$'\n'
+set -- "$all"/*; total=$#
+# refused with a word, or the same result as the whole run
+for how in kill 128; do
+  for ((n = 1; n <= total; n++)); do
+    nth "$n" "$how"
+    [ "$rc" != 0 ] && [ "$rc" != 2 ] && [ -z "$found" ] && [ -s "$ERR" ] \
+      && continue
+    [ "$rc" = "$whole_rc" ] && [ "$found" = "$whole" ] && continue
+    bad="$bad$how #$n rc=$rc: $(cut -c1-150 "$calls/$n/args" 2>/dev/null)"$'\n'
+  done
+done
+check_kind EVERY_GIT_CALL "${#bad}" 0 "$bad" ''
+
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]
