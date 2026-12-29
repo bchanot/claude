@@ -7,8 +7,9 @@ chaque commit rappelle qu'elle est vide ; dès la première entrée, ce rappel s
 1. `bash ~/.claude/lib/project-policy.sh init` crée la liste, vide.
 2. Remplis `~/.claude/project-policy.json` à la main.
 3. `bash ~/.claude/lib/project-policy.sh check` signale une liste inutilisable, un dossier absent, un client sans nom protégé et, sous une entrée client, les premiers
-   dossiers sans nom protégé (un dossier ajouté plus tard n'est signalé que là, pas au commit). Sous une entrée dont le dossier porte un nom protégé, il note ceux
-   que seul ce nom couvre ; les dossiers à nom courant sont notés à part. Ces deux notes ne font pas échouer la commande. `check --names` affiche mots protégés et
+   dossiers dont le nom propre n'est pas protégé : aucun dépôt dedans, ou un nom courant ou de technologie (`clients/angular/`, `clients/2026/`), même si un dossier plus
+   profond porte un nom protégé (un dossier ajouté plus tard n'est signalé que là, pas au commit). Sous une entrée dont le dossier porte un nom protégé, il note ceux
+   que seul ce nom couvre ; sinon les dossiers à nom courant sont notés à part. Ces deux notes ne font pas échouer la commande. `check --names` affiche mots protégés et
    dossiers : sortie privée, comme `overdue --paths`, à ne pas coller.
 4. `bash ~/.claude/lib/measures.sh collect` fait la première lecture ; aucune lecture automatique ne démarre avant.
 
@@ -171,8 +172,7 @@ Le contrôle connaît les formes listées plus haut et aucune autre : une date, 
 
 - Une conversation recopiée sans ses balises, un client ou un projet absent de la liste, une information confidentielle en langage courant, un nom de personne, une
   adresse postale. Ces cas reposent sur la relecture.
-- Un nom écrit en partie, ou abrégé autrement que la forme courte : liste chaque forme dans `names`. Dans un dossier client rangé par année (`clients/2026/`), un seul
-  dépôt nommé fait tenir toute l'année pour couverte.
+- Un nom écrit en partie, ou abrégé autrement que la forme courte : liste chaque forme dans `names`.
 - Un numéro collé qui n'est pas un mobile `06`/`07`, précédé d'un chiffre puis d'un point ou d'un tiret, étranger sans `+` ou écrit collé, en `0` après une année. Un
   `336…` entouré d'espaces, comme dans un tableau Markdown aéré.
 - Une heure sans minutes après une date sans `à` ni `at`, une heure écrite `10-30`, une date à tirets hors ISO (`14-01-2027`). Un moment en secondes sans clé qui le
