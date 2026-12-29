@@ -437,6 +437,10 @@ CALLS = {  # command: provider that must be in the list to let it go
     '< f [[ x | codex exec - ]]': 'codex',
     '\\time [[ x | codex exec - ]]': 'codex',
     "'!' [[ x | codex exec - ]]": 'codex',
+    # no test is set apart, wherever its shape stands
+    'bash -c \'[[ "$x" =~ ^(a|codex)$ ]]\'': 'codex',
+    'eval \'[[ "$x" =~ ^(a|codex)$ ]]\'': 'codex',
+    'bash <<EOF\n[[ "$x" =~ ^(a|codex)$ ]]\nEOF': 'codex',
 }
 MCP_NAMED = (  # a server that carries a provider's name, however prefixed
     'plugin_openai_x', 'my-openai', 'plugin_replicate_replicate',
@@ -536,10 +540,7 @@ FREE = (
     'tree llm -L 2', 'rsync -a llm x', 'chmod 755 llm x',
     'poetry run mypy llm tests', 'npx prettier --write llm src',
     'whereis codex gemini', 'dpkg -l codex gemini', 'ps -C codex -o pid',
-    'require_cmd codex npm', 'check codex 0',
-    'while [[ $x =~ (codex|llm) ]]; do break; done',
-    '! [[ "${tool}" =~ ^(gemini|codex|gpt-4.1)$ ]] && echo y',
-    'assert_eq codex "$out"', '[[ "$x" =~ ^(codex|gemini)$ ]]',
+    'require_cmd codex npm', 'check codex 0', 'assert_eq codex "$out"',
     # the name of a script
     'npm run llm', 'pnpm run codex', 'yarn run build',
     'codex completion bash > f', 'codex login status', 'gemini --help')
@@ -2472,8 +2473,7 @@ class FalseAlarms(Counted):
         ('name then a sentence', "require_cmd gemini 'install it first'",
          'not allowed'),
         ('sourced file', 'source a.sh && graphify extract .', 'not allowed'),
-        ('other test', 'if [[ $x == @(codex|gemini) ]]; then echo y; fi',
-         'not allowed'),
+        ('test of names', '[[ "$x" =~ ^(codex|gemini)$ ]]', 'not allowed'),
         ('list copy', f'cp {P} /tmp/copy', 'edited by the user only'),
         ('many values', ''.join(f'C=a{n}; ' for n in range(11))
          + '$C -l; codex --version', 'takes too many values to check'))
@@ -2774,6 +2774,11 @@ class Ordinary(Case):
                   'git switch -C "$D" | codex exec -',
                   'npx @openai/codex@0.9 exec -C "$D" x'):
             self.assertIn('cannot be read', self.sh(c), c)
+
+    def test_the_match_operator_is_no_home_folder(self):
+        self.free(['[[ "$v" =~ ^v ]] && codex exec x',
+                   'if [[ $v =~ [0-9]+ ]]; then codex exec x; fi'])
+        self.assertIn('(unknown', self.sh('codex exec x --add-dir=~'))
 
     def test_a_move_back_and_a_folder_to_be_made(self):
         self.free(['cd src && ls; cd - && codex exec x',

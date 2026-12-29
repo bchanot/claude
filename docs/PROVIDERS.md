@@ -128,7 +128,7 @@ Autres limites :
 - Refus à tort gardés : l'adresse d'un fournisseur dans le corps d'un `curl` vers un autre hôte ; du code en ligne qui
   ne fait que manier cette adresse ; un dossier parent de tes projets à côté d'un appel à un modèle ; `/etc` ; un
   `source` avant graphify sans `--backend` ; un nom de fournisseur suivi d'une phrase, passé à un programme inconnu ;
-  un test `[[ … ]]` qui nomme des fournisseurs sous une autre forme que `[[ "$x" =~ ^(a|b)$ ]]` ;
+  un test `[[ … ]]` qui liste des fournisseurs entre `|`, comme `[[ "$x" =~ ^(codex|gemini)$ ]]` ;
   plus de 60 dossiers, de 6 s de contrôle ou de dix valeurs par variable.
 
 ## Non vérifié

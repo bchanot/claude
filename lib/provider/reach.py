@@ -129,6 +129,8 @@ def candidates(word):
     """The paths a word may hand over: after `=` or a leading `@`, or after
     its last `@` or `<` (`-sd@f`, `a=<f`). curl also takes a suffix after
     `;`, a list after `,` and quotes around a name."""
+    if word == '=~':  # the operator of a test, no `=` before the home folder
+        return set()
     found = set()
     for part in (word, *re.split('[;,]', word)):
         # `-C/path`, `-i~/x`: what is glued to a short option

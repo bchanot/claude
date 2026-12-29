@@ -19,10 +19,6 @@ OPS = ';|&()\n'
 KEYWORDS = {'if', 'then', 'elif', 'else', 'while', 'until', 'do', '!', '{',
             '}', 'time', 'fi', 'done'}
 MAX_PARTS, MAX_DEPTH = 4000, 6
-# `[[ "$name" =~ ^(word|word)$ ]]`: the one test set apart before the
-# splitting. It can start nothing, whatever stands around it.
-MATCHING = re.compile(r'\[\[ ("?)\$(?:[A-Za-z_]\w*|\{[A-Za-z_]\w*\})\1 =~ '
-                      r'\^?\([\w.|-]*\)\$? \]\]')
 
 
 # the top of the project and nothing else: what follows could change it
@@ -378,9 +374,7 @@ def bare(words):
 
 
 def split_into(text, out, depth=0, known=None):
-    # the quotes of the variable stay: nothing around changes its quoting
-    text = MATCHING.sub(r'[[ \1v\1 ]]', joined.lines(text))
-    return Splitter(text, out, depth, known=known).run()
+    return Splitter(joined.lines(text), out, depth, known=known).run()
 
 
 def split(text, known=None):
