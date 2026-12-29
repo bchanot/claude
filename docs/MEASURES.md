@@ -62,10 +62,10 @@ projets personnels (avec `--json`, il échoue pendant une lecture) ; `overdue --
 Après une première `collect` à la main, l'ouverture d'une session relance la lecture en arrière-plan, au plus une fois
 par 12 heures, même après un échec ; dossier non inscriptible : rien n'est lancé, les rappels reviennent. La bannière
 signale une fois un transcript en retard, dès 8 jours pleins (`overdue` et `status` le disent dès 7), et des lectures
-sans succès depuis 2 jours, une fois par jour au plus ; une session SDK n'affiche rien. Coût à l'ouverture (2 000 transcripts
-factices, 28 décembre 2026) : +14 à +29 ms sur la médiane, deux lignes au plus. `TERM`, la fermeture du terminal (hors
-lecture automatique) et la limite de 30 minutes arrêtent la lecture sans fichier à moitié enregistré. Après un `KILL`,
-ses processus s'arrêtent en quelques secondes et `status` affiche `unfinished`. Un échec n'écrit que le type d'erreur.
+sans succès depuis 2 jours, une fois par jour au plus ; une session SDK n'affiche rien. Coût à l'ouverture (2 000
+transcripts factices, 28 décembre 2026) : +14 à +29 ms sur la médiane, deux lignes au plus. `TERM`, la fermeture du
+terminal (hors lecture automatique) et la limite de 30 minutes arrêtent la lecture sans fichier à moitié enregistré.
+Après un `KILL`, ses processus s'arrêtent vite et `status` dit `unfinished`. Un échec n'écrit que son type.
 
 ### Ce qui est gardé
 Des compteurs, des durées, des dates, des modèles, et les noms d'agents, de skills et d'outils intégrés ou publiés par
