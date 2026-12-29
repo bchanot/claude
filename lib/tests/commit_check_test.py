@@ -7,9 +7,11 @@ import hashlib
 import json
 import os
 import random
+import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -17,6 +19,8 @@ import unittest
 import private_names_table
 
 LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, LIB)
+import commit_shapes
 UUID = '-'.join(['0a1b2c3d', '1111', '4222', '8333', '444455556666'])
 AGENT = 'a' + '0123456789abcdef'
 STAMP = '-'.join(['2026', '12', '03']) + 'T10:4' + '1:07'
@@ -926,6 +930,114 @@ class Keys(Case):
         said = self.check(f'docs/{KEY}.md', MAIL, 1)
         self.assertIn('a file with a private name:3 (email)', said)
         self.assertNotIn(KEY, said)
+
+
+PAGE = os.path.join(os.path.dirname(LIB), 'docs', 'MEASURES.md')
+# the rules a notation of the page must show, all of the code
+RULES = set(commit_shapes.BLOCK) | {
+    'transcript-record', 'private-name', 'data-file', 'home-path',
+    'clock-time'}
+KNOWN = '-'.join(['7a7b7c7d', '3333', '4444', '8555', '666677778888'])
+# what each <mark> of the page stands for, all invented
+MARKS = {
+    '<uuid>': UUID, '<16h>': '0123456789abcdef', '<nom>': 'temoin',
+    '<client>': 'quokka', '<mot>': 'shop', '<Client>': 'Quokka',
+    '<Mot>': 'Shop', '<hôte>': 'db.corp.fr', '<domaine>': 'orange',
+    '<ext>': 'fr', '<secret>': 's3cretpw', '<clé>': KEY[len(PREFIX):],
+    '<secondes>': '17979' + '99999', '<=>': '=', '<:>': ':'}
+# the marks of a date and its clock, longest first
+TIMES = {'AAAA': '2026', 'MM': '12', 'JJ': '28', 'hh': '14', 'mm': '32',
+         'ss': '07', 'J': '3', 'M': '1', 'H': '9'}
+TIME_MARK = 'AAAA|MM|JJ|hh|mm|ss|(?<![A-Za-z])[JMH](?![A-Za-gi-z])'
+
+
+def notations():
+    """(rule -> notations, month mark -> spellings) read from the page."""
+    with open(PAGE, encoding='utf-8') as h:
+        found = re.search(r'(?ms)^### Formes reconnues\n(.*?)(?=^##)',
+                          h.read())
+    section = found.group(1) if found else ''
+    lists = {m: re.findall('`([^`]+)`', rest) for m, rest in re.findall(
+        r'(?m)^- `(<mois>|<abr>)` : (.+(?:\n  .+)*)', section)}
+    groups = {}
+    for rule, cell in re.findall(r'(?m)^\| `([a-z-]+)` \|(.*)\|$', section):
+        groups.setdefault(rule, []).extend(re.findall('`([^`]+)`', cell))
+    return groups, lists
+
+
+def digits(text):
+    """N a digit, X a capital, x a small letter, KK the key of an IBAN."""
+    number = iter('12345678' * 4)
+    text = re.sub('N', lambda _: next(number), text)
+    for mark, letters in (('X', 'FR'), ('x', 'fr')):
+        pair = iter(letters * 9)
+        text = re.sub(mark, lambda _: next(pair), text)
+    if 'KK' in text:
+        iban = re.sub('[ -]', '', text[text.index('KK') - 2:]).upper()
+        said = ''.join(str(int(c, 36)) for c in iban[4:] + iban[:2] + '00')
+        text = text.replace('KK', f'{98 - int(said) % 97:02d}')
+    return text
+
+
+def filled(rule, notation, lists):
+    """Every text a notation stands for: one per month it names."""
+    for mark, spellings in lists.items():
+        if mark in notation:
+            return [t for month in spellings for t in filled(
+                rule, notation.replace(mark, month), lists)]
+    marks = dict(MARKS)
+    if rule == 'known-session':
+        marks['<uuid>'] = KNOWN
+    if set(re.findall('<[^<> ]*>', notation)) - set(marks):
+        raise AssertionError(f'{rule}: cannot fill {notation}')
+    if rule == 'clock-time':
+        notation = re.sub(TIME_MARK, lambda m: TIMES[m[0]], notation)
+    text = re.sub('<[^<> ]*>', lambda m: marks[m[0]], notation)
+    return [digits(text) if rule in ('phone', 'iban') else text]
+
+
+class Page(Case):
+    """The forms the page lists are forms the code refuses."""
+
+    def setUp(self):
+        super().setUp()
+        self.policy({'path': '/srv/web', 'class': 'client',
+                     'names': ['Quokka Shop']})
+        folder = self.home + '/.claude/projects/p1'
+        os.makedirs(folder)
+        with open(f'{folder}/{KNOWN}.jsonl', 'w') as h:
+            h.write('never opened')
+
+    def refused_together(self, rule, texts):
+        self.sh('git', 'reset', '-q')
+        self.put('docs/a.md', ''.join(t + '\n' for t in texts))
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+        self.assertEqual(r.returncode, 1, r.stderr)
+        for n, text in enumerate(texts, 1):
+            self.assertIn(f'docs/a.md:{n} ({rule})\n', r.stderr, ascii(text))
+
+    def test_each_notation_of_the_page_is_refused(self):
+        groups, lists = notations()
+        self.assertEqual(set(groups), RULES)
+        self.assertEqual(sorted(lists), ['<abr>', '<mois>'])
+        for rule, items in sorted(groups.items()):
+            self.assertTrue(items, rule)
+            texts = [t for i in items for t in filled(rule, i, lists)]
+            if rule == 'data-file':
+                for path in texts:
+                    self.assertIn(f'REFUSED {path} (data-file)',
+                                  self.check(path, 'x', 1))
+                continue
+            # one record key counts once per hunk: a record stands alone
+            step = 1 if rule == 'transcript-record' else 8
+            for at in range(0, len(texts), step):
+                self.refused_together(rule, texts[at:at + step])
+
+    def test_the_page_passes_its_own_check(self):
+        with open(PAGE, encoding='utf-8') as h:
+            self.put('docs/MEASURES.md', h.read())
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+        self.assertEqual((r.returncode, r.stderr), (0, ''))
 
 
 class Sessions(Case):
