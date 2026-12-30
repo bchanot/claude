@@ -881,3 +881,6 @@ rules:
 
 ## 2026-12-30
 - Context & Performance wave 1 closed: 4 merges on develop, provider hook unwired, 48 worktrees removed, docs synced; lot 2 recalibrated and waiting for the user; studies of wave 2 running (session config, private repository + 15A, 3B, deferred defects)
+
+## 2026-12-31
+- Wave 2 of Context & Performance open: run-reconcile merged d728867d (83 of 83 suites green on assembly; provider timing test red 3 runs of 4 while other program held cores, 1.9 s calm: load, not change). Trials: session configuration, private repository, isolation between projects, provider profiles, on audit branch. Lot 2 in development.

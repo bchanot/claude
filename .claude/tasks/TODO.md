@@ -112,7 +112,8 @@ Open children of the shipped phases (History 2026-11-12), text verbatim.
 
 ### Actionable
 - [ ] PRIORITY git hooks a repository brings along (user 2026-12-30, risk HIGH, detail kept off this public repository until fixed): tighten what `gitflow init` and the session-start refresh accept and activate, `lib/gitflow.sh` + `lib/gitflow-test.sh`. Same run, same files: a rule for Anthropic keys in the shared pre-commit hook (the installed gitleaks 8.16.0 does not know them; this repository's commit check does), 2 unused variables of the suite (shellcheck SC2034)
-- [ ] run-reconcile T6c, a green baseline in a clean worktree (user 2026-12-30, separate correction): one temporary path asked twice, absent then present, proves the disk is read; neither skipped nor hidden. Tried in a clean clone: 30 green, a function that always says yes or no turns red
+- [x] DONE 2026-12-31 (bugfix/reconcile-clean-worktree, merged d728867d): run-reconcile green in a clean worktree, 32 cases, nothing installed by hand needed
+- [ ] provider suite, `test_a_long_command_is_read_fast` depends on the load of the machine (user 2026-12-31 wants an entirely green reference): elapsed time under 3 s, 1.9 s when calm, up to 3.7 s when another program takes the cores. Measure processor time of the child, and growth with the length; the limit is not raised
 - [x] DONE 2026-12-30 (bugfix/floor-guard-clear-text, merged 6f078a95): floor-guard, decrypted content no longer goes to the disk
 - [ ] /orchestrate, first real interactive run under the user's eyes (user 2026-12-25), on Routine (repo `~/Documents/sport`): never seen with real agents: `finish` confirmation in a merge series, end of a shared plan after its merge, `( cd <worktree> && git merge … )` approved by a person. Plan: `plan` then 2 lots, one merged by `integrate`; note what differs, fix as `bugfix`
 - [ ] /orchestrate limits to close when met (`docs/ORCHESTRATE.md` § Limites): sudden kill on current version, usage limit reached, Rust / React / Docker lots, macOS and bash 3.2, flaky suite; git guard blind spots (header of `hooks/worktree-guard.sh`)
@@ -207,11 +208,12 @@ Open children of the shipped phases (History 2026-11-12), text verbatim.
 ### Context & Performance (opened by the user 2026-12-27; roadmap and studies on `chore/context-performance-audit`, `docs/context-performance/`)
 Wave 1 merged 2026-12-30 (BDR-172): provider gate (hook NOT wired), measures + commit check, floor-guard, neutral names. Wave 2 order: BDR-173. No development before its design is approved.
 - [x] floor-guard: long lines, histories, binaries, memory and temporary files in parallel runs: DONE 6f078a95. Left: slower on files full of watched words (accepted 2026-12-29), memory there still follows the file
-- [ ] Lot 2, Advisor removal and re-read of rejected findings: plan recalibrated on `feature/advisor-removal`, waits for the user. Merge with no orchestration open, sessions idle, then relaunched
-- [ ] Personal preferences out of the repository, then the private companion repository and 15A (confidentiality when a text is written): design first
-- [ ] Lot 18, configuration per session: study and prototype outside the active configuration, then design
+- [ ] Lot 2, Advisor removal and re-read of rejected findings: approved 2026-12-30, in development on `feature/advisor-removal`. Merge after the preferences lot, with no orchestration open, sessions idle, then relaunched
+- [ ] Personal preferences out of the repository: design `.claude/tasks/plans/2026-12-31-personal-preferences-spec.md`, three choices for the user; merged before lot 2. Then private names, then 15A (confidentiality when a text is written)
+- [ ] Isolation between projects, before any private companion repository: design 26 on the audit branch, eight decisions for the user, nothing developed. `additionalDirectories` opens a folder, it isolates nothing (trials, document 22)
+- [ ] Lot 18, configuration per session: isolated trials done (documents 23 and 24), three defects to treat before any activation; the trial with the real login is run by the user
 - [ ] Lot 5 quality bench, after lot 2 · lot 7 exact routing, after lot 2
-- [ ] Lot 3B, provider refused by default: design in wave 2, development in wave 3. Before the hook is wired: `.claude/tasks/plans/2026-12-29-provider-gate-before-wiring.md`
+- [ ] Lot 3B, provider refused by default: protection profiles designed (document 25), choices for the user, development in wave 3. Before the hook is wired: `.claude/tasks/plans/2026-12-29-provider-gate-before-wiring.md`
 - [ ] Lot 6, waits and approvals: development in wave 3, the waits may be studied from wave 2
 - [ ] Lot 4 follow-up, after lot 2: a /bugfix run writes the origin commit, or "unknown" with its reason; the indicator of escaped defects reads it; `lib/effort-audit.py` removed with every citer, each of its numbers given by `measures.sh` or listed as dropped
 - [ ] /init-project and /onboard propose a project class (personal, client, unknown = strictest), after lot 2
