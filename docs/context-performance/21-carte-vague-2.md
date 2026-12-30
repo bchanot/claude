@@ -10,13 +10,17 @@ flowchart LR
   C[C run-reconcile, base verte] --> B5
   A[A hooks Git et clés] 
   FG[B floor-guard] --> B5
-  PR[P Préférences hors du dépôt] -->|avant sa partie réglages, ou solution de secours| L2[2 Fin d'Advisor]
+  PR[P Préférences : fichier réel] -->|avant la fusion| L2[2 Fin d'Advisor]
+  L2 --> C2[Clés personnelles retirées de la base]
+  G[G Ressources pro]
   PR --> L18[18 Version par session]
   L2 --> B5[5 Banc de qualité]
   L2 --> L7[7 Routage exact]
   L2 --> S4[Suite du lot 4]
   D[D Noms privés] --> A15[15A Confidentialité à l'écriture]
   A15 --> DP[Dépôt privé, migration]
+  C2 --> DP
+  A --> DP
   D --> L3B[3B Développement, vague 3]
   L2 --> L3B
   M4[4 Mesures, fait] --> E6[6 Étude des attentes]
@@ -29,7 +33,7 @@ Une flèche veut dire « fusionné avant ». La conception d'un lot n'attend jam
 
 | Fichier | Lots | Règle |
 |---|---|---|
-| `settings.json` | 2, P, 3B, 6 | un seul à la fois ; P avant 2, ou tes trois changements enregistrés à part |
+| `settings.json` | 2, P, 3B, 6 | un seul à la fois. P ne le modifie pas ; 2 d'abord, puis le retrait des clés personnelles : faits ensemble, ils donnent un conflit |
 | `CLAUDE.global.md`, `lib/effort-shift.md` | 2, 7 | 7 après 2 |
 | `mods/model-router` | 2, 7, 18 (un chemin) | 2, puis 7, puis 18 |
 | skills de workflow, `lib/challenge-plan.md`, `lib/verify-secure-loop.md` | 2, suite du lot 4 | l'un après l'autre |
@@ -47,8 +51,8 @@ place. Une seule suite de tests complète à la fois.
 
 | Moment | En parallèle | Fusion |
 |---|---|---|
-| **1. Dès ton accord** | lot 2 · A, hooks Git · C, puis B | C, A et B dès qu'ils sont prêts, sans attendre 2 |
-| **2. Conceptions validées** | P · D, puis 15A | P avant la partie réglages de 2 |
+| **1. Dès ton accord** | lot 2 · A, hooks Git · C, puis P ou B | C, A, P et B dès qu'ils sont prêts ; P avant 2 |
+| **2. Une place libre** | D, puis 15A · G, ressources pro | à la suite |
 | **3. Lot 2 fusionné** | 5 · 7 · 18, si P est fusionné | 7 avant 18 |
 | **4. Fin de vague** | dépôt privé, sur une copie d'abord · suite du lot 4 | migration sur ton accord explicite |
 

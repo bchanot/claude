@@ -1,6 +1,6 @@
 # Séparer le public du privé (étude)
 
-Étude demandée le 30 décembre 2026. Rien n'est développé : la conception attend une
+**Remplacée par `18-depot-prive-et-ecriture.md`.** Étude demandée le 30 décembre 2026. Rien n'est développé : la conception attend une
 validation.
 
 **But** : pouvoir publier l'environnement global sans montrer un projet, un client,
