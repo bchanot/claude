@@ -102,11 +102,16 @@ unset _lib
 # ── gitflow hooks reconcile (BDR-095) ──
 # A repo's .githooks/ lags lib/gitflow.sh until someone re-runs install-hook
 # (LRN-114). Do it here, once per session, silently when current; the lib
-# prints the refreshed names, shown in the banner with a commit reminder.
+# prints the refreshed names, shown in the banner with a commit reminder, and
+# a line of its own when the repository's content check will not run.
 GF_REFRESHED=""
+GF_UNCHECKED=""
 _gf_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/gitflow.sh"
 if [ -f "$_gf_lib" ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  GF_REFRESHED=$(bash "$_gf_lib" reconcile-hooks 2>/dev/null | sed -n 's/^gitflow hooks refreshed: *//p')
+  _gf_said=$(bash "$_gf_lib" reconcile-hooks 2>/dev/null)
+  GF_REFRESHED=$(sed -n 's/^gitflow hooks refreshed: *//p' <<<"$_gf_said")
+  GF_UNCHECKED=$(sed -n '/^commit check: /p' <<<"$_gf_said")
+  unset _gf_said
 fi
 
 # ── graphify threshold signal (BDR-097) ──
@@ -458,6 +463,15 @@ _orchestration_line() {
   return 0
 }
 _orchestration_line
+[ -z "$GF_UNCHECKED" ] || echo "$GF_UNCHECKED"
+# Text-free measures (docs/MEASURES.md): a detached reading, inert before
+# the user ran a first `measures.sh collect`; a line when something is late.
+_ss_me="$(dirname "${BASH_SOURCE[0]}")/../lib/measures.sh"
+if [ -f "$_ss_me" ]; then
+  bash "$_ss_me" auto >/dev/null 2>&1 || true
+  "${_SS_TMO[@]}" bash "$_ss_me" banner 2>/dev/null || true
+fi
+unset _ss_me
 if [ "$_ss_digest" = 1 ]; then
   # phase 4d: the weekly /memory-feedback reminder, bounded, never fatal
   _ss_mf="$(dirname "${BASH_SOURCE[0]}")/../lib/memory-feedback-remind.sh"

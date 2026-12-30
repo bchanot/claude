@@ -217,5 +217,44 @@ check SB10-gate-set-tokens "$(has "$gate" \
 check SB10-check-cmds "$(gone skills/plugin-check/SKILL.md \
   "advisor's exact commands")" 1
 
+# SB13/SB14: measures (docs/MEASURES.md). No store is made at a session
+# start; a transcript past the retention target gives one line
+mkhome h6 1 1 "$USER_MANAGED"
+unset CLAUDE_MEASURES_DIR CLAUDE_CODE_ENTRYPOINT
+banner h6 pfull >/dev/null
+[ -e "$WORK/h6/.local/share/claude-measures" ]
+check SB13-no-store-made "$?" 1
+late="$WORK/h6/.claude/projects/""-dummy"
+mkdir -p "$late" && : >"$late/s.jsonl" || exit 1
+python3 -c 'import os, sys, time
+os.utime(sys.argv[1], (time.time() - 9 * 86400,) * 2)' "$late/s.jsonl" \
+  || exit 1
+out="$(banner h6 pfull)"
+check SB14-late-line "$(grep -c '^transcripts: 1 session(s)' <<<"$out")" 1
+# a known delay is not said again; an SDK session is read by nobody
+out="$(banner h6 pfull)"
+check SB15-said-once "$(grep -c '^transcripts:' <<<"$out")" 0
+: >"$late/t.jsonl" || exit 1
+python3 -c 'import os, sys, time
+os.utime(sys.argv[1], (time.time() - 9 * 86400,) * 2)' "$late/t.jsonl" \
+  || exit 1
+out="$(CLAUDE_CODE_ENTRYPOINT=sdk-cli banner h6 pfull)"
+check SB16-sdk-silent "$(grep -c '^transcripts:' <<<"$out")" 0
+out="$(banner h6 pfull)"
+check SB17-new-late "$(grep -c '^transcripts: 2 session(s)' <<<"$out")" 1
+
+# SB18: a repository that asks for the content check, in a clone whose hook
+# holds none (docs/MEASURES.md)
+mkdir -p "$WORK/pcheck" && git init -q "$WORK/pcheck" || exit 1
+: >"$WORK/pcheck/.commit-check.json"
+git -C "$WORK/pcheck" add .commit-check.json || exit 1
+out="$(banner h1 pcheck)"
+check SB18-unchecked-said "$(grep -c \
+  '^commit check: not active in this clone' <<<"$out")" 1
+printf '#!/bin/sh\n# commit-check.sh\n' >"$WORK/pcheck/.git/hooks/pre-commit"
+chmod +x "$WORK/pcheck/.git/hooks/pre-commit" || exit 1
+out="$(banner h1 pcheck)"
+check SB19-checked-silent "$(grep -c '^commit check:' <<<"$out")" 0
+
 printf 'session-banner: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
