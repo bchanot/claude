@@ -5,13 +5,17 @@ Validée le 28 décembre 2026, avec les précisions intégrées ci-dessous.
 | Lot | État |
 |---|---|
 | 1 | terminé le 28 décembre 2026 |
-| 2 | plan écrit, attend ta validation |
+| 2 | plan recalé sur `develop` le 30 décembre 2026, attend ta validation |
 | 3 | fusionné dans `develop` le 30 décembre 2026, hook non branché ; activation interdite avant le lot 3B |
-| 4 | fusionné le 30 décembre 2026 ; contrôle de commit actif, mesures prêtes mais pas encore lancées |
+| 4 | fusionné le 30 décembre 2026 ; contrôle de commit actif, mesures lancées le même jour |
 | 20 | fusionné le 30 décembre 2026, 9 critères sur 10, écart accepté |
 | noms neutres | fusionné le 30 décembre 2026 : 72 fichiers avec un nom protégé, 28 après |
-| 3B | ajouté le 29 décembre 2026, à l'étude (`15-lot-3b-refus-par-defaut.md`) |
+| 3B | conception écrite (`20-lot-3b-conception.md`), développement en vague 3 |
+| 15A et dépôt privé | conception (`18-depot-prive-et-ecriture.md`) |
+| 18 | étude et prototype jetable faits (`17-configuration-par-session.md`), rien d'activé |
 | autres | pas commencés |
+
+Ordre, dépendances et parallélisation de la vague 2 : `21-carte-vague-2.md`.
 
 La validation ne vaut accord ni pour modifier un réglage actif, ni pour fusionner,
 ni pour activer un fournisseur.
@@ -27,10 +31,10 @@ petits chantiers ; L, plusieurs chantiers.
 | 1. Référence avant changement | 0 | haute | S | rien | comparaisons possibles | démontrée |
 | 2. Fin d'Advisor, constats rejetés | 1 | haute | M | 1 | jusqu'à 29 % du coût, un trou de contrôle fermé | coût démontré, qualité à prouver |
 | 3. Barrière des fournisseurs | 1 | haute | M | rien | aucune fuite vers un tiers | risque démontré |
-| 3B. Fournisseurs refusés par défaut | 2 | haute | M | 2, 3 | une autorisation qui ne dépend plus de l'écriture d'une commande | risque démontré |
+| 3B. Fournisseurs refusés par défaut | 2 (conception), 3 | haute | M | 2, 3 | une autorisation qui ne dépend plus de l'écriture d'une commande | risque démontré |
 | 4. Mesures et conservation | 1 | haute | M | rien | juger chaque lot | démontrée |
 | 5. Banc de qualité | 2 | haute | M | 1, 2, 4 | voir une baisse du contrôle | à prouver |
-| 6. Attentes et approbations | 2 | moyenne | S | 4 | plus d'attente d'une nuit | démontrée |
+| 6. Attentes et approbations | 3, étude dès la 2 | moyenne | S | 4 | plus d'attente d'une nuit | démontrée |
 | 7. Routage exact | 2 | moyenne | S | 2 | annonces vraies | démontrée |
 | 8. Règle d'autonomie | 3 | haute | M | 2, 7 | moins de questions | probable |
 | 9. Contrats vérifiés avant exécution | 4 | haute | M | 5, 8 | moins de reprises | probable |
@@ -39,10 +43,11 @@ petits chantiers ; L, plusieurs chantiers.
 | 12. Orchestrate : processus et ressources | 3 | haute | M | 4, essai supervisé | plus de commande bloquée | démontrée |
 | 13. Orchestrate : reprise et preuves | 4 | haute | L | 6, 8, 12 | reprise sûre, moins d'attente | probable |
 | 14. Mémoire : banc et recherche | 5 | moyenne | M | 4 | meilleur rappel | probable |
-| 15. Mémoire : niveaux et hygiène | 6 | moyenne | L | 14 | mémoire entre projets, sans fuite | à prouver |
+| 15A. Confidentialité dès l'écriture, dépôt privé | 2 | haute | M | 4 | rien de privé n'atteint le dépôt public | risque démontré |
+| 15. Mémoire : niveaux et hygiène | 6 | moyenne | L | 14, 15A | mémoire entre projets, sans fuite | à prouver |
 | 16. Consultation facultative | 5 | moyenne | M | 2, 3, 4, 8 | second regard là où il manque | à prouver |
 | 17. Adaptateurs externes, sans activation | 6 | basse | M | 3B, 16 | ouverture à d'autres modèles | à prouver |
-| 18. Configuration figée par session | 5 | moyenne | M | 3, 4 | une fusion ne change plus les sessions ouvertes | probable |
+| 18. Configuration figée par session | 2 | haute | M | préférences séparées | une fusion ne change plus les sessions ouvertes | démontrée sur un prototype |
 | 19. Observation adaptative | 6 | basse | S | 4, 5, 9 | données pour choisir plus tard | à prouver |
 | 20. floor-guard : contenu déchiffré, puis vitesse | 1 | haute | M | rien | plus de contenu en clair sur disque | démontrée |
 
