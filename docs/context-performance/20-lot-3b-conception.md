@@ -208,10 +208,18 @@ Effort M, en quatre morceaux :
 1 à 3 peuvent avancer pendant le lot 2, et 2 avec 3. `settings.json` se partage avec les
 lots 2 et 18, un seul à la fois. La séparation des préférences ne bloque rien ici.
 
-**À vérifier dans la documentation :**
-- Le `matcher` compare-t-il toujours le vrai nom de l'outil ?
-- L'entrée du hook dit-elle d'où vient un serveur MCP ?
-- Le bac à sable natif a-t-il un mode sans imbrication ?
+**Réponses de la documentation officielle** (30 décembre 2026) :
+- Le `matcher` compare le nom de l'outil, `mcp__<serveur>__<outil>`. Le nom du serveur seul ne
+  correspond à rien : écrire `mcp__<serveur>__.*`
+  ([hooks](https://code.claude.com/docs/en/hooks)).
+- L'origine d'un serveur MCP n'est pas documentée dans l'entrée du hook. L'accord sur le nom ne
+  suffit donc pas : le nom repris par un `.mcp.json` reste un manque.
+- `sandbox.enableWeakerNestedSandbox` sert dans un conteneur sans privilège, au prix d'une
+  isolation plus faible ([bac à sable](https://code.claude.com/docs/en/sandbox-troubleshooting)).
+  Ce n'est pas un mode sans imbrication. À ne pas activer.
+- Avec `claude -p`, ou quand seul un dossier parent est approuvé, les hooks et le bloc `env`
+  des réglages d'un dépôt servent quand même. Le lanceur ne doit croire aucune variable venue
+  du projet, et `claude -p` ne se lance pas dans un dépôt inconnu.
 
 ## Tes décisions
 

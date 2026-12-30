@@ -235,11 +235,25 @@ même temps que les lots 12 et 13.
 | 5. Projets de clients comme source publique | jamais |
 | 6. Ordre | A, lot 2, C ; B et G à côté ; puis D, E, F |
 
-## À vérifier dans la documentation officielle
+## Réponses de la documentation officielle
 
-1. L'interface garde-t-elle un `~/.claude/settings.json` réel, et suit-elle un lien ?
-2. Un dossier lié hors du projet demande-t-il une permission à chaque écriture ? Faut-il
-   `additionalDirectories` ?
-3. Grep et Glob suivent-ils les liens de dossier ?
-4. `worktree.symlinkDirectories` existe-t-il, et vaut-il pour les worktrees d'agents ?
-5. Un mod peut-il lire un fichier lié hors du projet ?
+Pages lues le 30 décembre 2026. « Non dit » signifie que les pages lues n'en parlent pas.
+
+1. `~/.claude/settings.json` réel ou lié, gardé par l'interface : non dit, à essayer.
+2. **Oui, un dossier lié change les permissions**
+   ([permissions](https://code.claude.com/docs/en/permissions)). Si la cible est hors des
+   dossiers de travail, l'écriture n'est pas approuvée d'office en `acceptEdits`. En mode auto,
+   elle demande l'accord de l'utilisateur, sauf règle qui l'autorise.
+   - La cible doit donc être déclarée dans `additionalDirectories`.
+   - Dans `.claude/settings.json`, cette clé ne sert qu'une fois le dossier approuvé. Sa place
+     est dans les réglages de l'utilisateur, avec le chemin exact, posée de sa main.
+   - Une règle d'autorisation doit couvrir le chemin demandé et la cible. Une interdiction
+     s'applique si l'un des deux correspond : les protections actuelles tiennent.
+   - Un fichier lié lui-même est refusé par Edit et Write. Lier des dossiers, jamais des
+     fichiers.
+3. Grep et Glob dans un dossier lié : non dit, à essayer.
+4. `worktree.symlinkDirectories` existe. Worktrees d'agents : non dit, à essayer.
+5. Lecture par un mod d'un fichier lié : non dit, à essayer.
+
+**Condition ajoutée avant la migration :** dans une copie, vérifier qu'une écriture de mémoire
+passe sans question avec `additionalDirectories`, par Edit et par le shell.

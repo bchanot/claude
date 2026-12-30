@@ -202,13 +202,23 @@ Lancer sans la variable suffit : `~/.claude` n'a pas bougé et garde les convers
 Les fusions n'attendraient plus les sessions figées, sauf pour un hook Git, un outil externe
 ou l'état commun.
 
-## À vérifier dans la documentation officielle
+## Réponses de la documentation officielle
 
-1. Que déplace `CLAUDE_CONFIG_DIR` : `.claude.json`, identité, plugins, sessions ? Et dans le
-   trousseau de macOS ?
-2. `CLAUDE_SECURESTORAGE_CONFIG_DIR` est-il documenté ? Il a rétabli la connexion factice.
-3. Le renouvellement de l'identité garde-t-il un lien symbolique ?
-4. La relecture à chaud de `settings.json`, des réglages gérés et des mods est-elle garantie ?
-5. Deux dossiers peuvent-ils partager `plugins/` par un lien ?
-6. Une session de bureau ou d'éditeur hérite-t-elle de `CLAUDE_CONFIG_DIR` ?
-7. Que reçoit une session cloud de la configuration utilisateur ?
+Pages lues le 30 décembre 2026. « Non dit » signifie que les pages lues n'en parlent pas.
+
+1. `CLAUDE_CONFIG_DIR` déplace les réglages, l'historique des sessions et les plugins
+   ([variables](https://code.claude.com/docs/en/env-vars)). La variable est ignorée dans les
+   réglages d'un projet : un dépôt ne peut donc pas choisir la version. Les identifiants sont
+   renvoyés à une autre page, non lue. Trousseau de macOS : non dit.
+2. `CLAUDE_SECURESTORAGE_CONFIG_DIR` : non trouvé (fin de la page non lue). Ne pas bâtir dessus.
+3. Lien gardé au renouvellement de l'identité : non dit.
+4. `settings.json` est relu pendant la session
+   ([réglages](https://code.claude.com/docs/en/settings)). Les réglages gérés arrivent à
+   intervalles, pas à l'enregistrement. Relecture des mods : non dit.
+5. `plugins/` partagé par un lien : non dit.
+6. Application de bureau : la variable se pose dans le profil du shell ou le système, puis on
+   relance l'application ([bureau](https://code.claude.com/docs/en/desktop)). Elle vaudrait alors
+   pour toutes ses sessions, pas pour une seule. Éditeurs : non dit.
+7. Une session cloud ne lit ni `~/.claude/settings.json` ni les réglages gérés de la machine.
+
+Les points 1, 2, 3 et 5 restent à montrer pendant l'essai avec la vraie connexion.
