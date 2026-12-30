@@ -296,5 +296,24 @@ check O1-rows "$(grep -c '^MAX_ROWS=5$' "$S")/$(has $D 'Up to five')" 1/yes
 check O2-reads "$(grep -c '^MAX_READS=2$' "$S")/$(has $D \
   'Two re-reads per run')" 1/yes
 
+# Wiring: the challenge phase and its 12 callers
+C=lib/challenge-plan.md
+check P1-major-too "$(has $C 'For each BLOCKER and each MAJOR:')" yes
+check P2-deferral "$(has $C 'any other answer is a rejection, a deferral included')" yes
+check P3-verdict-with-stop "$(has $C "stop below, with the re-read's verdict")" yes
+check P4-count "$(has $C 'BLOCKER and MAJOR returned, changed the plan, rejected')" yes
+check P5-check-first "$(has $C "says CLEAR before the caller's next step")" yes
+check P6-judge-not-author "$(has $C 'The re-read judges a rejection this loop already wrote')" yes
+for s in ship-feature init-project onboard audit-delta code-clean harden \
+  pack-seo/skills/seo pack-seo/skills/geo \
+  pack-web-validate/skills/web-validate; do
+  check "P7 $s row" "$(has "skills/$s/SKILL.md" 'Rejected (re-read) :')" yes
+  check "P8 $s majors" "$(has "skills/$s/SKILL.md" 'MAJORs addressed   :')" yes
+done
+for s in feat bugfix hotfix; do
+  check "P9 $s summary" "$(has "skills/$s/SKILL.md" \
+    'rejected and re-read')" yes
+done
+
 printf 'rejections: %d pass, %d fail\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

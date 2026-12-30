@@ -95,10 +95,10 @@ bundle verbatim to `.claude/tasks/plans/<date>-<slug>-<HHMM>.md`, then run
 file-ownership (robots.txt, llms.txt, JSON-LD, content shape) + the shared-file edit
 discipline each item carries + intervention mode. Three blind challengers ask, per item:
 will it ACHIEVE its goal / could it BREAK or regress the page / is a simpler (or no) fix
-better. This main loop RE-THINKS every aspect a BLOCKER lands (a named bundle change, or
-`[deferred <date>]`) and re-challenges once if the bundle materially changed. Advisory —
-it sits BEFORE (never replaces) the STEP 2 GATED approval; carry its CHALLENGE SUMMARY
-into that gate.
+better. This main loop RE-THINKS every aspect a BLOCKER or a MAJOR lands (a named bundle
+change, or a rejection, re-read) and re-challenges once if the bundle materially changed.
+Advisory — it sits BEFORE (never replaces) the STEP 2 GATED approval; carry its CHALLENGE
+SUMMARY into that gate.
 
 ## STEP 2 — Apply the fix bundle (from THIS main loop, at L1)
 
@@ -138,6 +138,8 @@ CHALLENGE SUMMARY (STEP 1b — 3 lenses):
   BLOCKERs addressed : <n> — <finding → the named bundle change that closes it>
   Deferred (human-ack): <list | none>
   Lenses returned    : correctness / robustness / simplicity (NAME any that failed to return)
+  MAJORs addressed   : <n> of <n returned> — <finding → the named change that closes it>
+  Rejected (re-read) : <none | R1 confirmed, <why> · R2 upheld, fixed>
 Approve all / select (ids) / skip all?
 ```
 

@@ -108,10 +108,13 @@ Parse each `CHALLENGE — LENS: … — VERDICT:` line and merge the FINDINGS:
   `MINOR dropped: <finding>` line in the report and the plan file, nothing
   in TODO.md or a registry; a security finding goes to the user
   (`lib/verify-secure-loop.md` § MINOR triage).
-- **RE-THINK the aspect the challenge pointed at.** For each BLOCKER (and each
-  MAJOR you accept): revise the plan on THAT aspect — a NAMED, diffable change to
-  the plan, never a self-authored "addressed" line. A BLOCKER you consciously keep
-  is tagged `[deferred <date>]`, handled per OUTPUT below.
+- **RE-THINK the aspect the challenge pointed at.** For each BLOCKER and each MAJOR:
+  revise the plan on THAT aspect — a NAMED, diffable change to the plan, never a
+  self-authored "addressed" line — or write why not: any other answer is a rejection, a deferral included,
+  and goes through `lib/rejected-findings.md` before the confirmation
+  challenger. An upheld finding revises the plan. A BLOCKER kept after its
+  re-read is tagged `[deferred <date>]`: it still stops for the human at the
+  stop below, with the re-read's verdict.
 - **Re-challenge once if the plan materially changed** — a fix can open a new
   flaw. Re-persist the revised `PLAN`, dispatch ONE fresh confirmation
   challenger (brief below), max 1 extra pass, then the gate. A BLOCKER or
@@ -130,13 +133,18 @@ another agent. Applying changes already decided to a long plan file may be
 dispatched as drafting: general-purpose, `model: "sonnet"`, a brief that
 lists each decided change (`lib/model-gate.md`, dispatch tiers); the loop
 then re-reads each decided change in the file before the next step.
+The re-read judges a rejection this loop already wrote; it never chooses for it.
 
 ## OUTPUT — into the existing human gate
 
 Feed the orchestrator's gate:
 - the REVISED plan, and
-- a CHALLENGE SUMMARY: each BLOCKER raised → the named change that closed it;
-  anything `[deferred]`; any lens that failed to return.
+- a CHALLENGE SUMMARY: the count first (BLOCKER and MAJOR returned, changed the plan, rejected);
+  each one → the named change that closed it, or its `Rejected (re-read)`
+  line (`lib/rejected-findings.md` § WHAT THE USER READS); anything
+  `[deferred]`; any lens that failed to return. When a BLOCKER or a MAJOR was
+  returned, `rejections.sh check <ledger>`
+  says CLEAR before the caller's next step (after the deferred stop below).
 
 The human remains the decider.
 

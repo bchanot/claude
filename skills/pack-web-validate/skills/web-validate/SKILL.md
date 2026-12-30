@@ -266,8 +266,8 @@ validity + WCAG 2.1) + the conservative auto-fix rule (structural/syntactic only
 §6) + the shared-template discipline (targeted Edit, never Write — templates carry /seo +
 /geo content). Three blind challengers ask, per fix: will it ACHIEVE conformance / could it
 BREAK rendering or regress another SC / is a simpler fix better. This main loop RE-THINKS
-every aspect a BLOCKER lands (a named bundle change, or `[deferred <date>]`) and re-challenges
-once if the bundle materially changed. Advisory — it sits BEFORE (never replaces) the STEP 3
+every aspect a BLOCKER or a MAJOR lands (a named bundle change, or a rejection, re-read)
+and re-challenges once if the bundle materially changed. Advisory — it sits BEFORE (never replaces) the STEP 3
 confirmation; carry its CHALLENGE SUMMARY into that gate.
 
 ---
@@ -296,6 +296,8 @@ CHALLENGE SUMMARY (STEP 2b — 3 lenses) :
   BLOCKERs addressed : <n> — <finding → the named bundle change that closes it>
   Deferred (human-ack): <list | none>
   Lenses returned    : correctness / robustness / simplicity (NAME any that failed to return)
+  MAJORs addressed   : <n> of <n returned> — <finding → the named change that closes it>
+  Rejected (re-read) : <none | R1 confirmed, <why> · R2 upheld, fixed>
 
 Options :
   A) Apply all

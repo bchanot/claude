@@ -200,9 +200,10 @@ Before the human sees the implementation plan, harden it. Run
 `docs/superpowers/plans/`, `KIND` = `build-plan`, `SCOPE` = the skeleton + task file
 paths, `CONSTRAINTS` = the STEP 4-validated architecture + founding decisions.
 Three blind challengers (correctness / robustness / simplicity) attack it; the main
-loop RE-THINKS every aspect a BLOCKER lands (a named plan change, or `[deferred]`),
-re-challenges once if the plan materially changed, and feeds the REVISED plan + a
-CHALLENGE SUMMARY into STEP 7. Advisory — the human remains the decider.
+loop RE-THINKS every aspect a BLOCKER or a MAJOR lands (a named plan change, or a
+rejection, re-read), re-challenges once if the plan materially changed, and feeds
+the REVISED plan + a CHALLENGE SUMMARY into STEP 7. Advisory — the human remains
+the decider.
 
 ## STEP 7 — VALIDATION GATE #2 ★ MANDATORY STOP
 ```
@@ -215,6 +216,8 @@ CHALLENGE SUMMARY (STEP 6b — 3 lenses):
   BLOCKERs addressed : <n> — <finding → the named plan change that closes it>
   Deferred (human-ack): <list | none>
   Lenses returned    : correctness / robustness / simplicity (NAME any that failed to return)
+  MAJORs addressed   : <n> of <n returned> — <finding → the named change that closes it>
+  Rejected (re-read) : <none | R1 confirmed, <why> · R2 upheld, fixed>
 Approve and start? (yes / request changes)
 ```
 Changes → back to STEP 6. Approved → continue.

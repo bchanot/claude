@@ -927,9 +927,9 @@ attacking before the human spends a gate on it. Run
 project paths (the `audit_stack` coverage), `CONSTRAINTS` = the STEP 1 archetype
 profile + the STEP 3 interview constraints (stade, légal, budget perf). Three
 blind challengers ask whether these are the RIGHT priorities and what the audit
-under-rated; the main loop RE-THINKS every aspect a BLOCKER lands (a named
-proposals change re-written into `AUDIT_PROPOSALS.md`, or `[deferred <date>]`)
-and re-challenges once if the file materially changed. Feed the REVISED
+under-rated; the main loop RE-THINKS every aspect a BLOCKER or a MAJOR lands
+(a named proposals change re-written into `AUDIT_PROPOSALS.md`, or a rejection,
+re-read) and re-challenges once if the file materially changed. Feed the REVISED
 proposals + a CHALLENGE SUMMARY into STEP 8. Advisory — the human remains the
 decider.
 
@@ -963,6 +963,8 @@ CHALLENGE SUMMARY (STEP 7b — 3 lenses):
   BLOCKERs addressed : <n> — <finding → the named proposals change that closes it>
   Deferred (human-ack): <list | none>
   Lenses returned    : correctness / robustness / simplicity (NAME any that failed to return)
+  MAJORs addressed   : <n> of <n returned> — <finding → the named change that closes it>
+  Rejected (re-read) : <none | R1 confirmed, <why> · R2 upheld, fixed>
 
 Prochaine étape : générer .claude/tasks/TODO.md depuis .claude/audits/AUDIT_PROPOSALS.md approuvé.
 

@@ -148,9 +148,9 @@ Before the human sees the plan, harden it. Run `$HOME/.claude/lib/challenge-plan
 
 Three blind `plan-challenger` subagents (correctness / robustness / simplicity)
 attack it in parallel on the big model; the main loop RE-THINKS every aspect a
-BLOCKER lands (a named plan change, or `[deferred <date>]`), re-challenges once if
-the plan materially changed, and feeds the REVISED plan + a CHALLENGE SUMMARY into
-STEP 3. Advisory — the human remains the decider.
+BLOCKER or a MAJOR lands (a named plan change, or a rejection, re-read),
+re-challenges once if the plan materially changed, and feeds the REVISED plan + a
+CHALLENGE SUMMARY into STEP 3. Advisory — the human remains the decider.
 
 ## STEP 3 — VALIDATION GATE ★ MANDATORY STOP
 ```
@@ -169,6 +169,8 @@ CHALLENGE SUMMARY (STEP 2b — 3 lenses):
   BLOCKERs addressed : <n> — <finding → the named plan change that closes it>
   Deferred (human-ack): <list | none>
   Lenses returned    : correctness / robustness / simplicity (NAME any that failed to return)
+  MAJORs addressed   : <n> of <n returned> — <finding → the named change that closes it>
+  Rejected (re-read) : <none | R1 confirmed, <why> · R2 upheld, fixed>
 Approve and execute? (yes / request changes)
 ```
 This block EXPOSES each in-force item with the plan's CLAIMED disposition, for human

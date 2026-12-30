@@ -125,8 +125,10 @@ the MAIN loop, never here):
 - SEVERITY-DRIVEN synthesis: any `[BLOCKER]` from ANY single lens is
   must-address — the lenses are orthogonal, so a lone security/rollback finding
   is real, never outvoted by lens-count. Cross-lens agreement only RANKS the MINORs.
-- CLOSE each BLOCKER with a NAMED, diffable plan change — never a self-authored
-  "addressed" line. A BLOCKER consciously kept is tagged `[deferred <date>]`;
+- CLOSE each BLOCKER and each MAJOR with a NAMED, diffable plan change — never a
+  self-authored "addressed" line; any other answer is a rejection, re-read once
+  by a fresh agent (`lib/rejected-findings.md`). A BLOCKER consciously kept is
+  tagged `[deferred <date>]`;
   every `[deferred]` point stops the run once, at the end of the challenge step,
   for the human to keep, cut or reopen it (`lib/challenge-plan.md` § OUTPUT).
 - THE SYNTHESIS STAYS IN THE LOOP: accepting, dropping or deferring a
@@ -138,6 +140,6 @@ the MAIN loop, never here):
   MAJOR that pass still lands on a revised point is deferred, not revised
   again.
 - ADVISORY: the revised plan + a challenge summary (raised / addressed /
-  deferred / any lens that failed to return) feed the
+  rejected and re-read / deferred / any lens that failed to return) feed the
   orchestrator's existing human gate. The human decides — this is not a
   hard block, except the deferred stop above.

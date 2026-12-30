@@ -100,9 +100,10 @@ For a logic fix: persist the STEP 1 located fix (root cause + the exact edit) to
 `$HOME/.claude/lib/challenge-plan.md` with `PLAN` = that file, `KIND` =
 `build-plan`, `SCOPE` = the 1-2 target files, `CONSTRAINTS` = the STEP 1.7
 contract's acceptance criteria. Three blind challengers attack the fix; the main
-loop RE-THINKS any aspect a BLOCKER lands (a named change to the fix, or
-`[deferred]`) and re-challenges once if it materially changed. Print a
-CHALLENGE SUMMARY (BLOCKERs addressed / deferred / lenses returned).
+loop RE-THINKS any aspect a BLOCKER or a MAJOR lands (a named change to the fix,
+or a rejection, re-read) and re-challenges once if it materially changed. Print a
+CHALLENGE SUMMARY (BLOCKERs and MAJORs addressed / rejected and re-read /
+deferred / lenses returned).
 A `[deferred]` point: /hotfix asks keep / cut / reopen itself
 (`lib/challenge-plan.md` § OUTPUT). A BLOCKER that shows the fix is wrong or incomplete means this was never
 a hotfix — escalate to `/bugfix` (its STEP 3b runs the same phase under the full

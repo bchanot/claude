@@ -133,11 +133,12 @@ The STEP 1 plan is a reflection worth attacking before a branch is spent on it.
 Persist it to `.claude/tasks/plans/<date>-<slug>-<HHMM>.md`, then run
 `$HOME/.claude/lib/challenge-plan.md` with `PLAN` = that file, `KIND` = `build-plan`,
 `SCOPE` = the STEP 1 files, `CONSTRAINTS` = the STEP 0.6 in-force BDR/LRN dispositions.
-Three blind challengers attack it; RE-THINK every aspect a BLOCKER lands (a named
-plan change, or `[deferred]`), re-challenge once if the plan materially changed. The
-STEP 3 executor receives the REVISED plan. Before dispatch, print a CHALLENGE SUMMARY
-(BLOCKERs addressed / deferred / lenses returned), and stop once on any
-`[deferred]` point (keep / cut / reopen, `lib/challenge-plan.md` § OUTPUT).
+Three blind challengers attack it; RE-THINK every aspect a BLOCKER or a MAJOR lands
+(a named plan change, or a rejection, re-read), re-challenge once if the plan
+materially changed. The STEP 3 executor receives the REVISED plan. Before dispatch,
+print a CHALLENGE SUMMARY (BLOCKERs and MAJORs addressed / rejected and re-read /
+deferred / lenses returned), and stop once on any `[deferred]` point (keep / cut /
+reopen, `lib/challenge-plan.md` § OUTPUT).
 
 ## STEP 2 — BRANCH
 
