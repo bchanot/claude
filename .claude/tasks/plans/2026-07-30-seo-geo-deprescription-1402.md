@@ -68,7 +68,7 @@ security ORDERINGS byte-frozen (robustness#5/#7)
 - seo:550 "Record the denominator BEFORE sampling" — the ordering IS
   the honesty mechanism (a post-hoc denominator is self-serving);
   frozen; only surrounding prose may compress.
-- NAP direction rule (LRN-032-zenquality — keep the qualifier, the bare
+- NAP direction rule (LRN-032-project-b — keep the qualifier, the bare
   ID is ambiguous in this repo), R2 refuse-to-score (BDR-072), COVERAGE
   obligations (LRN-133 — note :436-439 is a DISTINCT index-reach
   obligation, not a repeat), §14 mandatory disclosure lines (BDR-071
@@ -177,7 +177,7 @@ security ORDERINGS byte-frozen (robustness#5/#7)
   (standalone path). Orderings :360/:811/:823 softened. :376-377
   uncited claim → honest framing (no invented source).
 - P4 DOGFOOD AFTER (v3 — ordered by decisiveness, conf#7): fresh copy
-  of zenquality-frozen; phases in this order so a mid-run death still
+  of project-b-frozen; phases in this order so a mid-run death still
   leaves the decisive evidence (billing class already realised once):
   (ii-first) judges fed the FROZEN baseline signals
   (.audit/dogfood-baseline/) → judge reports vs frozen baseline judge
@@ -232,7 +232,7 @@ security ORDERINGS byte-frozen (robustness#5/#7)
 ## 5. Dogfood protocol (v2)
 
 Baseline (DONE for collect+judge SEO; geo judge in flight at v2 time):
-frozen zenquality copy (no .env), inline pipeline (canonical /seo shape
+frozen project-b copy (no .env), inline pipeline (canonical /seo shape
 — the nested-CLI attempt died on the CLI monthly spend limit, recorded),
 absolute PROJECT ROOT in every dispatch, `/seo local conservative`,
 STEP 0 pre-answered, NAP = NAP-KIT.md (user-confirmed 2026-07-10).

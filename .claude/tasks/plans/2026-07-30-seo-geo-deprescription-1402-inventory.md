@@ -105,7 +105,7 @@ dispatcher's per :959).
 CWD/TARGET MISMATCH twins (seo :117-126 ≈ geo :173-181) · url-guard
 mandatory (seo :287-291 ≈ geo :273-277) · R2 refuse-to-score (seo
 :519-548, geo :548-557; BDR-072) · NAP direction rule (seo :801-812,
-geo :1073-1087; LRN-032-zenquality) · COVERAGE mandatory (seo
+geo :1073-1087; LRN-032-project-b) · COVERAGE mandatory (seo
 :1110-1130, geo :725-729; LRN-133) · never-apply/L1 (BDR-061; LRN-105
 named-ban) · C1a build-output ban · no-invented-content/DGCCRF ·
 "Compute the scores, do not feel them (I7)" (BDR-073) · §14 mandatory
@@ -146,8 +146,8 @@ shared-file ×7 · security-headers ×5 · domain split · weights 80/20-
 5. /harden imposes its own output contract (HARDEN.md, /100) the agent
    spec never acknowledges; keys on "NARROW-SCOPE" in dispatch prompt.
 6. "LRN-032" cite is ambiguous in THIS repo (local LRN-032 = different
-   lesson; the NAP lesson is zenquality's registry) — keep the
-   "zenquality" qualifier wherever cited.
+   lesson; the NAP lesson is project-b's registry) — keep the
+   "project-b" qualifier wherever cited.
 7. geo :376-377 uncited FAQ-citation-rate claim vs geo :1089-1097
    cite-sources rule (LRN-131 failure class).
 8. Score-label parse fragility: client-handover extract_score fallback

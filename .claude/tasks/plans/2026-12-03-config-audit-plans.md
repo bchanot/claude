@@ -24,9 +24,9 @@ périmètre et l'ordre, pas le détail d'exécution.
 - Une sortie Bash > ~30 Ko est déposée dans un fichier avec un aperçu de
   2 Ko (vérifié). Le scan PASS 1 (84 Ko) ne pouvait donc pas arriver entier
   dans le contexte, avec ou sans rtk.
-- faunosteo : toutes les sessions ont pour cwd le checkout principal
+- project-a : toutes les sessions ont pour cwd le checkout principal
   (branche v1-1 déjà fusionnée, registre au 27-10, BDR-080) ; le travail et
-  la capitalisation se font dans le worktree `faunosteo-v1-2` (branche non
+  la capitalisation se font dans le worktree `project-a-v1-2` (branche non
   fusionnée, registre au 03-12, BDR-130). Aucun dossier de transcripts pour
   le worktree. Le rappel, le digest et PASS 1 lisent le registre périmé.
 
@@ -59,7 +59,7 @@ périmètre et l'ordre, pas le détail d'exécution.
 Écartés : retirer rtk (perd ~37 M tokens) ; garder tel quel.
 
 ## Plan 2 : lecture de la mémoire, dans et hors skills (skill /ship-feature)
-1. faunosteo d'abord (diagnostic, pas de code) : choisir avec toi entre
+1. project-a d'abord (diagnostic, pas de code) : choisir avec toi entre
    ouvrir les sessions dans le worktree, ou un avertissement de bannière
    « le registre du worktree X est plus récent (BDR-130 contre BDR-080) ».
    Option code : session-start compare les registres de `git worktree list`.
@@ -113,13 +113,13 @@ inaccessible aux sous-agents à outils restreints, doublon de memory.sh).
 - E. Machine (à la main) : `bun` dans le PATH, `git config claude.origin
   ours` dans ce dépôt, re-test des règles `paths:` sur Write.
 
-Ordre proposé : Plan 2 étape 1 (faunosteo, sans code) et Plan 1 étape 1
+Ordre proposé : Plan 2 étape 1 (project-a, sans code) et Plan 1 étape 1
 (sonde) en parallèle, puis Plan 1, puis Plan 2, puis A > B > C > D.
 
 ## Décisions utilisateur (2026-12-04)
 1. Trou `Bash(rtk git *)` : fermé dans ce dépôt (remplacé par
    status|log|diff|show|branch). Même règle présente dans
-   faunosteo/.claude/settings.local.json : modification refusée par le
+   project-a/.claude/settings.local.json : modification refusée par le
    classifieur (hors du périmètre approuvé), à faire par l'utilisateur.
 2. Fidélité rtk : option (a), relever les limites de grep.
    Livré 2026-12-04 (run 2, e2e4cc4, BDR-162) : `lib/rtk-config.toml` lié
@@ -127,7 +127,7 @@ Ordre proposé : Plan 2 étape 1 (faunosteo, sans code) et Plan 1 étape 1
    clé de config ignorée par rtk 0.50). Exclusion de chemins dans le hook
    abandonnée (elle contournait les deny `rtk read`) : la lecture fidèle
    des registres passe au Plan 2.
-3. faunosteo : l'utilisateur ouvre ses sessions dans le worktree. Pas de code.
+3. project-a : l'utilisateur ouvre ses sessions dans le worktree. Pas de code.
 4. PASS 1 : option (a), scan complet gardé, déplacé hors boucle principale
    (agent analyzer), sans grep réécrit par rtk.
 Ordre approuvé : trou de sécurité → croisement des refus → Plan 1 → Plan 2

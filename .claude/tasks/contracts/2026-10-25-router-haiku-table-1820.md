@@ -3,7 +3,7 @@
 - status: active
 
 ## REQUEST (verbatim — IMMUTABLE)
-model-router models table stale: `haiku` → `claude-haiku-4-5-20251001` in DEFAULT_CONFIG (mods/model-router/hooks/register.ts ~l.256), while the native alias now resolves to `claude-haiku-5-5`. Evidence: integration_alphalink transcript 2026-10-25T16:22:53Z "model-router: claude-haiku-5-5 unknown to the models table; no switch". Impact: no switch on haiku sessions, and `/model haiku` → This project (BDR-126) would write the stale 4.5 id. Check the rest of the table (windows entry keyed on the old id, tiers, tests, census, docs citing the old id).
+model-router models table stale: `haiku` → `claude-haiku-4-5-20251001` in DEFAULT_CONFIG (mods/model-router/hooks/register.ts ~l.256), while the native alias now resolves to `claude-haiku-5-5`. Evidence: project-e transcript 2026-10-25T16:22:53Z "model-router: claude-haiku-5-5 unknown to the models table; no switch". Impact: no switch on haiku sessions, and `/model haiku` → This project (BDR-126) would write the stale 4.5 id. Check the rest of the table (windows entry keyed on the old id, tiers, tests, census, docs citing the old id).
 
 ## CLARIFICATIONS
 - Facts (claude-api skill model table, cached 2026-10-06): `claude-haiku-5-5` context 1M, effort low–max (default medium); `claude-haiku-4-5` 200K, no effort.

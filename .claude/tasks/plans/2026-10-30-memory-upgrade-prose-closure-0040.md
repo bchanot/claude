@@ -10,7 +10,7 @@ Seen 2026-10-30 on orbistep (`/home/bchanot/Documents/game`, HEAD of chore/memor
 BLK-021 (`date: 2026-09-20 · status: open …`, "Fix direction (not decided)"),
 BLK-030 (`date: 2026-10-17 | status: code resolved (df5818c) · SMTP open (upstream
 OVH)`) get `resolved`; BLK-008 gets it twice (its body holds `### BLK-008 UPDATE …`).
-zenquality BLK-006 (`- **Statut** : resolved (blockage), open (root delivery cause …)`)
+project-b BLK-006 (`- **Statut** : resolved (blockage), open (root delivery cause …)`)
 gets `resolved`. The oracle reported the open set unchanged: both its readers agreed.
 
 ## Root cause
@@ -28,7 +28,7 @@ gets `resolved`. The oracle reported the open set unchanged: both its readers ag
 ## Evidence
 Scratchpad classify over the 13 repos' pre-upgrade blockers: prose or mixed v1
 closures exist (orbistep BLK-021 really open, BLK-026 prose addendum really resolved,
-BLK-030 mixed, zenquality BLK-006 mixed). BLK-021 and BLK-026 share a shape with
+BLK-030 mixed, project-b BLK-006 mixed). BLK-021 and BLK-026 share a shape with
 opposite truth: no lexical rule decides prose. User decision 2026-10-30: refuse and
 name, never guess.
 
@@ -93,25 +93,25 @@ name, never guess.
 6. Real-data proof before merge-ready (main loop, scratchpad, `MEMORY_DATE=2026-10-30`
    = the live pass date). Per repo a fresh `mktemp -d` project with
    `.claude/memory` filled from:
-   - committed repos (config, integration_alphalink, robin_petier, trucks_at_work,
+   - committed repos (config, project-e, project-c, project-d,
      bchanot-cv, game-deploy, gitea-deploy, angelscar356, for_you, nuit-folle): `git
-     show <upgrade-commit>^:.claude/memory/<f>.md`; trucks_at_work gets the 3 bullet
+     show <upgrade-commit>^:.claude/memory/<f>.md`; project-d gets the 3 bullet
      Indexes dropped first (live precondition). Baseline = `git show
-     <upgrade-commit>:…` (robin_petier: 88f8dbc, before its status-line commit;
-     trucks_at_work: 17536ce minus the BLK-001 status line and journal line).
+     <upgrade-commit>:…` (project-c: 88f8dbc, before its status-line commit;
+     project-d: 17536ce minus the BLK-001 status line and journal line).
    - orbistep: `git show HEAD:` of chore/memory-v2 + the live 16-line heading sed
      (precondition); baseline = its current working tree (uncommitted upgrade).
-   - zenquality: `git show HEAD:` of chore/memory-v2; baseline = its working tree.
-   - faunosteo: `git show 81f7639:`; baseline = scratchpad fauno.6sTi/after.
+   - project-b: `git show HEAD:` of chore/memory-v2; baseline = its working tree.
+   - project-a: `git show 81f7639:`; baseline = scratchpad tmp.6sTi/after.
    Run `memory.sh -C <copy-proj> upgrade`. Expected: orbistep blockers.md refused
-   naming BLK-021, BLK-026, BLK-030; zenquality blockers.md refused naming BLK-006;
+   naming BLK-021, BLK-026, BLK-030; project-b blockers.md refused naming BLK-006;
    every other registry rc 0 and byte-identical to its baseline (journal excluded: the
    live pass appended a line). Any other difference is reported, not waived.
 
 ## R2 CHANGES
 - Classifier moved from `_mem_verdict_diff` into `_mem_upgrade_repair`; no `unclear`
   protocol word; oracle verdict check unchanged (simplicity 1).
-- Labelled = exactly one distinct status word, closed (robustness 1: zenquality
+- Labelled = exactly one distinct status word, closed (robustness 1: project-b
   BLK-006); repair writes that word (robustness 5, correctness 5, simplicity 3).
 - Dated `Status (date)` lib lines win over the v1 reader in `_mem_verdict_diff`
   (correctness 2, robustness 3): the remedy converges even when its text says
@@ -149,7 +149,7 @@ reconcile's default v1 reader, the strict parser, heading normalization, other p
 4a minors.
 
 ## Follow-up after the fix (not in this diff)
-Reset orbistep and zenquality `.claude/memory` to HEAD on chore/memory-v2 (user
+Reset orbistep and project-b `.claude/memory` to HEAD on chore/memory-v2 (user
 approved), re-apply orbistep's 16-line heading fix, ask the user the real status of
-orbistep BLK-021/026/030 and zenquality BLK-006, write them with `memory.sh status`,
-re-run upgrade; regenerate the faunosteo patch with the fixed lib.
+orbistep BLK-021/026/030 and project-b BLK-006, write them with `memory.sh status`,
+re-run upgrade; regenerate the project-a patch with the fixed lib.
