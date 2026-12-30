@@ -6,9 +6,10 @@ Validée le 28 décembre 2026, avec les précisions intégrées ci-dessous.
 |---|---|
 | 1 | terminé le 28 décembre 2026 |
 | 2 | plan écrit, attend ta validation |
-| 3 | développé, hook non branché ; fusion autorisée le 29 décembre 2026, attend le repos des sessions ; activation interdite avant le lot 3B |
-| 4 | développé ; fusion autorisée, attend la validation du contenu de la liste privée et le repos des sessions |
-| 20 | développé, 9 critères sur 10, écart accepté ; fusion autorisée le 30 décembre 2026, attend le repos des sessions |
+| 3 | fusionné dans `develop` le 30 décembre 2026, hook non branché ; activation interdite avant le lot 3B |
+| 4 | fusionné le 30 décembre 2026 ; contrôle de commit actif, mesures prêtes mais pas encore lancées |
+| 20 | fusionné le 30 décembre 2026, 9 critères sur 10, écart accepté |
+| noms neutres | fusionné le 30 décembre 2026 : 72 fichiers avec un nom protégé, 28 après |
 | 3B | ajouté le 29 décembre 2026, à l'étude (`15-lot-3b-refus-par-defaut.md`) |
 | autres | pas commencés |
 
