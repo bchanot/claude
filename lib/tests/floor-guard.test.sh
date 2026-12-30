@@ -1342,16 +1342,18 @@ out=$(cd "$d" && export TMPDIR="$tmp" && trap '' XFSZ && ulimit -f 0 \
   && bash "$LIB" trunk 2>&1); rc=$?
 check_kind TMP_FULL "$rc" 3 "$out" 'cannot be'
 check_kind TMP_FULL_NONE_LEFT 0 0 "[$(ls -A "$tmp")]" '[]'
-# full halfway: a diff cut short hides what follows
+# a full temporary folder halfway: the diff goes through no file of it, so it
+# is read whole, and what lies past the limit is found. 64 blocks: bash 3.2
+# writes there the script it hands to python
 d=$(mk_repo tmpcut); git -C "$d" branch trunk
-{ printf 'xx(%s);\n' {1..900}; printf 'it.%s(1)\n' skip; } >> "$d/sample.test.js"
+{ printf 'xx(%s);\n' {1..9000}; printf 'it.%s(1)\n' skip; } >> "$d/sample.test.js"
 git -C "$d" commit -q -am long
-out=$(cd "$d" && trap '' XFSZ && ulimit -f 1 && bash "$LIB" trunk 2>&1); rc=$?
-check_kind TMP_CUT "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
+out=$(cd "$d" && trap '' XFSZ && ulimit -f 64 && bash "$LIB" trunk 2>&1); rc=$?
+check_kind TMP_CUT "$rc" 2 "$out" 'FLOOR SKIP sample.test.js:9004 '
 git -C "$d" reset -q HEAD~1; git -C "$d" checkout -q -- .
-{ printf 'xx(%s);\n' {1..900}; printf 'it.%s(1)\n' skip; } > "$d/new.test.js"
-out=$(cd "$d" && trap '' XFSZ && ulimit -f 1 && bash "$LIB" trunk 2>&1); rc=$?
-check_kind TMP_CUT_UNTRACKED "$rc" 3 "$out" 'the diff cannot be written'
+{ printf 'xx(%s);\n' {1..9000}; printf 'it.%s(1)\n' skip; } > "$d/new.test.js"
+out=$(cd "$d" && trap '' XFSZ && ulimit -f 64 && bash "$LIB" trunk 2>&1); rc=$?
+check_kind TMP_CUT_UNTRACKED "$rc" 2 "$out" 'FLOOR SKIP new.test.js:9001 '
 out=$(cd "$d" && bash "$LIB" trunk -- /nowhere 2>&1); rc=$?
 check_kind PATHSPEC_OUTSIDE "$rc" 3 "$out" 'floor-guard: the diff cannot be read'
 
@@ -1525,6 +1527,343 @@ slow=$(stub slowmk mktemp "$real_mktemp; : > '$WORK/made'; sleep 1")
 until [ -e "$WORK/made" ] || [ "$SECONDS" -gt 300 ]; do sleep 0.1; done
 kill -TERM "$pid"; wait "$pid" 2>/dev/null; rc=$?
 check_kind TMP_TERM_IN_MKTEMP "$rc" 143 "[$(ls -A "$tmp")]" '[]'
+
+# ── the text of a file never reaches the disk ──────────────────────────────
+# two invented phrases stand for the clear text of a file behind a filter
+W_ONE='amber heron counts seven lanterns'
+W_TWO='quiet tide folds the paper map'
+# sealed <name> → repo whose driver stores other text: v.sec changed, n.sec new
+sealed() {
+  local d; d=$(mk_attr "$1" '*.sec filter=seal')
+  git -C "$d" config filter.seal.clean 'tr a-z n-za-m'
+  echo 'run(1);' > "$d/v.sec"; commit_all "$d"
+  printf '%s\n' "$W_ONE" >> "$d/v.sec"
+  printf '%s\n' "$W_TWO" > "$d/n.sec"
+  echo "$d"
+}
+# holding <folder>... → how many files under them hold a phrase
+holding() {
+  grep -r -a -l -F -e "$W_ONE" -e "$W_TWO" "$@" 2>/dev/null | wc -l | tr -d ' '
+}
+# until_there <file>: 60 s at most
+until_there() {
+  local end=$((SECONDS + 60))
+  until [ -e "$1" ] || [ "$SECONDS" -ge "$end" ]; do sleep 0.1; done
+}
+real_py=$(command -v python3)
+# the parser call alone is watched: `python3 -I -`
+parser_only="case \"\$2\" in -) ;; *) exec $real_py \"\$@\" ;; esac"
+
+# searched while the script still runs, the diff read to its end
+looks=$(stub looks python3 "$parser_only
+$real_py \"\$@\"; rc=\$?
+grep -r -a -l -F -e '$W_ONE' -e '$W_TWO' \"\$TMPDIR\" .git > '$WORK/hits'
+: > '$WORK/searched'
+exit \$rc")
+d=$(sealed nowhere); tmp="$WORK/tmp-nowhere"; mkdir "$tmp"
+out=$(cd "$d" && TMPDIR="$tmp" PATH="$looks:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind CLEAR_TEXT_NOWHERE "$rc" 0 "$out" 'FLOOR GUARD: clean'
+check_kind CLEAR_TEXT_NOWHERE "$([ -e "$WORK/searched" ] && echo yes)" yes x x
+check_kind CLEAR_TEXT_NOWHERE "$(($(wc -l < "$WORK/hits")))" 0 x x
+check_kind CLEAR_TEXT_NOWHERE "$(holding "$tmp" "$d/.git")" 0 x x
+# the same search does find a phrase that is there
+printf '%s\n' "$W_ONE" > "$tmp/put"
+check_kind CLEAR_TEXT_NOWHERE "$(holding "$tmp" "$d/.git")" 1 x x
+
+# a sudden stop, no trap runs: what is left holds no phrase
+waits=$(stub waits python3 "$parser_only
+cat <&3 >/dev/null 2>&1
+echo \$\$ > '$WORK/waiting.part'; mv '$WORK/waiting.part' '$WORK/waiting'
+exec sleep 30")
+d=$(sealed killed); tmp="$WORK/tmp-killed"; mkdir "$tmp"
+(cd "$d" && TMPDIR="$tmp" PATH="$waits:$PATH" exec bash "$LIB" HEAD) \
+  >/dev/null 2>&1 3<&- & pid=$!
+until_there "$WORK/waiting"
+kill -KILL "$pid"; wait "$pid" 2>/dev/null
+kill -KILL "$(cat "$WORK/waiting")" 2>/dev/null
+check_kind CLEAR_TEXT_KILLED "$([ -e "$WORK/waiting" ] && echo yes)" yes x x
+check_kind CLEAR_TEXT_KILLED "$([ -n "$(ls -A "$tmp")" ] && echo left)" left x x
+check_kind CLEAR_TEXT_KILLED "$(holding "$tmp" "$d/.git")" 0 x x
+
+# saved while the check runs: neither its text nor its waiver is the branch's
+d=$(same savedmid s.test.js)
+echo 'run(1);' > "$d/s.test.js"; touch -t 200001010000 "$d/s.test.js"
+commit_all "$d"
+saves=$(stub saves git "case \"\$*\" in *--unified=0*)
+echo 'it.skip(marker) // floor-guard: allow x' >> '$d/s.test.js' ;; esac # floor-guard: allow flip-test fixture
+exec $real_git \"\$@\"")
+out=$(cd "$d" && PATH="$saves:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind FILTER_SAVED_DURING "$rc" 2 "$out" "FLOOR SKIP s.test.js:2 $ON"
+check_kind FILTER_SAVED_DURING \
+  "$(printf '%s\n' "$out" | grep -c -e marker -e WAIVED)" 0 x x
+
+# ── a diff that is not whole gives no result ───────────────────────────────
+# refused <NAME> <want text> <stub dir>: rc 3 on $d, no finding, never clean
+refused() {
+  local out rc
+  out=$(cd "$d" && PATH="$3:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+  check_kind "$1" "$rc" 3 "$out" "$2"
+  check_kind "$1" "$(printf '%s\n' "$out" | grep -c '^FLOOR')" 0 x x
+}
+# halved <name> <git arguments> <how git ends> → a git giving half of that diff
+halved() {
+  stub "$1" git "case \"\$*\" in $2)
+$real_git \"\$@\" > '$WORK/$1.whole'
+head -c \$((\$(wc -c < '$WORK/$1.whole') / 2)) '$WORK/$1.whole'
+$3 ;; esac
+exec $real_git \"\$@\""
+}
+# long_tail <file>: one long line, then a skipped test
+long_tail() {
+  { printf 'y%.0s' {1..3000}; echo; printf 'it.%s(1)\n' skip; } >> "$1"
+}
+CUT='floor-guard: the diff was cut short'
+d=$(mk_repo cuttracked); long_tail "$d/sample.test.js"
+refused DIFF_CUT_IN_LINE "$CUT" "$(halved half0 '*--unified=0*' 'exit 0')"
+refused CUT_RC_ONE 'floor-guard: the diff cannot be read' \
+  "$(halved half1 '*--unified=0*' 'exit 1')"
+refused CUT_SIGNAL 'floor-guard: the diff cannot be read' \
+  "$(halved halfk '*--unified=0*' 'kill -KILL $$')"
+d=$(mk_repo cutnew); long_tail "$d/new.test.js"
+# of a new file, 1 is git's "they differ": only the cut line tells
+refused DIFF_CUT_IN_LINE "$CUT" "$(halved halfn '*--no-index*' 'exit 1')"
+refused NEW_CUT_SIGNAL 'the new file new.test.js cannot be read' \
+  "$(halved halfnk '*--no-index*' 'kill -KILL $$')"
+
+# a content line made of a NUL and `end` is not the end: the writer of the diff
+# is killed right after it. Where the diff goes to a file there is no writer,
+# git ends with 1 instead
+d=$(mk_repo nulend); printf '\000end\n' >> "$d/sample.test.js"
+kills=$(stub kills git "case \"\$*\" in *--unified=0*)
+$real_git \"\$@\"
+[ \"\$PPID\" = \"\$(cat '$WORK/scriptpid')\" ] && exit 1
+: > '$WORK/writerkilled'; kill -KILL \"\$PPID\"; exit 0 ;; esac
+exec $real_git \"\$@\"")
+out=$(cd "$d" && PATH="$kills:$PATH" bash -c \
+  'echo $$ > "$1"; exec bash "$2" HEAD' _ "$WORK/scriptpid" "$LIB" 2>&1); rc=$?
+said="$CUT"
+[ -e "$WORK/writerkilled" ] || said='floor-guard: the diff cannot be read'
+check_kind CUT_AFTER_NUL_END "$rc" 3 "$out" "$said"
+check_kind CUT_AFTER_NUL_END "$(printf '%s\n' "$out" | grep -c '^FLOOR')" 0 x x
+
+d=$(mk_repo rcone)
+refused PARSER_RC_ONE 'floor-guard: the diff could not be judged' \
+  "$(stub one python3 'exit 1')"
+
+# a parser gone early: git is stopped by it, no file is blamed
+early=$(stub early python3 'exit 9')
+d=$(mk_repo earlynew); printf 'xx(%s);\n' {1..100000} > "$d/new.js"
+out=$(cd "$d" && PATH="$early:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind PARSER_GONE_NEW "$rc" 9 "[$out]" '[]'
+d=$(mk_repo earlyold); printf 'xx(%s);\n' {1..100000} >> "$d/src/index.js"
+out=$(cd "$d" && PATH="$early:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind PARSER_GONE_TRACKED "$rc" 9 "[$out]" '[]'
+
+# ── a git that dies midway is never read as clean ──────────────────────────
+# dies <name> <git arguments> <how git ends> → a git that does nothing but that
+dies() {
+  stub "$1" git "case \"\$*\" in $2) $3 ;; esac
+exec $real_git \"\$@\""
+}
+# the old text is what only the disk can be compared with
+killed=$(dies blobkill '*cat-file\ blob*' 'kill -KILL $$')
+ends=$(dies blob128 '*cat-file\ blob*' 'exit 128')
+for lost in baseassert:enc.test.js basethr:jest.config.js; do
+  d="$WORK/${lost%:*}"
+  said="floor-guard: the old text of ${lost#*:} cannot be read"
+  refused BASE_TEXT_KILLED "$said" "$killed"
+  refused BASE_TEXT_KILLED "$said" "$ends"
+done
+# a submodule had no text on the base: nothing is lost, nothing refused
+d=$(mk_attr subfile 'mod.js ident')
+git -C "$d" update-index --add \
+  --cacheinfo "160000,$(printf 'a%.0s' {1..40}),mod.js"
+git -C "$d" commit -q -m sub
+echo 'run();' > "$d/mod.js"; git -C "$d" add mod.js
+ran BASE_SUBMODULE "$d" 0 'FLOOR GUARD: clean'
+
+# half a line, then the diff of another file: the end mark still comes last
+d=$(mk_repo halfbefore); long_tail "$d/sample.test.js"
+echo 'run();' > "$d/new.js"
+refused HALF_LINE_BEFORE_NEW "$CUT" \
+  "$(halved halfb '*--unified=0\ [0-9a-f]*' 'exit 0')"
+d=$(mk_repo halfbetween); long_tail "$d/a.test.js"; echo 'run();' > "$d/b.js"
+refused HALF_LINE_BETWEEN_NEW "$CUT" \
+  "$(halved halfm '*/dev/null\ a.test.js' 'exit 1')"
+
+# the last name of the list has no end: it is not left out without a word
+d=$(mk_repo namecut); echo 'run();' > "$d/a.js"
+printf '%s\n' "$SKIPPED" > "$d/new.test.js"
+refused NEW_NAME_CUT 'floor-guard: the new files cannot all be listed' \
+  "$(dies namecut '*--others*' "printf 'a.js\\0new.te'; exit 0")"
+
+d=$(mk_repo gitdies)
+refused MERGE_BASE_KILLED 'floor-guard: the merge base cannot be computed' \
+  "$(dies mbkill '*merge-base*' 'kill -KILL $$')"
+# without its own copy, git would write the index of the user
+refused INDEX_PATH_KILLED 'floor-guard: the index cannot be copied' \
+  "$(dies idxkill '*--git-path*' 'kill -KILL $$')"
+
+# a branch with no commit yet has no merge base: compared from the base's tip
+d=$(mk_repo unborn); git -C "$d" branch trunk
+git -C "$d" checkout -q --orphan alone
+printf '%s\n' "$SKIPPED" >> "$d/sample.test.js"
+since UNBORN_HEAD "$d" trunk 2 'FLOOR SKIP sample.test.js:4 '
+
+# ── a long line is read once ───────────────────────────────────────────────
+# run a command in its own session, killed whole after <seconds>
+cat > "$WORK/bounded.py" <<'PY'
+import os
+import signal
+import subprocess
+import sys
+run = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    sys.exit(run.wait(int(sys.argv[1])))
+except subprocess.TimeoutExpired:
+    os.killpg(run.pid, signal.SIGKILL)
+    print('over %s s' % sys.argv[1])
+    sys.exit(124)
+PY
+# soon <NAME> <repo> <want rc> <want text> [peak]: within 10 s, or killed
+soon() {
+  local out rc tmp="$WORK/tmp-$1"; mkdir -p "$tmp"
+  out=$(cd "$2" && TMPDIR="$tmp" python3 -I "$WORK/bounded.py" 10 \
+    ${5:+python3 -I "$WORK/peak.py"} bash "$LIB" HEAD 2>&1); rc=$?
+  check_kind "$1" "$rc" "$3" "$out" "$4"
+  [ -z "${5:-}" ] || check_kind "$1" "$rc" "$3" "$out" 'peak low'
+}
+# line_of <python expression> → that line
+line_of() { python3 -I -c "print($1)"; }
+# each early start fails on the sign that follows its run, the last one matches
+d=$(line_of "'k' * 200000 + ' ; lines: 60'" \
+  | replaced longkey vitest.config.ts 3 3)
+soon LONG_KEY "$d" 2 'FLOOR THRESHOLD_DOWN vitest.config.ts:3 '
+d=$(line_of "'catch (' * 150000 + ') x; catch (e) {}'" | wrote longcatch src/index.js) # floor-guard: allow flip-test fixture
+soon LONG_CATCH "$d" 2 'FLOOR STUB src/index.js:4 '
+d=$(line_of "'except ' * 150000 + ': x; except: pass'" | wrote longexcept src/index.js) # floor-guard: allow flip-test fixture
+soon LONG_EXCEPT "$d" 2 'FLOOR STUB src/index.js:4 '
+# one opening word and no end: nothing is kept for each character after it
+d=$(line_of "'catch (' + 'z' * (20 << 20)" | wrote fillcatch src/index.js)
+soon FILLER_CATCH "$d" 0 'FLOOR GUARD: clean' peak
+d=$(line_of "'except ' + 'z' * (20 << 20)" | wrote fillexcept src/index.js)
+soon FILLER_EXCEPT "$d" 0 'FLOOR GUARD: clean' peak
+
+# ── only the lines that can matter are kept ────────────────────────────────
+# blob <seed>: 20 MB of bytes, the same at each run, in $d/tests/blob.bin
+blob() {
+  python3 -I -c 'import random, sys
+sys.stdout.buffer.write(random.Random(int(sys.argv[1])).randbytes(20 << 20))' \
+    "$1" > "$d/tests/blob.bin"
+}
+d=$(mk_repo peakbin); mkdir "$d/tests"; blob 1; commit_all "$d"; blob 2
+soon PEAK_TEST_FILE "$d" 0 'FLOOR GUARD: clean' peak
+
+# no line of the diff is kept, the file still counts as changed: its disk is read
+d=$(mk_attr untriggered 's.js filter=ptr'); pointer "$d"
+echo 'run(1);' > "$d/s.js"; commit_all "$d"
+printf '%s\n' "$SILENCED" >> "$d/s.js"; touch -t 200001010000 "$d/s.js"
+commit_all "$d"
+since TOUCHED_NO_TRIGGER "$d" HEAD~1 2 "FLOOR SUPPRESS s.js:2 $ON"
+
+# the line of a dropped assertion: the first added one, kept or not
+DROP='FLOOR ASSERT_DROP sample.test.js'
+d=$(printf 'run();\n' | replaced dropunkept sample.test.js 2 3)
+ran ASSERT_LINE_NOT_KEPT "$d" 2 "$DROP:2 assertion lines 2 -> 0"
+d=$(printf '++n;\nrun();\n' | replaced dropplus sample.test.js 2 3)
+ran ASSERT_LINE_PLUS "$d" 2 "$DROP:3 assertion lines 2 -> 0"
+d=$(: | replaced dropnone sample.test.js 2 3)
+ran ASSERT_LINE_NONE "$d" 2 "$DROP:1 assertion lines 2 -> 0"
+
+# ── a failed read of the base gives no result ──────────────────────────────
+# the skipped test ran under an encoding of the base, the diff does not add it
+d=$(mk_attr baseattr "s.test.js $U16")
+{ wide_line le 'it.skip(1)' # floor-guard: allow flip-test fixture
+  wide_line le 'run();'; } > "$d/s.test.js"
+commit_all "$d"; echo 's.test.js ident' > "$d/.gitattributes"
+printf 'it.%s(1)\nrun();\nmore();\n' skip > "$d/s.test.js"
+ran BASE_ATTR_KILLED "$d" 2 "FLOOR SKIP s.test.js:1 $ON"
+said='floor-guard: the attributes of the base cannot be read'
+refused BASE_ATTR_KILLED "$said" \
+  "$(dies attrkill '*--source=*' 'kill -KILL $$')"
+refused BASE_ATTR_KILLED "$said" "$(dies attr128 '*--source=*' 'exit 128')"
+
+# a git before 2.40 knows no --source: the base is read both ways, as before
+old=$(stub oldgit git "case \"\$*\" in
+*\\ version) echo 'git version 2.39.0'; exit 0 ;;
+*--source=*) exit 129 ;; esac
+exec $real_git \"\$@\"")
+out=$(cd "$d" && PATH="$old:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind OLD_GIT "$rc" 0 "$out" 'FLOOR GUARD: clean'
+out=$(cd "$WORK/baseassert" && PATH="$old:$PATH" bash "$LIB" HEAD 2>&1); rc=$?
+check_kind OLD_GIT "$rc" 2 "$out" "FLOOR ASSERT_DROP enc.test.js:1 $ON"
+
+# the list of names ends inside a name: the deleted test is not left out
+d=$(mk_repo listcut); : > "$d/empty.test.js"; commit_all "$d"
+rm "$d/empty.test.js"
+refused NAME_LIST_CUT 'floor-guard: the list of changed files was cut short' \
+  "$(dies listcut '*--name-status*' "printf 'D\\0empty.te'; exit 0")"
+
+# ── no git call fails without a word ───────────────────────────────────────
+# the fixture reaches every git call of a run that succeeds
+d=$(mk_attr everycall "s.test.js $U16" "enc.test.js $U16" '*.sec filter=seal')
+git -C "$d" config filter.seal.clean 'tr a-z n-za-m'
+{ wide_line le 'it.skip(1)' # floor-guard: allow flip-test fixture
+  wide_line le 'run();'; } > "$d/s.test.js"
+printf 'expect(%s);\n' 1 2 3 > "$d/enc.test.js"; even "$d/enc.test.js"
+: > "$d/empty.test.js"
+echo 'run(1);' > "$d/v.sec"; echo 'run(2);' > "$d/young.sec"; commit_all "$d"
+printf '%s\n' 's.test.js ident' "enc.test.js $U16" '*.sec filter=seal' \
+  > "$d/.gitattributes"
+printf 'it.%s(1)\nrun();\nmore();\n' skip > "$d/s.test.js"
+printf 'expect(1);\n' > "$d/enc.test.js"; even "$d/enc.test.js"
+rm "$d/empty.test.js"; echo 'run(3);' >> "$d/v.sec"
+printf 'it.%s(2) // floor-guard: allow x\n' skip >> "$d/sample.test.js"
+printf 'it.%s(3)\n' skip > "$d/new.test.js"
+# a git that numbers its calls, the NTH one dies as HOW says
+mkdir "$WORK/nth"
+cat > "$WORK/nth/git" <<STUB
+#!/bin/sh
+i=1; until mkdir "\$CALLS/\$i" 2>/dev/null; do i=\$((i+1)); done
+echo "\$*" > "\$CALLS/\$i/args"
+[ "\$i" != "\$NTH" ] || case "\$HOW" in
+  kill) kill -KILL \$\$ ;;
+  *) exit 128 ;;
+esac
+exec $real_git "\$@"
+STUB
+chmod +x "$WORK/nth/git"
+# nth <n> <how> → out, rc, found (its FLOOR and WAIVED lines), calls
+nth() {
+  calls="$WORK/calls-$2-$1"; mkdir "$calls"
+  out=$(cd "$d" && CALLS="$calls" NTH="$1" HOW="$2" PATH="$WORK/nth:$PATH" \
+    bash "$LIB" HEAD 2>"$ERR"); rc=$?
+  found=$(printf '%s\n' "$out" | grep -E '^(FLOOR|WAIVED)')
+}
+nth 0 none; whole=$found; whole_rc=$rc; all=$calls
+check_kind EVERY_GIT_CALL "$rc" 2 "$out" "FLOOR SKIP s.test.js:1 $ON"
+check_kind EVERY_GIT_CALL "$rc" 2 "$out" "FLOOR ASSERT_DROP enc.test.js:1 $ON"
+bad=''
+for want in '^config ' merge-base diff-files 'ls-files --debug' update-index \
+    name-status others 'unified=0 [0-9a-f]{40}' no-index diff-index \
+    'check-attr .*source=' cat-file; do
+  grep -q -E -e "$want" "$all"/*/args \
+    || bad="$bad never called: $want"$'\n'
+done
+grep -h check-attr "$all"/*/args | grep -q -v -e '--source=' \
+  || bad="$bad never called: check-attr without a source"$'\n'
+set -- "$all"/*; total=$#
+# refused with a word, or the same result as the whole run
+for how in kill 128; do
+  for ((n = 1; n <= total; n++)); do
+    nth "$n" "$how"
+    [ "$rc" != 0 ] && [ "$rc" != 2 ] && [ -z "$found" ] && [ -s "$ERR" ] \
+      && continue
+    [ "$rc" = "$whole_rc" ] && [ "$found" = "$whole" ] && continue
+    bad="$bad$how #$n rc=$rc: $(cut -c1-150 "$calls/$n/args" 2>/dev/null)"$'\n'
+  done
+done
+check_kind EVERY_GIT_CALL "${#bad}" 0 "$bad" ''
 
 echo "PASS=$pass FAIL=$fail"
 [ "$fail" -eq 0 ]

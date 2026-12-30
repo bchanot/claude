@@ -2,7 +2,7 @@
 
 ## DIAGNOSIS
 BUG: sub-agents outside the allowed four call the advisor. First advisor usage table
-(2026-11-19): general-purpose 30 calls / 7.1M input tokens (29 in faunosteo's U2 SDD run, 1 the
+(2026-11-19): general-purpose 30 calls / 7.1M input tokens (29 in project-a's U2 SDD run, 1 the
 B3 STEP 6 code review), doc-syncer 4 (opus audit). 16 general-purpose calls came after 6ef3069
 (2026-11-17 12:59) restricted sub-agent calls to plan-challenger, verifier, security-auditor and
 analyzer.
@@ -16,7 +16,7 @@ filter exists: probed 2026-11-19, the advisor stays listed under a `tools:` allo
 `disallowedTools: ["advisor"]` (headless sub-agent). Sonnet sub-agents also list it (probe) and
 simply never used it (0 calls in ~400 dispatches); opus sub-agents act on the tool's prompt.
 EVIDENCE: transcript tally per agentType × model (all 1105 transcripts): every call comes from
-an opus-served agent; leakers' meta: general-purpose `model: opus` (faunosteo SDD standalone,
+an opus-served agent; leakers' meta: general-purpose `model: opus` (project-a SDD standalone,
 41 opus dispatches; ship-feature's sonnet pin did not apply), doc-syncer `model=opus` audits;
 three live probes (opus gp, sonnet gp, headless with/without disallowedTools) all list advisor.
 Delivery and compliance proven before planning (2026-11-19): a headless `claude -p --settings
@@ -33,7 +33,7 @@ honors BDR-150 (call points unchanged; this only delivers them), BDR-066 (execut
 LRN-295/301: counts from transcripts, call = served iteration.
 BLAST RADIUS: every sub-agent of every project (settings.json hooks are global, symlinked to
 ~/.claude/settings.json). The four allowed agents get a reinforcing "at most once" line. No skill,
-agent file or brief changes. Not fixed here (logged): faunosteo-style standalone SDD runs dispatch
+agent file or brief changes. Not fixed here (logged): project-a-style standalone SDD runs dispatch
 implementers on opus (BDR-066 tier rule only lives in ship-feature STEP 4).
 Rejected alternatives: (a) `disallowedTools` / deny rules: probed, no effect. (b) a "do not call
 the advisor" line in each opus-dispatched agent prompt and brief template (doc-syncer,

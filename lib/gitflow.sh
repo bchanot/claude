@@ -1599,7 +1599,7 @@ gitflow_init() {
   { [ -n "$(git config user.name)" ] && [ -n "$(git config user.email)" ]; } \
     || { echo "gitflow_init: git identity unset (user.name/user.email) — set it first" >&2; return 1; }
   gitflow_reconcile_gitignore || return $?   # socle into .gitignore BEFORE any commit
-  _gitflow_write_hook || return $?           # write .githooks/pre-commit (inactive)
+  _gitflow_write_hook .githooks . || return $?  # write .githooks/ (inactive)
   if ! git rev-parse --verify -q HEAD >/dev/null 2>&1; then
     _gitflow_init_fresh "$@" || return $?     # root commit embeds scaffold + socle + hook
   else
@@ -1628,9 +1628,42 @@ gitflow_reconcile_gitignore() {
   echo "gitflow: appended ${#missing[@]} socle line(s) to $gi" >&2
 }
 
+# Emit the content check of the pre-commit hook, in a repository that tracks
+# .commit-check.json and nowhere else: the hook of every other repository
+# keeps its text, the machine-wide one included, so no project gets a refresh
+# commit out of this. $1 = root of the repository, empty = the plain hook.
+_gitflow_content_check_block() {
+  [ -n "$1" ] || return 0
+  [ -f "$1/.commit-check.json" ] \
+    || git -C "$1" cat-file -e HEAD:.commit-check.json 2>/dev/null || return 0
+  cat <<'CHECK'
+
+# Content check (lib/commit_check.py), any branch and the first commit of an
+# orphan one: private measure data is refused. Merges are not checked. HEAD is
+# asked too: removing the switch does not skip the check.
+if [ ! -f "$gd/MERGE_HEAD" ] \
+  && { git cat-file -e HEAD:.commit-check.json 2>/dev/null \
+    || git cat-file -e :.commit-check.json 2>/dev/null; }; then
+  # only removals: nothing to read, so the way back needs no tool
+  if git diff --cached --quiet --no-renames --no-ext-diff \
+    --ignore-submodules=none --diff-filter=d; then
+    git cat-file -e :.commit-check.json 2>/dev/null \
+      || echo "commit check: SWITCHED OFF by this commit" >&2
+  else
+    command -v gitleaks >/dev/null 2>&1 || {
+      echo "gitflow pre-commit: BLOCKED — gitleaks is required in this repository." >&2
+      exit 1
+    }
+    bash "$HOME/.claude/lib/commit-check.sh" staged || exit 1
+  fi
+fi
+CHECK
+}
+
 # Emit the self-contained pre-commit hook. The protected-base test is INLINED
 # (mirror of gitflow_protected_base) because the hook runs in arbitrary project
 # repos with no access to this lib. Coherence guaranteed by gitflow-test.sh T10.
+# $1 (optional) = root of the repository the hook is for.
 _gitflow_emit_pre_commit() {
 cat <<HOOK
 #!/bin/sh
@@ -1638,7 +1671,7 @@ cat <<HOOK
 # Mirrors gitflow_protected_base (lib/gitflow.sh). Drift caught by T10.
 gd=\$(git rev-parse --git-dir)
 br=\$(git symbolic-ref --short -q HEAD 2>/dev/null)
-
+$(_gitflow_content_check_block "${1:-}")
 git rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0   # root commit — allow
 [ -f "\$gd/MERGE_HEAD" ] && exit 0                          # merge in progress — allow
 
@@ -1882,9 +1915,9 @@ exit 0
 HOOK
 }
 
-_gitflow_emit_hook() {             # <name> — one of GITFLOW_HOOKS
+_gitflow_emit_hook() {             # <name> [root] — one of GITFLOW_HOOKS
   case "$1" in
-    pre-commit) _gitflow_emit_pre_commit ;;
+    pre-commit) _gitflow_emit_pre_commit "${2:-}" ;;
     post-commit|post-merge) _gitflow_emit_push_hook "$1" ;;
     reference-transaction) _gitflow_emit_reference_transaction ;;
     commit-msg) _gitflow_emit_commit_msg ;;
@@ -1894,11 +1927,12 @@ _gitflow_emit_hook() {             # <name> — one of GITFLOW_HOOKS
 
 # write the versioned hook files into $1 (default .githooks) — does NOT
 # activate (see gitflow_activate_hook / gitflow_global_hooks).
+# $2 (optional) = root of the repository they are for.
 _gitflow_write_hook() {
   local hd="${1:-.githooks}" name
   mkdir -p "$hd"
   for name in "${GITFLOW_HOOKS[@]}"; do
-    _gitflow_emit_hook "$name" > "$hd/$name" || return 1
+    _gitflow_emit_hook "$name" "${2:-}" > "$hd/$name" || return 1
     chmod +x "$hd/$name" || return 1
   done
 }
@@ -1911,25 +1945,57 @@ gitflow_activate_hook() {
 
 # convenience: write + activate in one call (re-install / CLI 'install-hook').
 gitflow_install_hook() {
-  _gitflow_write_hook && gitflow_activate_hook
+  local root
+  root=$(git rev-parse --show-toplevel 2>/dev/null) || {
+    echo "gitflow: install-hook wants a git repository, nothing written" >&2
+    return 1
+  }
+  _gitflow_write_hook "$root/.githooks" "$root" && gitflow_activate_hook
 }
 
 # gitflow_reconcile_hooks → refresh a repo's .githooks/ when it lags the lib
 # (LRN-114: a generator edit never reaches installed hooks by itself; the
-# session-start hook calls this once per session). Only for repos that opted
-# into the per-repo layout (.githooks/pre-commit present, or local
-# core.hooksPath = .githooks); others are covered by the global hooks dir.
-# Prints "gitflow hooks refreshed: <names>" when it wrote something, nothing
-# when current. Never fails the caller.
+# session-start hook calls this once per session), then say when the content
+# check the repository asks for will not run. Silent when all is current.
+# Never fails the caller.
 gitflow_reconcile_hooks() {
-  local root hd name stale=""
+  local root
   root=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+  _gitflow_refresh_hooks "$root"
+  _gitflow_note_unchecked "$root"
+}
+
+# A fresh clone has the machine-wide hooks only, without the content check: a
+# line when .commit-check.json is tracked and the pre-commit hook git will run
+# does not call it. A foreign clone (gitflow.protect false) gets none. The
+# command names the installed lib, never a script of the repository looked at.
+# $1 = root of the repository.
+_gitflow_note_unchecked() {
+  git -C "$1" ls-files --error-unmatch .commit-check.json >/dev/null 2>&1 \
+    || return 0
+  [ "$(git -C "$1" config --bool gitflow.protect 2>/dev/null)" != false ] \
+    || return 0
+  (
+    cd "$1" || exit 0
+    hook=$(git rev-parse --git-path hooks/pre-commit) || exit 0
+    [ -x "$hook" ] && grep -qF commit-check.sh "$hook" && exit 0
+    echo "commit check: not active in this clone" \
+      "→ bash ~/.claude/lib/gitflow.sh install-hook"
+  )
+}
+
+# Only for repos that opted into the per-repo layout (.githooks/pre-commit
+# present, or local core.hooksPath = .githooks); others are covered by the
+# global hooks dir. Prints "gitflow hooks refreshed: <names>" when it wrote
+# something. $1 = root of the repository.
+_gitflow_refresh_hooks() {
+  local root="$1" hd name stale=""
   hd="$root/.githooks"
   [ -f "$hd/pre-commit" ] \
     || [ "$(git config --local core.hooksPath 2>/dev/null)" = ".githooks" ] \
     || return 0
   for name in "${GITFLOW_HOOKS[@]}"; do
-    diff -q <(_gitflow_emit_hook "$name") "$hd/$name" >/dev/null 2>&1 || stale="$stale $name"
+    diff -q <(_gitflow_emit_hook "$name" "$root") "$hd/$name" >/dev/null 2>&1 || stale="$stale $name"
   done
   [ -n "$stale" ] || return 0
   (cd "$root" && gitflow_install_hook) || return 0
@@ -1975,8 +2041,8 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     install-hook)   gitflow_install_hook "$@" ;;
     reconcile-hooks) gitflow_reconcile_hooks ;;
     global-hooks)   gitflow_global_hooks "$@" ;;
-    emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
+    emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" "${2:-}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start <type> <name> [--at <commit>]|finish|deliver <version>|delete <br>|worktree-remove <path>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start <type> <name> [--at <commit>]|finish|deliver <version>|delete <br>|worktree-remove <path>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name> [root]}" >&2; exit 2 ;;
   esac
 fi

@@ -1,0 +1,554 @@
+"""hooks/provider-guard.sh and lib/provider.sh with fake programs and a fake
+local server. No provider is installed, called or named by a real key: a
+refused call must reach no fake, the same call once allowed must reach it."""
+import concurrent.futures
+import glob
+import http.server
+import json
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
+    os.path.abspath(__file__))))
+HOOK, LAUNCHER = f'{ROOT}/hooks/provider-guard.sh', f'{ROOT}/lib/provider.sh'
+FAKES = ('codex', 'gemini', 'ollama', 'higgsfield', 'hf', '21st', 'ctx7',
+         'graphify', 'npx', 'design')
+TOKEN = 'ghp_' + 'a1B2' * 9
+
+
+class Server(http.server.BaseHTTPRequestHandler):
+    hits = []
+
+    def do_GET(self):
+        self.hits.append(self.headers.get('Host'))
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *a):
+        pass
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.realpath(self.tmp.name)
+        self.bin, self.log = self.home + '/bin', self.home + '/reached'
+        self.mine, self.work = self.home + '/mine', self.home + '/zebulon'
+        self.other = self.home + '/other'
+        for d in (self.bin, self.home + '/.claude', self.other):
+            os.makedirs(d)
+        for r in (self.mine, self.work):
+            subprocess.run(['git', 'init', '-q', r], check=True)
+        for n in FAKES:
+            self.fake(n if n != 'design' else 'design/dist/design')
+        self.env = {'PATH': f'{self.bin}:{os.environ["PATH"]}',
+                    'HOME': self.home, 'LOG': self.log}
+        self.policy()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def fake(self, name):
+        p = os.path.join(self.bin, name)
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'w') as h:
+            h.write('#!/bin/sh\necho "$0 $*" >> "$LOG"\n')
+        os.chmod(p, 0o755)
+
+    def policy(self, mine=None, work=None, mode=0o600):
+        p = self.home + '/.claude/project-policy.json'
+        with open(p, 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.mine, 'class': 'personal', **(mine or {})},
+                {'path': self.work, 'class': 'client', 'names': ['Zebulon SA'],
+                 **(work or {})}]}, h)
+        os.chmod(p, mode)
+
+    def ask(self, tool, given, cwd=None, **env):
+        """The refusal text, '' when the call may go."""
+        d = {'tool_name': tool, 'tool_input': given,
+             'cwd': cwd or self.mine}
+        r = subprocess.run(['bash', HOOK], input=json.dumps(d), text=True,
+                           capture_output=True, env={**self.env, **env},
+                           cwd=self.home)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        if not r.stdout:
+            return ''
+        out = json.loads(r.stdout)['hookSpecificOutput']
+        self.assertEqual(out['permissionDecision'], 'deny')
+        return out['permissionDecisionReason']
+
+    def sh(self, command, cwd=None, **env):
+        return self.ask('Bash', {'command': command}, cwd, **env)
+
+    def attempt(self, command, cwd=None):
+        """As Claude Code does: the command runs only when not refused."""
+        if self.sh(command, cwd):
+            return False
+        subprocess.run(['bash', '-c', command], env=self.env,
+                       cwd=cwd or self.mine, capture_output=True, timeout=20)
+        return True
+
+    def reached(self):
+        return os.path.exists(self.log)
+
+
+CALLS = {  # command: provider that must be in the list to let it go
+    'codex exec "review this"': 'codex',
+    'codex': 'codex',
+    'cd /tmp && codex review --base main': 'codex',
+    'timeout 330 codex exec -s read-only "$P" < /dev/null': 'codex',
+    'env A=1 nohup codex exec x &': 'codex',
+    'echo x | xargs -I {} codex exec {}': 'codex',
+    'echo x | xargs -I % codex exec %': 'codex',
+    'sudo -u bob codex exec x': 'codex',
+    'npm exec @openai/codex -- exec x': 'codex',
+    'find . -name "*.py" -exec codex exec {} ;': 'codex',
+    '_gstack_codex_timeout_wrapper 330 codex exec -s read-only '
+    '"$(cat "$_PROMPT_FILE")" -c \'model_reasoning_effort="high"\' '
+    '--enable web_search_cached < /dev/null 2>"$TMPERR"': 'codex',
+    '_REPO_ROOT=$(git rev-parse --show-toplevel) || { echo "no" >&2; exit '
+    '1; }\ncd "$_REPO_ROOT"\n_gstack_codex_timeout_wrapper 600 codex exec '
+    '"x" -C "$_REPO_ROOT" -s read-only < /dev/null': 'codex',
+    'bash <<EOF | tee log\ncodex exec x\nEOF': 'codex',
+    "python3 - <<'EOF' | tail -5\nfrom openai import x\nEOF": 'openai',
+    'cat > a <<A && bash <<B\nx\nA\ncodex exec x\nB': 'codex',
+    'x=($(codex exec x))': 'codex',
+    'case $1 in a) codex exec x;; esac': 'codex',
+    'case $1 in\n a|b) ls;;\n c) codex exec x;;\nesac': 'codex',
+    'case $1 in a) ls;; esac; codex exec x': 'codex',
+    'case $1 in (a) codex exec x;; esac': 'codex',
+    'case $1 in\n (a|b) codex exec x;;\n (c) ls;;\nesac': 'codex',
+    'case x in\n a) ls;;\n b)\n codex exec x ;;\nesac': 'codex',
+    'git commit -m "$(cat <<\'EOF\'\nit doesn\'t\nEOF\n)" && codex exec x':
+        'codex',
+    'cd "$(git rev-parse --show-toplevel)" && codex review x': 'codex',
+    'graphify . --backend azure': 'azure',
+    'graphify extract . --backend=bedrock': 'bedrock',
+    'GEMINI_API_KEY=k $(cat graphify-out/.graphify_python) -c "'
+    'from graphify.llm import x; x(f, backend=\\"gemini\\")"': 'gemini',
+    '~/.claude/skills/gstack/bin/gstack-model-benchmark --models gpt':
+        'gstack-benchmark',
+    'gbrain sync': 'gbrain',
+    'python3 -c "import os, openai"': 'openai',
+    'curl https://us-central1-aiplatform.googleapis.com/v1 -d @a': 'gemini',
+    'curl https://queue.fal.run/x -d @a': 'fal',
+    'if codex exec x; then echo ok; fi': 'codex',
+    'OUT=$(codex exec "x" 2>&1)': 'codex',
+    'echo "`codex exec x`"': 'codex',
+    'bash -c "codex exec x"': 'codex',
+    'bash <<EOF\ncodex exec x\nEOF': 'codex',
+    "c'od'ex exec x": 'codex',
+    '/usr/local/bin/codex exec x': 'codex',
+    'npx @openai/codex@latest exec x': 'codex',
+    'npx -y @google/gemini-cli -p x': 'gemini',
+    'cat a.py | gemini -p "explain"': 'gemini',
+    'ollama run gpt-oss:120b-cloud "x"': 'ollama-cloud',
+    'bash ~/.claude/lib/provider.sh run codex -- gemini -p x': 'gemini',
+    'higgsfield generate create m --prompt x': 'higgsfield',
+    'hf upload a.png': 'higgsfield',
+    '21st generate "a page"': '21st-ai',
+    'graphify extract . --backend gemini': 'gemini',
+    'GEMINI_API_KEY=k graphify label .': 'gemini',
+    'D=~/.claude/skills/gstack/design/dist/design\n$D variants --brief x':
+        'openai',
+    'bash ~/.claude/lib/deepseek-delegate.sh run --kind explore /b':
+        'deepseek',
+    'bash ~/.claude/lib/provider.sh run kimi -- kimi x': 'kimi',
+    'curl -s https://api.openai.com/v1/responses -d @a.json': 'openai',
+    'python3 -c "import openai; openai.x()"': 'openai',
+    'python3 - <<EOF\nfrom google.genai import x\nEOF': 'gemini',
+    'node -e "require(\'openai\')"': 'openai',
+}
+FREE = (
+    'which codex || echo none',
+    'case $1 in\n  codex) echo a;;\n  gemini|kimi) echo b;;\nesac',
+    'case $1 in\n  (codex) echo a;;\n  (gemini|kimi) echo b;;\nesac',
+    'tools=(codex gemini ollama); echo "${tools[@]}"',
+    'for t in codex gemini; do command -v "$t"; done',
+    'brew install codex', 'pkill codex', 'python3 codex.py codex',
+    "python3 - <<'E'\nprint('codex exec')\nE\n",
+    'command -v codex >/dev/null 2>&1',
+    'codex --version', 'codex login status', 'grep -rn "codex exec" skills',
+    'echo "codex exec x" > notes.md', 'git commit -m "codex exec refused"',
+    'cat > a.md <<EOF\ncodex exec x\nEOF', '# codex exec x\nls',
+    'grep api.openai.com lib/provider/catalog.json', 'ls ~/.codex',
+    '[ -n "$OPENAI_API_KEY" ] && echo set', 'higgsfield generate cost m',
+    'higgsfield auth login', '21st get 12', 'graphify query "how"',
+    'bash ~/.claude/lib/deepseek-delegate.sh status',
+    'bash ~/.claude/lib/provider.sh check codex',
+    'ollama run qwen3 "x"', 'graphify label . --backend ollama',
+    'git commit -m "docs: describe project-policy.json"',
+    'find . -name project-policy.json',
+    'sed -n 1,5p ~/.claude/project-policy.json',
+    'graphify update . --code-only', 'GEMINI_API_KEY=k graphify update .',
+    'codex exec --help', 'codex doctor',
+    "cat > n.md <<'EOF' && make test\ncodex exec x\nEOF",
+    'git commit -m "$(cat <<\'EOF\'\ncodex exec doesn\'t run\nEOF\n)"',
+ 'graphify extract .',
+    'D=~/.claude/skills/gstack/design/dist/design; $D compare --images a',
+    'cat ~/.claude/project-policy.json', 'design generate', 'make test')
+
+
+class Commands(Case):
+    def test_calls_are_refused_without_an_agreement(self):
+        for c in CALLS:
+            with self.subTest(c):
+                said = self.sh(c)
+                self.assertIn('not allowed for this project (', said)
+                self.assertIn('as if this provider were not installed', said)
+
+    def test_the_agreement_of_the_provider_opens_the_same_calls(self):
+        # a call that leaves the repository stays unknown: tested apart
+        for c, p in CALLS.items():
+            if c.startswith('cd /tmp') or ' run codex -- gemini' in c:
+                continue
+            with self.subTest(c):
+                self.policy(mine={'providers': [p]})
+                self.assertEqual(self.sh(c), '')
+                self.policy(mine={'providers': ['another']})
+                self.assertIn(p, self.sh(c))
+
+    def test_naming_a_provider_is_not_a_call(self):
+        for c in FREE:
+            with self.subTest(c):
+                self.assertEqual(self.sh(c), '')
+
+    def test_refused_reaches_no_program_allowed_does(self):
+        for c in ('codex exec x', 'npx @openai/codex exec x',
+                  f'D={self.bin}/design/dist/design; $D generate --brief x'):
+            self.assertFalse(self.attempt(c), c)
+        self.assertFalse(self.reached())
+        self.policy(mine={'providers': ['codex']})
+        self.assertTrue(self.attempt('codex exec x'))
+        self.assertTrue(self.reached())
+
+    def test_refused_reaches_no_server_allowed_does(self):
+        s = http.server.HTTPServer(('127.0.0.1', 0), Server)
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+        self.addCleanup(s.server_close)
+        self.addCleanup(s.shutdown)
+        c = ('curl -s --noproxy "*" --connect-to '
+             f'::127.0.0.1:{s.server_port} http://api.openai.com/v1')
+        self.assertFalse(self.attempt(c))
+        self.assertEqual(Server.hits, [])
+        self.policy(mine={'providers': ['openai']})
+        self.assertTrue(self.attempt(c))
+        self.assertEqual(Server.hits, ['api.openai.com'])
+
+    def test_each_known_address_is_recognised(self):
+        with open(f'{ROOT}/lib/provider/catalog.json') as h:
+            hosts = json.load(h)['hosts']
+        for host, p in hosts.items():
+            self.assertIn(p, self.sh(f'curl https://{host}/v1 -d @a'), host)
+
+    def test_too_long_or_too_nested_is_refused(self):
+        self.assertIn('too long', self.sh('codex exec ' + 'x' * 210000))
+        self.assertIn('too nested', self.sh('$(' * 40 + 'codex x' + ')' * 40))
+        self.assertIn('too nested', self.sh('codex -V;' * 5000))
+
+    def test_the_first_filter_knows_the_whole_catalogue(self):
+        with open(f'{ROOT}/lib/provider/catalog.json') as h:
+            cat = json.load(h)
+        with open(HOOK) as h:
+            words = '|'.join(re.findall(r"words=['\"](?:\$words\|)?(.*)['\"]",
+                                        h.read()))
+        rx = re.compile(words.replace('\\\\', '\\'))
+        known = [n for k in ('programs', 'packages', 'hosts', 'libraries')
+                 for n in cat[k] if n != 'design']
+        self.assertGreater(len(known), 40)
+        for n in known:
+            self.assertTrue(rx.search(n + ' '), n)
+
+    def test_a_long_command_is_read_fast(self):
+        def seconds(unit):
+            begin = time.monotonic()
+            self.sh('codex --version; ' + unit * (190000 // len(unit)))
+            return unit, time.monotonic() - begin
+        units = ("'a' ", '$(b) ', '"$x" ', '<<E ', '\\', '(', '{ ', 'a',
+                 'find -exec a ', 'x=(a) ', 'case a in ')
+        with concurrent.futures.ThreadPoolExecutor(4) as ex:
+            for unit, took in ex.map(seconds, units):
+                self.assertLess(took, 8, unit)  # the hook has 10 s
+
+    def test_a_failed_check_refuses(self):
+        for name, code in (('python3', 'exit 1'), ('python3', 'kill $$')):
+            with open(f'{self.bin}/{name}', 'w') as h:
+                h.write(f'#!/bin/sh\n{code}\n')
+            os.chmod(f'{self.bin}/{name}', 0o755)
+            self.assertIn('check failed', self.sh('codex exec x'))
+            self.assertEqual(self.sh('ls'), '')
+
+    def test_the_list_is_edited_by_the_user_only(self):
+        p = '~/.claude/project-policy.json'
+        for c in (f'echo x > {p}', f'cp a {p}', f"sed -i 's/a/b/' {p}",
+                  f'python3 -c "open(1)" {p}', f'jq . a | tee {p}',
+                  f"python3 - <<'E'\nopen('{p}', 'w')\nE"):
+            self.assertIn('edited by the user only', self.sh(c), c)
+
+
+class Projects(Case):
+    def test_strictest_project_wins(self):
+        self.policy(mine={'providers': ['codex']})
+        self.assertEqual(self.sh('codex exec x'), '')
+        for cwd, kind in ((self.work, 'client'), (self.other, 'unknown')):
+            self.assertIn(kind, self.sh('codex exec x', cwd))
+            self.assertIn(kind, self.sh(f'cd {cwd} && codex exec x'))
+            self.assertIn(kind, self.sh('codex exec x',
+                                        CLAUDE_PROJECT_DIR=cwd))
+        self.assertIn('write it literally',
+                      self.sh('cd "$X" && codex exec x'))
+
+    def test_moves_inside_the_project(self):
+        self.policy(mine={'providers': ['codex']})
+        os.makedirs(self.mine + '/sub')
+        self.assertEqual(self.sh('cd sub && cd .. && codex exec x'), '')
+        self.assertIn('unknown', self.sh('cd .. && codex exec x'))
+
+    def test_files_of_another_project_count(self):
+        self.policy(mine={'providers': ['codex']})
+        os.makedirs(self.work + '/src')
+        f = self.work + '/src/a.py'
+        for c in (f'codex exec x -C {self.work}', f'cat {f} | codex exec -',
+                  f'codex exec x < /dev/null; cat ../zebulon/src/a.py',
+                  f'codex exec --cd {self.work}/src x'):
+            self.assertIn('client', self.sh(c), c)
+        self.assertEqual(self.sh('codex exec "$(cat /tmp/prompt.txt)"'), '')
+
+    def test_a_worktree_follows_its_main_checkout(self):
+        self.policy(mine={'providers': ['codex']})
+        subprocess.run(['git', '-C', self.mine, '-c', 'user.name=t', '-c',
+                        'user.email=t@t', 'commit', '-q', '--allow-empty',
+                        '-m', 'x'], check=True)
+        wt = self.home + '/wt'
+        subprocess.run(['git', '-C', self.mine, 'worktree', 'add', '-q', wt],
+                       check=True, capture_output=True)
+        self.assertEqual(self.sh('codex exec x', wt), '')
+
+    def test_a_list_that_cannot_be_trusted_authorises_nothing(self):
+        p = self.home + '/.claude/project-policy.json'
+        self.policy(mine={'providers': ['codex']}, mode=0o644)
+        self.assertIn('chmod 600', self.sh('codex exec x'))
+        for text in ('', '{', '[]', '{"version": 1}'):
+            with open(p, 'w') as h:
+                h.write(text)
+            os.chmod(p, 0o600)
+            self.assertIn('unknown', self.sh('codex exec x'), text)
+        os.unlink(p)
+        self.assertIn('list absent', self.sh('codex exec x'))
+
+    def test_a_repository_never_authorises(self):
+        os.makedirs(self.mine + '/.claude')
+        with open(self.mine + '/.claude/project-policy.json', 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.mine, 'class': 'personal',
+                 'providers': ['codex']}]}, h)
+        self.assertIn('not allowed', self.sh('codex exec x'))
+
+    def test_the_refusal_names_no_project(self):
+        said = self.sh('codex exec x', self.work)
+        self.assertNotIn('zebulon', said.lower())
+
+
+class Questions(Case):
+    def test_open_from_every_project(self):
+        for cwd in (self.mine, self.work, self.other):
+            for tool, given in (
+                    ('WebSearch', {'query': 'next.js localhost:3000 cors'}),
+                    ('WebFetch', {'url': 'https://react.dev/reference'}),
+                    ('mcp__context7__get-library-docs', {'topic': 'hooks'}),
+                    ('Bash', {'command': 'ctx7 docs /a/b "use effect"'}),
+                    ('Bash', {'command': '21st search "pricing table"'})):
+                self.assertEqual(self.ask(tool, given, cwd), '', given)
+
+    def test_ordinary_questions_go(self):
+        self.policy(work={})
+        for q in ('https://learn.example.com/en-us/home/index',
+                  'https://api.example.com/Users/octocat',
+                  'best static site generator', 'web app api design'):
+            self.assertEqual(self.ask('WebSearch', {'query': q}), '', q)
+            self.assertEqual(self.ask('WebFetch', {'url': q}), '', q)
+
+    def test_private_data_in_a_question(self):
+        bad = {'a client project': 'site of Zebulon SA slow',
+               'a secret': f'error with {TOKEN}',
+               'a personal path': 'ENOENT /home/alice/app/x.ts',
+               'an internal address': 'http://git.acme.lan/x fails',
+               'longer than': 'const a = 1\n' * 100}
+        for why, q in bad.items():
+            for tool, given in (('WebSearch', {'query': q}),
+                                ('mcp__context7__docs', {'topic': q}),
+                                ('Bash', {'command': f'ctx7 docs /a "{q}"'})):
+                said = self.ask(tool, given)
+                self.assertIn(why, said)
+                self.assertNotIn(q, said)
+
+    def test_the_client_own_site_and_public_names(self):
+        site = {'url': 'https://www.zebulon.fr/contact'}
+        self.assertEqual(self.ask('WebFetch', site, self.work), '')
+        spy = {'url': 'https://find.me/?q=zebulon'}
+        self.assertIn('client', self.ask('WebFetch', spy, self.work))
+        q = {'query': 'zebulon avis'}
+        self.assertIn('client', self.ask('WebSearch', q, self.work))
+        self.policy(work={'public_names': True})
+        self.assertEqual(self.ask('WebSearch', q, self.work), '')
+        self.assertIn('client', self.ask('WebSearch', q, self.mine))
+
+    def test_without_a_list_questions_stay_open(self):
+        os.unlink(self.home + '/.claude/project-policy.json')
+        self.assertEqual(self.ask('WebSearch', {'query': 'x'}), '')
+        self.assertIn('secret', self.ask('WebSearch', {'query': TOKEN}))
+
+
+    def test_every_line_of_a_tool_input_is_read(self):
+        for q in (f'why\n{TOKEN}', 'why\nZebulon SA is slow'):
+            self.assertNotEqual(self.ask('mcp__context7__docs',
+                                         {'a': {'b': [q]}}), '')
+
+    def test_the_refusal_tells_which_word(self):
+        said = self.ask('WebSearch', {'query': 'speed of Zebulon SA site'})
+        self.assertIn('(word 3)', said)
+
+
+class Gstack(Case):
+    def test_every_codex_call_site_is_recognised(self):
+        """On the text of the installed skills, not on our idea of it."""
+        files = glob.glob(f'{ROOT}/skills-external/gstack/**/*.md',
+                          recursive=True)
+        if not files:
+            self.skipTest('gstack submodule absent')
+        blocks = []
+        for f in files:
+            with open(f, encoding='utf-8', errors='replace') as h:
+                blocks += [b for b in re.findall(
+                    r'(?ms)^```bash\n(.*?)^```', h.read()) if re.search(
+                    r'(?m)^\s*(\w+ \d+ )?codex (exec|review) ', b)]
+        self.assertGreater(len(blocks), 10)
+        # the skill's own folder, a repository of its own as on a real machine
+        subprocess.run(['git', 'init', '-q',
+                        self.home + '/.claude/skills/gstack'], check=True)
+        os.makedirs(self.home + '/.claude/skills/gstack/bin')
+        for b in blocks:
+            self.assertIn('provider-guard: codex (', self.sh(b), b[:300])
+        self.policy(mine={'providers': ['codex']})
+        for b in blocks:
+            self.assertEqual(self.sh(b), '', b[:300])
+
+
+class Connectors(Case):
+    def test_by_class_of_project(self):
+        t = 'mcp__claude_ai_Gmail__send'
+        self.assertEqual(self.ask(t, {}), '')
+        self.assertIn('client', self.ask(t, {}, self.work))
+        self.assertIn('unknown', self.ask(t, {}, self.other))
+        self.policy(mine={'deny': ['gmail']}, work={'connectors': ['gmail']})
+        self.assertIn('denied', self.ask(t, {}))
+        self.assertEqual(self.ask(t, {}, self.work), '')
+
+    def test_generators_need_an_agreement_everywhere(self):
+        for s in ('claude_ai_Higgsfield_AI', 'higgsfield', 'openai'):
+            self.assertIn('model provider', self.ask(f'mcp__{s}__go', {}))
+
+    def test_a_folder_outside_a_repository_can_be_listed(self):
+        t = 'mcp__claude_ai_Gmail__send'
+        p = self.home + '/.claude/project-policy.json'
+        with open(p, 'w') as h:
+            json.dump({'version': 1, 'projects': [
+                {'path': self.other, 'class': 'personal'}]}, h)
+        self.assertEqual(self.ask(t, {}, self.other), '')
+        self.assertIn('unknown', self.ask(t, {}, self.home))
+
+    def test_own_and_local_servers_stay_open(self):
+        for t in ('mcp__claude_ai_Claude_Docs__create', 'mcp__memory__find',
+                  'mcp__claude_ai_Gmail__authenticate',
+                  'mcp__plugin_claude-platform_docs__search_docs'):
+            self.assertEqual(self.ask(t, {}, self.other), '')
+
+
+class Launcher(Case):
+    def go(self, *args, cwd=None, **env):
+        return subprocess.run(['bash', LAUNCHER, *args], text=True,
+                              cwd=cwd or self.mine, capture_output=True,
+                              env={**self.env, **env}, timeout=30)
+
+    def test_check(self):
+        self.assertEqual(self.go('check', 'codex').returncode, 3)
+        self.policy(mine={'providers': ['codex']})
+        self.assertEqual(self.go('check', 'codex').returncode, 0)
+        self.assertEqual(self.go('check', 'codex', '--dir',
+                                 self.work).returncode, 3)
+        self.assertEqual(self.go('check', 'codex', '--dir', self.mine,
+                                 cwd=self.work).returncode, 3)
+
+    def test_check_knows_the_open_services(self):
+        for p in ('ctx7', 'websearch', '21st'):
+            self.assertEqual(self.go('check', p, cwd=self.other).returncode,
+                             0, p)
+        self.assertEqual(self.go('check', 'never-heard').returncode, 3)
+
+    def test_a_key_can_serve_two_providers(self):
+        self.policy(mine={'providers': ['codex']})
+        r = self.go('run', 'codex', '--', 'env', OPENAI_API_KEY='k1',
+                    GEMINI_API_KEY='k2')
+        self.assertIn('OPENAI_API_KEY=k1', r.stdout)
+        self.assertNotIn('GEMINI_API_KEY=', r.stdout)
+
+    def test_run_keeps_only_the_keys_of_the_provider(self):
+        keys = {'OPENAI_API_KEY': 'k1', 'GEMINI_API_KEY': 'k2'}
+        r = self.go('run', 'gemini', '--', 'env', **keys)
+        self.assertEqual((r.returncode, r.stdout), (3, ''))
+        self.policy(mine={'providers': ['gemini']})
+        r = self.go('run', 'gemini', '--', 'env', **keys)
+        self.assertEqual(r.returncode, 0)
+        self.assertIn('GEMINI_API_KEY=k2', r.stdout)
+        self.assertNotIn('OPENAI_API_KEY', r.stdout)
+
+    def test_run_reads_the_command_it_is_given(self):
+        self.policy(mine={'providers': ['codex']})
+        for c in (('gemini', '-p', 'x'), ('sh', '-c', 'gemini -p x'),
+                  ('curl', 'https://api.openai.com/v1')):
+            r = self.go('run', 'codex', '--', *c)
+            self.assertEqual(r.returncode, 3, c)
+            self.assertIn(', not codex', r.stderr)
+        self.assertFalse(self.reached())
+        r = self.go('run', 'codex', '--', 'codex', 'exec', 'x',
+                    GEMINI_API_KEY='valeur-privee')
+        self.assertEqual(r.returncode, 0)
+        self.assertTrue(self.reached())
+        self.assertIn('keys left out: GEMINI_API_KEY', r.stderr)
+        self.assertNotIn('valeur-privee', r.stderr)
+
+    def test_run_is_bounded_and_leaves_nothing(self):
+        self.policy(mine={'providers': ['codex']})
+        r = self.go('run', 'codex', '--timeout', '1', '--', 'sh', '-c',
+                    f'sleep 60 & echo $! > {self.home}/pid; wait')
+        self.assertEqual(r.returncode, 124)
+        with open(self.home + '/pid') as h:
+            pid = int(h.read())
+        time.sleep(.2)
+        self.assertFalse(os.path.exists(f'/proc/{pid}/cmdline') and open(
+            f'/proc/{pid}/cmdline').read())
+        self.assertEqual(self.go('run', 'codex', '--', 'sh', '-c',
+                                 'exit 7').returncode, 7)
+
+    def test_doctor_names_keys_never_values(self):
+        r = self.go('doctor', OPENAI_API_KEY='valeur-privee')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('OPENAI_API_KEY', r.stdout)
+        self.assertNotIn('valeur-privee', r.stdout + r.stderr)
+        self.assertEqual(self.go('doctor').returncode, 0)
+        os.makedirs(self.home + '/.gstack')
+        with open(self.home + '/.gstack/config.yaml', 'w') as h:
+            h.write('telemetry: community\n')
+        r = self.go('doctor')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('community (expected: off)', r.stdout)
+
+
+if __name__ == '__main__':
+    unittest.main()

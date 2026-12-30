@@ -84,7 +84,7 @@ the user (`orchestrate-flow.test.sh` covers both on real repos without agents).
 | second live session | p2 | claim held: nothing dispatched, claim file untouched |
 | plan with a shared file and a dependency | p1 | plan saved before the questions, one owner for `src/index.js`, third lot waiting; it advised a plain /feat |
 | finish series, release of a dependent lot, ignored .env, classic project | `lib/tests/orchestrate-flow.test.sh` | real `finish` runs, 28 checks |
-| preflight on real projects, read only | sport, vision, faunosteo, game | under 0.1 s, `.git/index` untouched where measured (first three) |
+| preflight on real projects, read only | sport, vision, project-a, game | under 0.1 s, `.git/index` untouched where measured (first three) |
 
 First planning run (l1): cut at 600 s in a full challenge of three small
 functions, plan not saved. Fixed (06e940d), replayed as p1: 215 s.

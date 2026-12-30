@@ -87,7 +87,7 @@ The always-loaded files (CLAUDE.global.md, rules/) have no Medium or High findin
 | client-handover:67 | "All previous flags still supported" | 1d. | rewrite (D34) |
 | prune-memory:441-442 | "No hard delete in v1 … may arrive in v2" | Speculative versions dilute a firm rule. | rewrite (D35) |
 | onboard:174-176 | "(sous-chantier B) — pas faite ici" | Points at a plan the model never sees. | rewrite (D36) |
-| seo:178-180, 202-203, 235, 282-284, 360, 423 | "see LRN-032 zenquality …", "LRN-025/026: the 2026-05-06 Sorank pass", "Option B resolution (chosen by user)" | Incident stories and IDs from *another project's* registry (zenquality). They can't resolve from any other repo. The rule text sits beside them. | rewrite or remove (D38-D41) |
+| seo:178-180, 202-203, 235, 282-284, 360, 423 | "see LRN-032 project-b …", "LRN-025/026: the 2026-05-06 Sorank pass", "Option B resolution (chosen by user)" | Incident stories and IDs from *another project's* registry (project-b). They can't resolve from any other repo. The rule text sits beside them. | rewrite or remove (D38-D41) |
 
 **Skills: other**
 
@@ -385,7 +385,7 @@ One finding per hunk. Nothing has been applied. Before taking a removal, grep `l
 ```diff
 # D38 skills/pack-seo/skills/seo/SKILL.md:178-180
 -substitute for user confirmation (duplicated-seed trap — see LRN-032
--zenquality: 3 on-site sources shared one wrong seeded phone; the single
+-project-b: 3 on-site sources shared one wrong seeded phone; the single
 -diverging source was the only correct one).
 +substitute for user confirmation (duplicated-seed trap: on-site sources
 +often share one seeded value, so the majority can be wrong and the lone

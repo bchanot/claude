@@ -63,6 +63,11 @@ environment and a time bound, then checks the run really completed.
   absolute path, default `dsh-deepseek`), `timeoutSeconds` (integer
   1..3600, default 600), `passEnv` (names of extra variables let into the
   worker's environment, default none). A broken file turns the skill off.
+- The project must allow it: `status` prints `off: deepseek … is not
+  allowed for this project` until the user adds `"deepseek"` to the
+  project's `providers` in `~/.claude/project-policy.json`
+  (`docs/PROVIDERS.md`). Never edit that list, never move to another
+  folder to get past it.
 - Exit codes of `run`: 0 ok, 2 usage, 3 off, 4 failed or incomplete, 124
   timeout.
 

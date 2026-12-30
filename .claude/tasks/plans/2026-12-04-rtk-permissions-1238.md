@@ -6,7 +6,7 @@ Contract: .claude/tasks/contracts/2026-12-04-rtk-permissions-1238.md
   call's input after auto mode reviewed it"), main + sub-agent transcripts,
   quote-aware split: 20 hold an rtk segment no allow matches (`rtk read` 13,
   `rtk git` 2, `rtk jq` 2, `rtk lint` 2); 20 fully allowed yet refused (19
-  faunosteo). User: land allows, re-measure, separate run for the rest.
+  project-a). User: land allows, re-measure, separate run for the rest.
 - `rtk rewrite`: cat/head/tail → `rtk read` (rc 0), find → `rtk find`, jq →
   `rtk jq`; `git push …` rc 3 (passthrough, native ask fires), `git merge`
   rc 1 (no rewrite). Only a directly typed `rtk git push|merge` escapes the
@@ -100,8 +100,8 @@ Contract: .claude/tasks/contracts/2026-12-04-rtk-permissions-1238.md
   push-guard run.
 - `rtk run` / `rtk proxy` (generic runners, sh -c): ask/deny + bench, later.
 - Project-local broad rtk allows (user 2026-12-04): this repo's `rtk find *`
-  removed by orchestrator; faunosteo `rtk git *` `rtk docker *`,
-  robin_petier `rtk git *` `rtk curl *` → user replaces by read-only forms.
+  removed by orchestrator; project-a `rtk git *` `rtk docker *`,
+  project-c `rtk git *` `rtk curl *` → user replaces by read-only forms.
 - `rtk lint` (can write via --fix) and `rtk git` refusals: not promoted.
 - MINOR dropped: T65 parity (rtk allow → plain allow): no allows added.
 
@@ -125,6 +125,6 @@ deny, census), doctrine line; allows in own run after a hook-loaded bench.
 ## Challenge r2 (confirmation, robustness) — 2026-12-04
 MAJOR (heads from global allows only; local broad rtk allows) → [deferred
 2026-12-04] → user: remove the broad local allows (done here for
-`rtk find *`; faunosteo/robin_petier by user). MINORs folded: temp-file
+`rtk find *`; project-a/project-c by user). MINORs folded: temp-file
 assert before swap + chmod + rm on failure; jq -f program file; widened
 LRN-194 edge; D3n/D4n benched; -C push shapes and rtk run/proxy → Out.

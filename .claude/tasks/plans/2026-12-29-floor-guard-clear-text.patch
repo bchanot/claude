@@ -1,0 +1,286 @@
+--- a/lib/floor-guard.sh
++++ b/lib/floor-guard.sh
+@@ -122,16 +122,16 @@
+ _fail() { echo "floor-guard: $1" >&2; exit 3; }
+ 
+ # The names go through a file: a long list fits no environment.
+-# TMPNEW holds our copy of the index first, then the names of the new files.
++# Names and dates only, never the text of a file.
+ umask 077
+-TMPDIFF=""; TMPLIST=""; TMPNEW=""; TMPHELD=""; TMPYOUNG=""
+-trap 'rm -f ${TMPDIFF:+"$TMPDIFF"} ${TMPLIST:+"$TMPLIST"} \
+-  ${TMPNEW:+"$TMPNEW" "$TMPNEW.lock"} \
++TMPLIST=""; TMPINDEX=""; TMPNEW=""; TMPHELD=""; TMPYOUNG=""
++trap 'rm -f ${TMPLIST:+"$TMPLIST"} \
++  ${TMPINDEX:+"$TMPINDEX" "$TMPINDEX.lock"} ${TMPNEW:+"$TMPNEW"} \
+   ${TMPHELD:+"$TMPHELD"} ${TMPYOUNG:+"$TMPYOUNG"}' EXIT
+ # a signal waits for the running command, a mktemp then has given its name
+ trap 'exit 129' HUP; trap 'exit 130' INT; trap 'exit 143' TERM
+-TMPDIFF="$(mktemp)" || _fail "mktemp failed"
+ TMPLIST="$(mktemp)" || _fail "mktemp failed"
++TMPINDEX="$(mktemp)" || _fail "mktemp failed"
+ TMPNEW="$(mktemp)" || _fail "mktemp failed"
+ 
+ TOP="$(git rev-parse --show-toplevel 2>/dev/null)" \
+@@ -160,9 +160,9 @@
+ _own_index() {
+   local index; index="$(git rev-parse --git-path index 2>/dev/null)"
+   [ -f "$index" ] || return 0
+-  cat "$index" > "$TMPNEW" && touch -r "$index" "$TMPNEW" || return 1
+-  case "$TMPNEW" in
+-    /*) OWN_INDEX="$TMPNEW" ;; *) OWN_INDEX="$PWD/$TMPNEW" ;;
++  cat "$index" > "$TMPINDEX" && touch -r "$index" "$TMPINDEX" || return 1
++  case "$TMPINDEX" in
++    /*) OWN_INDEX="$TMPINDEX" ;; *) OWN_INDEX="$PWD/$TMPINDEX" ;;
+   esac
+ }
+ _own_index || _fail "the index cannot be copied"
+@@ -261,9 +261,10 @@
+   _set_apart || _fail "the files behind a filter cannot be set apart"
+ fi
+ 
+-_diff --unified=0 > "$TMPDIFF" 2>/dev/null || _diff_failed
+-_diff --name-status -z > "$TMPLIST" 2>/dev/null \
+-  || _fail "the deleted files cannot be listed"
++if ! _diff --name-status -z > "$TMPLIST" 2>/dev/null; then
++  _diff --unified=0 > /dev/null 2>&1 || _diff_failed
++  _fail "the deleted files cannot be listed"
++fi
+ 
+ # "working tree included" means brand-new, still-untracked files too: plain
+ # `git diff <ref>` never shows them (git only diffs what it already tracks),
+@@ -271,7 +272,6 @@
+ # to every kind below. --no-index against /dev/null emits the same unified
+ # format as the tracked diff above (diff --git / +++ b/path / @@ hunks),
+ # so the parser needs no separate code path for it.
+-OWN_INDEX=""
+ # Git answers 0 for a folder it could not open: only this warning tells. Its
+ # others (a linked .gitignore it does not follow) list more files, not fewer.
+ WARNED="$(LC_ALL=C git ls-files -z --others --exclude-standard \
+@@ -287,27 +287,39 @@
+ _new_diff() {   # <path>: rc 0 = read, 1 is git's "they differ"
+   [ -e "$1" ] || [ -L "$1" ] || return 2
+   _git -c core.quotePath=false diff "${DIFF_OPTS[@]}" --no-index --unified=0 \
+-    -- /dev/null "$1" 2>/dev/null </dev/null
+-  [ $? -le 1 ]
++    -- /dev/null "$1" 2>/dev/null </dev/null || [ $? -eq 1 ] || return
+ }
+-while IFS= read -r -d '' f; do
+-  # another repository, a link to a folder or a pipe: no file of this branch
+-  case "$f" in */) continue ;; -) f=./- ;; esac
+-  [ -L "$f" ] && [ -e "$f" ] && [ ! -f "$f" ] && continue
+-  _new_diff "$f" | cat 2>/dev/null >> "$TMPDIFF"
+-  case "${PIPESTATUS[*]}" in
+-    '0 0') ;;
+-    *' 0') _fail "the new file $(printf %q "$f") cannot be read" ;;
+-    *) _fail "the diff cannot be written" ;;
+-  esac
+-done < "$TMPNEW"
+ if [ -n "$TMPHELD" ]; then
+   _driven < "$TMPNEW" >> "$TMPHELD" || _fail "the attributes cannot be read"
+ fi
+ 
++# The text of a file goes from git to the parser through a pipe, never through
++# a file: behind an encrypting filter it is clear text, and a stop that no trap
++# sees would leave it there. The last line proves that nothing is missing: git
++# starts no line of a diff with a NUL.
++_unless_unread() {   # <command>: 141 = the parser is gone, git is not to blame
++  [ $? -ne 141 ] || exit 141
++  "$@"
++}
++_whole_diff() {
++  local f
++  _diff --unified=0 2>/dev/null || _unless_unread _diff_failed
++  OWN_INDEX=""
++  while IFS= read -r -d '' f; do
++    # another repository, a link to a folder or a pipe: no file of this branch
++    case "$f" in */) continue ;; -) f=./- ;; esac
++    [ -L "$f" ] && [ -e "$f" ] && [ ! -f "$f" ] && continue
++    _new_diff "$f" \
++      || _unless_unread _fail "the new file $(printf %q "$f") cannot be read"
++  done < "$TMPNEW" || _fail "the new files cannot all be listed"
++}
++_piped_diff() {   # its last line: whole, or refused and the reason told
++  ( _whole_diff ); [ $? -eq 0 ] && printf '\0end\n' || printf '\n\0told\n'
++}
++
+ # -I: a module of the scanned repository is never imported
+-python3 -I - "$TMPDIFF" "$TMPLIST" "$TMPNEW" "$TMPHELD" "$BASE" \
+-  ${PATHSPEC[@]+"${PATHSPEC[@]}"} <<'PY'
++python3 -I - "$TMPLIST" "$TMPNEW" "$TMPHELD" "$BASE" \
++  ${PATHSPEC[@]+"${PATHSPEC[@]}"} 3< <(_piped_diff) <<'PY'
+ import codecs
+ import collections
+ import fnmatch
+@@ -356,19 +368,27 @@
+     'not implemented',       # floor-guard: allow pattern table
+     'NotImplementedError',   # floor-guard: allow pattern table
+ )
+-EMPTY_CATCH_RE = re.compile(r'catch\s*\([^)]*\)\s*\{\s*\}')
+-BARE_EXCEPT_RE = re.compile(r'except\b[^:\n]*:\s*pass\b')
++# read from the end: a long line is gone through once, whatever it repeats
++CATCH_RE, CATCH_END_RE = re.compile(r'catch\s*\('), re.compile(r'\)\s*\{\s*\}')
++EXCEPT_RE, EXCEPT_END_RE = re.compile(r'except\b'), re.compile(r':\s*pass\b')
+ 
++LINE_WORDS = SUPPRESS_SUBSTRINGS + STUB_SUBSTRINGS + (
++    TS_EXPECT_ERROR, 'catch', 'except')
+ ASSERT_SUBSTRINGS = ('expect(', 'assert', 'should', '.toBe')
++FOCUS_WORDS = ('xit', 'fit', 'xdescribe', 'fdescribe')
++TEST_WORDS = SKIP_SUBSTRINGS + ASSERT_SUBSTRINGS + FOCUS_WORDS + (
++    'floor-guard:',)
+ 
+-KEYVAL_RE = re.compile(r'["\']?([A-Za-z0-9_.\-]+)["\']?\s*[:=]\s*(-?\d+(?:\.\d+)?)')
++# the lookbehind: a key is read from its first character, never from inside
++KEYVAL_RE = re.compile(r'["\']?(?<![A-Za-z0-9_.\-])([A-Za-z0-9_.\-]+)["\']?\s*[:=]\s*(-?\d+(?:\.\d+)?)')
+ WAIVER_RE = re.compile(r'floor-guard:\s*allow\s+(\S.*)$')
+ HUNK_RE = re.compile(r'^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@')
+ 
+ # ── the disk, when git may store another text ──────────────────────────────
++DIFF_FD = 3
++DIFF_END, DIFF_TOLD = '\0end\n', '\0told\n'
+ DISK_NOTE = 'on disk only, git stores other text'
+ LINE_KINDS = ('SUPPRESS', 'STUB', 'SKIP')
+-FOCUS_WORDS = ('xit', 'fit', 'xdescribe', 'fdescribe')
+ ATTRS = ('working-tree-encoding', 'filter', 'ident')
+ NO_VALUE = ('unspecified', 'set', 'unset')
+ CODEC_ALIASES = {
+@@ -428,7 +448,24 @@
+ 
+ def _new_file_entry():
+     return {'old_path': None, 'new_path': None, 'adds': [], 'dels': [],
+-            'first_new': None}
++            'first_new': None, 'first_adds': {}, 'words': None}
++
++
++# a line without any of these holds no finding, and is not kept. None = every
++# line: a value of a settings file is compared with the one it had
++def words_of(path):
++    if is_config_file(path):
++        return None
++    return LINE_WORDS + TEST_WORDS if is_test_file(path) else LINE_WORDS
++
++
++def keep(entry, side, lineno, text):
++    if side == 'adds':   # the first of each reading, kept or not
++        entry['first_adds'].setdefault('full', lineno)
++        if not text.startswith('++'):
++            entry['first_adds'].setdefault('plain', lineno)
++    if entry['words'] is None or any(w in text for w in entry['words']):
++        entry[side].append((lineno, text))
+ 
+ 
+ def parse_diff(lines):   # yields per-file entries (adds/dels + paths)
+@@ -449,10 +486,11 @@
+                 old_no, new_no = int(m.group(1)), int(m.group(2))
+                 if cur['first_new'] is None:
+                     cur['first_new'] = new_no
++                    cur['words'] = words_of(effective_path(cur) or '')
+         elif raw.startswith('+'):
+-            cur['adds'].append((new_no, raw[1:])); new_no += 1
++            keep(cur, 'adds', new_no, raw[1:]); new_no += 1
+         elif raw.startswith('-'):
+-            cur['dels'].append((old_no, raw[1:])); old_no += 1
++            keep(cur, 'dels', old_no, raw[1:]); old_no += 1
+     if cur:
+         yield cur
+ 
+@@ -470,10 +508,20 @@
+     return 'SUPPRESS' if any(p in text for p in SUPPRESS_SUBSTRINGS) else None
+ 
+ 
++# the opening word, then no sign like the one the ending starts with before it
++def closed_by(text, opening, ending):
++    for end in ending.finditer(text):
++        start = text.rfind(end[0][0], 0, end.start()) + 1
++        if opening.search(text, start, end.start()):
++            return True
++    return False
++
++
+ def stub_kind(text):
+     if any(p in text for p in STUB_SUBSTRINGS):
+         return 'STUB'
+-    if EMPTY_CATCH_RE.search(text) or BARE_EXCEPT_RE.search(text):
++    if closed_by(text, CATCH_RE, CATCH_END_RE) \
++            or closed_by(text, EXCEPT_RE, EXCEPT_END_RE):
+         return 'STUB'
+     return None
+ 
+@@ -518,11 +566,11 @@
+ 
+ 
+ def assert_drop_finding(path, entry):
+-    for adds, dels in readings(entry):
++    for name, (adds, dels) in zip(('plain', 'full'), readings(entry)):
+         added = sum(1 for _, t in adds if _is_assertion(t))
+         removed = sum(1 for _, t in dels if _is_assertion(t))
+         if removed > added:
+-            lineno = adds[0][0] if adds else (entry['first_new'] or 1)
++            lineno = entry['first_adds'].get(name, entry['first_new'] or 1)
+             waived = any(is_waived(t) for _, t in adds)
+             snippet = 'assertion lines %d -> %d' % (removed, added)
+             return ('ASSERT_DROP', path, lineno, snippet, waived)
+@@ -823,10 +871,7 @@
+ 
+ 
+ def literals(path):   # a block without any of these holds no finding
+-    texts = SUPPRESS_SUBSTRINGS + STUB_SUBSTRINGS
+-    texts += (TS_EXPECT_ERROR, 'catch', 'except')
+-    if is_test_file(path):
+-        texts += SKIP_SUBSTRINGS + ASSERT_SUBSTRINGS + FOCUS_WORDS
++    texts = LINE_WORDS + (TEST_WORDS if is_test_file(path) else ())
+     return [text.encode() for text in texts]
+ 
+ 
+@@ -980,13 +1025,23 @@
+             for finding in judge_file(repo, item, by_path[item[0].path])]
+ 
+ 
++def whole_lines(fh):   # a diff without its last line is no result
++    last = ''
++    for last in fh:
++        yield last.rstrip('\n')
++    if last == DIFF_TOLD:
++        sys.exit(3)
++    if last != DIFF_END:
++        fail('the diff was cut short')
++
++
+ # the reading of the stored text: → (findings, paths with a line in the diff)
+-def stored_findings(diff, deleted):
++def stored_findings(deleted):
+     findings, touched = [], set()
+-    with open(diff, 'r', errors='replace', newline='\n') as fh:
+-        for entry in parse_diff(line.rstrip('\n') for line in fh):
++    with open(DIFF_FD, 'r', errors='replace', newline='\n') as fh:
++        for entry in parse_diff(whole_lines(fh)):
+             findings += classify_file(entry, deleted)
+-            if entry['adds'] or entry['dels']:
++            if entry['first_new'] is not None:
+                 touched.add(effective_path(entry))
+     return findings + unseen_deletions(deleted, findings), touched
+ 
+@@ -999,12 +1054,13 @@
+ 
+ 
+ def main():
+-    diff, listed, new, held, base, *pathspec = sys.argv[1:]
++    listed, new, held, base, *pathspec = sys.argv[1:]
+     changes = load_changes(listed)
+     repo = open_repo(base)
+-    check_gone(repo, gone_names(*changes) | index_names(base, pathspec))
+     findings, touched = stored_findings(
+-        diff, {displayed(name) for name in changes[0]})
++        {displayed(name) for name in changes[0]})
++    # after the diff is read to its end: its own failure is told first
++    check_gone(repo, gone_names(*changes) | index_names(base, pathspec))
+     found = candidates(repo, changes[1], load_new(new))
+     on_disk = disk_findings(repo, found, findings, touched)
+     # `-` names a file git holds, `./-` a new one
+@@ -1017,4 +1073,6 @@
+     sys.exit(main())
+ PY
+ rc=$?
++# 1 is python's own failure, or a script the shell could not hand over
++[ "$rc" -ne 1 ] || _fail "the diff could not be judged"
+ exit "$rc"

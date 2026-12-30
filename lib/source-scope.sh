@@ -10,7 +10,7 @@
 # findargs emits ONE TOKEN PER LINE and MUST be consumed through a quoted
 # array. A flat string does not work: `find . $FEXCL ...` lets the shell glob
 # `*/dist/*` against the CWD before find ever sees it, and the matches are then
-# passed as search PATHS. Measured on zenquality: that turned 90 hits into 135
+# passed as search PATHS. Measured on project-b: that turned 90 hits into 135
 # and kept every dist/ file. The array form passes each token literally.
 #
 # WHY: grep and find disagree about what is in the repo, and seo-analyzer uses
@@ -21,7 +21,7 @@
 #           invisible to it when recursing from `.`. Verified 2026-07-17.
 #   find  → knows nothing about .gitignore. It sees everything.
 #
-# So on zenquality (Astro, dist/ gitignored, built locally) the spec's image
+# So on project-b (Astro, dist/ gitignored, built locally) the spec's image
 # audit at seo-analyzer.md:497 returns 92 images of which 45 live in dist/ —
 # every asset listed twice, source and generated copy, identical bytes. Two
 # real consequences:

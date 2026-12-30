@@ -22,8 +22,8 @@
 - Mémoire : l'écriture est saine mais grossit sans curation. La lecture a
   deux défauts mesurés :
   - rtk tronque le scan PASS 1 que les flows croient complet ;
-  - les registres divergent entre worktrees (faunosteo).
-  Hors faunosteo, le rappel est à 59 %, comme avant le correctif.
+  - les registres divergent entre worktrees (project-a).
+  Hors project-a, le rappel est à 59 %, comme avant le correctif.
 
 État : complet (2026-12-03). Constats A-E, synthèse en F.
 Périmètre : ce que nous avons écrit (2 mods, 12 hooks shell, 5 git hooks,
@@ -65,7 +65,7 @@ CLI 2.1.334, modèles 5.5 (opus, sonnet, haiku) et Fable 5.2.
 - Capture automatique (mod memory, `memory_pending`) pour ce projet :
   3 échecs « NEW » (2 de sous-agents, 1 boucle principale), sans valeur.
   Tous projets : 61 captures de sous-agents sur 76 ; l'échantillon de
-  faunosteo et game est surtout du ENOENT (`wc`, `sed`, `ugrep` sur un
+  project-a et game est surtout du ENOENT (`wc`, `sed`, `ugrep` sur un
   fichier absent). 12 jalons dont 5
   libellés « finish finish » (le libellé ne nomme pas la branche).
 - Store du mod : 153 Ko sur 4 Mio. 4 clés orphelines de dépôts de test
@@ -122,28 +122,28 @@ CLI 2.1.334, modèles 5.5 (opus, sonnet, haiku) et Fable 5.2.
 Méthode : feuille de `reader.ts worksheet`, 176 entrées étiquetées par un
 sous-agent opus contre le prompt, sans contrôle utilisateur ni `apply`.
 Brouillon prêt dans `/home/bchanot/.cache/claude-tmp/tmp.c2W7xtzH1Q`.
-- Précision globale : 32,4 % (56 pertinentes / 173). Sans faunosteo :
+- Précision globale : 32,4 % (56 pertinentes / 173). Sans project-a :
   59 % (47/80), comme les 57 % d'avant correctif : pas de régression
-  hors faunosteo. Sans faunosteo par déclencheur : fresh 64 % (25/39),
+  hors project-a. Sans project-a par déclencheur : fresh 64 % (25/39),
   idle 50 % (16/32), keyword 67 % (6/9).
 - Grille plus stricte que celle du skill (« bon sous-système mais rien à
   appliquer » = non pertinent, 40 cas) ; 57 prompts sur 92 tronqués.
   NE PAS faire `apply` de ce brouillon : il mélangerait deux grilles dans
   un fichier d'étiquettes en ajout seul. Refaire via /memory-feedback.
 - Par déclencheur : fresh 39,5 %, idle 25,6 %, keyword 31,6 %.
-- Par dépôt : game 83 % (n=12), claude 57 % (n=44), trucks 50 % (n=24),
-  faunosteo 9,7 % (n=93).
+- Par dépôt : game 83 % (n=12), claude 57 % (n=44), project-d 50 % (n=24),
+  project-a 9,7 % (n=93).
 - Sur 92 prompts avec injection : 52 sans aucune entrée utile, 24 avec une,
   16 avec deux.
 - Usage visible dans la réponse : 24 entrées sur 173 (21 indécidables).
 - Causes des 117 non pertinentes : bon sous-système mais rien à appliquer 40,
   mot pris dans un autre sens 38, entrée périmée 15, prompt = long texte de
   passation collé 13, prompt trop générique 10.
-- Écart faunosteo vérifié, cause NON tranchée : le rappel lit le registre du checkout
-  `~/Documents/faunosteo` (branche v1-1, s'arrête à BDR-080 / LRN-094) alors
-  que le travail se fait dans le worktree `faunosteo-v1-2` (BDR-130 / LRN-167).
+- Écart project-a vérifié, cause NON tranchée : le rappel lit le registre du checkout
+  `~/Documents/project-a` (branche v1-1, s'arrête à BDR-080 / LRN-094) alors
+  que le travail se fait dans le worktree `project-a-v1-2` (BDR-130 / LRN-167).
   50 décisions et 73 learnings récents sont invisibles pour le rappel.
-  La seule session faunosteo encore lisible a pour cwd le checkout
+  La seule session project-a encore lisible a pour cwd le checkout
   principal : le mod lit bien sa racine. Hypothèse : les registres suivent
   la branche et divergent entre worktrees, ce qui touche aussi le digest,
   PASS 1 et la capitalisation. Ouvert.
@@ -219,8 +219,8 @@ Brouillon prêt dans `/home/bchanot/.cache/claude-tmp/tmp.c2W7xtzH1Q`.
 ## D. Hooks (rapport analyzer, re-vérifié en partie)
 - rtk-rewrite.sh est le seul hook qui réécrit une commande Bash, sans
   `permissionDecision`. Depuis le 12-11 : 56 refus directs et 199 refus
-  « voisins » du mode auto, sur 11 448 réécritures (claude 13, faunosteo 21,
-  trucks 11, game 11). Formes réécrites sans règle allow : `rtk jq`,
+  « voisins » du mode auto, sur 11 448 réécritures (claude 13, project-a 21,
+  project-d 11, game 11). Formes réécrites sans règle allow : `rtk jq`,
   `rtk make test …` (le chemin documenté `make test suite=` perd son allow).
   `rtk read|find|git *` ne sont autorisés que par le settings.local.json
   non suivi de CE dépôt : les autres projets n'ont pas ces allows.
@@ -281,12 +281,12 @@ Brouillon prêt dans `/home/bchanot/.cache/claude-tmp/tmp.c2W7xtzH1Q`.
 1. PASS 1 tronqué par rtk : faire passer le scan des titres par
    `memory.sh index` ou par une commande que rtk ne réécrit pas, et vérifier
    le nombre de lignes rendues. Correctif direct, n'inverse rien.
-2. Registres et worktrees (faunosteo) : confirmer la cause, puis choisir
+2. Registres et worktrees (project-a) : confirmer la cause, puis choisir
    entre un registre partagé entre worktrees et une lecture du worktree
    actif. Ouvert.
 3. Rappel : refaire /memory-feedback avec la grille du skill et ton
    contrôle, avant de toucher aux seuils. Le déclencheur idle reste le plus
-   faible (50 % hors faunosteo) ; le retirer inverserait BDR-146 (« resserrer,
+   faible (50 % hors project-a) ; le retirer inverserait BDR-146 (« resserrer,
    pas supprimer »). À ne décider que sur la mesure officielle.
 4. Digest : la section Actionable du TODO n'est plus tenue, il affiche deux
    items « parked LOW ». La tenir, ou exclure « parked ».

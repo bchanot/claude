@@ -451,16 +451,17 @@ fi
 
 echo "T19 — installed hooks == emitted hooks in the config repo (LRN-114 drift gate), executable, POSIX-clean"
 for dir in .githooks githooks; do
+  root=""; [ "$dir" = .githooks ] && root="$HERE/.."
   if [ -d "$HERE/../$dir" ]; then
     for h in "${GITFLOW_HOOKS[@]}"; do
-      chk "T19 $dir/$h installed == emitted, executable" "diff -q <(_gitflow_emit_hook $h) \"$HERE/../$dir/$h\" >/dev/null && [ -x \"$HERE/../$dir/$h\" ]"
+      chk "T19 $dir/$h installed == emitted, executable" "diff -q <(_gitflow_emit_hook $h \"$root\") \"$HERE/../$dir/$h\" >/dev/null && [ -x \"$HERE/../$dir/$h\" ]"
     done
   else
     ok "T19 skipped (no $dir next to the lib)"
   fi
 done
 for h in "${GITFLOW_HOOKS[@]}"; do
-  _gitflow_emit_hook "$h" > "$WORK/emit-$h"
+  _gitflow_emit_hook "$h" "$HERE/.." > "$WORK/emit-$h"
   chk "T19s emitted $h passes sh -n" "sh -n \"$WORK/emit-$h\""
   if command -v dash >/dev/null 2>&1; then chk "T19s emitted $h passes dash -n" "dash -n \"$WORK/emit-$h\""; fi
   if command -v shellcheck >/dev/null 2>&1; then chk "T19s emitted $h is shellcheck -s sh clean" "shellcheck -s sh \"$WORK/emit-$h\""; fi
@@ -480,6 +481,52 @@ chk "T20e works from a subdirectory"       'grep -q post-merge < <(gitflow_recon
 cd .. || exit 1
 newrepo plain; echo a>a; git add a; git commit -q -m a
 chk "T20f non-gitflow repo → silent, no .githooks created" '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ] && [ ! -d .githooks ]'
+
+echo "T20g — reconcile-hooks: a clone that asks for the check and lacks it"
+newrepo asks; echo '{"version": 1, "allow": []}' >.commit-check.json
+_gitflow_write_hook .githooks "$PWD"; git add -A; git commit -q -m a
+git clone -q "$WORK/asks" "$WORK/asks-clone"; cd "$WORK/asks-clone" || exit 1
+git config user.email t@t; git config user.name t
+_gitflow_write_hook "$WORK/machinehooks"   # the set make link installs
+machine=(git config core.hooksPath "$WORK/machinehooks")  # stands in for global
+"${machine[@]}"
+unchecked="commit check: not active in this clone"
+unchecked="$unchecked → bash ~/.claude/lib/gitflow.sh install-hook"
+chk "T20g machine-wide hook only → that line, alone" \
+    '[ "$(gitflow_reconcile_hooks 2>/dev/null)" = "$unchecked" ]'
+chk "T20h the hooks are left as they are" \
+    '[ "$(git config core.hooksPath)" = "$WORK/machinehooks" ]'
+chmod -x .githooks/pre-commit; git config core.hooksPath .githooks
+chk "T20i a hook git will not run counts as none" \
+    '[ "$(gitflow_reconcile_hooks 2>/dev/null)" = "$unchecked" ]'
+"${machine[@]}"
+git config gitflow.protect false
+chk "T20l a foreign clone (gitflow.protect false) → silent" \
+    '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
+git config --unset gitflow.protect
+# the named command, from a subdirectory, then a real commit under a HOME of
+# its own: the lib linked there, an empty private list
+rm -f .githooks/pre-commit; mkdir -p sub "$WORK/h/.claude"
+ln -s "$HERE" "$WORK/h/.claude/lib"
+echo '{"version": 1, "projects": []}' >"$WORK/h/.claude/project-policy.json"
+chmod 600 "$WORK/h/.claude/project-policy.json"
+(cd sub && bash "$HERE/gitflow.sh" install-hook) >/dev/null 2>&1
+chk "T20j after the named command → silent" \
+    '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
+chk "T20m run from a subdirectory → the root's hooks, none beside" \
+    '[ -x .githooks/pre-commit ] && [ ! -e sub/.githooks ]'
+printf '%s@%s\n' jeanne.martin orange.fr >private.txt; git add private.txt
+refused=$(HOME="$WORK/h" GITFLOW_NO_PUSH=1 git commit -qm private 2>&1); rc=$?
+chk "T20n then a private value is refused" \
+    '[ "$rc" != 0 ] && grep -qF "private.txt:1 (email)" <<<"$refused"'
+newrepo loose; echo '{}' >.commit-check.json; "${machine[@]}"
+chk "T20k the file untracked → silent" \
+    '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
+mkdir -p "$WORK/nowhere"; cd "$WORK/nowhere" || exit 1
+said=$(bash "$HERE/gitflow.sh" install-hook 2>&1); rc=$?
+chk "T20o install-hook outside a repository → refused" \
+    '[ "$rc" != 0 ] && grep -qF "wants a git repository" <<<"$said"'
+chk "T20p and nothing is written" '[ -z "$(ls -A)" ]'
 
 echo "T21 — pre-commit whitelist + per-repo protect opt-out"
 newrepo wl; echo a>a; hookon; gitflow_init >/dev/null 2>&1
