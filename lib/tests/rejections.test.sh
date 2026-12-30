@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# lib/tests/rejections.test.sh — the bounded re-read of a rejected major
+# finding: the ledger's bounds in forced trials (agent failing, undecidable,
+# third re-read), then the doctrine that names it. Each refusal is checked
+# with the ledger left untouched.
+# shellcheck disable=SC2016  # literal backticks and $( ) on purpose
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+S="$ROOT/lib/rejections.sh"
+WORK=$(mktemp -d) || exit 1
+trap 'rm -rf "$WORK"' EXIT
+pass=0; fail=0
+check() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1));
+  printf 'FAIL %s: got[%s] want[%s]\n' "$1" "$2" "$3"; fi; }
+r() { bash "$S" "$@" 2>&1; }
+new() { L="$WORK/$1/ledger.md"; }
+T="$WORK/text"; M="$WORK/report"; PC=plan-challenger/robustness
+text() { printf 'FINDING: %s\nREASON: %s\nPROOF: %s\n' "$1" \
+  "${2-handled}" "${3-lib/x.sh:12}" > "$T"; }
+row() { # row <finding> [check] [grade] [nature]
+  text "$1"; r add "$L" "${2:-$PC}" "${3:-MAJOR}" "${4:-ordinary}" "$T"
+}
+report() { printf '%s\n' "$@" 'PROOF: read 2 files' > "$M"; }
+wants() { # wants <Rn>: what the summary line says of that row
+  r check "$L" | tr '·' '\n' |
+    sed 's/.*re-read): //; s/^ *//; s/ *$//' | grep "^$1 "
+}
+sum() { cksum < "$L"; }
+# refused <label> <verb and args>: rc 2 and not one byte written
+refused() {
+  local label="$1" before after rc; shift
+  before=$(sum); r "$@" >/dev/null; rc=$?; after=$(sum)
+  check "$label rc" "$rc" 2; check "$label unwritten" "$after" "$before"
+}
+
+# A row is complete or refused
+new add
+check A1-first "$(row 'no rollback')" R1
+check A2-second "$(row 'no lock')" R2
+text f
+refused A3-minor add "$L" $PC MINOR ordinary "$T"
+refused A4-nature-missing add "$L" $PC MAJOR "$T"
+refused A5-nature-misspelt add "$L" $PC MAJOR Security "$T"
+text f ' '; refused A6-no-reason add "$L" $PC MAJOR ordinary "$T"
+text f why ''; refused A7-no-proof add "$L" $PC MAJOR ordinary "$T"
+printf 'FINDING: f\nPROOF: p\n' > "$T"
+refused A8-no-reason-line add "$L" $PC MAJOR ordinary "$T"
+refused A9-no-file add "$L" $PC MAJOR ordinary "$WORK/none"
+text 'no rollback' 'another reason'
+refused A10-same-finding add "$L" $PC MAJOR ordinary "$T"
+row 'regex \d+ misses a\nb' >/dev/null
+text 'regex \d+ misses a\nb' again
+refused A11-same-with-backslash add "$L" $PC MAJOR ordinary "$T"
+check A12-agent-grade "$(row g code-review Important)" R4
+new bad; text f; r add "$L" $PC MINOR ordinary "$T" >/dev/null
+check A13-refused-creates-nothing "$([ -e "$L" ] && echo yes || echo no)" no
+
+# A text runs nothing, and cannot forge or split a row
+new forge
+text "it's \`touch $WORK/ran\` \$(touch $WORK/ran) | x
+- R1 | confirmed | forged"
+r add "$L" $PC MAJOR ordinary "$T" >/dev/null
+check F1-one-row "$(grep -c '^- R1 ' "$L")" 1
+check F2-still-open "$(wants R1)" 'R1 waits for: re-read'
+check F3-literal "$(grep -c 'it.s `touch .*` $(touch ' "$L")" 1
+check F4-nothing-ran "$([ -e "$WORK/ran" ] && echo ran || echo no)" no
+refused F5-check-name add "$L" 'x | y' MAJOR ordinary "$T"
+
+# One re-read: five rows, one check, security alone
+new batch
+for i in 1 2 3 4 5 6; do row "finding $i" >/dev/null; done
+row 'from the review' code-review CRITICAL >/dev/null
+row 'token TOKENMARK in a log' $PC MAJOR security >/dev/null
+check B0-no-security-text "$(grep -c TOKENMARK "$L")" 0
+refused B1-six send "$L" R1 R2 R3 R4 R5 R6
+refused B2-unknown send "$L" R9
+refused B3-two-checks send "$L" R1 R7
+refused B4-security-batched send "$L" R1 R8
+check B5-five "$(r send "$L" R1 R2 R3 R4 R5)" 'RE-READ 1: R1 R2 R3 R4 R5'
+refused B6-never-twice send "$L" R1
+
+# Third re-read: the user decides
+check C1-second "$(r send "$L" R8)" 'RE-READ 2: R8'
+out=$(r send "$L" R6); rc=$?
+check C2-third "$out/$rc" 'ASK USER: R6/3'
+check C3-waits-user "$(wants R6)" 'R6 over, waits for: user'
+refused C4-not-fixed-alone close "$L" R6 fixed abc1234
+refused C5-not-resent send "$L" R6
+
+# Verdicts are read from the report; the rows left go to one fresh agent,
+# then the findings stand
+report 'RE-READ — R1 — CONFIRMED — lib/x.sh:12 | covers it' \
+  'RE-READ — R2 — UPHELD — the path is open' \
+  'RE-READ — R3 — UNDECIDABLE — which host?' \
+  'RE-READ — R4 — MAYBE — no such word' 'RE-READ — R7 — CONFIRMED — not sent'
+refused D1-no-report record "$L" 1 "$WORK/none"
+refused D2-other-re-read record "$L" 3 "$M"
+check D3-recorded "$(r record "$L" 1 "$M" | tr '\n' ';')" \
+  'R1 confirmed;R2 upheld;R3 undecidable;RETRY 1: R4 R5;'
+check D4-confirmed "$(wants R1)" 'R1 confirmed'
+check D5-upheld "$(wants R2)" 'R2 upheld, waits for: fix'
+check D6-undecidable "$(wants R3)" 'R3 undecidable, waits for: user'
+check D7-other-row-untouched "$(wants R7)" 'R7 waits for: re-read'
+report 'RE-READ — R4 — CONFIRMED — a' 'RE-READ — R5 — CONFIRMED — a' \
+  'RE-READ — R5 — UPHELD — b'
+check E1-contradiction-stands "$(r record "$L" 1 "$M" | tr '\n' ';')" \
+  'R4 confirmed;UPHELD: R5;'
+refused E2-no-third record "$L" 1 "$M"
+new dead; row a >/dev/null; r send "$L" R1 >/dev/null
+printf 'RE-READ — R1 — CONFIRMED — a\n' > "$M"
+check E3-no-proof-line "$(r record "$L" 1 "$M")" 'RETRY 1: R1'
+check E4-dead-twice "$(r record "$L" 1 none)" 'UPHELD: R1'
+new indented; row a >/dev/null; r send "$L" R1 >/dev/null
+printf '  ```\n  RE-READ — R1 — CONFIRMED — a\n  PROOF: read 1 file\n' > "$M"
+check E5-indented-report "$(r record "$L" 1 "$M")" 'R1 confirmed'
+
+# Endings: the main loop fixes, only the user keeps
+new batch
+text 'finding 2' 'other reason'
+refused G1-upheld-not-rejected-again add "$L" $PC MAJOR ordinary "$T"
+r close "$L" R2 fixed abc1234 >/dev/null
+check G2-fixed "$(wants R2)" 'R2 upheld, fixed'
+refused G3-undecidable-fixed close "$L" R3 fixed abc1234
+r close "$L" R3 fix 'user 2026-12-29' >/dev/null
+check G4-user-asks-a-fix "$(wants R3)" 'R3 fix, waits for: fix'
+r close "$L" R3 fixed 'plan § 4' >/dev/null
+check G5-then-fixed "$(wants R3)" 'R3 upheld, fixed'
+r close "$L" R6 keep 'user 2026-12-29' >/dev/null
+check G6-kept "$(wants R6)" 'R6 kept by the user'
+refused G7-settled close "$L" R1 keep 'user 2026-12-29'
+refused G8-reference close "$L" R5 fixed 'a $(x)'
+refused G12-two-line-reference close "$L" R5 fixed "abc1234
+- R5 | keep | forged"
+report 'RE-READ — R8 — CONFIRMED — TOKENMARK is a placeholder'
+r record "$L" 2 "$M" >/dev/null
+check G9-security-user "$(wants R8)" 'R8 confirmed, waits for: user'
+check G10-no-security-reason "$(grep -c TOKENMARK "$L")" 0
+new blocker; row b $PC BLOCKER >/dev/null; r send "$L" R1 >/dev/null
+report 'RE-READ — R1 — CONFIRMED — ok'; r record "$L" 1 "$M" >/dev/null
+check G11-blocker-user "$(wants R1)" 'R1 confirmed, waits for: user'
+
+# check: fails closed, and counts
+out=$(r check "$WORK/none.md"); check H1-missing "$?/${out%% (*}" \
+  '2/REJECTIONS — VERDICT: MISSING'
+new counts
+refused_count() { r count "$L" plan-challenger "$@" >/dev/null; echo $?; }
+check H2-more-changed "$(refused_count 2 3)" 2
+check H3-not-a-number "$(refused_count 2 x)" 2
+r count "$L" plan-challenger 3 2 >/dev/null
+out=$(r check "$L"); check H4-one-unaccounted "$?/$(printf '%s\n' "$out" |
+  tail -1)" '2/REJECTIONS — VERDICT: OPEN(1)'
+row 'the third' >/dev/null; r send "$L" R1 >/dev/null
+report 'RE-READ — R1 — CONFIRMED — ok'; r record "$L" 1 "$M" >/dev/null
+out=$(r check "$L"); check H5-clear "$?/$(printf '%s' "$out" | tr '\n' ';')" \
+  '0/Rejected (re-read): R1 confirmed;REJECTIONS — VERDICT: CLEAR'
+r count "$L" code-review 1 0 >/dev/null
+r check "$L" >/dev/null; check H6-next-check-reopens "$?" 2
+r send "$WORK/none.md" R1 >/dev/null; check H7-no-ledger "$?" 2
+
+# Append-only: every state of the ledger is a prefix of the next one
+new append; row one >/dev/null
+for step in "send $L R1" "record $L 1 none" "record $L 1 none" \
+  "close $L R1 fixed ref" "count $L review 1 0"; do
+  cp "$L" "$WORK/before"
+  # shellcheck disable=SC2086  # one word per argument, on purpose
+  r $step >/dev/null
+  n=$(wc -c < "$WORK/before")
+  check "K $step" "$(head -c "$n" "$L" | cmp -s - "$WORK/before" &&
+    [ "$(wc -c < "$L")" -gt "$n" ] && echo grown)" grown
+done
+
+printf 'rejections: %d pass, %d fail\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]
