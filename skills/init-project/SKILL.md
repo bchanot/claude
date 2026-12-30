@@ -294,7 +294,7 @@ First pass (`lib/verify-secure-loop.md` § FIRST PASS): once GATE 0 is MET,
 GATE 1, GATE 2 and the STEP 10 opus code review go out in ONE message on the
 same diff. The review brief is prepared before that message:
 `requesting-code-review` invoked, the SHAs, `model: "opus"`, `effort="xhigh"`,
-and the advisor sentence. All green (the review's findings triaged per STEP 10:
+and nothing of the run's history. All green (the review's findings triaged per STEP 10, re-read included:
 one attempt at a failing command, MINOR drop lines, a security finding to the
 user) → STEP 10b. Any red → the human-routed verdicts first, then ONE fix
 dispatch with the dev-fixable reds only (§ FIRST PASS); the re-loop then runs
@@ -303,10 +303,6 @@ GATE 0 → GATE 1 → GATE 2 in order.
 This is a verdict against the founding contract. Distinct axis from STEP 10 code review
 ([[LRN-095]]) — both run.
 
-Stuck: a gate loop fails twice with no main-loop advisor call since GATE 0
-first ran → the main loop calls the advisor per `lib/verify-secure-loop.md`
-(`lib/effort-shift.md` § Advisor); the answer never enters an executor brief.
-
 ## STEP 10 — CODE REVIEW
 First pass: dispatched with the gates (STEP 9 First pass). After a fix it
 re-runs only when it was red on the first pass, otherwise STEP 10b follows.
@@ -314,11 +310,7 @@ Its brief says not to run the project suite: GATE 0 ran it.
 Invoke `requesting-code-review` (vendored superpowers skill). **Model routing (BDR-077):** the
 review subagent it dispatches MUST carry `model: "opus"` and `effort="xhigh"` in the Agent call —
 craft review is dispatched judgment, never inherited from the session.
-Add to its brief: "make exactly one `advisor` call when the tool is
-listed, before your verdict (tool not listed or call erroring → proceed,
-no retry), and end your report with one line:
-`ADVISOR: changed: <what> | no change | not called (absent | error)`"
-(code review, BDR-150). Fix every CRITICAL or Important finding
+Fix every CRITICAL or Important finding
 that carries reproducible evidence (a command that fails on HEAD, or real
 output shown wrong) before proceeding. Without it, one attempt at a failing
 command, else it is a MINOR; a security finding goes to the user
@@ -403,13 +395,10 @@ patched. Report per its rc table — rc 4 = a LOUD upstream BDR-022 anomaly, not
 > patched docs on the MVP feature branch so they reach the merge.
 
 ## STEP 11 — FINISH
-`mcp__model-router__route(phase="plan")` first (route: end-of-run review).
-Before proposing the finish, the main loop prints the run's diff stat,
-then makes its end-of-run advisor call (`lib/effort-shift.md` § Advisor);
-its effect (`changed: <what>`, `no change` or `not called (<reason>)`) goes
-with the proposal as an `Advisor:` line, and a fix it
-drives goes back through the gates. A later merge proposal reuses this
-answer and names any code commit made after it (doc and memory
+`mcp__model-router__route(phase="plan")` first (route: back to the run's level).
+Before proposing the finish, the main loop prints the run's diff stat and its
+`Rejected (re-read)` line (`lib/rejected-findings.md`). A later merge proposal
+names any code commit made after the last gates (doc and memory
 commits excepted).
 
 Tests pass, build clean, no placeholders. Integrate the MVP feature into develop

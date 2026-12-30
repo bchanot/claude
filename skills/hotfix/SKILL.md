@@ -206,7 +206,7 @@ Parse the `HOTFIX-EXEC REPORT`:
    FIX     : <one-line description>
    VERIFIED: <test name or smoke check that passed>
    SECURITY: <PASS | DEGRADED (checklist only)>
-   ADVISOR : <changed: <what> | no change | not called (absent | error)>
+   REJECTED: <none | R1 confirmed, <why> · R2 upheld, fixed>
    ```
 
 ## STEP 5 — DOC SYNC (automatic)

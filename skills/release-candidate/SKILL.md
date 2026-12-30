@@ -76,12 +76,7 @@ Parse the `RELEASE-EXEC REPORT`:
 - `STATUS: BLOCKED` → surface the blocker verbatim, STOP.
 
 ### STEP 4 — HUMAN GATE: when to release
-`mcp__model-router__route(phase="reflect")` first (route: end-of-run review).
-Before the ask, the main loop makes its
-end-of-run advisor call (`lib/effort-shift.md` § Advisor); its effect
-(`changed: <what>`, `no change` or `not called (<reason>)`) goes
-with the ask as an `Advisor:` line, and a fix it calls for makes
-hold the recommended answer.
+`mcp__model-router__route(phase="reflect")` first (route: back to the run's level).
 
 STOP. Show the prep report's `TESTS` result, then:
 ```

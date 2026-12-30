@@ -278,7 +278,7 @@ First pass (`lib/verify-secure-loop.md` § FIRST PASS): once GATE 0 is MET,
 GATE 1, GATE 2 and the STEP 6 opus code review go out in ONE message on the
 same branch diff. The review brief is prepared before that message:
 `requesting-code-review` invoked, the SHAs, `model: "opus"`, `effort="xhigh"`,
-and the advisor sentence. All green (the review's findings triaged per STEP 6:
+and nothing of the run's history. All green (the review's findings triaged per STEP 6, re-read included:
 one attempt at a failing command, MINOR drop lines, a security finding to the
 user) → STEP 7. Any red → the human-routed verdicts first, then ONE fix
 dispatch with the dev-fixable reds only (§ FIRST PASS); the re-loop then runs
@@ -288,10 +288,6 @@ This is a verdict against the contract, a DISTINCT axis from STEP 6 code review 
 conformity + security vs. craft/design) — both run, neither subsumes the
 other ([[LRN-095]]).
 
-Stuck: a gate loop fails twice with no main-loop advisor call since GATE 0
-first ran → the main loop calls the advisor per `lib/verify-secure-loop.md`
-(`lib/effort-shift.md` § Advisor); the answer never enters an executor brief.
-
 ## STEP 6 — CODE REVIEW
 First pass: dispatched with the gates (STEP 5 First pass). After a fix it
 re-runs only when it was red on the first pass, otherwise STEP 7 follows.
@@ -299,11 +295,7 @@ Its brief says not to run the project suite: GATE 0 ran it.
 Invoke `requesting-code-review` (vendored superpowers skill). **Model routing (BDR-077):** the
 review subagent it dispatches MUST carry `model: "opus"` and `effort="xhigh"` in the Agent call —
 craft review is dispatched judgment, never inherited from the session.
-Add to its brief: "make exactly one `advisor` call when the tool is
-listed, before your verdict (tool not listed or call erroring → proceed,
-no retry), and end your report with one line:
-`ADVISOR: changed: <what> | no change | not called (absent | error)`"
-(code review, BDR-150). Fix every CRITICAL or Important finding
+Fix every CRITICAL or Important finding
 that carries reproducible evidence (a command that fails on HEAD, or real
 output shown wrong) before proceeding. Without it, one attempt at a failing
 command, else it is a MINOR; a security finding goes to the user
@@ -370,13 +362,10 @@ surfaced a forbidden path), not a silent skip. It runs BEFORE FINISH so the doc 
 on the branch FINISH integrates.
 
 ## STEP 9 — FINISH
-`mcp__model-router__route(phase="plan")` first (route: end-of-run review).
-Before proposing the finish, the main loop prints the run's diff stat,
-then makes its end-of-run advisor call (`lib/effort-shift.md` § Advisor);
-its effect (`changed: <what>`, `no change` or `not called (<reason>)`) goes
-with the proposal as an `Advisor:` line, and a fix it
-drives goes back through the gates. A later merge proposal reuses this
-answer and names any code commit made after it (doc and memory
+`mcp__model-router__route(phase="plan")` first (route: back to the run's level).
+Before proposing the finish, the main loop prints the run's diff stat and its
+`Rejected (re-read)` line (`lib/rejected-findings.md`). A later merge proposal
+names any code commit made after the last gates (doc and memory
 commits excepted).
 
 Tests pass, build clean. Integrate the feature into develop — **only on the

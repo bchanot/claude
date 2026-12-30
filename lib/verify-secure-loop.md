@@ -58,10 +58,6 @@ single `GATES — VERDICT:` line:
   nothing else; re-run GATE 0. **No verifier is dispatched** — a red build or
   a red suite is not a judgement call, and paying an LLM to discover it is
   waste. **Max 3 floor iterations** → `mcp__model-router__route(phase="escalate")` (route: cap reached, diagnose at max before escalating; send it with the first tool call that gathers the escalation evidence), then STOP + human escalation with the rows.
-  A second UNMET with no main-loop advisor call since GATE 0 first ran →
-  the main loop calls it before the re-dispatch
-  (`lib/effort-shift.md` § Advisor); the answer stays here, never
-  in the dev brief.
 - `ABANDONED(n)` → floor green but a handoff stands. Continue to GATE 1; the
   verifier surfaces it and its `ABANDONED(n)` verdict routes to the human
   gate.
@@ -102,10 +98,6 @@ re-loop then replays the gates in order, one dispatch at a time
 before; a first-pass green verdict no longer counts toward DONE once a fix
 changed the diff.
 
-The end-of-run skip of feat and bugfix (`lib/effort-shift.md` § Advisor,
-"each on its first attempt") reads this pass: all green here is the first
-attempt.
-
 ## GATE 1 — REQUEST CONFORMITY (fresh verifier)
 
 Dispatch a FRESH verifier subagent (`subagent_type: verifier`, or load
@@ -135,10 +127,6 @@ Parse its single `VERIFY — VERDICT:` line:
   re-dispatch a FRESH verifier. Repeat.
   **Max 3 conformity iterations** → `mcp__model-router__route(phase="escalate")` (route: cap reached, diagnose at max before escalating; send it with the first tool call that gathers the escalation evidence), then STOP + human escalation with the
   CRITERIA table (the contract-vs-realized diff).
-  A second ECARTS with no main-loop advisor call since GATE 0 first ran →
-  the main loop calls it before the re-dispatch
-  (`lib/effort-shift.md` § Advisor); the answer stays here, never
-  in the dev brief.
 - `ABANDONED(n)` → direct human gate, never a dev loop (a dev cannot close
   what was proven impossible). The human lifts the abandonment or accepts
   the partial delivery; either way the run is never reported as fully
@@ -153,9 +141,6 @@ Parse its single `VERIFY — VERDICT:` line:
   unparsable, crash, `CONFORME` without `PROOF` or without `FLOOR`) → retry
   ONCE with a fresh verifier; a 2nd structural failure → human escalation.
   A mute verifier is NEVER a PASS.
-  A 2nd structural failure with no main-loop advisor call since GATE 0
-  first ran → the main loop calls it before escalating
-  (`lib/effort-shift.md` § Advisor).
 
 ## GATE 2 — SECURITY (fresh security-auditor)
 
@@ -181,19 +166,8 @@ Parse its single `SECURITY — VERDICT:` line:
   BLOCKING table. Every STOP text names the level reached (`$CLAUDE_EFFORT`)
   and suggests relaunching with `ultrathink` in the prompt (turn floor) or
   `/route effort=max` (sticky, `/route clear` after).
-  A second BLOCK with no main-loop advisor call since GATE 0 first ran →
-  the main loop calls it before the re-dispatch
-  (`lib/effort-shift.md` § Advisor); the answer stays here, never
-  in the dev brief.
 - Structural failure → retry ONCE fresh; 2nd → human escalation. A mute
   auditor is NEVER a PASS.
-  A 2nd structural failure with no main-loop advisor call since GATE 0
-  first ran → the main loop calls it before escalating
-  (`lib/effort-shift.md` § Advisor).
-
-Every cap or escalation STOP above: when the main loop consulted the advisor
-since GATE 0 first ran, the STOP carries its answer and says whether it
-predates the last iteration.
 
 ## Order invariant
 
@@ -213,7 +187,7 @@ Never the reverse order.
 
 A run is done when its oracles are green: GATE 0 MET (the suite criterion
 included), GATE 1 CONFORME and GATE 2 PASS on the same diff. After done, a
-review (the end-of-run advisor call, a code review, a re-read) reopens the
+review (a code review, a re-read) reopens the
 run only with reproducible evidence: a command that fails on HEAD, or real
 output shown wrong. A plausible scenario alone does not reopen the run:
 the main loop tries once to turn it into a failing command, and if it
@@ -222,10 +196,14 @@ the rule") is done at its locks green, one live probe and one dated
 measurement: a TODO line that carries the date and the tripwires that
 would reopen it.
 
+A later merge proposal
+names any code commit made after the last gates (doc and memory
+commits excepted).
+
 ## MINOR triage: fold before dispatch, or drop
 
-A MINOR finding on the run's plan or diff (from a challenger, a review, an
-advisor) is either folded into the plan before the dispatch or dropped. No
+A MINOR finding on the run's plan or diff (from a challenger or a review)
+is either folded into the plan before the dispatch or dropped. No
 fix round after the gates for a MINOR: it costs a full gate cycle. A drop
 is one line, `MINOR dropped: <finding>`, in the run report and appended to
 the run's plan file; nothing goes to TODO.md, BUGS-FOUND.md or any

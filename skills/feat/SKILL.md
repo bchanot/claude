@@ -195,10 +195,6 @@ produced, `TEST` = the suite named in its report:
   STEP 5. BLOCK → re-dispatch a FRESH feater with the BLOCKING list + the
   CONTRACT path; re-verify the request THEN re-scan, max 3 → escalate.
 
-Stuck: a gate loop fails twice with no main-loop advisor call since GATE 0
-first ran → the main loop calls the advisor per `lib/verify-secure-loop.md`
-(`lib/effort-shift.md` § Advisor); the answer never enters an executor brief.
-
 Loop decisions stay HERE, in the main loop (LRN-083). Nominal (clear
 request, conform first pass, clean diff) = one executor + a free floor
 run + one verifier + one security dispatch.
@@ -216,16 +212,8 @@ commit-changer (propose opus / apply sonnet, BDR-077); never inline-load the bar
 propose/apply executor).
 Then `mcp__model-router__route(phase="reflect")` (route: nested commit-change loaded at apply; reload feat's level).
 
-Before the summary, the main loop prints the run's diff stat, then makes its
-end-of-run advisor call (`lib/effort-shift.md` § Advisor), skipped when
-GATE 0 said MET, the verifier CONFORME and security PASS (not DEGRADED),
-each on its first attempt; any other verdict, a retry, a loop iteration or
-a verdict no longer in view runs the call. DEGRADED shows on the
-auditor's `TOOL:` line, beside a PASS. A skip also settles the global
-"long task before calling it done" trigger. What it changed, or the skip,
-goes into the summary's `ADVISOR` field, and a fix it drives goes back
-through the gates. A later merge proposal reuses the last run's answer,
-or its skip, and names any code commit made after it (doc and memory
+Before the summary, the main loop prints the run's diff stat. A later merge proposal
+names any code commit made after the last gates (doc and memory
 commits excepted).
 
 Print summary:
@@ -235,7 +223,7 @@ FEATURE  : <name>
 FILE(S)  : <created/modified files>
 TEST(S)  : <added tests>
 VERIFIED : <what was checked>
-ADVISOR  : <changed: <what> | no change | skipped (gates clean on first pass) | not called (absent | error)>
+REJECTED : <none | R1 confirmed, <why> · R2 upheld, fixed>
 ```
 
 ## STEP 6 — DOC SYNC (automatic)

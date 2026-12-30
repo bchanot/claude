@@ -18,7 +18,6 @@ GSK="$REPO/skills/guardrails/SKILL.md"
 ASK="$REPO/skills/a11y/SKILL.md"
 HSKL="$REPO/skills/hotfix/SKILL.md"
 AUD="$REPO/agents/security-auditor.md"
-EFF="$REPO/lib/effort-shift.md"
 SFK="$REPO/skills/ship-feature/SKILL.md"
 ISK="$REPO/skills/init-project/SKILL.md"
 PASS=0; FAIL=0
@@ -81,7 +80,6 @@ tf "first pass minor triage"    "$INC" "items with reproducible evidence (MINOR 
 tf "first pass reloop ordered"  "$INC" "re-loop then replays the gates in order, one dispatch at a time"
 tf "first pass caps per gate"   "$INC" "(§ Order invariant). Each verdict counts toward its own gate's cap as"
 tf "first pass green goes stale" "$INC" "before; a first-pass green verdict no longer counts toward DONE once a fix"
-tf "first pass skip reads it"   "$INC" '"each on its first attempt") reads this pass: all green here is the first'
 tf "gate0 met first pass"       "$INC" "go to GATE 1 (first pass: GATE 1 and GATE 2 together,"
 tf "gate1 conforme first pass"  "$INC" "on a re-loop go to GATE 2; on the first pass GATE 2 already"
 tf "gate2 first pass together"  "$INC" "On the first pass once GATE 0 is MET, together with GATE 1 (§ FIRST PASS);"
@@ -141,15 +139,7 @@ tf "hotfix no verifier"         "$HSKL" "No verifier is dispatched at hotfix wei
 tf "hotfix skill has Agent"     "$HSK" "  - Agent"
 tf "hotfix dispatches hotfixer" "$HSKL" 'subagent_type="hotfixer"'
 
-echo "── DEGRADED on the TOOL line, feat/bugfix skip (BUGS-FOUND:134) ──"
-for f in "$FSK" "$BSK"; do
-  n=$(basename "$(dirname "$f")")
-  tf "$n skip not DEGRADED"   "$f" "security PASS (not DEGRADED),"
-  tf "$n skip first attempt"  "$f" "each on its first attempt;"
-  tf "$n skip out of view"    "$f" "a verdict no longer in view runs the call."
-  tf "$n skip names TOOL"     "$f" "auditor's \`TOOL:\` line, beside a PASS."
-done
-tf "effort-shift names TOOL"  "$EFF" "auditor's \`TOOL:\` line. A skipped call"
+echo "── DEGRADED on the TOOL line (BUGS-FOUND:134) ──"
 for f in "$INC" "$AUD" "$HSKL"; do
   n=$(basename "$(dirname "$f")")/$(basename "$f")
   tf "$n PASS reads TOOL"     "$f" "\`PASS\` → read the \`TOOL:\` line first"
@@ -160,18 +150,16 @@ for f in "$INC" "$AUD" "$HSKL"; do
   tn "$n DEGRADED no branch"  "$f" "DEGRADED (semgrep absent) →"
 done
 
-echo "── end-of-run merge reuse at the site (TODO:14, LRN-297) ──"
-tf "effort-shift merge reuse"  "$EFF" "reuses the last run's answer, or its skip, and names any code commit"
+echo "── a later merge proposal names the code commits made after the gates ──"
+tf "loop names later commits" "$INC" "names any code commit made after the last gates (doc and memory"
 for f in "$ASK" "$GSK" "$SFK" "$ISK"; do
   n=$(basename "$(dirname "$f")")
-  tf "$n merge reuses answer"  "$f" "the gates. A later merge proposal reuses this"
-  tf "$n names later commits"  "$f" "names any code commit made after it (doc and memory"
+  tf "$n names later commits" "$f" "names any code commit made after the last gates (doc and memory"
   tf "$n doc/memory excepted"  "$f" "commits excepted)."
 done
 for f in "$FSK" "$BSK"; do
   n=$(basename "$(dirname "$f")")
-  tf "$n merge reuses answer"  "$f" "the gates. A later merge proposal reuses the last run's answer,"
-  tf "$n reuse covers skip"    "$f" "or its skip, and names any code commit made after it (doc and memory"
+  tf "$n names later commits" "$f" "names any code commit made after the last gates (doc and memory"
   tf "$n doc/memory excepted"  "$f" "commits excepted)."
 done
 
@@ -235,8 +223,8 @@ tf "ship review brief prepared" "$SFK" "same branch diff. The review brief is pr
 tf "init review brief prepared" "$ISK" "same diff. The review brief is prepared before that message:"
 tf "ship review brief items"    "$SFK" "\`requesting-code-review\` invoked, the SHAs, \`model: \"opus\"\`, \`effort=\"xhigh\"\`,"
 tf "init review brief items"    "$ISK" "\`requesting-code-review\` invoked, the SHAs, \`model: \"opus\"\`, \`effort=\"xhigh\"\`,"
-tf "ship all green triaged"     "$SFK" "and the advisor sentence. All green (the review's findings triaged per STEP 6:"
-tf "init all green triaged"     "$ISK" "and the advisor sentence. All green (the review's findings triaged per STEP 10:"
+tf "ship all green triaged"     "$SFK" "and nothing of the run's history. All green (the review's findings triaged per STEP 6, re-read included:"
+tf "init all green triaged"     "$ISK" "and nothing of the run's history. All green (the review's findings triaged per STEP 10, re-read included:"
 tf "ship triage list"           "$SFK" "one attempt at a failing command, MINOR drop lines, a security finding to the"
 tf "init triage list"           "$ISK" "one attempt at a failing command, MINOR drop lines, a security finding to the"
 tf "ship all green to capitalize" "$SFK" "user) → STEP 7. Any red → the human-routed verdicts first, then ONE fix"

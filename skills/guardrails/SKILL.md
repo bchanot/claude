@@ -238,9 +238,6 @@ file before anything else. Accepted set empty → stop.
    one message on the first pass (`lib/verify-secure-loop.md` § FIRST PASS),
    their verdicts read together there, in order on a re-loop. Loop caps and
    escalation are the include's; loop decisions stay in this main loop.
-   Stuck: a gate loop fails twice with no main-loop advisor call since GATE 0
-   first ran → the main loop calls the advisor per `lib/verify-secure-loop.md`
-   (`lib/effort-shift.md` § Advisor); the answer never enters an executor brief.
 
 ## STEP 11: Re-pass (prove it all)
 
@@ -276,12 +273,9 @@ open and say so plainly. Never report a fix the re-pass did not prove.
    ```
    Then `git add <files touched>` (never `-A`, never the baseline file) and
    commit, project convention else 50 words at most.
-   Before the reply, the main loop prints the run's diff stat, then makes its
-   end-of-run advisor call (`lib/effort-shift.md` § Advisor); its effect
-   (`changed: <what>`, `no change` or `not called (<reason>)`) goes
-   into the reply as an `Advisor:` line, and a fix it drives goes
-   back through the gates. A later merge proposal reuses this answer and
-   names any code commit made after it (doc and memory commits excepted).
+   Before the reply, the main loop prints the run's diff stat. A later merge proposal
+   names any code commit made after the last gates (doc and memory
+   commits excepted).
 2. `mcp__model-router__route(phase="apply")` for the tail. Reply with: fixed
    and proven (proposal, rule, file), still open and why, MANUAL steps left
    for the user, the branch name. Merge waits for the user's explicit signal.
