@@ -620,8 +620,9 @@ Revue du 30 décembre 2026. Rien ne démarre avant un accord. Trois lots actifs 
 | 8 | 6. Attentes et approbations | vague 2 → 3 | le plus gros est déjà corrigé |
 | - | Petites suites | entre deux lots | `run-reconcile` en worktree propre, suite du lot 4, charte dans un dossier privé |
 
-- **Départ possible :** 2, préférences et 15a, qui ne partagent pas de fichier. Le 18
-  prend la première place libre, à partir des préférences séparées.
+- **Départ possible :** 2, préférences et 15a. Le 2 et les préférences modifient tous
+  deux `settings.json` : les préférences fusionnent d'abord. Le 18 prend la première
+  place libre, à partir des préférences séparées.
 - **Le lot 15 garde le reste en vague 6** : niveaux de mémoire, promotion,
   contradictions. Leur utilité n'est pas prouvée.
 - **Conditions de départ :** vague 1 fusionnée et vérifiée, lot 2 décidé, conception de
