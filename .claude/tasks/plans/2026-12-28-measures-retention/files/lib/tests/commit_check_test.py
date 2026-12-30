@@ -1,0 +1,315 @@
+"""lib/commit_check.py and its place in the pre-commit hook, in throwaway
+repositories. Private shapes are built at run time: this file must pass the
+check it tests. The hook is always called as emitted, never through a commit
+of this repository (its active hook is the one of the main checkout)."""
+import gzip
+import json
+import os
+import sqlite3
+import subprocess
+import tempfile
+import time
+import unittest
+
+LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+UUID = '-'.join(['0a1b2c3d', '1111', '4222', '8333', '444455556666'])
+AGENT = 'a' + '0123456789abcdef'
+STAMP = '-'.join(['2026', '12', '03']) + 'T10:4' + '1:07'
+MAIL = '@'.join(['jeanne.martin', 'orange.fr'])
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = os.path.realpath(self.tmp.name) + '/temoinhome'
+        self.repo = self.home + '/repo'
+        os.makedirs(self.home + '/.claude')
+        os.symlink(LIB, self.home + '/.claude/lib')
+        self.env = {'PATH': os.environ['PATH'], 'HOME': self.home,
+                    'GIT_CONFIG_GLOBAL': '/dev/null',
+                    'GIT_CONFIG_SYSTEM': '/dev/null'}
+        self.sh('git', 'init', '-q', '-b', 'work', self.repo, cwd=self.home)
+        self.sh('git', 'config', 'user.email', 't@t')
+        self.sh('git', 'config', 'user.name', 't')
+        self.policy({'path': '/srv/zebulon-site', 'class': 'client',
+                     'names': ['Zebulon SA']})
+        self.config()
+        self.sh('git', 'commit', '-qm', 'root')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def sh(self, *args, cwd=None, ok=True):
+        r = subprocess.run(args, cwd=cwd or self.repo, env=self.env,
+                           capture_output=True, text=True)
+        if ok:
+            self.assertEqual(r.returncode, 0, r.stderr)
+        return r
+
+    def policy(self, *projects, mode=0o600):
+        p = self.home + '/.claude/project-policy.json'
+        with open(p, 'w') as h:
+            json.dump({'version': 1, 'projects': list(projects)}, h)
+        os.chmod(p, mode)
+
+    def config(self, *allow):
+        self.put('.commit-check.json',
+                 json.dumps({'version': 1, 'allow': list(allow)}))
+
+    def put(self, path, text):
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, 'w') as h:
+            h.write(text)
+        self.sh('git', 'add', '-f', '--', path)
+
+    def check(self, path, line, code):
+        """The line stands third: the report must name it."""
+        self.sh('git', 'reset', '-q')
+        self.put(path, f'one\ntwo\n{line}\nfour\n')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+        self.assertEqual(r.returncode, code, (line[:80], r.stderr))
+        return r.stderr
+
+
+class Rules(Case):
+    def test_blocked_everywhere(self):
+        rec = '{"parent' + 'Uuid": null, "is' + 'Sidechain": false}'
+        lines = {
+            'transcript-record': rec,
+            'session-id': f'"session' + f'Id": "{UUID}"',
+            'transcript-path': '~/.claude/projects/' + '-srv-x/a',
+            'agent-id': f'worktree agent-{AGENT}',
+            'pasted-conversation': '<system-' + 'reminder id="x">',
+            'email': f'contact {MAIL}',
+            'phone': 'tel 06 12 ' + '34 56 78',
+            'iban': 'FR76 3000 6000 ' + '0112 3456 7890 189',
+            'private-name': 'the ZEBULON-SITE rework',
+            'url-credentials': 'https://bob:' + 'pw' + '@host.fr/x'}
+        for path in ('docs/a.md', '.claude/memory/a.md'):
+            for rule, line in lines.items():
+                said = self.check(path, line, 1)
+                self.assertIn(f'{path}:3 ({rule})', said)
+                self.assertNotIn(line, said)
+        self.assertIn('private-name', self.check('a', 'for Zebulon SA.', 1))
+
+    def test_every_form_of_a_session_id(self):
+        for line in (f'session id {UUID}', f'session {UUID}',
+                     f'CLAUDE_SESSION' + f'_ID={UUID}',
+                     '{"session' + f'_id":"{UUID}"' + '}',
+                     f'see {UUID}.jso' + 'nl', f'--resume {UUID}'):
+            self.assertIn('(session-id)', self.check('a.md', line, 1), line)
+
+    def test_a_transcript_printed_one_key_per_line(self):
+        said = self.check('docs/a.md', '  "parent' + 'Uuid": null,\n'
+                          '  "text": "x",\n  "is' + 'Sidechain": false', 1)
+        self.assertIn('docs/a.md:5 (transcript-record)', said)
+
+    def test_real_addresses_and_units(self):
+        for line in ('JEANNE@ORANGE' + '.FR', 'anna@free' + '.fr',
+                     'x@test' + 'client.fr'):
+            self.assertIn('(email)', self.check('a.md', line, 1), line)
+        for line in ('getty@tty1.service', 'a@db.test', 'x@example.org'):
+            self.assertEqual(self.check('a.md', line, 0), '', line)
+
+    def test_ordinary_marks_warn_under_claude_only(self):
+        for line, rule in ((f'see {self.home}/x', 'home-path'),
+                           (f'at {STAMP}', 'clock-time')):
+            home = line.replace(self.home, '/home/temoinhome')
+            self.assertIn(f'warning only, {rule} x1',
+                          self.check('.claude/tasks/a.md', home, 0))
+            self.check('lib/tests/a.test.sh', home, 0)
+            self.assertIn(f'docs/a.md:3 ({rule})',
+                          self.check('docs/a.md', home, 1))
+
+    def test_usual_lines_pass_in_silence(self):
+        for line in ('~/.claude/projects/<project>/x.jsonl',
+                     'run ' + UUID, 'zebulon-sites', 'at 10:41',
+                     'version 2026-12-03', 'git@host.fr:a/b.git',
+                     'me@example.com', 'noreply@host.fr', '/home/user/x',
+                     'react@18.2.0', '"session' + 'Id": "s1"',
+                     'https://u:' + 'p' + '@host.invalid/r',
+                     'commit 0612345678901234567890'):
+            self.assertEqual(self.check('docs/a.md', line, 0), '', line)
+
+    def test_range_counts_without_naming(self):
+        self.put('docs/a.md', MAIL + '\n')
+        self.sh('git', 'commit', '-qm', 'leak')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'range', 'HEAD~1..HEAD')
+        self.assertIn('1 block email docs', r.stdout)
+        self.assertIn('1 commits stopped', r.stdout)
+        self.assertNotIn(MAIL, r.stdout)
+
+    def test_data_files_are_blocked(self):
+        for p in ('m.sqlite', 'x/s.jsonl', 'req.csv.gz'):
+            self.assertIn(f'REFUSED {p} (data-file)', self.check(p, 'x', 1))
+
+    def binary(self, path, data):
+        self.sh('git', 'reset', '-q')
+        with open(f'{self.repo}/{path}', 'wb') as h:
+            h.write(data)
+        self.sh('git', 'add', '-f', '--', path)
+        return self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+
+    def test_real_binary_files(self):
+        c = sqlite3.connect(self.home + '/real')
+        c.execute('create table t (a)')
+        c.commit()
+        c.close()
+        with open(self.home + '/real', 'rb') as h:
+            r = self.binary('m.sqlite', h.read())
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('m.sqlite (data-file)', r.stderr)
+        r = self.binary('req.csv.gz', gzip.compress(b'x'))
+        self.assertIn('req.csv.gz (data-file)', r.stderr)
+        r = self.binary('odd.bin', b'\0\1')
+        self.assertEqual(r.returncode, 0)
+        self.assertIn('binary-not-read x1', r.stderr)
+        self.assertEqual(self.binary('a.png', b'\0\1').stderr, '')
+
+    def test_a_private_name_in_a_path(self):
+        said = self.check('docs/zebulon-site.md', 'x', 1)
+        self.assertIn('by its name (private-name)', said)
+        self.assertNotIn('zebulon', said)
+
+    def test_an_empty_list_says_so(self):
+        self.policy()
+        self.assertIn('no client name is checked', self.check('a', 'x', 0))
+
+    def test_long_lines_stay_fast(self):
+        for unit in ('a-', 'a.', '://a:', '06 x', 'FR76 3000 x', '2026-12-'):
+            begin = time.monotonic()
+            self.check('docs/a.md', unit * (65536 // len(unit)), 0)
+            self.assertLess(time.monotonic() - begin, 3, unit)
+
+    def test_only_added_lines_count(self):
+        self.sh('git', 'reset', '-q')
+        self.put('a.md', f'{MAIL}\nb\n')
+        self.sh('git', 'commit', '-qm', 'old')
+        self.assertEqual(self.check('b.md', 'fine', 0), '')
+        self.sh('git', 'reset', '-q')
+        self.sh('git', 'rm', '-q', 'a.md')
+        r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged')
+        self.assertEqual(r.stderr, '')
+
+    def test_odd_paths_and_git_settings(self):
+        self.sh('git', 'config', 'diff.noprefix', 'true')
+        self.sh('git', 'config', 'diff.external', 'false')
+        self.sh('git', 'config', 'color.diff', 'always')
+        said = self.check('docs/é a.md', MAIL, 1)
+        self.assertIn('docs/é a.md:3 (email)', said)
+
+
+class Exemption(Case):
+    def entry(self, **kw):
+        p = self.repo + '/docs/a.md'
+        key = self.sh('bash', f'{LIB}/commit-check.sh', 'key',
+                      f'{p}:3').stdout.strip()
+        return {'rule': 'email', 'path': 'docs/a.md', 'key': key,
+                'why': 'public address', **kw}
+
+    def staged(self):
+        return self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+
+    def test_one_line_one_file_one_rule(self):
+        self.check('docs/a.md', MAIL, 1)
+        self.config(self.entry())
+        r = self.staged()  # with the line it would exempt: too early
+        self.assertEqual(r.returncode, 2)
+        self.assertIn('committed alone', r.stderr)
+        self.sh('git', 'reset', '-q', 'docs')
+        r = self.staged()
+        self.assertEqual(r.returncode, 0)
+        self.assertIn('NEW EXEMPTION email in docs/a.md', r.stderr)
+        self.sh('git', 'commit', '-qm', 'allow')
+        self.check('docs/a.md', MAIL, 0)
+        self.check('docs/b.md', MAIL, 1)
+        self.check('docs/a.md', MAIL + ' and more', 1)
+
+    def test_a_data_file_can_be_exempted_whole(self):
+        self.config({'rule': 'data-file', 'path': 'fix.jsonl', 'key': 'file',
+                     'why': 'dummy fixture'})
+        self.sh('git', 'commit', '-qm', 'allow')
+        self.check('fix.jsonl', 'x', 0)
+        self.assertIn('email', self.check('fix.jsonl', MAIL, 1))
+
+    def test_an_exemption_needs_a_reason(self):
+        self.check('docs/a.md', MAIL, 1)
+        for bad in ({'why': ' '}, {'why': None}):
+            self.config(self.entry(**bad))
+            r = self.sh('bash', f'{LIB}/commit-check.sh', 'staged', ok=False)
+            self.assertNotEqual(r.returncode, 0)
+
+
+class Hook(Case):
+    def setUp(self):
+        super().setUp()
+        self.hook = self.sh('bash', f'{LIB}/gitflow.sh', 'emit-hook',
+                            'pre-commit', '.').stdout
+        self.path = self.home + '/hook'
+        self.write_hook(self.hook)
+
+    def write_hook(self, text):
+        with open(self.path, 'w') as h:
+            h.write(text)
+
+    def run_hook(self, line):
+        self.sh('git', 'reset', '-q')
+        self.put('docs/a.md', line + '\n')
+        return self.sh('sh', self.path, ok=False)
+
+    def test_the_hook_calls_the_check(self):
+        self.assertEqual(self.run_hook('fine').returncode, 0)
+        r = self.run_hook(MAIL)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('docs/a.md:1 (email)', r.stderr)
+
+    def test_a_list_that_cannot_be_read_refuses(self):
+        self.policy(mode=0o644)
+        r = self.run_hook('fine')
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('project-policy.sh init', r.stderr)
+
+    def test_a_missing_check_refuses(self):
+        os.unlink(self.home + '/.claude/lib')
+        self.assertEqual(self.run_hook('fine').returncode, 1)
+
+    def test_installing_and_refreshing_write_the_block(self):
+        self.sh('bash', f'{LIB}/gitflow.sh', 'install-hook')
+        with open(self.repo + '/.githooks/pre-commit') as h:
+            self.assertEqual(h.read(), self.hook)
+        r = self.sh('bash', f'{LIB}/gitflow.sh', 'reconcile-hooks')
+        self.assertEqual(r.stdout, '')
+
+    def test_removing_the_switch_does_not_skip_the_check(self):
+        self.sh('git', 'rm', '-q', '--cached', '.commit-check.json')
+        os.unlink(self.repo + '/.commit-check.json')
+        self.sh('git', 'config', 'gitflow.protect', 'false')
+        r = self.sh('sh', self.path)
+        self.assertIn('SWITCHED OFF', r.stderr)
+        # the hook written now, the switch gone from the disk, still checks
+        self.write_hook(self.sh('bash', f'{LIB}/gitflow.sh', 'emit-hook',
+                                'pre-commit', '.').stdout)
+        self.put('docs/a.md', MAIL + '\n')
+        r = self.sh('sh', self.path, ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn('committed alone', r.stderr)
+
+    def test_other_repositories_keep_their_hook(self):
+        other = self.home + '/other'
+        self.sh('git', 'init', '-q', other, cwd=self.home)
+        plain = self.sh('bash', f'{LIB}/gitflow.sh', 'emit-hook',
+                        'pre-commit', '.', cwd=other).stdout
+        self.assertNotIn('commit-check', plain)
+        # the machine-wide hook, written from this repository: plain too
+        self.assertEqual(plain, self.sh('bash', f'{LIB}/gitflow.sh',
+                                        'emit-hook', 'pre-commit').stdout)
+        self.assertIn('commit-check', self.hook)
+        self.assertEqual(self.hook.replace(BLOCK, ''), plain)
+
+
+with open(f'{LIB}/gitflow.sh') as src:
+    BLOCK = src.read().split("<<'CHECK'\n", 1)[-1].split('\nCHECK\n', 1)[0]
+
+if __name__ == '__main__':
+    unittest.main()

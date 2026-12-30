@@ -1,0 +1,329 @@
+"""Decides whether a call may leave for another provider.
+
+Two questions, apart: what does this call reach (find_calls, find_tool), and
+does the project allow it (Policy). Text that only names a provider is not a
+call. What cannot be read once a provider is recognised is refused."""
+import json
+import os
+import re
+
+import project_policy
+import shell
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HARMLESS = {'--version', '-V', '-v', '--help', '-h', 'help', 'version',
+            'completion', 'login', 'logout', 'whoami'}
+FETCHERS = {'curl', 'wget', 'http', 'https', 'xh', 'httpie'}
+INTERPRETERS = re.compile(r'(python[\d.]*|node|bun|deno|ruby|perl|php)$')
+WRITERS = {'cp', 'mv', 'tee', 'rm', 'ln', 'install', 'truncate', 'rsync',
+           'vi', 'vim', 'nano', 'ed'}
+# their arguments are text or names, never a program they start
+PLAIN = set('''[ apt awk basename brew cat cd cp command dirname echo false
+gh git grep head jq kill ls make man mkdir mv pgrep pip pip3 pkill printf
+read rg rm sed sort tail tee test touch true type uv which'''.split())
+LIST = 'project-policy.json'
+LAUNCHERS = {'deepseek-delegate.sh': 'deepseek', 'provider.sh': ''}
+
+
+def catalog():
+    with open(os.path.join(HERE, 'catalog.json'), encoding='utf-8') as h:
+        return json.load(h)
+
+
+class Call:
+    def __init__(self, provider, family, text=''):
+        self.provider, self.family, self.text = provider, family, text
+
+
+class Finder:
+    """Calls of a shell command. env: names of the variables visible to it."""
+
+    def __init__(self, cat, env):
+        self.cat, self.env = cat, set(env)
+        self.calls, self.dirs, self.edits_list = [], [], False
+        self.paths = []
+
+    def read(self, text):
+        commands = shell.split(text)
+        self.here = set(HERE_ROOT.findall(text))
+        self.design = self.cat['programs']['design']['path'] in text
+        for c in commands:
+            self.one(c)
+        return self
+
+    def one(self, c):
+        words = shell.bare(c.words)
+        names = {w.split('=')[0] for w in c.words if shell.ASSIGN.match(w)}
+        if any(LIST in w for w in c.writes):
+            self.edits_list = True
+        self.paths += [w for w in c.words if '/' in w and len(w) < 400]
+        if not words:
+            return
+        prog = os.path.basename(words[0])
+        self.folder(prog, words)
+        if INTERPRETERS.match(prog) and any(LIST in b for b in c.bodies):
+            self.edits_list = True
+        if any(LIST in w for w in words[1:]) and (
+                prog in WRITERS or INTERPRETERS.match(prog)
+                or prog == 'sed' and any(w.startswith('-i') for w in words)):
+            self.edits_list = True
+        self.launcher(words)
+        if prog == 'find':
+            return self.find(words)
+        self.program(prog, self.started(prog, words), names)
+        if words[0] == '$()' and '-c' in words:
+            prog = 'python3'  # "$(cat .graphify_python) -c": an interpreter
+        if prog in FETCHERS or INTERPRETERS.match(prog):
+            self.network(prog, words, c.bodies)
+
+    def find(self, words):
+        """Each command that -exec starts, up to its `;` or `+`."""
+        begin = None
+        for k, w in enumerate([*words, ';']):
+            if w in ('-exec', '-execdir', '-ok', '-okdir', ';', '+'):
+                if begin is not None:
+                    self.given(words[begin:k])
+                begin = k + 1 if w.startswith('-') else None
+
+    def folder(self, prog, words):
+        """Folders the command moves to, or hands to the provider."""
+        if prog in ('cd', 'pushd') and len(words) > 1:
+            self.dirs.append(words[-1])
+        for k, w in enumerate(words[:-1]):
+            if w in ('-C', '--cd', '--add-dir', '--include-directories'):
+                self.dirs.append(words[k + 1])
+
+    def started(self, prog, words):
+        """What an unknown program is given to start: a shell function such
+        as `_with_timeout 330 codex exec` hides nothing."""
+        if prog in PLAIN or prog in self.cat['programs'] \
+                or INTERPRETERS.match(prog) or prog in shell.SHELLS:
+            return words
+        rest = shell.after_options(words[1:])
+        inner = os.path.basename(rest[0]) if rest else ''
+        return rest if inner in self.cat['programs'] and len(rest) > 1 \
+            and inner != 'design' else words
+
+    def launcher(self, words):
+        """Our own launchers check too, but only see their own folder."""
+        for k, w in enumerate(words[:2]):
+            name = os.path.basename(w)
+            if name in LAUNCHERS and words[k + 1:k + 2] == ['run']:
+                p = LAUNCHERS[name] or ''.join(words[k + 2:k + 3])
+                self.calls.append(Call(p, 'model', ''))
+                if '--' in words:
+                    self.given(words[words.index('--') + 1:])
+
+    def given(self, words):
+        """A command held as a list of words: what `run` starts."""
+        c = shell.Command()
+        c.words = list(words)
+        out = [c]
+        shell.Splitter('', out).inner(c)
+        path = self.cat['programs']['design']['path']
+        self.design = any(path in w for w in words)
+        for c in out:
+            self.one(c)
+        return self
+
+    def program(self, prog, words, names):
+        prog = os.path.basename(words[0]) or prog
+        package = re.sub(r'(?<=.)@[^/@]*$', '', words[0])
+        prog = self.cat['packages'].get(package, prog)
+        if self.design and re.fullmatch(r'\$\{?_?D\}?', words[0]):
+            prog = 'design'
+        elif prog == 'design' and \
+                self.cat['programs']['design']['path'] not in words[0]:
+            return
+        if prog == 'graphify':
+            return self.graphify(words, names)
+        rule = self.cat['programs'].get(prog)
+        if rule and 'same' in rule:
+            rule = self.cat['programs'][rule['same']]
+        if rule:
+            self.apply(rule, words)
+
+    def apply(self, rule, words):
+        said = [w for w in words[1:] if not w.startswith('-')]
+        first = said[0] if said else ''
+        text = '\n'.join(words[1:])
+        if not re.search(rule.get('only', ''), text):
+            return
+        q = rule.get('question')
+        if q and first in q['calls']:
+            self.calls.append(Call(q['provider'], 'question', text))
+        elif 'calls' in rule:
+            if first in rule['calls'] and ' '.join(said[:2]) \
+                    not in rule.get('open', []):
+                self.calls.append(
+                    Call(rule['provider'], rule['family'], text))
+        elif first not in rule.get('open', []) and '--help' not in words \
+                and not (len(words) > 1 and words[1] in HARMLESS):
+            self.calls.append(Call(rule['provider'], rule['family'], text))
+
+    def graphify(self, words, names):
+        said = [w for w in words[1:] if not w.startswith('-')]
+        text = ' '.join(words)
+        m = re.search(r'--backend[= ](\S+)', text)
+        if m or (said and said[0] in self.cat['graphify']['calls']
+                 and '--code-only' not in words):
+            self.backend(m, names)
+
+    def backend(self, named, names=()):
+        """graphify's own rule: the backend named, else any key present. A
+        backend the catalogue does not know counts as a provider."""
+        if named:
+            found = {named.group(1).strip('"\'')}
+        else:
+            found = {p for k, who in self.cat['keys'].items()
+                     for p in ([who] if isinstance(who, str) else who)
+                     if k in self.env | set(names)
+                     and p in self.cat['graphify']['by_key']}
+        for p in sorted(found - set(self.cat['graphify']['own'])):
+            self.calls.append(Call(p, 'model', ''))
+
+    def network(self, prog, words, bodies):
+        """A provider's host, or its library in code given as text."""
+        texts = words[1:] + bodies
+        for host, p in self.cat['hosts'].items():
+            rx = re.compile(rf'(?<!\w){re.escape(host)}(?![\w-])')
+            if any(rx.search(t) for t in texts):
+                self.calls.append(Call(p, 'model', ''))
+        if prog in FETCHERS:
+            return
+        code = '\n'.join(texts)
+        if 'graphify.llm' in code:
+            self.backend(re.search(r'backend\s*=\s*["\'](\w+)', code))
+        for lib, p in self.cat['libraries'].items():
+            name = re.escape(lib)
+            if re.search(rf'(?m)(^|;)\s*(from\s+{name}\b|'
+                         rf'import\s+([\w.]+(\s+as\s+\w+)?\s*,\s*)*{name}\b)|'
+                         rf'\b(from|import|require)[\s(]*["\']{name}["\']',
+                         code):
+                self.calls.append(Call(p, 'model', ''))
+
+
+def strings(value):
+    """Every text of a tool input, one per line: JSON would glue `\\n`."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return '\n'.join(strings(v) for v in value)
+    return str(value)
+
+
+def find_tool(cat, name, given):
+    """Call behind a tool other than Bash, or None."""
+    if name == 'WebSearch':
+        return Call('websearch', 'question', str(given.get('query', '')))
+    if name == 'WebFetch':
+        return Call('webfetch', 'question', str(given.get('url', '')))
+    parts = name.split('__')
+    if parts[0] != 'mcp' or len(parts) < 3:
+        return None
+    account = parts[1].startswith('claude_ai_')
+    server = re.sub(r'^claude_ai_', '', parts[1]).lower()
+    text = strings(given)
+    for rx, (provider, family) in cat['servers'].items():
+        if re.fullmatch(rx, server):
+            return None if family == 'open' else \
+                Call(provider or server, family, text)
+    if not account or parts[2] in ('authenticate',
+                                   'complete_authentication'):
+        return None
+    return Call(server.replace('_', '-'), 'connector', text)
+
+
+SECRET = re.compile(
+    r'\b(sk-[A-Za-z0-9_-]{20,}|[rs]k_live_\w{16,}|gh[oprsu]_\w{30,}|'
+    r'sb_secret_\w{20,}|SG\.[\w-]{16,}\.[\w-]{16,}|'
+    r'github_pat_\w{30,}|glpat-[\w-]{18,}|AKIA[0-9A-Z]{16}|'
+    r'xox[abprs]-[\w-]{10,}|AIza[\w-]{30,}|'
+    r'eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.)|-----BEGIN [A-Z ]*PRIVATE KEY')
+# `ROOT=$(git rev-parse --show-toplevel)`: the project itself
+HERE_ROOT = re.compile(
+    r'(?<!\w)(\w{1,60})=["\']?\$\(git rev-parse --show-toplevel(?: 2>/dev/null)?\)')
+HOME = re.compile(r'(?:/home/|/Users/|C:\\+Users\\+)'
+                  r'(?!(?:user|username|you|me|runner|<)\b)[\w.-]+')
+INSIDE = re.compile(
+    r'(?i)\w+://(?:[^/\s@]*@)?(?!host\.docker\.internal|'
+    r'metadata\.google\.internal)(?:10(?:\.\d+){3}|192\.168(?:\.\d+){2}|'
+    r'172\.(?:1[6-9]|2\d|3[01])(?:\.\d+){2}|'
+    r'[\w.-]+\.(?:local|lan|internal|corp|intranet|home\.arpa))(?![\w.-])')
+LONGEST = 1000
+
+
+def question_problem(text, names, own_site=False):
+    """Why this question must not leave as it is, '' when it may."""
+    if len(text) > LONGEST:
+        return f'longer than {LONGEST} characters, probably code or a file'
+    bare = re.sub(r'https?://[^\s?#]+', ' ', text)
+    for what, rx, where in (('a secret', SECRET, text),
+                            ('a personal path', HOME, bare),
+                            ('an internal address', INSIDE, text)):
+        if rx.search(where):
+            return f'it holds {what}'
+    hit = re.search(names, text) if names and not own_site else None
+    if hit:
+        rank = len(text[:hit.start()].split()) + 1
+        return f'it names a client project (word {rank})'
+    return ''
+
+
+def family_of(cat, provider):
+    """A name the catalogue does not know is held for a model."""
+    if provider in ('websearch', 'webfetch'):
+        return 'question'
+    for r in cat['programs'].values():
+        if r.get('provider') == provider:
+            return r['family']
+        if r.get('question', {}).get('provider') == provider:
+            return 'question'
+    return 'model'
+
+
+class Policy:
+    """Strictest answer over every project the call touches."""
+
+    def __init__(self, folders, path=None):
+        self.why = ''
+        try:
+            self.entries = project_policy.load(path)
+        except project_policy.PolicyError as e:
+            self.entries, self.why = [], str(e)
+        self.roots = sorted({project_policy.project_root(f)
+                             or os.path.realpath(f) for f in folders}) or ['']
+        self.found = [project_policy.entry_for(self.entries, r)
+                      for r in self.roots]
+
+    def kind(self):
+        if any(e is None for e in self.found):
+            return 'unknown: ' + (self.why or 'not in the private list')
+        return 'client' if any(e['class'] == 'client' for e in self.found) \
+            else 'personal'
+
+    def allows(self, call):
+        """'' when allowed, else the reason, without any private name."""
+        p, kind = call.provider, self.kind()
+        if any(e and p in e.get('deny', []) for e in self.found):
+            return f'{p} is denied for this project'
+        if call.family == 'question':
+            return self.question(call)
+        key = 'providers' if call.family == 'model' else 'connectors'
+        if call.family == 'connector' and kind == 'personal':
+            return ''
+        if all(e and p in e.get(key, []) for e in self.found):
+            return ''
+        what = 'another model provider' if key == 'providers' \
+            else 'an account connector'
+        return f'{p} ({what}) is not allowed for this project ({kind})'
+
+    def question(self, call):
+        public = all(e and e.get('public_names') for e in self.found)
+        names = '' if public else project_policy.names_pattern(self.entries)
+        host = re.match(r'\w+://([^/?#]+)', call.text)
+        own = call.provider == 'webfetch' and host and any(
+            n.lower() in host.group(1).lower()
+            for n in project_policy.private_names(self.entries))
+        why = question_problem(call.text, names, own)
+        return f'{call.provider} question refused: {why}' if why else ''
