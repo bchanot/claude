@@ -65,11 +65,16 @@ if has "$cand" "--help"; then ok "T5 surfaced --help candidate (BDR-001 ⇄ --he
 echo; echo "=== T6 live oracle smoke — oracles QUERY real git/fs (not a name) ==="
 if reconcile_oracle_merge_done "$REPO" "prune-memory"; then ok "T6a merge_done(prune-memory) via git log"; else no "T6a merge not found in git"; fi
 if reconcile_oracle_sha_exists "$REPO" "be1dcef";      then ok "T6b sha_exists(be1dcef) via cat-file";     else no "T6b sha missing"; fi
-# $REPO here = lib/ (see line 12) → lib/../skills = the real skills/ dir.
-# Was .claude/skills/ — the LRN-042 parasite dir, removed 2026-06-30 by
-# make plugin Step 8.5: green-for-wrong-reason (LRN-077 class).
-dk="$REPO/../skills/darwin-skill"
-if reconcile_oracle_path_present "$dk"; then ok "T6c path_present(darwin-skill) via fs"; else no "T6c path absent"; fi
+# T6c reads a tracked folder, there in every checkout ($REPO = lib/). T6d-f ask
+# about one path of our own before and after it is written: only a real read of
+# the disk gives both answers, and nothing installed by hand is needed.
+if reconcile_oracle_path_present "$REPO/../skills/reconcile"; then ok "T6c path_present(skills/reconcile) via fs"; else no "T6c path absent"; fi
+pdir="$(mktemp -d)"; ln -s made "$pdir/link"
+if reconcile_oracle_path_present "$pdir/made"; then no "T6d path_present sees a path never written"; else ok "T6d path_present rc≠0 for an absent path"; fi
+if reconcile_oracle_path_present "$pdir/link"; then no "T6e path_present believes a link to nothing"; else ok "T6e path_present rc≠0 for a link to nothing"; fi
+: >"$pdir/made"
+if reconcile_oracle_path_present "$pdir/made" && reconcile_oracle_path_present "$pdir/link"; then ok "T6f path_present rc0 once written, through a link too"; else no "T6f path_present misses a path just written"; fi
+rm -f "$pdir/link" "$pdir/made"
 
 echo; echo "=== T7 oracle-sandbox — tree_clean/pushed/msg_committed driven live (not by name) ==="
 OWORK="$(mktemp -d)"
