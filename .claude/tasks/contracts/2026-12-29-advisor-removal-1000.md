@@ -1,6 +1,7 @@
 # CONTRACT — advisor-removal
 - date: 2026-12-29 | flow: ship-feature | branch: feature/advisor-removal
 - status: active
+- run-base: 82112102
 
 ## REQUEST (verbatim — IMMUTABLE)
 Lot 2 du chantier Context & Performance : fin d'Advisor et relecture indépendante, obligatoire et bornée, des constats majeurs rejetés. Branche : feature/advisor-removal, depuis develop, dans CE worktree (le checkout principal sert toutes les sessions ouvertes : ne jamais y écrire ni y changer de branche ; chemins absolus ou sous-shell, jamais de cd nu).
@@ -22,15 +23,15 @@ Exigences de l'utilisateur pour ce lot :
 - Aucune fusion, aucune modification de main, aucun déploiement, aucune installation. Le lot s'arrête prêt à fusionner, avec un bilan : avant et après, écarts, critères non satisfaits, risques restants.
 
 ## CLARIFICATIONS
-none yet: the open choices go to the STEP 3 gate, in one batch, as the request asks
-
-Proposed on 2026-12-30 after the recalibration on develop 3af8c440. None is in
-force before the user's answer:
-- criterion 2: the five files of lot 4 that read the past cost of the tool
-  (`docs/MEASURES.md`, `lib/measures/{extract,indicators,names}.py`,
-  `lib/tests/measures_test.py`) count as history. The sentence of the criterion
-  says "measure": it means today's use, not the past.
-- floor-guard: three findings authorized by name (plan, Task 0).
+[gated 2026-12-30] The user approved the recalibrated plan and its four recommended choices:
+- the challengers keep their 20-call reading bound;
+- the re-read covers the plan challenge, the code reviews and the subagent-driven-development reviews;
+- criterion 2: the five files of lot 4 that read the past cost of the tool (`docs/MEASURES.md`, `lib/measures/{extract,indicators,names}.py`, `lib/tests/measures_test.py`) count as history: the sentence of the criterion means today's use, not the past;
+- the user's own uncommitted settings are never committed by this lot: the preferences lot is merged first (plan, Task 5, Step 0).
+[gated 2026-12-30] Test changes: the table "Test changes" of the plan is the approved list, as far as it keeps the guarantees that do not depend on Advisor. Any other removed, replaced or rewritten test is a gap.
+[gated 2026-12-30] `settings.json`: the 12-line removal of the plan, Task 5, Step 1 (hook SubagentStart of Advisor, `advisorModel`), in this isolated copy only. No other key, no active setting before the merge.
+[gated 2026-12-30] floor-guard: DELETED_TEST lib/tests/subagent-advisor.test.sh, DELETED_TEST lib/memory-feedback/advisor.test.ts and ASSERT_DROP mods/model-router/hooks/register.test.ts are authorized (user, 2026-12-30). Nothing else is.
+[gated 2026-12-30] Kept whatever happens: independent checks, contracts, security checks, the bounded re-read of rejected major findings. The net saving is measured with the cost of the new checks, reported to the user only.
 
 ## ACCEPTANCE CRITERIA
 1. The full suite is green, one named exception apart: `T6c` of `run-reconcile.sh`, red on the untouched tree in any worktree because it looks for a vendored skill Git ignores.
