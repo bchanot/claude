@@ -229,7 +229,7 @@ même temps que les lots 12 et 13.
 | Question | Recommandation |
 |---|---|
 | 1. Rattachement | dossiers liés |
-| 2. Nombre de dépôts privés | deux : le tien, et les ressources pro |
+| 2. Nombre de dépôts privés | **remplacé** (document 22) : un par projet ou par client, un pour la mémoire globale, un pour les ressources pro |
 | 3. `.claude/` public actuel | retiré de la version courante, avec un index |
 | 4. Vrais noms dans le dépôt privé | non, désignations neutres |
 | 5. Projets de clients comme source publique | jamais |
@@ -244,9 +244,10 @@ Pages lues le 30 décembre 2026. « Non dit » signifie que les pages lues n'en 
    ([permissions](https://code.claude.com/docs/en/permissions)). Si la cible est hors des
    dossiers de travail, l'écriture n'est pas approuvée d'office en `acceptEdits`. En mode auto,
    elle demande l'accord de l'utilisateur, sauf règle qui l'autorise.
-   - La cible doit donc être déclarée dans `additionalDirectories`.
-   - Dans `.claude/settings.json`, cette clé ne sert qu'une fois le dossier approuvé. Sa place
-     est dans les réglages de l'utilisateur, avec le chemin exact, posée de sa main.
+   - La cible doit donc être déclarée dans `additionalDirectories`, dans le
+     `settings.local.json` **du projet**. Dans les réglages de l'utilisateur, elle ouvrirait le
+     dossier à tous les projets (vérifié, document 22).
+   - Cette clé ouvre, elle n'isole rien : il faut un garde et un bac à sable en plus.
    - Une règle d'autorisation doit couvrir le chemin demandé et la cible. Une interdiction
      s'applique si l'un des deux correspond : les protections actuelles tiennent.
    - Un fichier lié lui-même est refusé par Edit et Write. Lier des dossiers, jamais des
@@ -255,5 +256,4 @@ Pages lues le 30 décembre 2026. « Non dit » signifie que les pages lues n'en 
 4. `worktree.symlinkDirectories` existe. Worktrees d'agents : non dit, à essayer.
 5. Lecture par un mod d'un fichier lié : non dit, à essayer.
 
-**Condition ajoutée avant la migration :** dans une copie, vérifier qu'une écriture de mémoire
-passe sans question avec `additionalDirectories`, par Edit et par le shell.
+**Essais faits :** `22-depot-prive-essais.md` donne les six preuves et l'architecture retenue.
