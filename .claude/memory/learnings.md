@@ -2409,3 +2409,18 @@ Future: any store schema change in a live mod: dual-width reader first or same c
 - **Context**: floor-guard stored-content 2026-12-26: verifier criterion 6 on c0431dd, index dates refreshed with no driver, develop did it too; closed dcd9ee5 by the copy, test INDEX_NOT_WRITTEN. Reproduced 2026-12-27, git 2.53.0 Linux: `touch` then each command, checksum of the index before / after.
 - **Limits**: content of the index entries unchanged, only cached stat data: no work lost. Nothing written when dates did not move. Real risk = script that promises read-only, compares index checksums, or runs beside another git on same worktree; no such incident seen. Other git versions and split index not measured.
 - **Apply**: hooks, gates, status bars, monitors running git in the user's checkout. Links [[LRN-339]], [[LRN-337]].
+
+## LRN-345 — A producer that dies midway must read as no result, never as clean (2026-12-30)
+- **Context**: floor-guard-clear-text 2026-12-29. Non-zero exit of git read as "nothing there": git killed midway (SIGPIPE, OOM, lock) gave an empty list, check answered `clean`.
+- **Pattern**: empty output + failed producer = no result, never clean. Pipe hides producer's code: end-of-stream mark written after producer's success tells whole from cut. NUL list: last name must end with NUL.
+- **Apply**: any check reading git through a pipe: test kill at each producer, expect "no result" code. Links [[LRN-196]], [[LRN-225]].
+
+## LRN-346 — Reading shell commands is no permission boundary: a second new spelling means change mechanism (2026-12-30)
+- **Context**: provider gate 2026-12-28/30. Hook judged shell text to find calls to a provider. 495 expected refusals green, then each blind trial and security pass found new spelling (launcher, alias, `$PWD/..`, extra key in call). Rounds did not converge.
+- **Pattern**: reading commands = open list of forms, no end. Good against mistakes, not a permission boundary. Permission needs allowlist: single way in, named grant, no key elsewhere, unknown refused.
+- **Apply**: second new spelling found by a gate → stop adding rules, change mechanism; publish what text reading cannot see. Links [[LRN-160]].
+
+## LRN-347 — A criterion without checker, data and bound loops the verifier (2026-12-30)
+- **Context**: lots provider gate + measures 2026-12-28/29. Fresh verifiers: 3 and 5 conformity passes. Causes: criterion on private data nobody independent could check; absolute words ("an individual timestamp is refused", "what it lets through is listed"), each fresh verifier found one more variant; fix notes growing while executor worked.
+- **Pattern**: criterion without named checker, data and bound = endless loop, whatever the code quality. What closed it: synthetic data with expected values from another program; exact list read from page by a test; fix list closed at dispatch.
+- **Apply**: at contract: who checks, on what data, bounded by which list or count. Finding of a round goes to next one, unless round made it. Classes: blocks merge, blocks activation, to plan, accepted limit. Links [[EVAL-045]], [[EVAL-065]].
