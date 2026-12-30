@@ -90,6 +90,11 @@ and only a dev justification goes to the human micro-gate. A structural
 failure of any first-pass member is retried once, fresh, re-dispatching
 only that member; the review included: one fresh retry, then the human.
 
+The review's CRITICAL or Important items without reproducible evidence first
+get their one attempt, then the re-read (§ DONE),
+so that an upheld one rides the same dispatch.
+An upheld item counts as one with evidence, here and in § DONE.
+
 Any red → ONE fix dispatch carries only the dev-fixable red results: the
 ECARTS gap lines, the auditor's BLOCKING list, the review's CRITICAL or
 Important items with reproducible evidence (MINOR triage unchanged). The
@@ -190,13 +195,20 @@ included), GATE 1 CONFORME and GATE 2 PASS on the same diff. After done, a
 review (a code review, a re-read) reopens the
 run only with reproducible evidence: a command that fails on HEAD, or real
 output shown wrong. A plausible scenario alone does not reopen the run:
-the main loop tries once to turn it into a failing command, and if it
-cannot, the finding is a MINOR (below). A behavioural claim ("agents obey
+the main loop tries once to turn it into a failing command. If it cannot, a
+finding its reviewer graded CRITICAL
+or Important is downgraded only through `lib/rejected-findings.md`: confirmed,
+it is a MINOR (below); upheld, it is fixed. Any other is a MINOR.
+A behavioural claim ("agents obey
 the rule") is done at its locks green, one live probe and one dated
 measurement: a TODO line that carries the date and the tripwires that
 would reopen it.
 
-A later merge proposal
+A gap of GATE 1 or a BLOCKING item of GATE 2
+is never set aside by the main loop: it is fixed, or the user decides.
+
+When a check returned a major finding, the run is not done until `rejections.sh check <ledger>`
+says CLEAR. A later merge proposal
 names any code commit made after the last gates (doc and memory
 commits excepted).
 

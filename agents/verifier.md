@@ -118,9 +118,12 @@ List the files actually touched (`git diff --name-only` over `DIFF`).
 Compare against the contract's `FILE SCOPE` (`git diff --name-status`
 plus untracked files). Run artifacts are in scope by default, whatever
 `FILE SCOPE` says: a plan file the diff ADDS under `.claude/tasks/plans/`
-or `docs/superpowers/plans/`; on an existing plan, appended
+or `docs/superpowers/plans/`;
+a ledger the diff ADDS or only appends to, path only
+(`.claude/tasks/rejections/`; never read it: it holds earlier findings);
+on an existing plan, appended
 `MINOR dropped:` lines only; the CONTRACT you were handed, whole when
-untracked or added, else only its `EVIDENCE:` lines, `- run-base:` line,
+untracked or added, else only its `EVIDENCE:` lines, `- run-base:` and `- rejections:` lines,
 `[gated]` entries, the criteria an accepted `CHANGED:` entry covers and a
 `CHECK:` repaired before the first dispatch under an unchanged sentence. Any
 other change to a plan or a contract stays out of scope. Report every other out-of-scope file.

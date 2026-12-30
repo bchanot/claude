@@ -247,7 +247,9 @@ implementers AND its reviewers — MUST carry `model: "sonnet"` and
 `effort="medium"` (the `implement` level; a main route never reaches a child) in the Agent
 call. The plan is closed; execution and plan-conformity review are sonnet
 work. Reflection (task decomposition, review verdict arbitration) stays in
-this loop.
+this loop. A Critical or Important
+finding SDD would park or rule against goes through
+`lib/rejected-findings.md`.
 This includes SDD's final whole-branch review, its re-reviews and its fix
 rounds at any round: dispatch them on sonnet too, whatever the SDD skill's
 Model Selection says about the most capable model or a tier above; the
@@ -313,7 +315,8 @@ craft review is dispatched judgment, never inherited from the session.
 Fix every CRITICAL or Important finding
 that carries reproducible evidence (a command that fails on HEAD, or real
 output shown wrong) before proceeding. Without it, one attempt at a failing
-command, else it is a MINOR; a security finding goes to the user
+command, else its downgrade is re-read (`lib/rejected-findings.md`); a
+security finding goes to the user
 (`lib/verify-secure-loop.md` § DONE;
 `lib/verify-secure-loop.md` § MINOR triage).
 

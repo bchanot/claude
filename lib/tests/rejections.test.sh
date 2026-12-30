@@ -324,5 +324,27 @@ done
 check P12-agent-close "$(has agents/plan-challenger.md \
   'each BLOCKER and each MAJOR')" yes
 
+# Wiring: gates, code review, summaries
+V=lib/verify-secure-loop.md
+check Q1-downgrade "$(has $V 'or Important is downgraded only through')" yes
+check Q2-before-dispatch "$(has $V 'so that an upheld one rides the same dispatch')" yes
+check Q3-gates-never "$(has $V 'is never set aside by the main loop: it is fixed, or')" yes
+check Q4-done-needs-check "$(has $V 'says CLEAR. A later merge proposal')" yes
+check Q10-upheld-is-evidence "$(has $V 'An upheld item counts as one with evidence')" yes
+check Q5-ledger-in-scope "$(has agents/verifier.md \
+  'a ledger the diff ADDS or only appends to, path only')" yes
+check Q12-header-line "$(has agents/verifier.md \
+  '`- run-base:` and `- rejections:` lines,')" yes
+for s in ship-feature init-project; do
+  check "Q6 $s review" "$(has "skills/$s/SKILL.md" \
+    'command, else its downgrade is re-read')" yes
+  check "Q7 $s parked" "$(has "skills/$s/SKILL.md" \
+    'finding SDD would park or rule against')" yes
+done
+for s in feat bugfix hotfix; do
+  check "Q8 $s field" "$(grep -cE \
+    '^ *REJECTED *: <none [|] R1 confirmed' "$ROOT/skills/$s/SKILL.md")" 1
+done
+
 printf 'rejections: %d pass, %d fail\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
