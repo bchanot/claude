@@ -1769,3 +1769,19 @@ Residuals: redacted words visible in /proc argv to local users (accepted, README
 - **Why**: `~/.claude/*` = symlinks to main checkout: merge into `develop` = immediate activation in every open session, half-way through its work. User 2026-12-26.
 - **Rejected**: isolated copy of configuration per session (larger work, not started); merge at once + tell sessions (running skill reads mixed versions).
 - **Limits**: idle state read from session files, format owned by Claude Code, may change. Merge touching `link.sh` or `install-plugins.sh` acts only after `make link` / `make plugin`. Links [[BDR-168]].
+
+## BDR-172 — Wave 1 merged: provider hook unwired until 3B, verdicts kept with their gaps [accepted] (2026-12-30)
+- **Decision**: wave 1 of Context & Performance merged into develop 2026-12-30, one by one, sessions idle: provider gate 8e0c4570, measures + commit check de1b3f02, floor-guard through pipe 6f078a95, neutral names 3af8c440. Provider hook `hooks/provider-guard.sh` shipped NOT wired: wiring forbidden before lot 3B (refusal by default) closed. Commit check active. Measures start after first manual `collect`.
+- **Verdicts kept as given, gaps accepted by user**: provider gate 15/17, security BLOCK(2) counts only if hook wired; measures 16/18; floor-guard 9/10 (contract sentence wider than code: cut inside a name of two inner lists unseen when git says success); neutral names ECARTS(2). Whole suite 82 of 83 files green, sole red `run-reconcile.sh` T6c, older, environment.
+- **floor-guard on whole series: rc 2, 13 findings, all under `.claude/tasks`**. Checked one by one: 10 linter comments in code copies kept beside plans (E402, import order), 0 of them in executed code; 2 prose lines of a plan; 1 quote in a contract, accepted with neutral names. No control removed. Documented limit, no waiver added.
+- **Why merge an unwired hook**: code usable by `lib/deepseek-delegate.sh` at once, no active right changed, follow-up starts from one tree.
+- **Alternatives rejected**: wire now (known ways around it); hold merge until 3B (branches rot, measures blocked); rewrite history to drop old names (user: never).
+- **Refs**: `.claude/tasks/plans/2026-12-29-provider-gate-before-wiring.md`, `docs/PROVIDERS.md`, `docs/MEASURES.md`. Links [[BDR-171]], [[LRN-328]].
+
+## BDR-173 — Wave 2 order, private companion repository in principle, public installation stands alone [accepted] (2026-12-30)
+- **Decision**: user 2026-12-30. Wave 2 order: lot 2 (Advisor removal), personal preferences out of repository, 15A (confidentiality checked when text is written, raised to high), 18 (configuration per session, raised to high), 5 (quality bench), 7 (exact routing), design of 3B. Wave 3: development of 3B and 6; study of observed waits allowed from wave 2. Independent work runs in parallel, never waits for end of an unrelated lot.
+- **Principle**: private companion repository for what must not be public (preferences, global memory, professional resources). Public installation stands alone, works without it. No migration, no repository created before design approved. Existing history never rewritten.
+- **Publication of a learning born in a private project**: refused by default, explicit policy + user validation per entry.
+- **Why**: every session writes in a public repository, a name replaced afterwards stays readable beside the new one in the diff; merges of wave 1 waited hours for all sessions idle.
+- **Alternatives rejected**: filter at commit only (one miss = published); keep 15 and 18 in waves 6 and 5.
+- **Status**: accepted, designs pending. Links [[BDR-171]], [[BDR-172]].

@@ -30,6 +30,18 @@ So the cycles were worth having; their number was not. The share of findings tha
 The closing round, on lists closed at dispatch, one campaign each: every code point asked was done. What was left on both sides was the page: sentences wider than the code, 4 on one, 6 on the other. The last security pass of L3 still found two ways round the control (an extra key in the call, `$PWD/..`): reading commands is a list of forms and has no end; an authorisation needs an allowlist.
 Two corrections were still sent during the round, both on a defect of the point itself (one came from the note, one from the first version of the fix).
 
+## Reference for lots 8, 9, 12 and 13 (user, 2026-12-30)
+24 agents and 345 minutes of rework, both lots together. Four quantities, never added or taken for one another:
+
+| Quantity | Definition | Reference |
+|---|---|---|
+| cumulated agent time | sum of the time of each agent, parallel ones counted each | 345 min |
+| real duration of the work | from the end of the first gate pass to the end of the closing round, clock time | kept privately |
+| waiting time | the part of the real duration with no agent running: decisions, night, other lots | kept privately; most of the duration |
+| tokens | new, read from cache and produced, told apart; the size of a context is no cost | kept privately |
+
+345 min comes from the agents' notifications. From the first to the last request of each agent the same set gives less (their start and their end are left out): a later comparison uses one source for both sides.
+
 ## To measure in later lots
 | Measure | How |
 |---|---|

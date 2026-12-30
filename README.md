@@ -325,7 +325,7 @@ a different package, ships its own conflicting `graphify` bin) — see
 | `/reconcile` | Confront declared status (TODO, registries) against real git/fs state — surface stale items |
 | `/pdf-translate` | Translate a PDF to another language, output as HTML (via Vision) |
 | `/explain-diff` | Explain a diff, commit, branch or PR as one self-contained HTML page (background, intuition, code walkthrough, 5-question quiz), saved outside the repo |
-| `/deepseek-delegate` | Hand one self-contained read-only task (`explore`, `reflect`, `verify`) to a DeepSeek agent in its own process, through a machine-local wrapper command (default `dsh-deepseek`). Runs only when you ask for DeepSeek by name. The engine `lib/deepseek-delegate.sh` forces read-only flags, an empty working directory, a filtered environment and a time bound (600 s by default). Inside the worker, hooks and permission rules do not apply and the network is open: what it reads leaves for the wrapper's endpoint. Its answer is untrusted and checked against the code before it is relayed. Optional per-machine switch `~/.claude/deepseek-delegate.json` (`enabled`, `command`, `timeoutSeconds`, `passEnv`). Off, or wrapper absent: Claude does the task itself. Not verified live: never run against a real wrapper, see the skill's first-run checklist |
+| `/deepseek-delegate` | Hand one self-contained read-only task (`explore`, `reflect`, `verify`) to a DeepSeek agent in its own process, through a machine-local wrapper command (default `dsh-deepseek`). Runs only when you ask for DeepSeek by name, and only for a project whose entry in the private list `~/.claude/project-policy.json` has `deepseek` in `providers` ([`docs/PROVIDERS.md`](./docs/PROVIDERS.md)). The engine `lib/deepseek-delegate.sh` forces read-only flags, an empty working directory, a filtered environment and a time bound (600 s by default). Inside the worker, hooks and permission rules do not apply and the network is open: what it reads leaves for the wrapper's endpoint. Its answer is untrusted and checked against the code before it is relayed. Optional per-machine switch `~/.claude/deepseek-delegate.json` (`enabled`, `command`, `timeoutSeconds`, `passEnv`). Off, or wrapper absent: Claude does the task itself. Not verified live: never run against a real wrapper, see the skill's first-run checklist |
 | `/guardrails` | Audit the six baseline guardrails (hosting, Supabase RLS, SMS/email consent, cloud functions, injection, browser exposure) plus API hygiene (auth, CORS, secrets, password storage): deterministic scanner, then judgment, report in `.claude/audits/GUARDRAILS.md`. Then proposes fixes, applies the ones you accept and re-scans to prove each one. `--live <url you own>` adds a read-only probe that confirms a hole from outside (routes, CORS, rate limit, and against a production build: source maps served, error bodies, sensitive keys) |
 | `/a11y` | Accessibility baseline: keyboard reachability with a visible focus, an alt on every image, a label on every field. Deterministic scanner, Tab walk on `--live`, report in `.claude/audits/A11Y.md`, fixes proposed with the wording as your choice, applied on acceptance and re-scanned to prove them. Full WCAG → `/web-validate` |
 | `/close` | End-of-session ritual — alias for `/capitalize --ritual` (dedup + TODO reconcile + 3-question reflection) |
@@ -600,6 +600,8 @@ make new-skill name=myskill # scaffold agent + skill files
 
 `doctor.sh` checks: symlinks, GStack submodule, vendored skills (curl-pinned externals in `plugins.lock.json` + `link.sh`'s `EXTERNAL_SKILLS`; git-tree copies against their pinned commit, a warning naming `make plugin` when missing or stale), packs (census), profiles, Playwright browser cache, external tools (the table of `lib/tools.sh`: what stops without each one and how to get it), plugins, permissions, token budget, config consistency, git hooks (global core.hooksPath + generated githooks/), mods (loading link and `@skills-dir` state), scratchpad (TMPDIR quota), Higgsfield CLI and session, seo-data layer, auto memory (`autoMemoryEnabled` false in `settings.json`, leftover files under `~/.claude/projects/*/memory/`).
 
+Committing to this repository needs gitleaks and a private project list: run `bash ~/.claude/lib/project-policy.sh init` once, and `bash ~/.claude/lib/gitflow.sh install-hook` in a fresh clone. The pre-commit hook then refuses private content; without the list it refuses every commit that adds or changes a file ([`docs/MEASURES.md`](./docs/MEASURES.md)).
+
 ---
 
 ## Going further
@@ -607,6 +609,8 @@ make new-skill name=myskill # scaffold agent + skill files
 [`USAGE.md`](./USAGE.md) — workflows and skill decision tree ·
 [`docs/ORCHESTRATE.md`](./docs/ORCHESTRATE.md): which workflows can run in parallel ·
 [`docs/CONFIG-MERGE.md`](./docs/CONFIG-MERGE.md): merging this configuration while sessions are open ·
+[`docs/MEASURES.md`](./docs/MEASURES.md) (French): local measures, private project list, commit check ·
+[`docs/PROVIDERS.md`](./docs/PROVIDERS.md) (French): external providers per project; its hook is not wired ·
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) — layout and principles ·
 [`CHANGELOG.md`](./CHANGELOG.md) — version history ·
 [`MIGRATION.md`](./MIGRATION.md): upgrade guides ·

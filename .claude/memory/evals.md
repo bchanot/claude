@@ -501,3 +501,12 @@ Result:
 - misses: 3 of 3 post-fix searched asks. Causes on all searched asks: 6 `overlap`, 1 `no-overlap`.
 Anomalies: EVAL-062 read 31 % on other sessions, so gain NOT attributable to engine. Miss share is signal, not rate (asks picked). Spot-check options "Inverser X" beside label INUTILE read as "confirm useless": 3 false flips, caught by re-asking.
 Action: diagnose misses by cause (TODO). No threshold tuned (BDR-100). Spot check asks "useful or useless?", never "flip?".
+
+## EVAL-065 — Rework of wave 1 lots 3 and 4: 24 agents, 345 min, baseline for workflow lots (2026-12-30)
+Method: agents dispatched after first gate pass of lots provider gate and measures, closing round included; start and end of each from notifications.
+Result (reference for lots 8, 9, 12, 13):
+- 24 agents (9 + 15), 345 min cumulated (145 + 200), 3 and 5 conformity passes; 3 criteria added or split afterwards on each lot; 5 defects made by the corrections themselves.
+- Four quantities kept apart, never added: cumulated agent time, real duration of the work, time with no agent running (waits, night, decisions), tokens. Definitions + figures that may be public: `.claude/tasks/plans/2026-12-29-case-study-lots-3-4.md`; rest stays on user's machine.
+- Passes did find real defects older than the round (private files outside a repository, client folders left out in silence, hook switched off by a repository). Value real, number of passes not.
+Anomalies: cumulated time says nothing of real duration: most of it was waiting, not work.
+Action: same extraction after lots 8, 9, 12, 13; gain claimed only on comparable lots.

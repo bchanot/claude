@@ -11,7 +11,7 @@ fournisseur de plus.
 Un hook lit les appels des outils `Bash`, `Monitor`, `WebSearch`, `WebFetch` et des outils MCP (`mcp__…`) avant leur
 départ. Il lit les commandes sans jamais les exécuter. Il ne voit que ce qui est écrit dans l'appel, et ce contrôle
 ne garantit pas la confidentialité. La page sépare quatre niveaux : ce qui est appliqué et testé, ce qui repose sur
-les instructions des agents, les limites connues et ce que personne n'a vérifié. Rien n'est branché aujourd'hui.
+les instructions des agents, les limites connues et ce que personne n'a vérifié. Le hook n'est pas branché aujourd'hui ; seul `/deepseek-delegate` applique déjà la liste.
 
 ## Premiers pas
 
