@@ -512,8 +512,9 @@ personnel ni donnée confidentielle. Le contrôle avant commit reste une seconde
 - Dans le dépôt privé d'un projet, son propre nom reste permis : la règle vise ce qui
   parle d'un autre projet, ou un dépôt public.
 
-Le premier point est petit et ne dépend que des lots 2 et 4. À la prochaine revue de la
-roadmap, décider s'il avance dans la suite du lot 4 au lieu d'attendre la vague 6.
+Souhait du 30 décembre 2026 : avancer cette partie, idéalement en vague 2. Elle devient
+le lot 15a, avec la séparation du public et du privé (`16-separation-public-prive.md`).
+Aucun développement avant validation de la conception.
 
 ## Lot 16. Consultation facultative
 
@@ -602,6 +603,31 @@ roadmap, décider s'il avance dans la suite du lot 4 au lieu d'attendre la vague
 | Ta décision | aucune |
 
 ---
+
+## Proposition pour la vague 2, à valider
+
+Revue du 30 décembre 2026. Rien ne démarre avant un accord. Trois lots actifs au plus.
+
+| Ordre | Lot | Changement | Pourquoi |
+|---|---|---|---|
+| 1 | 2. Fin d'Advisor | reste de la vague 1 | les lots 5, 7 et 8 l'attendent ; plan à valider |
+| 2 | Préférences hors du dépôt | préalable, étape b de l'étude 16 | sert aux lots 2, 15a et 18 à la fois |
+| 3 | **15a. Confidentialité à l'écriture** | **moyenne → haute**, vague 6 → 2 | chaque session écrit dans un dépôt public ; petit, risque démontré |
+| 4 | **18. Configuration figée par session** | **moyenne → haute**, vague 5 → 2, étude et essai d'abord | trois fusions prêtes bloquées par les sessions ouvertes |
+| 5 | 5. Banc de qualité | inchangé | juger la fin d'Advisor |
+| 6 | 7. Routage exact | inchangé, après 2 | |
+| 7 | 3B. Refus par défaut | décisions en vague 2, développement en vague 3 | il ne bloque que l'activation, et aucun fournisseur n'est prévu maintenant |
+| 8 | 6. Attentes et approbations | vague 2 → 3 | le plus gros est déjà corrigé |
+| - | Petites suites | entre deux lots | `run-reconcile` en worktree propre, suite du lot 4, charte dans un dossier privé |
+
+- **Départ possible :** 2, préférences et 15a, qui ne partagent pas de fichier. Le 18
+  prend la première place libre, à partir des préférences séparées.
+- **Le lot 15 garde le reste en vague 6** : niveaux de mémoire, promotion,
+  contradictions. Leur utilité n'est pas prouvée.
+- **Conditions de départ :** vague 1 fusionnée et vérifiée, lot 2 décidé, conception de
+  15a validée, essai du 18 hors de la configuration active.
+- **À mesurer dès le départ :** critères ajoutés après validation, corrections, cycles
+  en plus, durée et coût, défauts importants trouvés.
 
 ## Quand s'arrêter
 
