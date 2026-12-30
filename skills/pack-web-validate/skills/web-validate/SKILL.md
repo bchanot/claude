@@ -267,8 +267,8 @@ validity + WCAG 2.1) + the conservative auto-fix rule (structural/syntactic only
 /geo content). Three blind challengers ask, per fix: will it ACHIEVE conformance / could it
 BREAK rendering or regress another SC / is a simpler fix better. This main loop RE-THINKS
 every aspect a BLOCKER or a MAJOR lands (a named bundle change, or a rejection, re-read)
-and re-challenges once if the bundle materially changed. Advisory — it sits BEFORE (never replaces) the STEP 3
-confirmation; carry its CHALLENGE SUMMARY into that gate.
+and re-challenges once if the bundle materially changed. Advisory — it sits BEFORE (never
+replaces) the STEP 3 confirmation; carry its CHALLENGE SUMMARY into that gate.
 
 ---
 

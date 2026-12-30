@@ -516,10 +516,10 @@ bundles (seo + geo, verbatim) to `.claude/tasks/plans/<date>-<slug>-<HHMM>.md`, 
 `SCOPE` = the target site files the items touch, `CONSTRAINTS` = the STEP 0 file-ownership
 matrix + shared-file edit discipline + confirmed Canonical NAP + intervention mode. Three
 blind challengers ask, per item: will it ACHIEVE its goal / could it BREAK or regress the
-page / is a simpler (or no) fix better. This main loop RE-THINKS every aspect a BLOCKER
-or a MAJOR lands (a named bundle change, or a rejection, re-read) and re-challenges once
-if the bundle materially changed. Advisory — it sits BEFORE (never replaces) the STEP 1.5
-GATED approval; carry its CHALLENGE SUMMARY into that gate.
+page / is a simpler (or no) fix better. This main loop RE-THINKS every aspect a
+BLOCKER or a MAJOR lands (a named bundle change, or a rejection, re-read) and
+re-challenges once if the bundle materially changed. Advisory — it sits BEFORE (never
+replaces) the STEP 1.5 GATED approval; carry its CHALLENGE SUMMARY into that gate.
 
 ## STEP 1.5 — Apply fix bundles (from THIS main loop, at L1)
 

@@ -116,7 +116,9 @@ Parse each `CHALLENGE — LENS: … — VERDICT:` line and merge the FINDINGS:
   re-read is tagged `[deferred <date>]`: it still stops for the human at the
   stop below, with the re-read's verdict.
 - **Re-challenge once if the plan materially changed** — a fix can open a new
-  flaw. Re-persist the revised `PLAN`, dispatch ONE fresh confirmation
+  flaw.
+  A revision is plain plan text: no note of who asked, no "changes after review" section.
+  Re-persist the revised `PLAN`, dispatch ONE fresh confirmation
   challenger (brief below), max 1 extra pass, then the gate. A BLOCKER or
   MAJOR that confirmation pass still lands on a point the revision touched is
   not revised again: it is tagged `[deferred <date>]` with the finding

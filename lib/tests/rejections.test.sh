@@ -314,6 +314,15 @@ for s in feat bugfix hotfix; do
   check "P9 $s summary" "$(has "skills/$s/SKILL.md" \
     'rejected and re-read')" yes
 done
+check P10-plain-revision "$(has $C \
+  'A revision is plain plan text: no note of who asked, no "changes after review" section.')" yes
+for s in ship-feature init-project feat bugfix hotfix onboard audit-delta \
+  code-clean harden pack-seo/skills/seo pack-seo/skills/geo \
+  pack-web-validate/skills/web-validate; do
+  check "P11 $s major" "$(has "skills/$s/SKILL.md" 'BLOCKER or a MAJOR')" yes
+done
+check P12-agent-close "$(has agents/plan-challenger.md \
+  'each BLOCKER and each MAJOR')" yes
 
 printf 'rejections: %d pass, %d fail\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -130,11 +130,11 @@ per line), then run `$HOME/.claude/lib/challenge-plan.md` with `PLAN` = that
 file, `KIND` = `proposals`, `SCOPE` = the scanned target ($ARGUMENTS or repo
 root), `CONSTRAINTS` = the STEP 1 project norms + the iron law (zero behavior
 change). Three blind challengers ask whether these are the RIGHT items and what
-the scan under- or over-scoped; the main loop RE-THINKS every aspect a BLOCKER or
-a MAJOR lands (a named scope change re-written into the report, or a rejection,
-re-read) and re-challenges once if the scope materially changed. Feed the REVISED
-scope + a CHALLENGE SUMMARY into STEP 4. Advisory — the human still approves per
-item.
+the scan under- or over-scoped; the main loop RE-THINKS every aspect a
+BLOCKER or a MAJOR lands (a named scope change re-written into the report, or a
+rejection, re-read) and re-challenges once if the scope materially changed. Feed
+the REVISED scope + a CHALLENGE SUMMARY into STEP 4. Advisory — the human still
+approves per item.
 
 ## STEP 4 — VALIDATION GATE (interactive)
 
