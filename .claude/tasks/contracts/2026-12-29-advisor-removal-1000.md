@@ -24,6 +24,14 @@ Exigences de l'utilisateur pour ce lot :
 ## CLARIFICATIONS
 none yet: the open choices go to the STEP 3 gate, in one batch, as the request asks
 
+Proposed on 2026-12-30 after the recalibration on develop 3af8c440. None is in
+force before the user's answer:
+- criterion 2: the five files of lot 4 that read the past cost of the tool
+  (`docs/MEASURES.md`, `lib/measures/{extract,indicators,names}.py`,
+  `lib/tests/measures_test.py`) count as history. The sentence of the criterion
+  says "measure": it means today's use, not the past.
+- floor-guard: three findings authorized by name (plan, Task 0).
+
 ## ACCEPTANCE CRITERIA
 1. The full suite is green, one named exception apart: `T6c` of `run-reconcile.sh`, red on the untouched tree in any worktree because it looks for a vendored skill Git ignores.
    CHECK: D=$(mktemp -d); L=$(bash -c "ls $(make -pn test 2>/dev/null | sed -n 's/^SUITES = //p')"); H='gitflow-test|/mods\.|floor-guard|/memory\.|session-digest|guardrails-scan'; { echo "$L" | grep -E "$H"; echo "$L" | grep -vE "$H"; } | D="$D" xargs -P 6 -I{} sh -c 'make test suite="$1" >"$D/$(echo "$1" | tr / _).log" 2>&1 || echo "$1" >>"$D/red"' _ {}; touch "$D/red"; if [ ! -s "$D/red" ]; then echo SUITE-OK; elif [ "$(cat "$D/red")" = lib/tests/run-reconcile.sh ] && [ "$(grep -h 'RED   ✗' "$D"/*reconcile*.log)" = 'RED   ✗ T6c path absent' ]; then echo SUITE-OK; else cat "$D/red"; exit 1; fi

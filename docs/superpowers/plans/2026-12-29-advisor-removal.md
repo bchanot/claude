@@ -13,7 +13,7 @@
 ## Global constraints
 
 - Work only in this worktree, on `feature/advisor-removal`. Never write in, or run git against, the main checkout.
-- `settings.json` changes only by the diff of Task 6, approved by the user at the gate.
+- `settings.json` changes only by the diff of Task 5, Step 1, approved by the user at the gate.
 - Tests change only as listed in "Test changes" below.
 - Public repository: no transcript, private project name, personal path, individual time, identifier, or figure from the private measures. Nowhere, commit messages included.
 - Doctrine and code in English. No em-dash in new prose, no emoji.
@@ -23,6 +23,33 @@
 - Do not touch `lib/floor-guard.sh`, `lib/provider*`, `lib/measures*`, `lib/project_policy*`, `lib/gitflow*`, `skills/deepseek-delegate`.
 - Run only the suites a task names. The full suite runs at GATE 0.
 - Conventional commit messages, 50 words at most, no attribution line.
+
+## Recalibration on develop 3af8c440 (2026-12-30)
+
+Lots 3, 4, 20 and the neutral names were merged after this plan was written on
+e26a2d75. Checked on a throwaway clone of develop 3af8c440:
+
+- No file this plan modifies changed since: every anchor text and every line
+  number given below still holds. The ledger and its suite run as written
+  (91 pass). Counts confirmed: 109 assertions, 11 of 598 router tests (587
+  left), 18 tests of `advisor.test.ts`.
+- **Lot 4 reads the history of the tool.** Its extractor, indicators, page and
+  test name it 28 times in five files. They tell nobody to call it: without
+  them the cost before and after this lot cannot be compared. They stay as they
+  are, criterion 10 forbids touching them, and the census of Task 7 names the
+  five files one by one.
+- **floor-guard reads this lot as a weakening**, rightly: 2 `DELETED_TEST`
+  (`lib/tests/subagent-advisor.test.sh`, `lib/memory-feedback/advisor.test.ts`)
+  and 1 `ASSERT_DROP` (`mods/model-router/hooks/register.test.ts`, 15 to 0).
+  No waiver exists for a deleted file: the contract authorizes these three, by
+  name, or the verifier counts them (Task 0).
+- **The commit check of lot 4 covers the ledger**: a protected name in a finding
+  stops the commit. The text file then gets the neutral designation; the check
+  is never bypassed.
+- **`settings.json`**: the user's own uncommitted change adds a block on the line
+  next to `advisorModel`. The two changes collide: Task 5, Step 0.
+- README, USAGE and CHANGELOG get the entries of wave 1 before this lot starts:
+  use the anchor texts there, not the line numbers.
 
 ## Decisions settled here
 
@@ -80,6 +107,8 @@
 ## Task 0: right after the gate (main loop)
 
 - [ ] Contract: append to CLARIFICATIONS, marked `[gated <date>]`, the user's answers, the table "Test changes" as approved (the verifier counts any other removed test as a gap) and the approved `settings.json` diff.
+- [ ] Contract, same place: `floor-guard: DELETED_TEST lib/tests/subagent-advisor.test.sh, DELETED_TEST lib/memory-feedback/advisor.test.ts and ASSERT_DROP mods/model-router/hooks/register.test.ts are authorized (user, <date>)`. Nothing else is.
+- [ ] Bring develop in by a merge (never a rebase, the branch is pushed), which prompts the user. Without it the census of Task 7 runs on a tree that lacks lot 4 and says green for nothing. Then the contract dry run again.
 - [x] Branch open and pushed, plan and contract committed. Check `git branch --show-current`, then record `- run-base:`. The contract dry run was made before the gate: 1 and 10 MET (to keep green), 2 to 5 NOT-MET for want of the work.
 - [ ] The estimate made before the work (cost of the calls removed, minus the re-reads expected at one and at two per run) is reported to the user at the gate, never written in the repository.
 
@@ -842,7 +871,7 @@ only place the number is written; every other file cites this section.
     In feat, bugfix and hotfix, `(BLOCKERs addressed / deferred / lenses returned / advisor)` becomes `(BLOCKERs and MAJORs addressed / rejected and re-read / deferred / lenses returned)`, `rejected and re-read` on one line.
   - hotfix only: delete the paragraph `A skipped challenge still makes the run's advisor call here, … `plan: …; synthesis: …`.` (5 lines).
 - [ ] **Step 6: run the suites**, all green. `git grep -n "advisor call when one is due"` prints nothing.
-- [ ] **Step 7: commit** `feat(challenge): every BLOCKER and MAJOR fixed, or rejected and re-read`.
+- [ ] **Step 7: two commits**, so that one can be undone without the other: `refactor(challenge): drop the Advisor calls`, then `feat(challenge): every BLOCKER and MAJOR fixed, or rejected and re-read`. Each one leaves its suites green.
 
 ---
 
@@ -928,7 +957,7 @@ commits excepted).
   - Delete `Add to its brief: "make exactly one `advisor` call … (absent | error)`" (code review, BDR-150).` The paragraph goes on with `Fix every CRITICAL or Important finding that carries reproducible evidence (…) before proceeding.`
   - `Without it, one attempt at a failing command, else it is a MINOR; a security finding goes to the user` becomes `Without it, one attempt at a failing` / `command, else its downgrade is re-read (`lib/rejected-findings.md`); a` / `security finding goes to the user`.
   - STEP 4 / STEP 8 (Model routing), after `Reflection (task decomposition, review verdict arbitration) stays in this loop.` add: `A Critical or Important` / `finding SDD would park or rule against goes through` / ``lib/rejected-findings.md`.`
-- [ ] **Step 8: run the suites**, all green. **Commit** `feat(gates): a downgraded review finding is re-read, no more second-failure call`.
+- [ ] **Step 8: run the suites**, all green. **Two commits**, as in Task 3: `refactor(gates): drop the second-failure and end-of-run calls`, then `feat(gates): a downgraded review finding is re-read`.
 
 ---
 
@@ -937,6 +966,7 @@ commits excepted).
 **Files:** modify `settings.json`, `mods/model-router/hooks/register.ts`, `mods/model-router/hooks/register.test.ts`, `lib/memory-feedback/reader.ts`, `lib/memory-feedback/reader.test.ts`, `skills/memory-feedback/SKILL.md`; delete `hooks/subagent-advisor.sh`, `lib/memory-feedback/advisor.ts`, `lib/memory-feedback/advisor.test.ts`.
 **Suites:** `make test suite="lib/tests/mods.test.sh lib/tests/memory-feedback.test.sh lib/tests/curated-config-guard.test.sh lib/tests/effort-routing.test.sh"`
 
+- [ ] **Step 0: the user's own settings.** `git -C <main checkout> diff -- settings.json` is empty before the merge of this lot, by the way the user chose at the gate (preferences moved out of the repository, or their diff committed as it is). Never stashed, never overwritten, never folded into this lot's diff. Not empty → the lot waits, everything else ready.
 - [ ] **Step 1: `settings.json`**, exactly this and nothing else, by a text edit (never a rewrite by `jq`, which would reorder or reformat):
 
 ````diff
@@ -1050,10 +1080,14 @@ history=(':!CHANGELOG.md' ':!.claude/memory' ':!.claude/tasks'
   ':!.claude/audits' ':!docs/superpowers' ':!docs/context-performance'
   ':!lib/tests/fixtures'
   ':!lib/tests/advisor-removed.test.sh')
+# The local measures read past sessions: they name the tool to price what it
+# cost, they tell nobody to call it. Five files, by name, never a folder.
+readers=(docs/MEASURES.md lib/measures/extract.py lib/measures/indicators.py
+  lib/measures/names.py lib/tests/measures_test.py)
 
 census() { # file:line:word of every active mention under $1
   git -C "$1" grep -InioE '[a-z_-]*advisor[a-z]*' -- . "${history[@]}" \
-    "${agent_files[@]/#/:!}" |
+    "${agent_files[@]/#/:!}" "${readers[@]/#/:!}" |
     grep -viE ':[a-z_-]*(plugin[-_]advisor|tripadvisor|advisor(y|ies))$'
   git -C "$1" grep -InoE "$own" -- "${agent_files[@]}"
 }
@@ -1067,13 +1101,18 @@ printf '%s\n' 'the advisor emits tokens' '§ Advisor' > "$W/lib/plugin-gate.md"
 printf '%s\n' 'plugin-advisor' 'Advisory only' 'TripAdvisor' > "$W/lib/b.md"
 printf '%s\n' '"advisorModel": "fable"' > "$W/settings.json"
 printf '%s\n' 'Advisor removed' > "$W/CHANGELOG.md"
+mkdir -p "$W/lib/measures"
+printf '%s\n' 'call the advisor' > "$W/lib/measures/other.py"
 git -C "$W" init -q && git -C "$W" add -A
 check C1-control "$(census "$W" | cut -d: -f1,2 | sort | tr '\n' ' ')" \
-  'lib/a.md:1 lib/plugin-gate.md:2 settings.json:1 '
+  'lib/a.md:1 lib/measures/other.py:1 lib/plugin-gate.md:2 settings.json:1 '
 
 hits=$(census "$ROOT")
 check A1-no-active-mention "$(printf '%s' "$hits" | grep -c .)" 0
 [ -z "$hits" ] || printf '%s\n' "$hits" | head -40
+
+# a reader that stops naming the tool leaves the list
+check A3-readers-used "$(cd "$ROOT" && grep -Li advisor "${readers[@]}" 2>&1)" ''
 
 # every hook settings.json runs from this repository exists
 check A2-hooks-exist "$(jq -r '.hooks[][].hooks[].command' \
@@ -1112,7 +1151,7 @@ is skipped when the run only places a decision you already made,
   - l. 244: delete from `Chaque passage ajoute aussi `## Advisor usage` to `peuvent manquer.`; `étiquettes de dépôt et compteurs d'appels advisor seulement` becomes `étiquettes de dépôt seulement`.
 - [ ] **Step 4: ARCHITECTURE** l. 23: delete `, sub-agent advisor rule at spawn`.
 - [ ] **Step 5: CHANGELOG**, Unreleased. Under `### Added`: `- **Re-read of a rejected major finding (`lib/rejected-findings.md`, `lib/rejections.sh`, agent `rejection-reviewer`)**: in the plan challenge, the code review and the subagent-driven-development reviews, a BLOCKER, MAJOR, CRITICAL or Important finding the main loop does not fix (refused, deferred, out of scope, downgraded, parked) is written with its reason and proof, then judged once by a fresh read-only agent: confirmed, upheld (fixed, never rejected again) or undecidable (you decide). One re-read per finding, two per run, one retry when the agent fails, then the finding stands. A kept BLOCKER and a security finding still end with you. Summaries carry a `Rejected (re-read)` line, and a MAJOR is counted like a BLOCKER`. Under `### Removed`: `- **Advisor**: Claude Code turns the tool off in January 2027. Its rules, the `advisorModel` setting, the SubagentStart hook, the model-router note and the `/memory-feedback` usage table are gone, with no call-for-call replacement. Nobody re-reads any more: the second failure of a gate, the whole diff at the end of a run (`/feat` and `/bugfix` with clean gates already skipped it), the release, a diagnosis or an architecture choice outside a workflow. The plan challengers keep their 20-call reading bound (if kept at the gate)`. Leave the older entries as history.
-- [ ] **Step 6: run the suites**, green, `advisor-removed: 3 pass, 0 fail`. **Commit** `docs(advisor): say what is gone and what replaces it, census of the absence`.
+- [ ] **Step 6: run the suites**, green, `advisor-removed: 4 pass, 0 fail`. **Commit** `docs(advisor): say what is gone and what replaces it, census of the absence`.
 
 ---
 
@@ -1138,8 +1177,8 @@ is skipped when the run only places a decision you already made,
 
 - [ ] **Step 2: live trials** of `agents/rejection-reviewer.md` on three planted rows (wrong rejection, right rejection, undecidable), by a general-purpose opus agent told to read that file and act as it: once the three together, once each alone, all four at the same time. Expected each time: UPHELD, CONFIRMED, UNDECIDABLE. Same verdicts together and alone → five rows per re-read stay, provisional until the quality bench; otherwise `MAX_ROWS=1` ships. Cost and duration measured from the transcripts, reported to the user only.
 - [ ] **Step 3: the setting is what turns the tool off.** Probed on 2026-12-29 with two headless sessions started without the user settings: `advisorModel` absent, the tool is not offered; present, it is. Probe again on the finished `settings.json`.
-- [ ] **Step 4: protocol for the measure after the merge**, in the moments file, without a figure: same extraction and same definitions as the reference, two windows of the same length, at least 20 verified runs after the merge; cost per run, first-pass rate, passes per run, questions, waits; the new control apart: runs of agent type `rejection-reviewer`, and `rejections.sh` calls of the main loop; rows per run, share upheld. A first-pass rate that falls, or defects fixed after a merge that rise, is a quality loss to treat by a stronger check, never by the Advisor.
-- [ ] **Step 5: registries (at CAPITALIZE, texts approved at the gate).** New decision "Advisor removed with no call-for-call replacement; a rejected major finding is re-read once by a fresh agent", which restates what survives of BDR-155 and BDR-158 (untyped dispatch by the nature of the work, SDD workers on sonnet) and carries the moments table. Then: BDR-155 and BDR-158 `superseded by` it; BDR-150 `accepted, amended`: the Advisor half falls, Fable is never auto-routed and the tier order stands; BDR-165 `accepted, amended`: parallel first pass and suite-only briefs stand, the budget per the gate answer; BDR-151 `accepted, amended`: a CRITICAL or Important finding without a failing command is re-read before it becomes a MINOR; LRN-314 `superseded by` it. TODO: the open Advisor lines are closed.
+- [ ] **Step 4: protocol for the measure after the merge**, in the moments file, without a figure: `measures.sh report` (lot 4: same definitions as the reference, the new agent is counted by its name as soon as it is tracked), two windows of the same length, at least 20 verified runs after the merge; cost per run, first-pass rate, passes per run, questions, waits; the new control apart: runs of agent type `rejection-reviewer`, and `rejections.sh` calls of the main loop; rows per run and share upheld, read from the ledgers (the measures do not know these verdicts). A first-pass rate that falls, or defects fixed after a merge that rise, is a quality loss to treat by a stronger check, never by the Advisor.
+- [ ] **Step 5: registries (at CAPITALIZE, texts approved at the gate).** New decision "Advisor removed with no call-for-call replacement; a rejected major finding is re-read once by a fresh agent", which restates what survives of BDR-155 and BDR-158 (untyped dispatch by the nature of the work, SDD workers on sonnet) and carries the moments table. Then: BDR-155 and BDR-158 `superseded by` it; BDR-150 `accepted, amended`: the Advisor half falls, Fable is never auto-routed and the tier order stands; BDR-165 `accepted, amended`: parallel first pass and suite-only briefs stand, the budget per the gate answer; BDR-151 `accepted, amended`: a CRITICAL or Important finding without a failing command is re-read before it becomes a MINOR; LRN-314 `superseded by` it; BDR-123 `accepted, amended`: its last status line calls Fable the advisor; LRN-303 keeps its lesson, a status line says the backstop hook is gone. TODO: the open Advisor lines are closed.
 
 ## Review focus
 
