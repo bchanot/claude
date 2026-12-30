@@ -184,7 +184,7 @@ fetch.sh rendercheck --url https://ex.com/
       whose inline window.__INITIAL_STATE__ is large. Without that, a 200 KB
       bundle reads as a rich page.
     • Measured 2026-07-17: project-b 7650 chars/1 h1/9 jsonld and
-      lavageangels356 13973/1/1 → server-rendered; a Vite shell → 7/0/0.
+      a second site 13973/1/1 → server-rendered; a Vite shell → 7/0/0.
 
 fetch.sh linkgraph --url https://ex.com/sitemap.xml [--max 500]
   → {"status":"ok","source":"linkgraph","pages_crawled":86,"pages_failed":0,
