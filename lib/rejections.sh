@@ -18,6 +18,7 @@ set -uo pipefail
 
 MAX_ROWS=5
 MAX_READS=2
+TITLE='# Rejections ledger:' # first line of a ledger, and of no other file
 
 refuse() { printf 'REFUSED: %s\n' "$1" >&2; exit 2; }
 
@@ -62,10 +63,10 @@ waits() { # what the row still needs; empty once settled
   esac
 }
 
-is_ledger() { # an existing file that opens with the ledger's title
+is_ledger() { # an existing file that opens with TITLE
   local first=''
   [ -f "$1" ] && IFS= read -r first <"$1"
-  [[ "$first" == '# Rejected findings:'* ]]
+  [[ "$first" == "$TITLE "* ]]
 }
 
 ledger() { # creates the ledger on its first line
@@ -74,7 +75,7 @@ ledger() { # creates the ledger on its first line
     return
   fi
   mkdir -p "$(dirname "$1")" || refuse "cannot create $1"
-  printf '# Rejected findings: %s\n\n' "$(basename "$1" .md)" >"$1" ||
+  printf '%s %s\n\n' "$TITLE" "$(basename "$1" .md)" >"$1" ||
     refuse "cannot create $1"
 }
 

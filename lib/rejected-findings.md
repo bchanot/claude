@@ -27,7 +27,8 @@ One ledger per run, `.claude/tasks/rejections/<date>-<slug>-<HHMM>.md`, the
 slug of the run's contract or plan. As soon as the run has a contract, its
 header carries `- rejections: <path>`: a path found again by guess would hide
 the open rows. It is committed like the plan file of the same step. The text
-of a security finding never reaches the ledger.
+of a security finding never reaches the ledger. The script keeps nothing of
+it, so it cannot see the same one recorded twice.
 
 1. **Count**, for each check that returned at least one major finding:
    `bash ~/.claude/lib/rejections.sh count <ledger> <check> <returned>

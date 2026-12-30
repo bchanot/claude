@@ -196,6 +196,11 @@ refused H13-close close "$L" R3 fixed ref
 : > "$L"; out=$(r check "$L"); check H14-empty "$?/${out%% (*}" \
   '2/REJECTIONS — VERDICT: MISSING'
 refused H15-add-to-empty add "$L" $PC MAJOR ordinary "$T"
+out=$(r check "$ROOT/lib/rejected-findings.md")
+check H16-the-rule-itself "$?/${out%% (*}" '2/REJECTIONS — VERDICT: MISSING'
+L="$WORK/rule.md"; cp "$ROOT/lib/rejected-findings.md" "$L"; text f
+refused H17-add-to-rule add "$L" $PC MAJOR ordinary "$T"
+refused H18-count-in-rule count "$L" $PC 1 0
 
 # The count holds check by check, a lens counted with its agent
 new percheck
