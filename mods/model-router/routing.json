@@ -147,6 +147,7 @@
     "Explore": "explore",
     "Plan": "judge",
     "plan-challenger": "judge",
+    "rejection-reviewer": "judge",
     "plugin-advisor": "judge",
     "seo-analyzer": "judge",
     "geo-analyzer": "judge",

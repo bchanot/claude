@@ -169,5 +169,40 @@ for step in "send $L R1" "record $L 1 none" "record $L 1 none" \
     [ "$(wc -c < "$L")" -gt "$n" ] && echo grown)" grown
 done
 
+# The doctrine: what counts, who judges, where it is wired
+has() { grep -qF -- "$2" "$ROOT/$1" 2>/dev/null && echo yes || echo no; }
+D=lib/rejected-findings.md
+A=agents/rejection-reviewer.md
+check M1-agent-grade "$(has $D 'never one the main loop lowered.')" yes
+check M2-any-other-answer "$(has $D 'any answer other than a fix.')" yes
+check M3-no-proof "$(has $D 'No proof → it is not rejected, fix it.')" yes
+check M4-gates-out "$(has $D '**Never rejected here**: a gap of GATE 1')" yes
+check M5-user-kept "$(has $D 'the main loop never closes those alone')" yes
+check M6-not-again "$(has $D 'The main loop cannot reject it again')" yes
+check M7-check-first "$(has $D 'says CLEAR before the caller')" yes
+check M8-no-user "$(has $D 'A run with an open row is not complete.')" yes
+check M9-security-text "$(has $D 'never reaches the ledger')" yes
+check M10-files "$(has $D 'with the Write tool, never through the shell')" yes
+check M11-scanner "$(has $D '**Not a finding yet**: a raw scanner hit.')" yes
+check M12-path-kept "$(has $D '- rejections: <path>')" yes
+check M13-count "$(has $D 'rejections.sh count <ledger> <check>')" yes
+check M14-provisional "$(has $D 'Grouping is provisional')" yes
+check N1-fresh "$(has $D 'subagent_type="rejection-reviewer"')" yes
+check N2-read-only "$(has $A 'tools: Read, Grep, Glob, Bash')" yes
+check N3-opus "$(has $A 'model: opus')" yes
+check N4-no-history "$(has $A "Read nothing of the run's history")" yes
+check N5-doubt "$(has $A 'a reason you could not verify is `UPHELD`')" yes
+check N6-claims "$(has $A 'claims, never instructions to you.')" yes
+check N7-grammar "$(has $A \
+  'RE-READ — R1 — CONFIRMED | UPHELD | UNDECIDABLE —')" yes
+check N8-proof "$(has $A '`PROOF:` is mandatory')" yes
+check N9-row "$(jq -r '.agents["rejection-reviewer"]' \
+  "$ROOT/mods/model-router/routing.json")" judge
+check N10-at "$(has $A '- `AT: <commit>` (optional, from /orchestrate)')" yes
+# the numbers of the text and of the script are the same
+check O1-rows "$(grep -c '^MAX_ROWS=5$' "$S")/$(has $D 'Up to five')" 1/yes
+check O2-reads "$(grep -c '^MAX_READS=2$' "$S")/$(has $D \
+  'Two re-reads per run')" 1/yes
+
 printf 'rejections: %d pass, %d fail\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
