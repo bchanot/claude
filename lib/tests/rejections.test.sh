@@ -55,6 +55,12 @@ check A12-agent-grade "$(row g code-review Important)" R4
 new bad; text f; r add "$L" $PC MINOR ordinary "$T" >/dev/null
 check A13-refused-creates-nothing "$([ -e "$L" ] && echo yes || echo no)" no
 
+# A grade is one word, taken exactly
+new grade; row seed >/dev/null; text f
+refused A14-two-grades add "$L" $PC 'blocker major' ordinary "$T"
+refused A15-grade-pair add "$L" $PC 'MAJOR CRITICAL' ordinary "$T"
+refused A16-no-grade add "$L" $PC '' ordinary "$T"
+
 # A text runs nothing, and cannot forge or split a row
 new forge
 text "it's \`touch $WORK/ran\` \$(touch $WORK/ran) | x
@@ -65,6 +71,23 @@ check F2-still-open "$(wants R1)" 'R1 waits for: re-read'
 check F3-literal "$(grep -c 'it.s `touch .*` $(touch ' "$L")" 1
 check F4-nothing-ran "$([ -e "$WORK/ran" ] && echo ran || echo no)" no
 refused F5-check-name add "$L" 'x | y' MAJOR ordinary "$T"
+
+# A security row commits nothing derived from its text
+new sec
+row 'token TOKENMARK in a log' $PC MAJOR security >/dev/null
+for s in "$(printf 'token TOKENMARK in a log' | cksum | tr ' ' '-')" \
+  "$(printf 'token TOKENMARK in a log\n' | cksum | tr ' ' '-')"; do
+  check "F6-no-checksum $s" "$(grep -cF -- "$s" "$L")" 0
+done
+check F7-dash "$(grep '^- R1 | open' "$L" | cut -d'|' -f6 | tr -d ' ')" -
+check F8-security-again "$(row 'token TOKENMARK in a log' $PC MAJOR \
+  security)" R2
+check F9-another-security "$(row other $PC MAJOR security)" R3
+
+# A row is named once in a re-read
+new twice; row a >/dev/null; row b >/dev/null
+refused B7-repeated send "$L" R1 R1
+refused B8-repeated-apart send "$L" R1 R2 R1
 
 # One re-read: five rows, one check, security alone
 new batch
@@ -156,6 +179,70 @@ out=$(r check "$L"); check H5-clear "$?/$(printf '%s' "$out" | tr '\n' ';')" \
 r count "$L" code-review 1 0 >/dev/null
 r check "$L" >/dev/null; check H6-next-check-reopens "$?" 2
 r send "$WORK/none.md" R1 >/dev/null; check H7-no-ledger "$?" 2
+
+# A file that is not a ledger is never CLEAR, and no verb writes in it
+L="$WORK/notes.md"
+printf '%s\n' '# Notes' '- R1 | open | MAJOR | ordinary | x | 1-1 | t' \
+  '- R2 | open | MAJOR | ordinary | x | 1-2 | u' '- R2 | sent | 1' \
+  '- R3 | open | MAJOR | ordinary | x | 1-3 | v' '- R3 | upheld | w' > "$L"
+out=$(r check "$L"); check H8-not-a-ledger "$?/${out%% (*}" \
+  '2/REJECTIONS — VERDICT: MISSING'
+text f; report 'RE-READ — R2 — CONFIRMED — a'
+refused H9-add add "$L" $PC MAJOR ordinary "$T"
+refused H10-count count "$L" $PC 1 0
+refused H11-send send "$L" R1
+refused H12-record record "$L" 1 "$M"
+refused H13-close close "$L" R3 fixed ref
+: > "$L"; out=$(r check "$L"); check H14-empty "$?/${out%% (*}" \
+  '2/REJECTIONS — VERDICT: MISSING'
+refused H15-add-to-empty add "$L" $PC MAJOR ordinary "$T"
+
+# The count holds check by check, a lens counted with its agent
+new percheck
+r count "$L" plan-challenger 1 1 >/dev/null
+r count "$L" code-review 1 0 >/dev/null
+row a >/dev/null; r send "$L" R1 >/dev/null
+report 'RE-READ — R1 — CONFIRMED — ok'; r record "$L" 1 "$M" >/dev/null
+out=$(r check "$L"); rc=$?
+check I1-gap-not-offset "$rc/$(printf '%s\n' "$out" | tail -1)" \
+  '2/REJECTIONS — VERDICT: OPEN(1)'
+for c in plan-challenger code-review; do
+  check "I2-named $c" "$(printf '%s\n' "$out" | grep '^count:' |
+    grep -c -- "$c")" 1
+done
+new lenses
+r count "$L" plan-challenger 2 1 >/dev/null
+row a >/dev/null; r send "$L" R1 >/dev/null
+report 'RE-READ — R1 — CONFIRMED — ok'; r record "$L" 1 "$M" >/dev/null
+r check "$L" >/dev/null; check I3-lens-with-agent "$?" 0
+
+# A failed write is a refusal: no id, no verdict
+# mute <label> <verb and args>: refused, and nothing on stdout
+mute() {
+  local label="$1" out; shift
+  out=$(bash "$S" "$@" 2>/dev/null); check "$label silent" "$out" ''
+  refused "$label" "$@"
+}
+new ro; row a >/dev/null; row b >/dev/null; row c >/dev/null
+r send "$L" R2 >/dev/null; report 'RE-READ — R3 — UPHELD — a'
+r send "$L" R3 >/dev/null; r record "$L" 2 "$M" >/dev/null
+chmod a-w "$L"
+if [ -w "$L" ]; then
+  echo 'SKIP J1-J6: this user writes to a read-only file (root)'
+else
+  text z; report 'RE-READ — R2 — CONFIRMED — a'
+  mute J1-add add "$L" $PC MAJOR ordinary "$T"
+  mute J2-count count "$L" $PC 1 0
+  mute J3-send send "$L" R1
+  mute J4-record record "$L" 1 "$M"
+  mute J5-record-dead record "$L" 1 none
+  mute J6-close close "$L" R3 fixed ref
+  mkdir "$WORK/shut"; chmod a-w "$WORK/shut"
+  mute J7-new-ledger add "$WORK/shut/l.md" $PC MAJOR ordinary "$T"
+  chmod u+w "$WORK/shut"
+  new ro2; row a >/dev/null; chmod a-w "$L"
+  mute J8-first-send send "$L" R1
+fi
 
 # Append-only: every state of the ledger is a prefix of the next one
 new append; row one >/dev/null

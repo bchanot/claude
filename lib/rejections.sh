@@ -18,7 +18,6 @@ set -uo pipefail
 
 MAX_ROWS=5
 MAX_READS=2
-GRADES=' BLOCKER MAJOR CRITICAL IMPORTANT '
 
 refuse() { printf 'REFUSED: %s\n' "$1" >&2; exit 2; }
 
@@ -46,7 +45,8 @@ state() { # "" (no such row), open, sent, over, a verdict or an ending
 reads() { grep -cE '^- re-read [0-9]+ [|] sent' "$1"; }
 
 put() { # put <ledger> <Rn> <event> [text]
-  printf -- '- %s | %s%s\n' "$2" "$3" "${4:+ | $4}" >>"$1"
+  printf -- '- %s | %s%s\n' "$2" "$3" "${4:+ | $4}" >>"$1" ||
+    refuse "cannot write $1"
 }
 
 waits() { # what the row still needs; empty once settled
@@ -62,10 +62,20 @@ waits() { # what the row still needs; empty once settled
   esac
 }
 
+is_ledger() { # an existing file that opens with the ledger's title
+  local first=''
+  [ -f "$1" ] && IFS= read -r first <"$1"
+  [[ "$first" == '# Rejected findings:'* ]]
+}
+
 ledger() { # creates the ledger on its first line
-  [ -f "$1" ] && return
+  if [ -e "$1" ]; then
+    is_ledger "$1" || refuse "not a ledger: $1"
+    return
+  fi
   mkdir -p "$(dirname "$1")" || refuse "cannot create $1"
-  printf '# Rejected findings: %s\n\n' "$(basename "$1" .md)" >"$1"
+  printf '# Rejected findings: %s\n\n' "$(basename "$1" .md)" >"$1" ||
+    refuse "cannot create $1"
 }
 
 name() { # a check or a reference: one short plain line, or refused
@@ -86,27 +96,41 @@ cmd_count() {
   put "$1" "check $2" returned "$((10#$3)) | changed | $((10#$4))"
 }
 
-cmd_add() {
-  local f="$1" grade k id sum text
+complete() { # complete <text file>: one of each key, none empty
+  local k
+  [ -f "$1" ] || refuse "no text file: $1"
+  for k in FINDING REASON PROOF; do
+    [ "$(grep -c "^$k:" "$1")" = 1 ] || refuse "one $k: line, no more, no less"
+    [ -n "$(part "$1" "$k")" ] || refuse "$k is empty"
+  done
+}
+
+unseen() { # unseen <ledger> <checksum>: a finding is rejected once
+  local id
+  id=$(awk -F' [|] ' -v s="$2" \
+    '$2 == "open" && $6 == s { print substr($1, 3); exit }' "$1")
+  [ -z "$id" ] || refuse "already $id, $(state "$1" "$id")"
+}
+
+cmd_add() { # a security row keeps nothing derived from its text
+  local f="$1" grade id sum=- text='text kept out of Git: security'
   [ $# -eq 5 ] || refuse 'add: check, grade, security|ordinary, text file'
   name "$2"
   grade=$(printf '%s' "$3" | tr '[:lower:]' '[:upper:]')
-  case "$GRADES" in *" $grade "*) ;; *) refuse "not a major grade: $3" ;; esac
+  case "$grade" in
+    BLOCKER | MAJOR | CRITICAL | IMPORTANT) ;;
+    *) refuse "not a major grade: $3" ;;
+  esac
   case "$4" in security | ordinary) ;; *) refuse "security or ordinary?" ;; esac
-  [ -f "$5" ] || refuse "no text file: $5"
-  for k in FINDING REASON PROOF; do
-    [ "$(grep -c "^$k:" "$5")" = 1 ] || refuse "one $k: line, no more, no less"
-    [ -n "$(part "$5" "$k")" ] || refuse "$k is empty"
-  done
-  sum=$(part "$5" FINDING | cksum | tr ' ' '-')
+  complete "$5"
   ledger "$f"
-  id=$(awk -F' [|] ' -v s="$sum" \
-    '$2 == "open" && $6 == s { print substr($1, 3); exit }' "$f")
-  [ -z "$id" ] || refuse "already $id, $(state "$f" "$id")"
+  if [ "$4" = ordinary ]; then
+    sum=$(part "$5" FINDING | cksum | tr ' ' '-')
+    unseen "$f" "$sum"
+    text="$(part "$5" FINDING) | reason: $(part "$5" \
+      REASON) | proof: $(part "$5" PROOF)"
+  fi
   id=R$(($(rows "$f" | grep -c .) + 1))
-  text='text kept out of Git: security'
-  [ "$4" = security ] || text="$(part "$5" FINDING) | reason: $(part "$5" \
-    REASON) | proof: $(part "$5" PROOF)"
   put "$f" "$id" open "$grade | $4 | $2 | $sum | $text"
   echo "$id"
 }
@@ -114,6 +138,7 @@ cmd_add() {
 send_guard() { # one check per re-read, a security finding alone, once each
   local f="$1" r check='' c
   shift
+  [ -z "$(printf '%s\n' "$@" | sort | uniq -d)" ] || refuse 'a row named twice'
   for r in "$@"; do
     [ -n "$(state "$f" "$r")" ] || refuse "no row $r"
     [ "$(state "$f" "$r")" = open ] ||
@@ -210,19 +235,29 @@ say() { # one row, in the words of the summary line
   echo "$2 $now"
 }
 
+gaps() { # the checks where returned - changed - rejected is not 0
+  awk -F' [|] ' '
+    function see(c) { sub(/\/.*/, "", c)
+      if (!(c in n)) { n[c] = 0; order[++last] = c }
+      return c }
+    $2 == "open" { c = see($5); n[c]-- }
+    $1 ~ /^- check / && $2 == "returned" {
+      c = see(substr($1, length("- check ") + 1)); n[c] += $3 - $5 }
+    END { for (i = 1; i <= last; i++) { c = order[i]
+      if (n[c] != 0) { printf "%s%s = %d", sep, c, n[c]; sep = ", " } } }' "$1"
+}
+
 cmd_check() {
   local f="$1" r line='' open=0 gap
-  [ -f "$f" ] || { echo "REJECTIONS — VERDICT: MISSING ($f)"; exit 2; }
+  is_ledger "$f" || { echo "REJECTIONS — VERDICT: MISSING ($f)"; exit 2; }
   for r in $(rows "$f"); do
     line="$line${line:+ · }$(say "$f" "$r")"
     [ -z "$(waits "$f" "$r")" ] || open=$((open + 1))
   done
   echo "Rejected (re-read): ${line:-none}"
-  gap=$(awk -F' [|] ' '$2 == "open" { n-- }
-    $1 ~ /^- check / && $2 == "returned" { n += $3 - $5 }
-    END { print n + 0 }' "$f")
-  if [ "$gap" -ne 0 ]; then
-    echo "count: returned - changed - rejected = $gap, not 0"
+  gap=$(gaps "$f")
+  if [ -n "$gap" ]; then
+    echo "count: returned - changed - rejected is not 0: $gap"
     open=$((open + 1))
   fi
   [ "$open" -eq 0 ] || { echo "REJECTIONS — VERDICT: OPEN($open)"; exit 2; }
@@ -234,7 +269,7 @@ verb="$1"
 shift
 case "$verb" in
   count | add | check) ;;
-  send | record | close) [ -f "$1" ] || refuse "no ledger at $1" ;;
+  send | record | close) is_ledger "$1" || refuse "no ledger at $1" ;;
   *) refuse "unknown verb: $verb" ;;
 esac
 "cmd_$verb" "$@"

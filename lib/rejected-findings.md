@@ -65,7 +65,8 @@ of a security finding never reaches the ledger.
    The user's answer: `rejections.sh close <ledger> <Rn> keep|fix <user,
    date>`, their words in the contract. `fix` leaves the row open until fixed.
 6. **Check**: `rejections.sh check <ledger>` says CLEAR before the caller's
-   next step. OPEN(n) names what each row waits for; MISSING, a wrong path.
+   next step. OPEN(n) names what each row waits for, and a `count:` line each
+   check whose count is off; MISSING, no ledger at that path.
    No major finding was returned → no ledger, nothing to check. Rows that wait
    for the user are asked together at the run's next stop, never past DONE.
 
