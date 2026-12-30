@@ -8,10 +8,23 @@ pass=0; fail=0
 check() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1));
   printf 'FAIL %s: got[%s] want[%s]\n' "$1" "$2" "$3"; fi; }
 
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+# under /tmp: the provider check holds it as no project's folder
+tmp="$(mktemp -d /tmp/deepseek-test.XXXXXX)"; trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" TMPDIR="$tmp/tmp"
 mkdir -p "$HOME/.claude" "$TMPDIR" "$tmp/bin"
 STUB="$tmp/bin/stub-wrapper"
+# the runs start from a project whose private list allows deepseek
+unset CLAUDE_PROJECT_DIR
+git init -q "$tmp/proj"; git init -q "$tmp/other"; git init -q "$tmp/client"
+allow() { # allow <providers json>
+  printf '{"version":1,"projects":[{"path":"%s","class":"personal",%s},%s]}' \
+    "$tmp/proj" "\"providers\":$1" \
+    "{\"path\":\"$tmp/client\",\"class\":\"client\"}" \
+    > "$HOME/.claude/project-policy.json"
+  chmod 600 "$HOME/.claude/project-policy.json"
+}
+allow '["deepseek"]'
+cd "$tmp/proj" || exit 1
 TASK="$tmp/task.txt"; printf 'do the thing\nline two\n' > "$TASK"
 : > "$tmp/empty.txt"
 
@@ -100,6 +113,16 @@ off_case() { # off_case <name> <config json>
   check "$1-status-rc" "$(bash "$E" status >/dev/null; echo $?)" 3
   check "$1-status-text" "$(bash "$E" status | cut -c1-4)" "off:"
 }
+# a project without an agreement: off, the wrapper never runs
+for where in "$tmp/other" "$tmp"; do
+  cd "$where" || exit 1
+  off_case P1-unlisted "{\"command\":\"$STUB\"}"
+done
+cd "$tmp/proj" || exit 1
+allow '["codex"]'; off_case P2-other-provider "{\"command\":\"$STUB\"}"
+rm "$HOME/.claude/project-policy.json"
+off_case P3-no-list "{\"command\":\"$STUB\"}"
+allow '["deepseek"]'
 off_case O1-absent '{"command":"/nonexistent/dd-stub"}'
 off_case O2-disabled "{\"command\":\"$STUB\",\"enabled\":false}"
 off_case O3-badjson '{"command":'
@@ -136,6 +159,31 @@ runcase noise run --kind reflect "$TASK"
 check R6-noise "$RC:$OUT" "0:$(printf 'caf\303\251')"
 runcase emptytext run --kind verify "$TASK"
 check R7-emptytext "$RC:$OUT" "0:"
+
+# --- the task file has a project too ---
+printf 'x\n' > "$tmp/client/task.txt"; printf 'x\n' > "$tmp/proj/task.txt"
+ln -s "$tmp/client/task.txt" "$tmp/link.txt"
+for t in "$tmp/client/task.txt" ../client/task.txt "$tmp/link.txt"; do
+  runcase ok run --kind explore "$t"
+  check "T1-client-task-rc $t" "$RC" 3
+  check "T1-client-task-why $t" "$(printf '%s' "$ERR" | grep -c '(client)')" 1
+  check "T1-client-task-unrun $t" \
+    "$([ -e "$SO/argv" ] && echo ran || echo no)" no
+done
+check T1-status-stays-on "$(bash "$E" status)" on
+for t in "$TASK" "$tmp/proj/task.txt" task.txt; do
+  runcase ok run --kind explore "$t"
+  check "T2-own-or-temp-task $t" "$RC" 0
+done
+rm "$tmp/proj/task.txt"
+mkdir -p "$HOME/.claude/projects/x" "$HOME/.claude/skills"
+printf 'x\n' > "$HOME/.claude/projects/x/s.jsonl"
+printf 'x\n' > "$HOME/.claude/skills/task.txt"
+runcase ok run --kind explore "$HOME/.claude/projects/x/s.jsonl"
+check T3-transcript-rc "$RC" 3
+check T3-transcript-unrun "$([ -e "$SO/argv" ] && echo ran || echo no)" no
+runcase ok run --kind explore "$HOME/.claude/skills/task.txt"
+check T4-tool-file "$RC" 0
 
 # --- failure cases: exit 4, silent stdout, one line, named cause ---
 fail_case() { # fail_case <mode> <cause> [rc]
