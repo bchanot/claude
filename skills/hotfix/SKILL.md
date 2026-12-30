@@ -93,13 +93,8 @@ broken link): there is nothing for three lenses to bite on, and speed is the
 point. Run it ONLY when the settled fix touches control flow or behaviour — an
 off-by-one, a wrong operator/variable, a behaviour-changing config value, or a
 missing import that alters execution. In doubt → it is probably a `/bugfix`.
-A skipped challenge still makes the run's advisor call here, on the located
-fix, when the tool is listed (`lib/effort-shift.md` § Advisor). The
-summary's `ADVISOR` field carries each call of the run: a challenged fix
-prints the CHALLENGE SUMMARY row's two parts and values
-(`lib/challenge-plan.md` § OUTPUT), `plan: …; synthesis: …`.
 
-`mcp__model-router__route(phase="reflect")` first (route: own level before the challenge; send it with the first tool call of lib/challenge-plan.md, the advisor call when one is due).
+`mcp__model-router__route(phase="reflect")` first (route: own level before the challenge; send it with the first tool call of lib/challenge-plan.md).
 For a logic fix: persist the STEP 1 located fix (root cause + the exact edit) to
 `.claude/tasks/plans/<date>-<slug>-<HHMM>.md`, then run
 `$HOME/.claude/lib/challenge-plan.md` with `PLAN` = that file, `KIND` =
@@ -107,7 +102,7 @@ For a logic fix: persist the STEP 1 located fix (root cause + the exact edit) to
 contract's acceptance criteria. Three blind challengers attack the fix; the main
 loop RE-THINKS any aspect a BLOCKER lands (a named change to the fix, or
 `[deferred]`) and re-challenges once if it materially changed. Print a
-CHALLENGE SUMMARY (BLOCKERs addressed / deferred / lenses returned / advisor).
+CHALLENGE SUMMARY (BLOCKERs addressed / deferred / lenses returned).
 A `[deferred]` point: /hotfix asks keep / cut / reopen itself
 (`lib/challenge-plan.md` § OUTPUT). A BLOCKER that shows the fix is wrong or incomplete means this was never
 a hotfix — escalate to `/bugfix` (its STEP 3b runs the same phase under the full

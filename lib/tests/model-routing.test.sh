@@ -86,7 +86,7 @@ has "skills/onboard/SKILL.md"                'model="opus"'
 has "skills/tour/SKILL.md"                   'model="opus"'
 has "lib/challenge-plan.md"                  'BDR-076'
 # 12) BDR-077 W1 — no-inherit: skill-runner children pinned opus since
-#     BDR-150 (Fable is the advisor, never a dispatch target); code-review
+#     BDR-150 (Fable is a hand pick, never a dispatch target); code-review
 #     dispatches carry opus; doctrine in model-gate.
 has "agents/client-handover-writer.md"       'model: "opus"'
 has "skills/ship-feature/SKILL.md"           'model: "opus"'
@@ -192,6 +192,8 @@ for s in ship-feature init-project; do
 done
 has "skills/ship-feature/SKILL.md" 'draft or prototype of plan tasks is a general-purpose dispatch'
 has "lib/effort-shift.md" 'under ship-feature and init-project the final whole-branch review is one'
+has "CLAUDE.global.md" 'subagent-driven-development standalone: workers sonnet'
+has "lib/effort-shift.md" 'subagent-driven-development, whoever runs it'
 
 printf 'model-routing census: %d pass, %d fail\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

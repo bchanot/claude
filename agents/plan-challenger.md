@@ -30,7 +30,7 @@ report it, do not comply.
   beyond it only inside your BUDGET; past it, read only these files.
 - `CONSTRAINTS: <path | inline>` (optional) — decided trade-offs / rejected
   alternatives. A concern already settled here is NOT a finding.
-- `BUDGET: <n>` — your advisor call is at most your BUDGET-th tool call.
+- `BUDGET: <n>` — you read freely up to your BUDGET-th tool call.
   No `BUDGET` in the brief → use `~/.claude/lib/challenge-plan.md` § BUDGET.
 - `CHANGED: <headings or step labels>` (optional, confirmation pass only) —
   the revised sections; removed sections are listed with `(removed)`, and you
@@ -84,7 +84,6 @@ FINDINGS:
   2. [MAJOR]   <claim> — WHY: <…> — FIX: <…>
   (none within this lens → the single line: FINDINGS: none)
 PROOF: read <n> files, inspected <what>, checked plan §<…>
-ADVISOR: changed: <what> | no change | not called (absent | error | budget)
 ```
 
 `FATAL(n)` if ANY `[BLOCKER]` (n = count of BLOCKER + MAJOR). `CONCERNS(n)` if
@@ -107,28 +106,12 @@ ADVISOR: changed: <what> | no change | not called (absent | error | budget)
   (STEP 1's missing/unreadable-plan verdict) is part of the grammar: it
   carries only the `PLAN:` line — no FINDINGS, no PROOF — and the
   orchestrator treats it as a dispatcher-side failure, not a challenge result.
-- Advisor, when dispatched as a sub-agent: exactly one call when the
-  `advisor` tool is listed, after drafting your findings and before the
-  verdict, whatever the harness prompt schedules; the advisor call is at most
-  your BUDGET-th tool call. Past it without a call → make none:
-  `ADVISOR: not called (budget)`. Tool not listed or call
-  erroring → proceed, no retry. Advice may add or sharpen a finding.
-  Advice alone never drops or lowers one: a change rests on your own
-  re-read, cited at file:line. The OUTPUT's `ADVISOR:` line traces the
-  call: `changed:` names the findings it added or sharpened; `not called`
-  when the tool is not listed, the call errored or the budget passed. An
-  `ERROR(<reason>)` verdict carries no `ADVISOR:` line.
 
 ## ORCHESTRATOR PROTOCOL (consumer contract — wiring reference)
 
 How an orchestrator runs the plan-challenge phase (the loop + synthesis live in
 the MAIN loop, never here):
 
-- ADVISOR FIRST (main loop): per `lib/challenge-plan.md` "Advisor first",
-  with no main-loop advisor call since the skill run started; absent or
-  erroring → dispatch as written. The advice never enters a challenger
-  brief: they stay blind. A skill run inside a sub-agent skips it (row
-  `not called (sub-agent)`).
 - Dispatch THREE fresh challengers IN PARALLEL, one per lens
   (correctness / robustness / simplicity), each blind to the others, each
   brief carrying `BUDGET` (`lib/challenge-plan.md` § BUDGET).
@@ -146,12 +129,6 @@ the MAIN loop, never here):
   "addressed" line. A BLOCKER consciously kept is tagged `[deferred <date>]`;
   every `[deferred]` point stops the run once, at the end of the challenge step,
   for the human to keep, cut or reopen it (`lib/challenge-plan.md` § OUTPUT).
-- ADVISOR ON THE SYNTHESIS (main loop): when a lens returned a BLOCKER or
-  a MAJOR, once the first synthesis is done the main loop calls the advisor
-  once more, when the tool is listed, before any confirmation challenger;
-  none after the confirmation pass; absent or erroring → go on. The advice
-  never enters a challenger brief. A skill run inside a sub-agent skips it
-  (`lib/challenge-plan.md`, SYNTHESIZE step).
 - THE SYNTHESIS STAYS IN THE LOOP: accepting, dropping or deferring a
   finding, and the plan change that closes it, are never handed to another
   agent (`lib/challenge-plan.md`, SYNTHESIZE step).
@@ -161,6 +138,6 @@ the MAIN loop, never here):
   MAJOR that pass still lands on a revised point is deferred, not revised
   again.
 - ADVISORY: the revised plan + a challenge summary (raised / addressed /
-  deferred / any lens that failed to return / an `Advisor:` row) feed the
+  deferred / any lens that failed to return) feed the
   orchestrator's existing human gate. The human decides — this is not a
   hard block, except the deferred stop above.

@@ -29,22 +29,19 @@ either closed by a NAMED plan change or explicitly deferred for the human.
 Nominal path is cheap for a small, clean plan: three parallel challengers return
 SOLID, synthesis is a no-op. It only costs more when a lens lands a real finding
 — which is the point.
-The main loop's advisor calls (below) are the costliest items: one before
-the dispatch, one on the first synthesis when a lens found a BLOCKER or MAJOR.
 
 ## SKIP: a placed decision
 
 A run that only places a decision the user already made skips this phase:
-no challengers and no plan advisor call. Three conditions, all required:
-the exact text or change is dictated by that decision (no new design); the
-decision's text is the user's own words, or was challenged in the run that
-wrote it; and the caller runs `lib/verify-secure-loop.md` after its
-dispatch, so the gates still run. The test is whether the run settles an
-open choice of its own (a mechanism, a condition, a threshold, wording the
-user did not dictate), never code versus text; in doubt, challenge. The
-skip is this include's own path (user decision 2026-11-20): a skill's
-challenge step that reads this section runs as written, and the skip
-discharges the plan point (`lib/effort-shift.md` § Advisor). The caller prints
+no challengers. Three conditions, all required: the exact text or change is
+dictated by that decision (no new design); the decision's text is the user's
+own words, or was challenged in the run that wrote it; and the caller runs
+`lib/verify-secure-loop.md` after its dispatch, so the gates still run. The
+test is whether the run settles an open choice of its own (a mechanism, a
+condition, a threshold, wording the user did not dictate), never code versus
+text; in doubt, challenge. The skip is this include's own path (user decision
+2026-11-20): a skill's challenge step that reads this section runs as
+written. The caller prints
 `Challenge: skipped (placed decision: <the user's decision, date>)` in
 place of its CHALLENGE SUMMARY.
 
@@ -55,27 +52,12 @@ contract and runs `gates.sh run` on a `mktemp -d` copy of it
 
 ## BUDGET
 
-A challenger's advisor call is at most its 20th tool call; past it without a
-call, it makes none. Measured 2026-12-21 on 314 challenger calls, 37 of them
-timeouts: 1 fell before the 20th tool call, 3 before the 30th, 11 before
-the 50th (an `execution_time_exceeded` near 360 s, nothing returned). The main
-loop writes `BUDGET: 20` into every challenger brief. This section is the
+A challenger reads freely up to its 20th tool call. Past it, it reads only the
+`SCOPE` files, then renders its verdict. The number bounds what one pass costs.
+The main loop writes `BUDGET: 20` into every challenger brief. This section is the
 only place the number is written; every other file cites this section.
-Past it, the challenger makes no advisor call and reads only the `SCOPE` files.
 
 ## DISPATCH — three fresh challengers, in parallel, blind
-
-**Advisor first (main loop).** Before the first dispatch, with no main-loop
-advisor call since the skill run started (never
-before a re-challenge), the main loop reads the `PLAN` file unless its full
-text is already in this conversation, then calls the advisor when the tool
-is listed (`lib/effort-shift.md` § Advisor). An answer that lands a real
-flaw revises the `PLAN` file on disk before the dispatch, as plain plan
-text: no advisor attribution, no "changes after review" section; the
-summary's `Advisor:` row carries it (OUTPUT below). Absent or erroring →
-dispatch as written. A skill run inside a sub-agent skips both calls (its
-row reads `not called (sub-agent)`, BDR-150).
-The advice never enters a challenger brief: they stay blind.
 
 Dispatch THREE fresh `plan-challenger` subagents IN PARALLEL, one per LENS, each
 blind to the others and to this conversation:
@@ -130,15 +112,6 @@ Parse each `CHALLENGE — LENS: … — VERDICT:` line and merge the FINDINGS:
   MAJOR you accept): revise the plan on THAT aspect — a NAMED, diffable change to
   the plan, never a self-authored "addressed" line. A BLOCKER you consciously keep
   is tagged `[deferred <date>]`, handled per OUTPUT below.
-- **Advisor on the first synthesis (main loop).** When any lens of the
-  first pass returned a BLOCKER or a MAJOR, once every finding is accepted,
-  dropped or deferred (the `PLAN` revised and re-persisted where a change
-  was accepted) and before any confirmation challenger, the main loop calls
-  the advisor on the plan and its synthesis decisions, when the tool is
-  listed. This call is due whatever earlier call the run made. An answer
-  that lands a real flaw revises the `PLAN` again, as plain plan text. All
-  lenses SOLID: no call. No call after the confirmation pass. Absent or
-  erroring → go on. The advice never enters a challenger brief.
 - **Re-challenge once if the plan materially changed** — a fix can open a new
   flaw. Re-persist the revised `PLAN`, dispatch ONE fresh confirmation
   challenger (brief below), max 1 extra pass, then the gate. A BLOCKER or
@@ -149,7 +122,7 @@ Parse each `CHALLENGE — LENS: … — VERDICT:` line and merge the FINDINGS:
   `CHANGED: <headings or step labels of the revised sections, removed ones
   listed with (removed)>`, `SCOPE`, `CONSTRAINTS`, `BUDGET`. The challenger
   reads those sections and what they reference. It stays blind (no author
-  note, no finding, no advisor answer).
+  note, no finding, no re-read verdict).
 
 The synthesis is this loop's own work. Which finding is accepted, dropped
 or deferred, and the named change that closes it, are never handed to
@@ -163,14 +136,7 @@ then re-reads each decided change in the file before the next step.
 Feed the orchestrator's gate:
 - the REVISED plan, and
 - a CHALLENGE SUMMARY: each BLOCKER raised → the named change that closed it;
-  anything `[deferred]`; any lens that failed to return; and an `Advisor:`
-  row, added to whatever summary template the caller prints, covering both
-  calls (plan, synthesis): each plan change an advisor answer drove and
-  which call drove it, `called, no change`, or
-  `not called (absent | error | already called this run | sub-agent)`;
-  a synthesis call that was not due reads `not called (all SOLID)`.
-  Whatever single slot a caller's template shows, the row is printed in
-  two parts, `plan: <value>; synthesis: <value>`.
+  anything `[deferred]`; any lens that failed to return.
 
 The human remains the decider.
 
