@@ -101,14 +101,14 @@ sift() {   # <file> <base> <last result>: the file minus what none of them knows
 # <checked file> <out>: its reference, fixed now. None can be made: non-zero.
 make_ref() {
   local base="$W/base" last="$W/ref" old
-  # With jq the filter judges: a last result written by a cut build may hold
-  # what nothing else knows.
-  if ! jq_works && cmp -s "$1" "$BUILT"; then dup "$1" "$2"; return 0; fi
   [ -s "$base" ] || base=/dev/null
   [ -s "$last" ] || last="$BUILT"
   [ -s "$last" ] || last=/dev/null
+  # With jq the filter judges: a last result written by a cut build may hold
+  # what nothing else knows.
   if jq_works && sift "$1" "$base" "$last" > "$2" && is_json "$2"
   then return 0; fi
+  if cmp -s "$1" "$BUILT"; then dup "$1" "$2"; return 0; fi
   old="$(twin "$1")" && [ -f "$(ref_of "$old")" ] && dup "$(ref_of "$old")" "$2"
 }
 
@@ -332,10 +332,17 @@ linkable() {   # the repository's file can be read as settings
 }
 
 back_to_link() {
+  ln -s "$REPO/settings.json" "$W/link" || die "cannot replace $ACTIVE"
   unmoved
-  { ln -s "$REPO/settings.json" "$W/link" && mv -f "$W/link" "$ACTIVE"; } \
-    || die "cannot replace $ACTIVE"
+  mv -f "$W/link" "$ACTIVE" || die "cannot replace $ACTIVE"
   say_link
+}
+
+unlinked() {   # why undo --first gave a copy where the link was
+  local why="not readable as settings"
+  jq_works || [ ! -f "$REPO/settings.json" ] \
+    || why="cannot be checked as settings"
+  echo "settings: no link to $REPO/settings.json, $why"
 }
 
 pick() {   # [--first]: the backup asked for, or why there is none
@@ -360,7 +367,7 @@ cmd_undo() {
   take_in; keep_current
   if [ "$first" = --first ] && [ -L "$SAVED/first.link" ]; then
     if linkable; then back_to_link; return 0; fi
-    echo "settings: no link to $REPO/settings.json, not readable as settings"
+    unlinked
   fi
   restore "$from"
 }

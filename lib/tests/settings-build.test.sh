@@ -299,6 +299,10 @@ commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; run build; nojq undo
 run status
 check F11-nojq-hand-key-seen "$RC:$(has "$OUT" 'would drop: mine')" 3:yes
 run start; check F12-nojq-start-speaks "$(has "$OUT" 'mine')" yes
+# The filter fails: the reference of the last result is still that result.
+commit .; fresh; echo '{"model":"m","z":1}' > "$A"; run build
+via "$WORK/badfilter" undo; run undo; commit '.theme = "light"'; run build
+check F14-failed-filter-nothing-pinned "$RC:$(p 'has("theme")')" 0:false
 # ── the reference saved with each backup ──
 for way in run nojq; do
   ready; run build; "$way" undo; commit '.env.E = "3"'; run status
@@ -525,6 +529,23 @@ check N18-write-during-take-in "$RC:$(has "$OUT" 'not taken in'):$(cat \
   "$S"/0*[0-9].json | grep -c raced)" 0:yes:1
 ready; run build; RACED="$A" REAL="$REALJQ" via "$WORK/racejq" build
 check N19-write-nothing-to-build "$RC:$(has "$OUT" 'run it again')" 1:yes
+# A write that lands while the link is being made is seen.
+mkdir "$WORK/raceln"
+cat > "$WORK/raceln/ln" <<'RACE'
+#!/bin/sh
+case "$*" in */link)
+  "$REAL" '.model = "raced"' "$RACED" > "$RACED.t"; cat "$RACED.t" > "$RACED" ;;
+esac
+exec /bin/ln "$@"
+RACE
+chmod +x "$WORK/raceln/ln"
+linked; RACED="$A" REAL="$REALJQ" via "$WORK/raceln" undo --first
+check N27-write-while-linking "$RC:$(real):$(has "$OUT" 'run it again'):$(q \
+  .model)" '1:file:yes:"raced"'
+linked; echo '{"not":"known"}' > "$R/settings.json"; nojq undo --first
+check N28-nojq-unchecked-target "$RC:$(real):$(has "$OUT" \
+  'cannot be checked as settings'):$(has "$OUT" 'not readable')" 0:file:yes:no
+commit .
 # ── a build cut before the replace, then an undo ──
 commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; : > "$WORK/cut"
 (CUT="$WORK/cut" AT=7 via "$WORK/bin" build; :) >/dev/null 2>&1
@@ -578,11 +599,16 @@ check N25-no-command "$(has "$OUT" 'no longer applied: model'):$(has "$OUT" \
 # ── folders a killed run left ──
 ready; for d in old123 new123; do mkdir "$C/.settings-build.$d"
   : > "$C/.settings-build.$d/active"; done
+mkdir "$H/linked-to"; echo there > "$H/linked-to/file"
+ln -s "$H/linked-to" "$C/.settings-build.lnk123"
+touch -h -t 200001010000 "$C/.settings-build.lnk123"
 mkdir "$C/.settings-build.kept-by-name"
 touch -t 200001010000 "$C/.settings-build.old123" \
   "$C/.settings-build.kept-by-name"; run build
 check N14-leftovers "$(cd "$C" && echo .settings-build.*)" \
-  '.settings-build.kept-by-name .settings-build.new123'
+  '.settings-build.kept-by-name .settings-build.lnk123 .settings-build.new123'
+a="$([ -L "$C/.settings-build.lnk123" ] && echo link)"
+check N14-link-and-target "$a:$(cat "$H/linked-to/file")" link:there
 # ── guards on their own ──
 ready; mv "$P" "$H/p"; ln -s "$H/p" "$P"; cp "$A" "$H/a"; run build
 check N20-private-link "$RC:$([ -L "$P" ] && echo link):$(cmp "$A" "$H/a" \
