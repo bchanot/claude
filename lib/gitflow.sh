@@ -2137,13 +2137,20 @@ _gitflow_session_value() {
   esac
 }
 
-# <dir>: the files git could run there that the lib did not write.
+# <file>: a plain file, no link, as the lib emits the hook of that name.
+_gitflow_as_emitted() {
+  [ -f "$1" ] && [ ! -L "$1" ] \
+    && diff -q <(_gitflow_emit_hook "${1##*/}") "$1" >/dev/null 2>&1
+}
+
+# <dir> <test>: the hook files there that are not ours: under one of the five
+# names, those that fail <test>; under another, those git could run.
 _gitflow_strangers() {
   local entry n=0
   for entry in "$1"/* "$1"/.[!.]*; do
-    [ -f "$entry" ] && [ -x "$entry" ] || continue
     case " ${GITFLOW_HOOKS[*]} " in
-      *" ${entry##*/} "*) ! _gitflow_ours "$entry" || continue ;;
+      *" ${entry##*/} "*) ! "$2" "$entry" || continue ;;
+      *) [ -f "$entry" ] && [ -x "$entry" ] || continue ;;
     esac
     n=$((n+1))
   done
@@ -2151,31 +2158,64 @@ _gitflow_strangers() {
 }
 
 # <top>: the same over .githooks of every worktree, which the relative value
-# serves.
+# serves. Elsewhere a hook is ours only as the lib emits it; in <top> the copy
+# is rewritten from our marker, and _gitflow_hooks_gaps compares its content.
 _gitflow_copy_strangers() {
-  local wt n=0
+  local wt test n=0
   while IFS= read -r wt; do
-    n=$((n + $(_gitflow_strangers "$wt/.githooks")))
+    test=_gitflow_as_emitted
+    [ ! "$wt" -ef "$1" ] || test=_gitflow_ours
+    n=$((n + $(_gitflow_strangers "$wt/.githooks" "$test")))
   done < <(_gitflow_worktrees "$1")
   echo "$n"
 }
 
-# <top>: without machine-wide hooks, point git at .githooks only when its five
-# hooks are as the lib emits them and nothing else there would run.
-_gitflow_fallback() {
-  local others why=""
+_gitflow_copy_linked() {           # <top>: some worktree's .githooks is a link
+  local wt
+  while IFS= read -r wt; do
+    [ ! -L "$wt/.githooks" ] || return 0
+  done < <(_gitflow_worktrees "$1")
+  return 1
+}
+
+# <top>: what a worktree holds that forbids pointing git at .githooks.
+_gitflow_copy_fault() {
+  local others
   others=$(_gitflow_copy_strangers "$1")
   if [ "$others" -gt 0 ]; then
-    why="$others file(s) of .githooks/ are not ours"
-  elif [ -L "$1/.githooks" ] \
-    || [ -n "$(_gitflow_hooks_gaps "$1/.githooks")" ]; then
-    why=".githooks/ is not a whole copy of ours"
-  else
-    git -C "$1" config --local core.hooksPath .githooks || return 1
+    echo "$others file(s) of .githooks/ are not ours"
+  elif _gitflow_copy_linked "$1"; then
+    echo "a .githooks/ is a link"
   fi
-  [ -z "$why" ] || echo "git hooks: $why, core.hooksPath not set"
+}
+
+# <top> <fault>: why nothing was set, or what the value already there runs.
+_gitflow_say_fault() {
+  local runs="git still runs .githooks"
+  if [ "$(_gitflow_hooks_case "$1")" != ours ]; then
+    echo "git hooks: $2, core.hooksPath not set"
+    return 0
+  fi
+  _gitflow_has_hooks "$(_gitflow_hooks_dir "$1")" \
+    || runs="no hook runs from the folder it names"
+  echo "git hooks: setting kept, $runs, $2"
+}
+
+# <top>: without machine-wide hooks, point git at .githooks only when its five
+# hooks are as the lib emits them and nothing else would run, in any worktree.
+# A value already there is never removed: it is all the protection left.
+_gitflow_fallback() {
+  local fault
+  fault=$(_gitflow_copy_fault "$1")
+  [ -n "$fault" ] || [ -z "$(_gitflow_hooks_gaps "$1/.githooks")" ] \
+    || fault=".githooks/ is not a whole copy of ours"
+  if [ -z "$fault" ]; then
+    git -C "$1" config --local core.hooksPath .githooks || return 1
+  else
+    _gitflow_say_fault "$1" "$fault"
+  fi
   echo "$GITFLOW_NO_MACHINE_HOOKS"
-  [ -z "$why" ]
+  [ -z "$fault" ]
 }
 
 # Run LAST in init so the bootstrap commits (socle / adoption / root) are never
@@ -2304,12 +2344,20 @@ _gitflow_status_copy() {           # <top>: the portable copy
   echo "${out:-none}"
 }
 
-# <top> <case>: what is left to do, from what a session start decides on.
+# <top> <case>: what forbids setting again a value that is set and stays.
+_gitflow_kept_fault() {
+  [ "$2" = ours ] && ! _gitflow_machine_ok || return 0
+  _gitflow_copy_fault "$1"
+}
+
+# <top> <case> <kept fault>: what is left to do, from what a session start
+# decides on.
 _gitflow_status_next() {
   local out="" then=""
   [ -z "$(_gitflow_copy_stale "$1")" ] || out="copy to refresh, then commit"
   case "$2" in
     ours) then="run make link"
+      [ -z "$3" ] || then="setting kept, run make link"
       ! _gitflow_machine_ok || then="session start removes the local setting" ;;
     none) then="run make link" ;;
     custom) then="your own setting, left alone" ;;
@@ -2320,20 +2368,27 @@ _gitflow_status_next() {
 
 # <path> → its report. rc 0 nothing to do, 1 otherwise, 2 no repository.
 _gitflow_status_one() {
-  local top kind dir gaps next
+  local top kind dir fault runs
   if ! top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null); then
     printf '%s\n  not a git repository\n' "$1"
     return 2
   fi
   kind=$(_gitflow_hooks_case "$top")
   dir=$(_gitflow_hooks_dir "$top")
-  gaps=$(_gitflow_hooks_gaps "$dir")
-  next=$(_gitflow_status_next "$top" "$kind")
-  printf '%s\n  runs     : %s\n  complete : %s\n' \
-    "$top" "$(_gitflow_status_runs "$kind" "$dir")" "${gaps:-yes}"
+  fault=$(_gitflow_kept_fault "$top" "$kind")
+  runs=$(_gitflow_status_runs "$kind" "$dir")
+  _gitflow_status_print "$top" "$runs${fault:+; $fault}" "$dir" \
+    "$(_gitflow_status_next "$top" "$kind" "$fault")"
+}
+
+# <top> <runs> <folder> <next>: the report; rc 0 when nothing is to do.
+_gitflow_status_print() {
+  local gaps
+  gaps=$(_gitflow_hooks_gaps "$3")
+  printf '%s\n  runs     : %s\n  complete : %s\n' "$1" "$2" "${gaps:-yes}"
   printf '  copy     : %s\n  next     : %s\n' \
-    "$(_gitflow_status_copy "$top")" "$next"
-  [ "$next" = nothing ]
+    "$(_gitflow_status_copy "$1")" "$4"
+  [ "$4" = nothing ]
 }
 
 # gitflow_hooks_status [<repository>...] → which hooks run, where they come

@@ -2327,6 +2327,43 @@ else
 fi
 machine_off
 
+echo "T68 — the fallback holds in every worktree, and says what still runs"
+# side <name>: half <name> and a linked worktree at "<name> other"
+side() { half "$1"
+  git worktree add -q "$WORK/$1 other" -b feature/w develop; }
+side fb-old; echo "# edited" >> "$WORK/fb-old other/.githooks/post-merge"
+not_activated "T68a a worktree hook that differs under our header" 1
+side fb-more; extra_hook "$WORK/fb-more other/.githooks/post-checkout"
+not_activated "T68b one more hook file in a linked worktree" 1
+side fb-lwt; mv "$WORK/fb-lwt other/.githooks" "$WORK/fb-lwt.hooks"
+ln -s "$WORK/fb-lwt.hooks" "$WORK/fb-lwt other/.githooks"
+# shellcheck disable=SC2034 # read inside the chk string
+{ l_rc=0; l_out="$(gitflow_install_hook 2>&1)" || l_rc=$?; }
+chk "T68c a linked .githooks in a worktree → not activated" \
+    '[ $l_rc -eq 1 ] && ! local_value >/dev/null && grep -qF "a .githooks/ is a link, core.hooksPath not set" <<<"$l_out"'
+
+# the value the lib set is there already: kept, and said as it is
+newrepo fb-kept; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+extra_hook .githooks/post-checkout
+not_ours="1 file(s) of .githooks/ are not ours"
+# shellcheck disable=SC2034 # read inside the chk string
+kept_said="git hooks: setting kept, git still runs .githooks, $not_ours"
+# shellcheck disable=SC2034 # read inside the chk strings
+{ m_rc=0; m_out="$(gitflow_install_hook 2>&1)" || m_rc=$?; }
+chk "T68d the value is kept, rc 1" \
+    '[ $m_rc -eq 1 ] && [ "$(local_value)" = .githooks ]'
+chk "T68d what still runs is said, and make link" \
+    'grep -qxF "$kept_said" <<<"$m_out" && grep -qxF "$link_said" <<<"$m_out" && ! grep -q "not set" <<<"$m_out"'
+status "T68e hooks-status says the same" 1 "$theirs; $not_ours" yes \
+  "up to date, 1 file(s) not ours" "setting kept, run make link"
+forecast "T68e forecast"
+git config core.hooksPath "$WORK/elsewhere/fb-kept/.githooks"
+# shellcheck disable=SC2034 # read inside the chk string
+{ m_rc=0; m_out="$(gitflow_install_hook 2>&1)" || m_rc=$?; }
+chk "T68f a folder that is gone: no hook said to run" \
+    '[ $m_rc -eq 1 ] && grep -qF "setting kept, no hook runs from the folder it names, $not_ours" <<<"$m_out"'
+machine_off
+
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]
