@@ -190,7 +190,9 @@ class Around(Clone):
         with open(self.install_plain(other) + '/pre-commit') as h:
             installed = h.read()
         self.assertEqual(installed, self.emitted())
-        self.assertNotIn('commit-check', installed)
+        # the text is the same everywhere; without .commit-check.json the
+        # check does nothing, as the silent commits below show
+        self.assertIn('commit-check', installed)
         self.put('a.sh', 'echo root\n', cwd=other)
         self.git('commit', '-qm', 'root', cwd=other)
         self.git('checkout', '-q', '-b', 'develop', cwd=other)

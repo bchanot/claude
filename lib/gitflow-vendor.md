@@ -155,8 +155,9 @@ The bump stays a project runbook. Around it:
   --prune` in every clone. (3) Create and push `upstream/latest`. (4) Delete
   the other old base names. Never `git branch -m` a base. Non-base branches
   (patch, archived, deprecated) may be renamed into `alphalink/`. Remove a
-  repo-local `.githooks/` and its local `core.hooksPath` so the global hooks
-  apply. Rename upstream's remote to `upstreamvcs` (`git remote rename
+  repo-local `.githooks/`. The machine-wide hooks then apply: a local
+  `core.hooksPath` the lib set is removed by the next session start, any other
+  one by hand. Rename upstream's remote to `upstreamvcs` (`git remote rename
   upstream upstreamvcs`), DEP-14's name.
 - Skills other than the aiguillage, capitalize and gitflow do not know this
   convention: in a migrated fork they find no `develop` and skip branch work.

@@ -1356,7 +1356,31 @@ class Hook(Case):
         os.unlink(self.home + '/.claude/lib')
         self.assertEqual(self.run_hook('fine').returncode, 1)
 
+    def machine_hooks(self):
+        """Throwaway machine-wide hooks, named by a global setting."""
+        d = self.home + '/machine-hooks'
+        self.sh('bash', '-c', 'source "$1"; _gitflow_write_hook "$2"', '-',
+                f'{LIB}/gitflow.sh', d)
+        conf = self.home + '/gitconfig'
+        with open(conf, 'w') as h:
+            h.write(f'[core]\n\thooksPath = {d}\n')
+        self.env['GIT_CONFIG_GLOBAL'] = conf
+
+    def assert_idle_without_switch(self, other):
+        """The check's text is there and does nothing without its switch,
+        on a machine with no gitleaks."""
+        with open(other + '/.githooks/pre-commit') as h:
+            self.assertIn('commit-check', h.read())
+        self.sh('git', 'checkout', '-q', '-b', 'work', cwd=other)
+        with open(other + '/a.md', 'w') as h:
+            h.write(MAIL + '\n')
+        self.sh('git', 'add', 'a.md', cwd=other)
+        self.without_gitleaks()
+        r = self.sh('sh', other + '/.githooks/pre-commit', cwd=other)
+        self.assertNotIn('commit', r.stderr)
+
     def test_installing_and_refreshing_write_the_block(self):
+        self.machine_hooks()
         self.sh('bash', f'{LIB}/gitflow.sh', 'install-hook')
         with open(self.repo + '/.githooks/pre-commit') as h:
             self.assertEqual(h.read(), self.hook)
@@ -1373,8 +1397,7 @@ class Hook(Case):
         self.sh('git', 'config', 'user.email', 't@t', cwd=other)
         self.sh('git', 'config', 'user.name', 't', cwd=other)
         self.sh('bash', f'{LIB}/gitflow.sh', 'init', cwd=other)
-        with open(other + '/.githooks/pre-commit') as h:
-            self.assertNotIn('commit-check', h.read())
+        self.assert_idle_without_switch(other)
 
     def test_removing_the_switch_does_not_skip_the_check(self):
         self.sh('git', 'rm', '-q', '--cached', '.commit-check.json')
@@ -1394,17 +1417,18 @@ class Hook(Case):
         other = self.home + '/other'
         self.sh('git', 'init', '-q', other, cwd=self.home)
         plain = self.sh('bash', f'{LIB}/gitflow.sh', 'emit-hook',
-                        'pre-commit', '.', cwd=other).stdout
-        self.assertNotIn('commit-check', plain)
-        # the machine-wide hook, written from this repository: plain too
-        self.assertEqual(plain, self.sh('bash', f'{LIB}/gitflow.sh',
-                                        'emit-hook', 'pre-commit').stdout)
-        self.assertIn('commit-check', self.hook)
-        self.assertEqual(self.hook.replace(BLOCK, ''), plain)
+                        'pre-commit', cwd=other).stdout
+        # one text everywhere, the machine-wide hook included
+        self.assertEqual(plain, self.hook)
+        os.makedirs(other + '/.githooks')
+        with open(other + '/.githooks/pre-commit', 'w') as h:
+            h.write(plain)
+        self.sh('git', 'config', 'user.email', 't@t', cwd=other)
+        self.sh('git', 'config', 'user.name', 't', cwd=other)
+        self.sh('git', 'commit', '-q', '--allow-empty', '-m', 'root',
+                cwd=other)
+        self.assert_idle_without_switch(other)
 
-
-with open(f'{LIB}/gitflow.sh') as src:
-    BLOCK = src.read().split("<<'CHECK'\n", 1)[-1].split('\nCHECK\n', 1)[0]
 
 if __name__ == '__main__':
     unittest.main()

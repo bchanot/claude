@@ -40,6 +40,15 @@ packs_clean() { local cmd="$1" out b gd; shift; gd="$(git rev-parse --git-dir)"
                 if [ "$cmd" = gc ]; then out="$(git gc -q 2>&1)" || return 1; else out="$(git pack-refs --all 2>&1)" || return 1; fi
                 if printf '%s' "$out" | grep -q BLOCKED; then return 1; fi
                 for b in "$@"; do [ ! -e "$gd/refs/heads/$b" ] || return 1; done; }
+# Machine-wide hooks as `make link` leaves them: a folder the lib fills, named
+# by a global configuration of this suite. Off unless a case turns them on.
+MH="$WORK/machine/hooks"
+mkdir -p "$WORK/machine" || exit 1
+_gitflow_write_hook "$MH" >/dev/null || exit 1
+printf '[core]\n\thooksPath = %s\n' "$MH" > "$WORK/machine/gitconfig"
+machine_on()  { export GIT_CONFIG_GLOBAL="$WORK/machine/gitconfig"; }
+machine_off() { export GIT_CONFIG_GLOBAL=/dev/null; }
+local_value() { git config --local --get core.hooksPath; }
 
 echo "T1 — pure predicates"
 chk "type feature"        '[ "$(gitflow_branch_type feature/x)" = feature ]'
@@ -69,6 +78,11 @@ chk "hook installed"     '[ -x .githooks/pre-commit ] && [ "$(git config core.ho
 chk "tree CLEAN after init"  '[ -z "$(git status --porcelain)" ]'
 chk "hook TRACKED in commit" 'git ls-files --error-unmatch .githooks/pre-commit >/dev/null 2>&1'
 chk "socle IN root commit"   'grep -qxF ".claude/deploy/PENDING.json" < <(git show HEAD:.gitignore)'
+newrepo fresh-mw; echo scaffold > README.md; hookon; machine_on
+gitflow_init "chore: scaffold" >/dev/null 2>&1
+chk "T2 machine-wide hooks: copy written, no local value" \
+    '[ -x .githooks/pre-commit ] && ! local_value >/dev/null'
+machine_off
 
 echo "T2b — init existing (master→main rename + adoption via chore/gitflow-adopt merge)"
 newrepo existing
@@ -88,8 +102,7 @@ echo "T2c — init existing under a LIVE pre-commit (global hooks simulated): so
 newrepo live; git symbolic-ref HEAD refs/heads/master
 echo a > a.txt; printf 'node_modules/\n' > .gitignore; git add -A
 git -c core.hooksPath=/dev/null commit -q -m "pre-existing on master"
-_gitflow_write_hook "$WORK/globalhooks"            # the machine-wide hook set, as make link installs it
-git config core.hooksPath "$WORK/globalhooks"      # stands in for git's GLOBAL core.hooksPath during init
+hookon; machine_on                      # the live pre-commit: the machine-wide one
 # shellcheck disable=SC2034
 live_rc=0; GITFLOW_NO_PUSH=1 gitflow_init >/dev/null 2>&1 || live_rc=$?
 chk "T2c init succeeds under the live hook (rc 0)" "[ $live_rc -eq 0 ]"
@@ -98,7 +111,12 @@ chk "T2c .gitignore socle on main"                 'grep -qxF ".claude/deploy/PE
 chk "T2c hooks tracked on main"                    'grep -q "^.githooks/pre-commit$" < <(git ls-tree -r main --name-only)'
 chk "T2c adoption branch deleted"                  '! git rev-parse --verify -q refs/heads/chore/gitflow-adopt >/dev/null'
 chk "T2c develop created from main"                '[ "$(git rev-parse develop)" = "$(git rev-parse main)" ]'
-chk "T2c repo hook active afterwards"              '[ "$(git config core.hooksPath)" = .githooks ]'
+chk "T2c repo hook active afterwards" \
+    '! local_value >/dev/null && [ "$(git config --type=path core.hooksPath)" = "$MH" ]'
+machine_off
+newrepo live-bare; echo a > a.txt; git add -A; git commit -q -m a; hookon
+gitflow_init >/dev/null 2>&1
+chk "T2c without machine-wide hooks → .githooks" '[ "$(local_value)" = .githooks ]'
 
 echo "T3 — hook blocks/permits after init"
 cd "$WORK/fresh" || exit 1
@@ -265,7 +283,7 @@ chk "T14b MERGE_HEAD exemption allows commit on main" 'git commit -q -m "resolve
 
 newrepo root14c
 git symbolic-ref HEAD refs/heads/main   # name the unborn branch 'main' (protected)
-gitflow_install_hook   # write + activate BEFORE any commit (unlike newrepo/hookon)
+hookon; gitflow_install_hook   # write + activate BEFORE any commit
 echo x > x.txt; git add x.txt
 chk "T14c root commit succeeds hook-active-before-first-commit" 'git commit -q -m root 2>/dev/null'
 
@@ -451,24 +469,23 @@ fi
 
 echo "T19 — installed hooks == emitted hooks in the config repo (LRN-114 drift gate), executable, POSIX-clean"
 for dir in .githooks githooks; do
-  root=""; [ "$dir" = .githooks ] && root="$HERE/.."
   if [ -d "$HERE/../$dir" ]; then
     for h in "${GITFLOW_HOOKS[@]}"; do
-      chk "T19 $dir/$h installed == emitted, executable" "diff -q <(_gitflow_emit_hook $h \"$root\") \"$HERE/../$dir/$h\" >/dev/null && [ -x \"$HERE/../$dir/$h\" ]"
+      chk "T19 $dir/$h installed == emitted, executable" "diff -q <(_gitflow_emit_hook $h) \"$HERE/../$dir/$h\" >/dev/null && [ -x \"$HERE/../$dir/$h\" ]"
     done
   else
     ok "T19 skipped (no $dir next to the lib)"
   fi
 done
 for h in "${GITFLOW_HOOKS[@]}"; do
-  _gitflow_emit_hook "$h" "$HERE/.." > "$WORK/emit-$h"
+  _gitflow_emit_hook "$h" > "$WORK/emit-$h"
   chk "T19s emitted $h passes sh -n" "sh -n \"$WORK/emit-$h\""
   if command -v dash >/dev/null 2>&1; then chk "T19s emitted $h passes dash -n" "dash -n \"$WORK/emit-$h\""; fi
   if command -v shellcheck >/dev/null 2>&1; then chk "T19s emitted $h is shellcheck -s sh clean" "shellcheck -s sh \"$WORK/emit-$h\""; fi
 done
 
 echo "T20 — reconcile-hooks: a stale .githooks/ is refreshed, a current one is left alone"
-newrepo rec; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+newrepo rec; echo a>a; hookon; machine_on; gitflow_init >/dev/null 2>&1
 rm -f .githooks/post-commit; echo "# stale" >> .githooks/pre-commit
 # shellcheck disable=SC2034
 rec_out="$(gitflow_reconcile_hooks 2>/dev/null)"
@@ -479,6 +496,7 @@ chk "T20d second run is silent"            '[ -z "$(gitflow_reconcile_hooks 2>/d
 mkdir -p sub; cd sub || exit 1; echo "# stale" >> ../.githooks/post-merge
 chk "T20e works from a subdirectory"       'grep -q post-merge < <(gitflow_reconcile_hooks 2>/dev/null)'
 cd .. || exit 1
+machine_off
 newrepo plain; echo a>a; git add a; git commit -q -m a
 chk "T20f non-gitflow repo → silent, no .githooks created" '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ] && [ ! -d .githooks ]'
 
@@ -487,23 +505,20 @@ newrepo asks; echo '{"version": 1, "allow": []}' >.commit-check.json
 _gitflow_write_hook .githooks "$PWD"; git add -A; git commit -q -m a
 git clone -q "$WORK/asks" "$WORK/asks-clone"; cd "$WORK/asks-clone" || exit 1
 git config user.email t@t; git config user.name t
-_gitflow_write_hook "$WORK/machinehooks"   # the set make link installs
-machine=(git config core.hooksPath "$WORK/machinehooks")  # stands in for global
-"${machine[@]}"
+machine_on
 unchecked="commit check: not active in this clone"
 unchecked="$unchecked → bash ~/.claude/lib/gitflow.sh install-hook"
-chk "T20g machine-wide hook only → that line, alone" \
-    '[ "$(gitflow_reconcile_hooks 2>/dev/null)" = "$unchecked" ]'
-chk "T20h the hooks are left as they are" \
-    '[ "$(git config core.hooksPath)" = "$WORK/machinehooks" ]'
-chmod -x .githooks/pre-commit; git config core.hooksPath .githooks
+chk "T20g a clone under machine-wide hooks is checked at once → silent" \
+    '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
+chk "T20h no local value is set" '! local_value >/dev/null'
+mkdir -p "$WORK/idle-hooks"; printf '#!/bin/sh\n' >"$WORK/idle-hooks/pre-commit"
+git config core.hooksPath "$WORK/idle-hooks"
 chk "T20i a hook git will not run counts as none" \
     '[ "$(gitflow_reconcile_hooks 2>/dev/null)" = "$unchecked" ]'
-"${machine[@]}"
 git config gitflow.protect false
 chk "T20l a foreign clone (gitflow.protect false) → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
-git config --unset gitflow.protect
+git config --unset gitflow.protect; git config --unset core.hooksPath
 # the named command, from a subdirectory, then a real commit under a HOME of
 # its own: the lib linked there, an empty private list
 rm -f .githooks/pre-commit; mkdir -p sub "$WORK/h/.claude"
@@ -519,7 +534,7 @@ printf '%s@%s\n' jeanne.martin orange.fr >private.txt; git add private.txt
 refused=$(HOME="$WORK/h" GITFLOW_NO_PUSH=1 git commit -qm private 2>&1); rc=$?
 chk "T20n then a private value is refused" \
     '[ "$rc" != 0 ] && grep -qF "private.txt:1 (email)" <<<"$refused"'
-newrepo loose; echo '{}' >.commit-check.json; "${machine[@]}"
+newrepo loose; echo '{}' >.commit-check.json; hookon
 chk "T20k the file untracked → silent" \
     '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
 mkdir -p "$WORK/nowhere"; cd "$WORK/nowhere" || exit 1
@@ -527,6 +542,7 @@ said=$(bash "$HERE/gitflow.sh" install-hook 2>&1); rc=$?
 chk "T20o install-hook outside a repository → refused" \
     '[ "$rc" != 0 ] && grep -qF "wants a git repository" <<<"$said"'
 chk "T20p and nothing is written" '[ -z "$(ls -A)" ]'
+machine_off
 
 echo "T21 — pre-commit whitelist + per-repo protect opt-out"
 newrepo wl; echo a>a; hookon; gitflow_init >/dev/null 2>&1
@@ -869,7 +885,7 @@ cl_out="$(gitflow_deliver '1:2.0~rc1-1' 2>/dev/null)"
 chk "T30s changelog matches → tag alphalink/1%2.0_rc1-1 (epoch and tilde mangled)" '[ "$cl_out" = "alphalink/1%2.0_rc1-1" ] && [ "$(git cat-file -t "refs/tags/alphalink/1%2.0_rc1-1")" = tag ]'
 
 echo "T31 — vendor pre-commit: bases blocked with no allowlist, Claude's files refused, coherent with the lib"
-vendorrepo vpc; git branch develop; git branch main; gitflow_install_hook
+vendorrepo vpc; git branch develop; git branch main; hookon; gitflow_install_hook
 for br in alphalink/latest upstream/latest alphalink/feature/x alphalink/chore/c develop main master feature/x; do
   if gitflow_protected_base "$br"; then lib=protected; else lib=open; fi
   git checkout -q "$br" 2>/dev/null || git checkout -q -b "$br" 2>/dev/null
@@ -925,7 +941,7 @@ chk "T32d update-ref -d develop <its oid> (packed) → blocked" "! git update-re
 chk "T32e rename packed develop → blocked"       '! git branch -m develop dev2 >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
 git checkout -q develop; echo c >> a; git -c core.hooksPath=/dev/null commit -q -am c; git checkout -q feature/w   # develop loose again
 chk "T32f gc (runs pack-refs) → loose develop pruned, no BLOCKED" 'packs_clean gc develop && git rev-parse --verify -q refs/heads/develop >/dev/null'
-vendorrepo vrt; git branch develop; gitflow_install_hook
+vendorrepo vrt; git branch develop; hookon; gitflow_install_hook
 git checkout -q -b alphalink/feature/w upstream/latest
 chk "T32g vendor: legacy develop deletable"      'git branch -D develop >/dev/null 2>&1 && ! git rev-parse --verify -q refs/heads/develop >/dev/null'
 chk "T32h vendor: alphalink/latest delete blocked" '! git branch -D alphalink/latest >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/alphalink/latest >/dev/null'
@@ -948,7 +964,7 @@ git update-ref refs/remotes/fork/alphalink/latest HEAD
 gitflow_start feature r >/dev/null 2>&1
 chk "T32q remote-only marker: develop delete still blocked" '! git branch -D develop >/dev/null 2>&1 && git rev-parse --verify -q refs/heads/develop >/dev/null'
 echo "T33 — commit-msg: Alphalink and Gbp-Pq trailers on vendor patch branches only"
-vendorrepo vtr; gitflow_install_hook
+vendorrepo vtr; hookon; gitflow_install_hook
 ed1="$WORK/ed-subject.sh"; printf '#!/bin/sh\n{ echo "fix the thing"; echo; echo body; cat "$1"; } > "$1.n" && mv "$1.n" "$1"\n' > "$ed1"; chmod +x "$ed1"
 git checkout -q -b alphalink/feature/ppp_proxy upstream/latest
 echo a>t1; git add t1; GIT_EDITOR="$ed1" git commit -q
@@ -987,7 +1003,7 @@ echo e3>e3; git add e3
 git commit -q -m "subject 3" -m "$(printf 'alphalink: feature/old\nGbp-Pq: topic feature/old\nGbp-Pq: Name 0001-x.patch')"
 chk "T33n lower-case trailers are replaced, not duplicated; Gbp-Pq: Name kept" \
     '[ "$(git log -1 --format=%B | grep -ci "^alphalink:")" = 1 ] && [ "$(git log -1 --format=%B | grep -ci "^gbp-pq: topic")" = 1 ] && git log -1 --format=%B | grep -qx "Alphalink: feature/sub" && git log -1 --format=%B | grep -qx "Gbp-Pq: Name 0001-x.patch"'
-newrepo vtrstd; echo a>a; git add a; git commit -q -m a; git branch develop; gitflow_install_hook
+newrepo vtrstd; echo a>a; git add a; git commit -q -m a; git branch develop; hookon; gitflow_install_hook
 git checkout -q -b alphalink/feature/x; echo f>f; git add f; git commit -q -m f
 chk "T33j standard repo: no trailer" '! git log -1 --format=%B | grep -qE "^(Alphalink|Gbp-Pq):"'
 
@@ -1004,7 +1020,7 @@ chk "T34b standard repo, master merged → rc 6, kept" "[ $db_rc -eq 6 ] && git 
 echo "T35 — exact vendor marker: a branch below alphalink/latest is not the marker"
 newrepo vprefix; git symbolic-ref HEAD refs/heads/master; echo a>a; git add a; git commit -q -m a; git branch develop; git branch alphalink/latest/x
 chk "T35a only alphalink/latest/x → model standard" '[ "$(gitflow_model)" = standard ]'
-gitflow_install_hook
+hookon; gitflow_install_hook
 git checkout -q develop; echo b>>a; git add a
 chk "T35b pre-commit still blocks a commit on develop" '! "$HOOKSH" .githooks/pre-commit 2>/dev/null'
 git reset -q --hard; git checkout -q master
@@ -1924,6 +1940,203 @@ stub find 'exit 1'; wt_new
 chk "T65d find fails on a clean worktree → kept" \
     'PATH="$WORK/stub-find:$PATH" \
        wt_kept "could not all be checked for write permission"'
+
+echo "T66 — hooks: where a repository's hooks run"
+# own_repo <name> <second-line>: a repository with a .githooks of its own,
+# committed; each hook there leaves <name>.ran when git runs it
+own_repo() { local h; newrepo "$1"; hookon; mkdir .githooks
+  for h in pre-commit post-checkout; do
+    printf '#!/bin/sh\n%s\ntouch "%s"\n' "$2" "$WORK/$1.ran" > ".githooks/$h"
+    chmod +x ".githooks/$h"
+  done
+  echo a > a; git add -A; git commit -q -m a; rm -f "$WORK/$1.ran"; }
+own_state() { cksum .git/config .githooks/*; }
+ours_said="gitflow hooks do not run here"
+link_said="git hooks: machine-wide hooks missing or old → make link"
+moved_said="git hooks: now run from the machine-wide folder"
+for st in off on; do
+  "machine_$st"
+  own_repo "own-$st" '# the project hook'
+  before="$(own_state)"
+  gitflow_reconcile_hooks >/dev/null 2>&1; git status >/dev/null 2>&1
+  chk "T66a ($st) a project's own hooks folder is left as it is" \
+      '[ "$(own_state)" = "$before" ] && ! local_value >/dev/null'
+  git checkout -q -b visit
+  chk "T66a ($st) its hooks do not run" '[ ! -e "$WORK/own-$st.ran" ]'
+  own_repo "marked-$st" '# generated by gitflow_init'
+  gitflow_reconcile_hooks >/dev/null 2>&1; git checkout -q -b visit
+  chk "T66a ($st) a pre-commit with our header: no local value" \
+      '! local_value >/dev/null && [ ! -e "$WORK/marked-$st.ran" ]'
+
+  own_repo "setup-$st" '# the project hook'
+  before="$(cksum .githooks/pre-commit .githooks/post-checkout)"
+  # shellcheck disable=SC2034
+  { b_out="$(gitflow_init 2>&1)"; b_rc=$?; }
+  chk "T66b ($st) init completes, the project's files untouched" \
+      '[ $b_rc -eq 0 ] && [ "$(cksum .githooks/pre-commit .githooks/post-checkout)" = "$before" ]'
+  chk "T66b ($st) the file left alone is counted, nothing activated" \
+      'grep -qF "1 file(s) of .githooks/ are not ours" <<<"$b_out" && ! local_value >/dev/null'
+done
+
+machine_on
+newrepo added; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+git checkout -q -b feature/adds
+printf '#!/bin/sh\ntouch "%s"\n' "$WORK/added.ran" > .githooks/post-checkout
+chmod +x .githooks/post-checkout; git add -A; git commit -q -m adds
+git checkout -q develop; gitflow_reconcile_hooks >/dev/null 2>&1
+rm -f "$WORK/added.ran"; git checkout -q feature/adds
+chk "T66c a checkout runs no file of .githooks/"'[ ! -e "$WORK/added.ran" ]'
+machine_off
+
+newrepo entries; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+out="$WORK/outside"; mkdir -p "$out/dir" "$out/linked"; echo keep > "$out/file"
+rm -f .githooks/post-commit .githooks/post-merge \
+  .githooks/reference-transaction .githooks/commit-msg
+ln -s "$out/file" .githooks/post-commit
+ln -s "$out/dir" .githooks/post-merge
+ln -s "$out/gone" .githooks/commit-msg
+mkdir .githooks/reference-transaction
+echo "# stale" >> .githooks/pre-commit
+# shellcheck disable=SC2034
+d_out="$(gitflow_reconcile_hooks 2>/dev/null)"
+untouched='[ "$(cat "$out/file")" = keep ] && [ -z "$(ls -A "$out/dir")" ] && [ ! -e "$out/gone" ] && [ -z "$(ls -A .githooks/reference-transaction)" ]'
+chk "T66d session start leaves links and folders as they are" "$untouched"
+chk "T66d the entries left alone are counted" \
+    'grep -qF "4 file(s) of .githooks/ are not ours" <<<"$d_out"'
+gitflow_install_hook >/dev/null 2>&1
+chk "T66d install-hook leaves them too" "$untouched"
+newrepo linkdir; echo a>a; hookon; ln -s "$out/linked" .githooks
+# shellcheck disable=SC2034
+d_out="$(gitflow_install_hook 2>&1)"
+chk "T66d a linked .githooks is not used" \
+    '[ -z "$(ls -A "$out/linked")" ] && ! local_value >/dev/null && grep -qF "is a link" <<<"$d_out"'
+_gitflow_write_hook "$out/linked" >/dev/null
+echo "# stale" >> "$out/linked/post-commit"; d_before="$(cksum "$out/linked"/*)"
+gitflow_reconcile_hooks >/dev/null 2>&1
+chk "T66d a linked .githooks is not refreshed either" \
+    '[ "$(cksum "$out/linked"/*)" = "$d_before" ] && ! local_value >/dev/null'
+
+# moved_repo <name>: set up as before (relative value), an origin, a linked
+# worktree at "<name> wt"; then the machine-wide hooks are there
+moved_repo() { newrepo "$1"; echo a>a; hookon; machine_off
+  gitflow_init >/dev/null 2>&1; git init -q --bare "$WORK/$1.git"
+  git remote add origin "$WORK/$1.git"; git push -q origin main develop 2>/dev/null
+  git worktree add -q "$WORK/$1 wt" -b feature/linked develop; machine_on; }
+# protects <bare> <base> <branch>: in the current checkout
+protects() { git checkout -q "$2" 2>/dev/null; echo x >> a; git add a
+  if git commit -q -m x 2>/dev/null; then return 1; fi
+  git restore --staged a; git checkout -q -- a
+  git checkout -q -b "$3"; echo y > "y-${3##*/}"; git add -A; git commit -q -m y 2>/dev/null
+  [ "$(git rev-parse HEAD)" = "$(git -C "$1" rev-parse "$3")" ] || return 1
+  ! git update-ref -d refs/heads/develop >/dev/null 2>&1; }
+n=0
+for form in relative main-absolute linked-absolute gone-absolute; do
+  n=$((n+1)); moved_repo "old$n"
+  case "$form" in
+    relative)        v=.githooks ;;
+    main-absolute)   v="$WORK/old$n/.githooks" ;;
+    linked-absolute) v="$WORK/old$n wt/.githooks" ;;
+    gone-absolute)   v="$WORK/elsewhere/old$n/.githooks" ;;
+  esac
+  git config core.hooksPath "$v"
+  # shellcheck disable=SC2034
+  e_out="$(gitflow_reconcile_hooks 2>/dev/null)"
+  chk "T66e ($form) the value the lib set is removed, said" \
+      '! local_value >/dev/null && [ "$e_out" = "$moved_said" ]'
+  chk "T66e ($form) second run silent" '[ -z "$(gitflow_reconcile_hooks 2>/dev/null)" ]'
+  chk "T66e ($form) main checkout: base refused, push, deletion refused" \
+      'protects "$WORK/old$n.git" main feature/after-main'
+  cd "$WORK/old$n wt" || exit 1
+  chk "T66e ($form) linked worktree: the same" \
+      'protects "$WORK/old$n.git" develop feature/after-linked'
+done
+
+# kept <label> <line>: session start keeps the local value and says <line>
+kept() { local was out; was="$(local_value)"
+  out="$(gitflow_reconcile_hooks 2>/dev/null)"
+  chk "$1" '[ "$(local_value)" = "$was" ] && [ "$out" = "$2" ]'; }
+newrepo nomachine; echo a>a; hookon; machine_off; gitflow_init >/dev/null 2>&1
+kept "T66f machine-wide hooks absent → value kept, said" "$link_said"
+# other_machine <name>: a second machine-wide folder, to be spoiled
+other_machine() { _gitflow_write_hook "$WORK/$1/hooks" >/dev/null
+  printf '[core]\n\thooksPath = %s\n' "$WORK/$1/hooks" > "$WORK/$1/gitconfig"
+  export GIT_CONFIG_GLOBAL="$WORK/$1/gitconfig"; }
+other_machine old-mh; echo "# old" >> "$WORK/old-mh/hooks/post-merge"
+kept "T66f machine-wide hooks old → value kept, said" "$link_said"
+other_machine flat-mh; chmod -x "$WORK/flat-mh/hooks/commit-msg"
+kept "T66f machine-wide hooks not executable → value kept, said" "$link_said"
+other_machine part-mh; rm -f "$WORK/part-mh/hooks/reference-transaction"
+kept "T66f machine-wide hooks incomplete → value kept, said" "$link_said"
+machine_off
+
+newrepo custom; echo a>a; git add a; git commit -q -m a; git branch develop
+mkdir -p "$WORK/custom-hooks"; printf '#!/bin/sh\n' > "$WORK/custom-hooks/pre-commit"
+chmod +x "$WORK/custom-hooks/pre-commit"
+git config core.hooksPath "$WORK/custom-hooks"
+for st in off on; do
+  "machine_$st"
+  kept "T66g ($st) a user's own value: session start says nothing" ""
+  # shellcheck disable=SC2034
+  { g_out="$(gitflow_install_hook 2>&1)"; g_rc=$?; }
+  chk "T66g ($st) install-hook leaves it, says so, rc 1" \
+      '[ $g_rc -eq 1 ] && grep -qF "$ours_said" <<<"$g_out" && [ "$(local_value)" = "$WORK/custom-hooks" ]'
+  g_rc=0; g_out="$(gitflow_init 2>&1)" || g_rc=$?
+  chk "T66g ($st) init leaves it too" \
+      '[ $g_rc -eq 1 ] && grep -qF "$ours_said" <<<"$g_out" && [ "$(local_value)" = "$WORK/custom-hooks" ]'
+done
+machine_on
+own_repo unmarked '# the project hook'; git config core.hooksPath .githooks
+kept "T66g no marker: a value set by the user stays, silent" ""
+newrepo unproven; echo a>a; git add a; git commit -q -m a
+git config core.hooksPath "$WORK/no/such/.githooks"
+kept "T66g a form of the lib without proof → kept, said" \
+     "git hooks: this repository uses its own (core.hooksPath), gitflow hooks do not run here"
+
+moved_repo shared; printf '#!/bin/sh\n' > "$WORK/shared wt/.githooks/pre-commit"
+chk "T66g one worktree with its own pre-commit: the shared value is custom" \
+    '[ "$(_gitflow_hooks_case "$WORK/shared")" = custom ]'
+kept "T66g … and it is kept" ""
+
+# the four words: main checkout, linked worktree, fresh clone
+words() { local d; for d in "$WORK/four" "$WORK/four wt" "$WORK/four-clone"; do
+    [ "$(cd "$d" && _gitflow_hooks_case "$d")" = "$1" ] || return 1; done; }
+newrepo four; echo a>a; hookon; machine_off; gitflow_init >/dev/null 2>&1
+git config --unset core.hooksPath
+git worktree add -q "$WORK/four wt" -b feature/w develop
+git clone -q "$WORK/four" "$WORK/four-clone" 2>/dev/null
+chk "T66t none: main, linked worktree, clone" 'words none'
+machine_on
+chk "T66t machine: main, linked worktree, clone" 'words machine'
+git config core.hooksPath .githooks; git -C "$WORK/four-clone" config core.hooksPath .githooks
+chk "T66t ours: main, linked worktree, clone" 'words ours'
+git config core.hooksPath "$WORK/custom-hooks"
+git -C "$WORK/four-clone" config core.hooksPath "$WORK/custom-hooks"
+chk "T66t custom: main, linked worktree, clone" 'words custom'
+machine_off
+
+# way back: the lib of the commit this change starts from
+oldlib="$WORK/oldlib"; mkdir -p "$oldlib" "$WORK/old-lib-mh/hooks"
+if git -C "$HERE/.." show 8211210200f47cba215ea7fc24386150132718d9:lib/gitflow.sh \
+     > "$oldlib/gitflow.sh" 2>/dev/null; then
+  newrepo back; echo '{"version": 1, "allow": []}' >.commit-check.json
+  hookon; machine_off; gitflow_init >/dev/null 2>&1
+  machine_on; gitflow_reconcile_hooks >/dev/null 2>&1
+  for h in "${GITFLOW_HOOKS[@]}"; do
+    bash "$oldlib/gitflow.sh" emit-hook "$h" > "$WORK/old-lib-mh/hooks/$h"
+    chmod +x "$WORK/old-lib-mh/hooks/$h"
+  done
+  printf '[core]\n\thooksPath = %s\n' "$WORK/old-lib-mh/hooks" > "$WORK/old-lib-mh/gitconfig"
+  export GIT_CONFIG_GLOBAL="$WORK/old-lib-mh/gitconfig"
+  bash "$oldlib/gitflow.sh" install-hook >/dev/null 2>&1
+  printf '%s@%s\n' jeanne.martin orange.fr >private.txt; git add private.txt
+  # shellcheck disable=SC2034
+  { h_out="$(HOME="$WORK/h" GITFLOW_NO_PUSH=1 git commit -qm private 2>&1)"; h_rc=$?; }
+  chk "T66h after a revert, install-hook brings the content check back" \
+      '[ "$(local_value)" = .githooks ] && [ $h_rc -ne 0 ] && grep -qF "(email)" <<<"$h_out"'
+  machine_off
+else
+  ok "T66h skipped (starting commit not in this clone)"
+fi
 
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
