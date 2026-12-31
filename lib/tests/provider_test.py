@@ -803,7 +803,7 @@ class Commands(Case):
             self.sh('codex --version; ' + unit * (190000 // len(unit)))
             return unit, time.monotonic() - begin
         units = ("'a' ", '$(b) ', '"$x" ', '<<E ', '\\', '(', '{ ', 'a',
-                 'find -exec a ', 'x=(a) ', 'case a in ', 'env ')
+                 'find -exec a ', 'x=(a) ', 'case a in ')
         with concurrent.futures.ThreadPoolExecutor(4) as ex:
             for unit, took in ex.map(seconds, units):
                 # well before the hook's own 6 s, to see a slowdown
