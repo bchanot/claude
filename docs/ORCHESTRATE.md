@@ -15,7 +15,7 @@ Les numéros sont les `STEP` du `SKILL.md`. Un lot est une exécution d'un de ce
 | Étapes obligatoires | 0, 0.7, 1, 1b, 2, 3, 4, 5, 6, 7 | 1, 2, 3, 3.5, 4, 5, 6, 7, 8 | 1, 1.7, 2, 3, 4, 5, 6 | 0, 0b, 0d, 0e, 1, 2, 2b, 3, 4, 5, 6, 7, 8, 9 |
 | Étapes facultatives | 0.5 si signaux d'interface ; 0.6 si des registres existent | 1.5 si interface ; 2.5 si registres ; 3b sauf correctif trivial de 1 à 2 lignes | 1.5 (jamais d'outillage design) ; 1.8 si la logique change | 0c si bibliothèques à évolution rapide ; 4b après un échec en 4 |
 | Agents | analyzer, feater, verifier, security-auditor, doc-syncer | analyzer, bugfixer, verifier, security-auditor, doc-syncer | hotfixer, security-auditor, doc-syncer | plugin-probe, plugin-advisor, analyzer, développeurs et relecteurs par tâche, verifier, security-auditor, revue opus, doc-syncer |
-| Challengers | 3 (1b) | 3 (3b) | 3 si logique (1.8), sinon un appel au conseiller | 3 (2b) |
+| Challengers | 3 (1b) | 3 (3b) | 3 si logique (1.8), sinon aucun | 3 (2b) |
 | Contrat | 0.7 | 3.5 | 1.7, rempli sans question | 0e, enrichi à la validation du 3 |
 | Validations humaines | choix visibles, points reportés, doc importante, entrées mémoire | cause incertaine, correctif important, « Commit now? », choix visibles, doc, mémoire | choix visibles, arbre sale, points reportés, doc, mémoire proposée | plugins, conception, plan (3), choix A/B/C (4b), doc, mémoire, fusion (9) |
 | Contrôles | gates, verifier, sécurité (4) | gates, verifier, sécurité (6) | test rapide, sécurité (4), pas de verifier | gates, verifier, sécurité (5), revue de code (6) |
