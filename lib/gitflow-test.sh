@@ -1985,7 +1985,8 @@ printf '#!/bin/sh\ntouch "%s"\n' "$WORK/added.ran" > .githooks/post-checkout
 chmod +x .githooks/post-checkout; git add -A; git commit -q -m adds
 git checkout -q develop; gitflow_reconcile_hooks >/dev/null 2>&1
 rm -f "$WORK/added.ran"; git checkout -q feature/adds
-chk "T66c a checkout runs no file of .githooks/"'[ ! -e "$WORK/added.ran" ]'
+chk "T66c a checkout runs no file of .githooks/" \
+    '[ ! -e "$WORK/added.ran" ]'
 machine_off
 
 newrepo entries; echo a>a; hookon; gitflow_init >/dev/null 2>&1
