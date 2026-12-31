@@ -532,6 +532,12 @@ check N7-cut-reference "$(jq -c 'has("mine")' "$C/settings.built.json"):$(q \
   .mine)" false:1
 run build; run undo; run status
 check N7-still-seen "$(has "$OUT" 'would drop: mine')" yes
+# Through the link the base is the reference: a last result that happens to
+# match does not make a hand key known.
+commit .; fresh link; edit '.mine = 1'
+cp "$A" "$C/settings.built.json"; run build
+check N7-filter-before-copy "$(jq -c 'has("mine")' "$S/first.ref.json")" false
+commit .
 # ── what is read back ──
 ready; run build; last="$(numbered | tail -n 1)"
 printf '{"cut' > "${last%.json}.ref.json"; run undo
