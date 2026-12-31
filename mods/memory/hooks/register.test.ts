@@ -303,15 +303,36 @@ test('FAILOPEN: a rejecting session.root still returns the answer',
 const A = 'A'.repeat(40)
 const now = () =>
   typeof performance === 'undefined' ? Date.now() : performance.now()
-// The best of several tries: a pause of the machine spoils one, a slow
-// rule all.
+// A work of fixed size that uses no product code: its time now, against
+// its time at rest, says how much the machine slows everything.
+const REF_TEXT = 'fatal: at /a/b.ts 42 '.repeat(3121) // 64 KiB
+const REF_RULES = [/\d+/g, /\s+/g, /[a-z]+:/g]
+// Least of 3000 runs under `claude plugin test`, 16 cores, 2026-12-31, load
+// 15 to 20 (medians 5 to 7 ms). Too high a figure only makes tests stricter.
+const REF_AT_REST_MS = 3.6
+const reference = () => {
+  let size = 0
+  for (const rule of REF_RULES) size += REF_TEXT.replace(rule, '#').length
+  for (let i = 0; i < REF_TEXT.length; i++) size += REF_TEXT.charCodeAt(i) & 1
+  return size
+}
+const slowdown = () => {
+  const t0 = now()
+  const size = reference()
+  const taken = now() - t0
+  expect(size).toBeGreaterThan(0) // the result is used: the work is done
+  return Math.max(1, taken / REF_AT_REST_MS)
+}
+// The best of several tries, each brought back to a machine at rest: a pause
+// spoils one try, a busy machine slows the reference too, a slow rule all.
 const TRIES = 5
 const quickest = (work: () => void, limit: number) => {
   let best = Infinity
   for (let i = 0; i < TRIES && best >= limit; i++) {
     const t0 = now()
     work()
-    best = Math.min(best, now() - t0)
+    const taken = now() - t0
+    best = Math.min(best, taken / slowdown())
   }
   return best
 }
