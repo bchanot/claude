@@ -196,7 +196,7 @@ skipped=0; ME="$(id -u)"
 skip() { skipped=$((skipped+1)); echo "SKIP $1: root is not refused"; }
 ready() {   # a built HOME with one backup, and a base that has moved since
   commit .; fresh link; edit '.model = "mine"'; run build
-  cp "$A" "$H/previous"; commit '.env.E = "2"'
+  cp "$A" "$H/previous"; commit '.env.E = "2" | .theme = "light"'
 }
 NEWER="$WORK/newer"; ready; run build; cp "$A" "$NEWER"
 via() {   # <PATH prefix> <verb…>: the builder with fake tools first
@@ -299,6 +299,14 @@ commit .; fresh; echo '{"env":{"E":"hand"},"model":"m"}' > "$A"; run build
 run undo
 check B5-changed-value-left-out \
   "$(jq -c '.env | has("E")' "$C/settings.built.json")" false
+ready; edit '.permissions.deny += ["hand"]'; run build; run undo
+check B6-each-entry-once \
+  "$(jq -c .permissions.deny "$C/settings.built.json")" '["d1","d2"]'
+# A backup whose reference is gone: no reference at all, and said at the start.
+ready; run build; rm -f "$S"/000*.ref.json; run undo
+check B7-no-reference "$RC:$([ -e "$C/settings.built.json" ] || echo none)" \
+  0:none
+run start; check B8-start-still-speaks "$(has "$OUT" 'make link')" yes
 # ── you turned it off ──
 commit '.enabledPlugins["p@m"] = false'; fresh link; run build; commit .
 run status; check T1-not-the-person "$RC:$(has "$OUT" 'you turned')" 4:no
