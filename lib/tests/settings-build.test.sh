@@ -35,6 +35,12 @@ edit() { jq "$1" "$A" > "$H/t" && cat "$H/t" > "$A"; }   # the interface
 same() { jq -n --slurpfile x "$1" --slurpfile y "$2" '$x == $y'; }
 real() { if [ -L "$A" ]; then echo link; else echo file; fi; }
 OUT=""; RC=0; N=0; git init -q -b main "$R"; commit .
+# A HOME that takes a build is prepared once per repository, then copied.
+snapshot() {   # <name> <command…>
+  local at="$R.snap-$1"; shift
+  if [ -d "$at" ]; then fresh; cp -pR "$at/." "$C/"; return; fi
+  "$@"; cp -pR "$C" "$at"
+}
 # ── the same configuration as the link ──
 fresh link
 jq '.model = "mine" | del(.theme) | .autoCompactWindow = 5
@@ -144,7 +150,7 @@ start() {   # link | real | built
     link) ln -s "$R/settings.json" "$A"; edit "$add" ;;
     real) echo '{"model":"m","theme":"default","junk":1,"permissions":
       {"allow":["Bash(invented one)"]}}' > "$A" ;;
-    built) run build; edit "$add"; commit "$AFTER" ;;
+    built) snapshot start run build; edit "$add"; commit "$AFTER" ;;
   esac
 }
 state() { echo "$(jq -cS . "$A") $(p)"; }
@@ -172,8 +178,9 @@ MK='{"source":{"source":"github","repo":"invented/place"}}'
 WITH='.extraKnownMarketplaces.bm = {"source":{"source":"directory",
   "path":"/invented/base"}}'
 KB='.statusLine = {"type":"command","command":"sl.sh"} | .cleanup = 30'
+first_built() { fresh link; run build; }
 built() {   # the base of these groups, a HOME built from its link
-  commit "$KB"; fresh link; run build
+  commit "$KB"; snapshot built first_built
 }
 waits() {   # <kind>: the places of that kind, in the order of the names
   sed -n "s/^  $1  \([^:]*\):.*/\1/p" <<<"$OUT" | LC_ALL=C sort -u \
@@ -330,6 +337,8 @@ edit '.mine = "sk-ZZSECRET1abcdefghijklmnop" | .svc.password = "ZZSECRET2"
   | .modelSettings.m1.note = "Authorization: Bearer ZZSECRET7abc"'
 run status; all="$OUT"
 check S1-status "$RC:$(has "$OUT" 'permissions.allow, entry 3')" 3:yes
+run preview; all="$all$OUT"
+check S11-preview "$(has "$OUT" 'Protections:'):$(has "$OUT" ZZSECRET)" yes:no
 run start; all="$all$OUT"; run build; all="$all$OUT"
 check S2-build "$RC:$(has "$all" ZZSECRET):$(leaks)" 5:no:0
 check S3-permission-left-out "$(q '.permissions.allow'):$(q '[.theme, .mine]' \
@@ -424,6 +433,9 @@ built; edit '.["password=ZZNAME11111"] = 1
   | .theme = 3 | .modelSettings = {"secret=ZZNAME55555":1}
   | .hooks["password=ZZNAME12121"] = [{"hooks":[{"command":"x"}]}]'
 run status; all="$OUT"; run start; all="$all$OUT"
+run preview; all="$all$OUT"
+check Y11-preview-withholds "$(has "$OUT" ZZNAME):$(has "$OUT" \
+  'hooks, key')" no:yes
 run build; all="$all$OUT"; run build --drop 'password=ZZNAME66666'
 all="$all$OUT"
 check Y5-name-withheld "$(has "$all" ZZNAME):$(has "$all" \
@@ -624,18 +636,20 @@ before="$(tree)"; run preview
 check V10-writes-its-digest-only "$RC:$(told):$([ "$(tree)" = "$before" ] \
   && echo same):$(find "$S/previewed" -perm 600 | grep -c .)" 5:kept:same:1
 check V11-first-line "${OUT%%$'\n'*}" "settings: preview: a build would go \
-through; still waiting for your decision: otherKey; 2 added permission(s) \
-stay out until you keep them"
+through; still waiting for your decision: otherKey; 2 added permissions \
+are left out unless you keep them"
 check V12-sections "$(grep -E '^[A-Z][A-Za-z ]*:$' <<<"$OUT" | tr '\n' ' ')" \
   'Protections: Preferences: Kept keys: Base update: To decide: '
-check V13-protections "$(says 'will be refused: d1 (missing' \
-  'will be refused: d9 (missing' 'on hooks.PreToolUse, not from the base' \
+check V13-protections "$(says \
+  'will be refused again: d1 (removed by hand, the base puts it back)' \
+  'will be refused: d9 (comes from the base)' \
+  'will no longer run: 1 hook on PreToolUse (added by hand, lost' \
   'no longer allowed without a check: Bash(npm test): added without' \
-  'Bash(retired one): added without your decision, left out, removed from')" 5
+  'no longer allowed without a check: Bash(retired one) (the base retired')" 5
 check V14-values "$(says 'model: stays "invented-model"; your private file' \
   'myKey: kept by your decision' 'cleanup: takes the base' \
   'otherKey: not what the base gives'):$(has "$OUT" ZZ_)" 4:no
-check V25-each-thing-said-once "$(says 'the base puts it back' \
+check V25-each-thing-said-once "$(says '1 missing' \
   'not from the base: left out')" 0
 commands="$(grep '^    bash' <<<"$OUT")"
 run status
@@ -673,19 +687,23 @@ edit '.disableAllHooks = true
   | .enabledPlugins = {"p@m":false,"o@m":false,"q@m":true}'
 run preview
 check V31-lost-and-plugins "$RC:$(says \
-  'disableAllHooks: differs from the base' 'the change by hand is lost' \
+  'disableAllHooks: no hook runs now; after, they run again' \
+  '(changed by hand, lost, the backup keeps it)' \
   'theme: "dark" now, not set after' 'enabledPlugins.p@m: off now, on after' \
-  'enabledPlugins.q@m: on, added by you' 'Plugins added:' \
+  'enabledPlugins.q@m: on, added by you' 'Plugins and marketplaces:' \
   'base enables p@m, you turned it off')" 0:7
 built; run build --keep 'Bash(mine)'
 edit '.permissions.allow -= ["Bash(mine)"]'
 run preview --keep 'Bash(more)'
-check V32-permissions "$RC:$(says 'Permissions added:' \
+check V32-permissions "$RC:$(says 'Your permissions:' \
   'Bash(more): will be allowed without a check, kept from this build on' \
   'Bash(mine): removed in the interface: no longer kept')" 0:3
 fresh; run preview
 check V33-new-machine "$RC:$(says 'will be refused: 2 rules of the base' \
-  'will be asked first: 1 rules'):$(has "$OUT" 'refused: d1')" 0:2:no
+  'will be asked first: 1 rule of'):$(has "$OUT" 'refused: d1')" 0:2:no
+check V40-new-machine-reasons "$(says \
+  'will run: 1 hook of the base on Stop (comes from the base)' \
+  'permissions.defaultMode: now you are asked'):$(has "$OUT" 'by hand')" 2:no
 echo '{"hooks":{}}' > "$P"; run preview
 check V34-would-be-refused "$RC:$(says 'a build would be refused:' hooks)" 1:2
 echo '{}' > "$P"; run preview --keep nothing
@@ -701,11 +719,264 @@ if [ ! -e "$H/aside" ] && [ ! -L "$H/aside" ]; then
 fi
 run preview
 check V36-linked-folder "$([ -L "$S" ] && echo link):$RC:$(says \
-  'not recorded'):$(ls -A "$H/other-place")" link:0:1:
+  'a build would be refused:' 'is a link'):$(has "$OUT" \
+  'would go through'):$(ls -A "$H/other-place")" link:1:2:no:
 echo there > "$H/other-place/said"; run start
 check V37-nor-removed-through-it "$(cat "$H/other-place/said")" there
 }
+preview_reason_checks() {
+built
+commit "$KB | .permissions.defaultMode = \"plan\" | del(.hooks.SubagentStart)
+  | .permissions.deny = [\"d1\"]"
+run preview
+check V41-mode-and-retired "$(says \
+  'will no longer run: 1 hook on SubagentStart (the base retired it)' \
+  'permissions.defaultMode: now the auto mode check judges what no rule' \
+  'after, sessions start in plan mode and write nothing (the base changed' \
+  'will no longer be refused: d2 (the base retired it)'):$(has "$OUT" \
+  'by hand')" 4:no
+run status; check V48-status-names-the-retired "$(says \
+  'permissions.deny: 1 the base retired' \
+  'hooks.SubagentStart: 1 the base retired'):$(has "$OUT" \
+  'not from the base')" 2:no
+built; run build --keep 'Bash(it)'
+commit "$KB | .permissions.deny += [\"Bash(it*)\"]"; run preview
+check V42-private-one-not-applied "$(says \
+  'no longer allowed without a check: Bash(it): not applied')" 1
+built; edit '.permissions.allow += ["Bash(one)"]'; run preview
+check V43-one-left-out "${OUT%%$'\n'*}" "settings: preview: a build would go \
+through; no key waits; 1 added permission is left out unless you keep it"
+commit "$KB"; fresh; jq . "$R/settings.json" > "$H/other"
+ln -s "$H/other" "$A"; run preview
+check V44-another-link "$(says 'a link to another file'):$(has "$OUT" \
+  'shared file')" 1:no
+built; edit '.theme = "a\u200bb\u202ec"'; run preview
+check V45-invisible-value "$(says 'a\u200bb\u202ec'):$(has "$OUT" \
+  $'a\xe2\x80\x8b')" 1:no
+built; run preview; edit '.permissions.deny |= reverse'; run build
+check V46-a-reorder-is-no-change "$RC:$(says 'changed since')" 0:0
+built; edit '.mine = 1'; run build --keep mine
+edit 'del(.mine) | .theme = 3'; run build
+check V47-backup-keeps-the-wrong-type "$(jq -c '[.theme, .mine]' \
+  "$(numbered | tail -n 1)")" '[3,1]'
+}
+# ── what the preview's digest and the two state files guard ──
+guard_checks() {
+built; run preview; jq '.mine = 1' "$C/settings.built.json" > "$H/t"
+cp "$H/t" "$C/settings.built.json"; run build
+check G50-last-result-in-the-digest "$RC:$(says 'changed since')" 1:1
+built; run preview; ln -sf "$R/settings.json" "$A"; run build
+check G51-link-state-in-the-digest "$RC:$(says 'changed since')" 1:1
+built; run preview; a="$(told)"; run undo --first
+check G52-undo-first-clears-it "$a:$RC:$(told)" kept:0:gone
+built; run preview; edit '.mine = 1'; run start
+chmod 644 "$S/previewed" "$S/said"; run preview; edit '.other = 1'; run start
+check G53-state-rights "$(find "$S/previewed" "$S/said" -perm 600 \
+  | grep -c .)" 2
+check G54-digests-only "$(cat "$S/previewed" "$S/said" \
+  | grep -c -v '^[0-9]* [0-9]*$')" 0
+}
+# ── the preview against the build, case by case ──
+# What a build changed, place by place, against what the preview named.
+cat > "$WORK/truth.jq" <<'TRUTH'
+def atoms: . as $f | [keys_unsorted[] as $n
+  | if ($n | IN("permissions", "hooks", "env", "enabledPlugins",
+        "extraKnownMarketplaces")) and ($f[$n] | type) == "object"
+    then $f[$n] | keys_unsorted[] | [$n, .] else [$n] end];
+def at($k): if ($k | length) == 1 then
+    (if has($k[0]) then [.[$k[0]]] else [] end)
+  else (.[$k[0]] | if type == "object" and has($k[1]) then [.[$k[1]]]
+    else [] end) end;
+def norm: walk(if type == "array" then sort else . end);
+def moved($x; $y): [([$x, $y | atoms] | add | unique)[] as $k
+  | select(($x | at($k) | norm) != ($y | at($k) | norm)) | $k | join(".")];
+def entries: . as $p
+  | [(del(.keep) | atoms[]) as $k | [($k | join(".")), ($p | at($k) | norm)]]
+  + [.keep // {} | to_entries[]
+    | if .key == "env" then .value | to_entries[] | ["env.\(.key)", .value]
+      else [.key, .value] end];
+def private_moved($x; $y): ($x | entries) as $a | ($y | entries) as $b
+  | [(($a - $b) + ($b - $a))[] | .[0]] | unique;
+def places($l): $l[2:] as $t
+  | if $t | startswith("rewritten: ")
+    then $t[11:] | split(" (")[0] | split(", ")
+    elif $t | test("^(will|no longer) ")
+    then if $t | contains("be refused") then ["permissions.deny"]
+      elif $t | contains("asked first") then ["permissions.ask"]
+      elif $t | contains("allowed without") then ["permissions.allow"]
+      else [$t | capture(" on (?<e>[^ ]+) \\(") | "hooks.\(.e)"] end
+    else [$t | split(": ")[0] | split(", entry ")[0]] end;
+def named: reduce (split("\n")[]) as $l ({s: "", any: [], act: [], priv: []};
+  if $l | test("^[A-Z][A-Za-z ]*:$") then .s = $l
+  elif .s == "" or .s == "To decide:" or ($l | startswith("  ") | not)
+    or ($l | startswith("  settings.json: ")) then .
+  else (if .s == "Your permissions:" then ["permissions.allow"]
+      else places($l) end) as $p
+    | .any += $p
+    | if $l | test("will |after|takes the base|you drop it|comes back|"
+        + "puts it back|no longer allowed|rewritten|left out")
+      then .act += $p else . end
+    | if $l | test("your private file records|leaves your private file|"
+        + "from this build on|no longer kept|records the new value")
+      then .priv += $p else . end end);
+($said | named) as $n | moved($a[0]; $z[0]) as $act
+| private_moved($p[0]; $q[0]) as $priv
+| {unsaid: ($act - $n.any), untrue: (($n.act | unique) - $act),
+   private_unsaid: ($priv - $n.any),
+   private_untrue: (($n.priv | unique) - $priv)}
+| with_entries(select(.value != [])) | if . == {} then empty else . end
+TRUTH
+held() {   # <file> <copy>: a missing one reads as {}
+  if [ -e "$1" ]; then cp -L "$1" "$2"; else echo '{}' > "$2"; fi
+}
+truth() {   # <case> <flag…>: preview, build, then compare
+  local n="$1" got; shift
+  held "$A" "$H/t-a"; held "$P" "$H/t-p"
+  run preview "$@"; printf '%s\n' "$OUT" > "$H/t-said"
+  run build "$@"
+  held "$A" "$H/t-z"; held "$P" "$H/t-q"
+  got="$(jq -nc --rawfile said "$H/t-said" --slurpfile a "$H/t-a" \
+    --slurpfile z "$H/t-z" --slurpfile p "$H/t-p" --slurpfile q "$H/t-q" \
+    -f "$WORK/truth.jq" 2>&1)"
+  [ "$(has "$OUT" 'a build ')" = no ] || got="${got}future tense after build"
+  check "T-$n" "$got" ""
+  cases=$((cases + 1))
+}
+TB="$KB | $WITH"
+on() {   # [jq program]: a built HOME on the table's base, edited by hand
+  commit "$TB"; snapshot table first_built
+  [ -z "${1:-}" ] || edit "$1"
+}
+moved_on() { on; commit "$TB | $1"; }   # <jq program>: the base moves
+hand='{"hooks":[{"type":"command","command":"mine.sh"}]}'
+mk='.extraKnownMarketplaces.mk = {"source":{"source":"git","url":"u"}}'
+truth_base() {
+  commit "$TB"; fresh; truth new-machine
+  fresh link; truth still-a-link
+  fresh link; edit '.model = "z" | .permissions.deny = ["d1"] | .mine = 1'
+  truth link-changed-by-hand
+  on; truth nothing-to-do
+  moved_on '.permissions.deny += ["d9"]'; truth base-adds-a-refusal
+  moved_on 'del(.hooks.SubagentStart)'; truth base-retires-a-hook
+  moved_on '.permissions.defaultMode = "plan"'; truth base-changes-the-mode
+  moved_on '.permissions.allow = ["a1"]'; truth base-retires-a-permission
+  moved_on '.permissions.deny = ["d1"] | .theme = "light" | .cleanup = 31
+    | .env.E = "2" | .autoMode = {"hard_deny":["h2"]}'
+  truth base-changes-values
+  moved_on '.enabledPlugins["n@m"] = true | del(.enabledPlugins["o@m"])
+    | .extraKnownMarketplaces.bn = {"source":{}} | .newKey = 1'
+  truth base-adds-a-plugin-and-a-marketplace
+}
+truth_ground() {
+  on 'del(.hooks.Stop, .env.E, .statusLine, .cleanup, .autoMode,
+    .permissions.defaultMode) | .permissions.deny = ["d2"]
+    | .permissions.ask = []'
+  truth ground-removed-by-hand
+  on ".disableAllHooks = true | .permissions.deny += [\"dz\"]
+    | .permissions.ask += [\"kz\"] | .hooks.PreToolUse = [$hand]
+    | .permissions.additionalDirectories = [\"/z\"]
+    | .permissions.defaultMode = \"bypassPermissions\"
+    | .autoMode.allow = [\"z\"]"
+  truth ground-added-by-hand
+  on '.permissions.deny += ["d1"] | .permissions.ask += ["k1"]
+    | .hooks.Stop += .hooks.Stop | .permissions.allow += ["a1"]'
+  truth duplicated-rules
+  on '.permissions.deny += [5] | .permissions.allow += [7]
+    | .hooks.Stop = "x"'
+  truth malformed-rules
+  on '.hooks.PreToolUse = []'; truth an-empty-event
+  check T-fallback-line \
+    "$(grep -c 'rewritten: hooks.PreToolUse' "$H/t-said")" 1
+}
+truth_keys() {
+  on '.mine = "v"'; run build --keep mine; commit "$TB | .mine = \"b\""
+  truth kept-and-the-base-moves
+  on '.mine = "v"'; run build --keep mine; edit '.mine = "w"'
+  truth kept-changed-in-the-interface
+  on '.mine = "v"'; run build --keep mine; edit 'del(.mine)'
+  truth kept-removed-in-the-interface
+  on '.mine = 1 | .sandbox = 1 | .env.MINE = "x" | .cleanup = 7'
+  commit "$TB | .env.E = \"2\""; truth carried-keys
+  on '.mine = 1 | .cleanup = 7'; truth dropped --drop mine --drop cleanup
+  on '.theme = "password=ZZSECRETt" | .mine = "token=ZZSECRETu"
+    | .permissions.allow += ["Bash(x --token=ZZSECRETv)"]'
+  truth secret-looking
+  check T-secret-not-printed "$(has "$OUT" ZZSECRET):$(has "$(cat \
+    "$H/t-said")" ZZSECRET)" no:no
+}
+truth_permissions() {
+  on '.permissions.allow += ["Bash(npm test)","Bash(*)"]'; truth left-out
+  on '.permissions.allow += ["Bash(npm test)"]'
+  truth kept-by-flag --keep 'Bash(npm test)' --keep 'Bash(new one)'
+  on; run build --keep 'Bash(mine)'
+  edit '.permissions.allow -= ["Bash(mine)"]'; truth removed-in-the-interface
+  on; run build --keep 'Bash(mine)'; echo '{}' > "$P"
+  truth removed-from-the-private-file
+  on; run build --keep 'Bash(it)'
+  commit "$TB | .permissions.deny += [\"Bash(it*)\"]"; truth refused-since
+}
+truth_personal() {
+  on "$mk"; truth marketplace-added
+  on '.enabledPlugins["q@m"] = true'; truth plugin-added
+  on "$mk | .enabledPlugins[\"q@m\"] = true"; run build
+  edit 'del(.extraKnownMarketplaces.mk, .enabledPlugins["q@m"])'
+  truth marketplace-and-plugin-removed
+  on '.model = "z" | del(.theme) | .modelSettings.m1.autoCompactWindow = 3'
+  truth choices-of-the-interface
+  on; echo '{"model":"hand","theme":null,"enabledPlugins":{"r@m":true}}' > "$P"
+  truth private-file-edited
+  on '.enabledPlugins["p@m"] = false | del(.enabledPlugins["o@m"])'
+  truth base-plugin-turned-off
+  on '.extraKnownMarketplaces.bm.source.path = "/elsewhere"'
+  truth base-marketplace-changed
+}
+truth_odd() {
+  on '.theme = 3 | .enabledPlugins = "x" | .permissions.ask = "x"'
+  truth wrong-types
+  on '.env = "flat"'; truth env-wrong-type
+  on '.permissions = "x"'; truth permissions-wrong-type
+  on; rm "$C/settings.built.json"
+  edit '.model = "z" | del(.permissions.deny[0])'; truth no-last-result
+}
+truth_checks() {
+  local cases=0
+  truth_base; truth_ground
+  echo "$cases" > "$WORK/cases-truth"
+}
+truth_more_checks() {
+  local cases=0
+  truth_keys; truth_permissions; truth_personal; truth_odd
+  echo "$cases" > "$WORK/cases-truth_more"
+}
 # ── the session start says an ordinary thing once ──
+words() {   # <kind>: the plain words of make doctor
+  bash -c "$(sed -n '/^settings_label() {/,/^}$/p' "$ROOT/doctor.sh")
+    settings_label $1"
+}
+start_said_checks() {
+local a b
+built; commit "$KB | .theme = \"one\""; run start; a="$(has "$OUT" theme)"
+run start; a="$a:$OUT"; commit "$KB | .theme = \"two\""; run start
+check N46-a-second-value-is-said "$a:$(has "$OUT" theme)" yes::yes
+run build; b="$([ -e "$S/said" ] || echo gone)"
+commit "$KB | .theme = \"one\""; run start
+check N47-again-after-a-build "$b:$(has "$OUT" theme)" gone:yes
+run undo; check N51-undo-forgets "$([ -e "$S/said" ] || echo gone)" gone
+commit "$KB"; fresh link; run start; a="$OUT"; run start
+check N48-link-before-any-build "$a|$OUT" \
+  "⚠️  settings: $(words update): still a link; make link|"
+built; commit "$KB | .theme = \"one\""; run start
+check N49-words-update "$OUT" \
+  "⚠️  settings: $(words update): settings.json, theme; make link"
+built; edit '.mine = 1'; run start
+check N49-words-outside "$(has "$OUT" "settings: $(words outside): mine")" yes
+echo '{"model":5}' > "$P"; edit 'del(.mine)'; run start
+check N49-words-preference "$(has "$OUT" "settings: $(words preference):")" yes
+edit '.permissions.deny = []'; run start
+check N49-words-protection "$(has "$OUT" "settings: $(words protection):")" yes
+echo '{"hooks":{}}' > "$P"; run start
+check N49-words-invalid "$(has "$OUT" 'settings: invalid configuration:')" yes
+}
 start_checks() {
 built; edit '.mine = 1'; local a
 run start; a="$(has "$OUT" mine)"; run start
@@ -727,7 +998,8 @@ check N45-invalid-every-time "$a:$(has "$OUT" 'may not')" yes:yes
 
 # Each group in a job, its own repository and HOME, beside the cut builds.
 GROUPS_RUN='carried ground refusal secret history everything names
-  keeps shapes perm old preview preview_edges preview_link start'
+  keeps shapes perm old preview preview_edges preview_link start
+  preview_reason guard truth truth_more start_said'
 job=30
 for g in $GROUPS_RUN; do
   job=$((job + 1))
@@ -784,8 +1056,9 @@ allvalid() { local f n=yes; for f in "$S"/first.json "$S"/[0-9]*.json; do
   [ ! -e "$f" ] || [ "$(valid "$f")" = yes ] || n=no; done; echo "$n"; }
 skipped=0; ME="$(id -u)"
 skip() { skipped=$((skipped+1)); echo "SKIP $1: root is not refused"; }
+first_ready() { fresh link; edit '.model = "mine"'; run build; }
 ready() {   # a built HOME with one backup, and a base that has moved since
-  commit .; fresh link; edit '.model = "mine"'; run build
+  commit .; snapshot ready first_ready
   cp "$A" "$H/previous"; commit '.env.E = "2" | .theme = "light"'
 }
 NEWER="$WORK/newer"; ready; run build; cp "$A" "$NEWER"
@@ -1242,6 +1515,9 @@ for g in $GROUPS_RUN; do
   read -r p f < "$WORK/count-$g" || { p=0; f=1; echo "FAIL $g did not end"; }
   pass=$((pass + p)); fail=$((fail + f))
 done
+cases=$(($(cat "$WORK/cases-truth") + $(cat "$WORK/cases-truth_more")))
+check T-table-size "$([ "$cases" -ge 20 ] && echo enough)" enough
+echo "truth table: $cases cases"
 # ── the real base, key for key ──
 BASE="$(cat "$ROOT/settings.json")"; commit .; fresh link; run build
 check R1-real-base "$RC:$(same "$A" "$R/settings.json"):$(p)" 0:true:{}
