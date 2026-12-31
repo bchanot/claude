@@ -2046,8 +2046,13 @@ _gitflow_machine_ok() {
   [ -z "$(_gitflow_hooks_gaps "$dir")" ]
 }
 
-_gitflow_worktrees() {             # <top> → every registered worktree
-  git -C "$1" worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p'
+# <top> → every registered worktree that is not bare; rc 1 when git cannot say.
+_gitflow_worktrees() {
+  local listing
+  listing=$(git -C "$1" worktree list --porcelain 2>/dev/null) || return 1
+  [ -n "$listing" ] || return 1
+  printf '%s\n\n' "$listing" | sed -n -e '/^worktree /{s///;h;}' \
+    -e '/^bare$/{s/.*//;h;}' -e '/^$/{x;/./p;s/.*//;x;}'
 }
 
 # <top> <value>: the folder a local value names, when it has a form the lib
@@ -2173,13 +2178,13 @@ _gitflow_as_emitted() {
     && diff -q <(_gitflow_emit_hook "${1##*/}") "$1" >/dev/null 2>&1
 }
 
-# <dir> <test>: the hook files there that are not ours: under one of the five
-# names, those that fail <test>; under another, those git could run.
+# <dir>: the hook files that stand there and are not ours: under one of the
+# five names, anything but the hook as emitted; under another, what git runs.
 _gitflow_strangers() {
   local entry n=0
   for entry in "$1"/* "$1"/.[!.]*; do
     case " ${GITFLOW_HOOKS[*]} " in
-      *" ${entry##*/} "*) ! "$2" "$entry" || continue ;;
+      *" ${entry##*/} "*) ! _gitflow_as_emitted "$entry" || continue ;;
       *) [ -f "$entry" ] && [ -x "$entry" ] || continue ;;
     esac
     n=$((n+1))
@@ -2187,36 +2192,32 @@ _gitflow_strangers() {
   echo "$n"
 }
 
-# <top>: the same over .githooks of every worktree, which the relative value
-# serves. Elsewhere a hook is ours only as the lib emits it; in <top> the copy
-# is rewritten from our marker, and _gitflow_hooks_gaps compares its content.
-_gitflow_copy_strangers() {
-  local wt test n=0
-  while IFS= read -r wt; do
-    test=_gitflow_as_emitted
-    [ ! "$wt" -ef "$1" ] || test=_gitflow_ours
-    n=$((n + $(_gitflow_strangers "$wt/.githooks" "$test")))
-  done < <(_gitflow_worktrees "$1")
-  echo "$n"
-}
-
-_gitflow_copy_linked() {           # <top>: some worktree's .githooks is a link
-  local wt
-  while IFS= read -r wt; do
-    [ ! -L "$wt/.githooks" ] || return 0
-  done < <(_gitflow_worktrees "$1")
-  return 1
-}
-
-# <top>: what a worktree holds that forbids pointing git at .githooks.
-_gitflow_copy_fault() {
-  local others
-  others=$(_gitflow_copy_strangers "$1")
+# <worktree>: what keeps git from being pointed at its .githooks, if anything.
+_gitflow_folder_fault() {
+  local hd="$1/.githooks" others
+  if [ -L "$hd" ]; then echo "a .githooks/ is a link"; return 0; fi
+  if [ ! -d "$hd" ]; then echo "a worktree has no .githooks/"; return 0; fi
+  others=$(_gitflow_strangers "$hd")
   if [ "$others" -gt 0 ]; then
     echo "$others file(s) of .githooks/ are not ours"
-  elif _gitflow_copy_linked "$1"; then
-    echo "a .githooks/ is a link"
+  elif [ -n "$(_gitflow_hooks_gaps "$hd")" ]; then
+    echo "a .githooks/ lacks a hook or holds one not executable"
   fi
+}
+
+# <top>: why git cannot be pointed at .githooks, nothing when it can. The
+# relative value serves every worktree: <top> is looked at first, whatever git
+# lists, then each other one.
+_gitflow_copy_fault() {
+  local list="" wt fault
+  fault=$(_gitflow_folder_fault "$1")
+  if [ -z "$fault" ] && ! list=$(_gitflow_worktrees "$1"); then
+    fault="the worktrees cannot be listed"
+  fi
+  while [ -z "$fault" ] && IFS= read -r wt; do
+    [ -z "$wt" ] || [ "$wt" -ef "$1" ] || fault=$(_gitflow_folder_fault "$wt")
+  done <<<"$list"
+  [ -z "$fault" ] || echo "$fault"
 }
 
 # <top> <fault>: why nothing was set, or what the value already there runs.
@@ -2231,14 +2232,12 @@ _gitflow_say_fault() {
   echo "git hooks: setting kept, $runs, $2"
 }
 
-# <top>: without machine-wide hooks, point git at .githooks only when its five
-# hooks are as the lib emits them and nothing else would run, in any worktree.
-# A value already there is never removed: it is all the protection left.
+# <top>: without machine-wide hooks, point git at .githooks only when nothing
+# faults it, in any worktree. A value already there is never removed: it is all
+# the protection left.
 _gitflow_fallback() {
   local fault
   fault=$(_gitflow_copy_fault "$1")
-  [ -n "$fault" ] || [ -z "$(_gitflow_hooks_gaps "$1/.githooks")" ] \
-    || fault=".githooks/ is not a whole copy of ours"
   if [ -z "$fault" ]; then
     git -C "$1" config --local core.hooksPath .githooks || return 1
   else
@@ -2383,16 +2382,16 @@ _gitflow_kept_fault() {
 # <top> <case> <kept fault>: what is left to do, from what a session start
 # decides on.
 _gitflow_status_next() {
-  local out="" then=""
+  local out="" step=""
   [ -z "$(_gitflow_copy_stale "$1")" ] || out="copy to refresh, then commit"
   case "$2" in
-    ours) then="run make link"
-      [ -z "$3" ] || then="setting kept, run make link"
-      ! _gitflow_machine_ok || then="session start removes the local setting" ;;
-    none) then="run make link" ;;
-    custom) then="your own setting, left alone" ;;
+    ours) step="run make link"
+      [ -z "$3" ] || step="setting kept, run make link"
+      ! _gitflow_machine_ok || step="session start removes the local setting" ;;
+    none) step="run make link" ;;
+    custom) step="your own setting, left alone" ;;
   esac
-  [ -z "$then" ] || out="${out:+$out; }$then"
+  [ -z "$step" ] || out="${out:+$out; }$step"
   echo "${out:-nothing}"
 }
 

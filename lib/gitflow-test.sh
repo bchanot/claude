@@ -2364,6 +2364,33 @@ chk "T68f a folder that is gone: no hook said to run" \
     '[ $m_rc -eq 1 ] && grep -qF "setting kept, no hook runs from the folder it names, $not_ours" <<<"$m_out"'
 machine_off
 
+# refused_with <label> <fault> [<PATH prefix>]: install-hook sets no value
+refused_with() { local out rc=0 want="git hooks: $2, core.hooksPath not set"
+  # shellcheck disable=SC2030 # the PATH change stays in this subshell
+  out="$(PATH="${3:+$3:}$PATH"; gitflow_install_hook 2>&1)" || rc=$?
+  chk "$1" \
+      '[ $rc -eq 1 ] && ! local_value >/dev/null && [ "$(grep -cxF "$want" <<<"$out")" = 1 ]'; }
+lacking="a .githooks/ lacks a hook or holds one not executable"
+side fb-nodir; mv "$WORK/fb-nodir other/.githooks" "$WORK/fb-nodir.hooks"
+refused_with "T68g a worktree without .githooks/" "a worktree has no .githooks/"
+side fb-gone; rm -f "$WORK/fb-gone other/.githooks/pre-commit"
+refused_with "T68h a worktree whose pre-commit is deleted" "$lacking"
+side fb-noexec; chmod -x "$WORK/fb-noexec other/.githooks/pre-commit"
+refused_with "T68i a worktree whose pre-commit is not executable" "$lacking"
+half fb-nolist; mkdir -p "$WORK/no-list"
+printf '#!/bin/sh\ncase "$*" in *"worktree list"*) exit 128 ;; esac\nexec "%s" "$@"\n' \
+  "$(command -v git)" > "$WORK/no-list/git"
+chmod +x "$WORK/no-list/git"
+refused_with "T68j the worktree listing fails" \
+  "the worktrees cannot be listed" "$WORK/no-list"
+# a bare repository's own entry is no worktree to look at
+half fb-source; git clone -q --bare "$WORK/fb-source" "$WORK/fb-bare.git"
+git -C "$WORK/fb-bare.git" worktree add -q "$WORK/fb-bare wt" develop 2>/dev/null
+cd "$WORK/fb-bare wt" || exit 1
+git config --unset core.hooksPath 2>/dev/null
+chk "T68k a linked worktree of a bare repository → activated" \
+    'gitflow_install_hook >/dev/null 2>&1 && [ "$(local_value)" = .githooks ]'
+
 echo "T69 — provider keys refused at commit, the value never shown"
 _gitflow_emit_hook pre-commit > "$WORK/key-hook"
 # key-shaped values are built here, none is written in this file
@@ -2417,7 +2444,7 @@ printf '#!/bin/sh\ncase "$*" in *" -U0 "*) exit 128 ;; esac\nexec "%s" "$@"\n' \
   "$(command -v git)" > "$WORK/no-diff/git"
 chmod +x "$WORK/no-diff/git"
 g_rc=0
-# shellcheck disable=SC2034 # read inside the chk string
+# shellcheck disable=SC2031,SC2034 # this shell's PATH; read in the chk string
 g_out="$(PATH="$WORK/no-diff:$PATH" "$HOOKSH" "$WORK/key-hook" 2>&1)" || g_rc=$?
 chk "T69h an unreadable diff is refused" \
     '[ $g_rc -eq 1 ] && grep -qF "cannot read the staged changes: BLOCKED" <<<"$g_out"'
