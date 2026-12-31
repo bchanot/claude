@@ -1214,6 +1214,7 @@ run build; check R30-first-build-other-value "$RC:$(waits outside):$(p)" \
 # ── a history of the base that cannot be read ──
 failing() {   # <name> <tool> <argument it fails on>
   mkdir -p "$WORK/$1"
+  # shellcheck disable=SC2016  # $a belongs to the fake that is written
   { printf '#!/bin/sh\nfor a; do case "$a" in %s) exit 1 ;; esac; done\n' "$3"
     printf 'exec %q "$@"\n' "$(command -v "$2")"; } > "$WORK/$1/$2"
   chmod +x "$WORK/$1/$2"
