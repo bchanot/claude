@@ -40,7 +40,9 @@ fresh() {   # [link | built]: a new HOME
     built) build ;;
   esac
 }
-build() { HOME="$H" bash "$R/lib/settings-build.sh" build "$@" >/dev/null 2>&1; }
+build() {
+  HOME="$H" bash "$R/lib/settings-build.sh" build "$@" >/dev/null 2>&1
+}
 edit() { jq "$1" "$A" > "$H/t" && cat "$H/t" > "$A"; }
 kind_of() { if [ -L "$A" ]; then echo link; elif [ -f "$A" ]; then echo file
   else echo none; fi; }
@@ -78,6 +80,10 @@ link "$NOJQ"; check L6-no-jq-again "$RC:$(kind_of)" 0:link
 fresh built; cp "$A" "$H/before"; link "$NOJQ"
 check L7-no-jq-real-file "$RC:$REST:$(kind_of):$(has "$OUT" \
   'not rebuilt'):$(cmp "$A" "$H/before")" 1:yes:file:yes:
+# A link to elsewhere holds no refusal: the link to the repository replaces it.
+fresh; echo '{"model":"m"}' > "$H/other"; ln -s "$H/other" "$A"; link "$NOJQ"
+check L8-no-jq-link-elsewhere "$RC:$(kind_of):$(same "$A" \
+  "$R/settings.json"):$(cat "$H/other")" '0:link:true:{"model":"m"}'
 
 # ── the end of each installer, on a link.sh or a doctor.sh that fails ──
 F="$WORK/flow"; mkdir -p "$F/lib" "$WORK/home"
@@ -158,6 +164,49 @@ drift "$CLI"; check R5-marketplaces-as-they-were \
   "$(jq -c '.extraKnownMarketplaces | keys' "$A")" '["mine"]'
 fresh; drift "$CLI"
 check R6-no-file-before "$(got)" '[null,null,"now"]'
+undone() {   # <what runs between save and restore> [PATH of the restore]
+  OUT="$(HOME="$H" bash -c "set -euo pipefail
+    . '$ROOT/lib/settings-drift.sh'; drift_save; $1
+    PATH='${2:-$PATH}'; drift_restore || echo told" 2>&1)"
+}
+said_told() { echo "$(has "$OUT" 'plugin changes not put back'):$(has "$OUT" \
+  told)"; }
+moving="jq '.enabledPlugins = {}' \"\$HOME/.claude/settings.json\" \
+  > \"\$HOME/t\"; cat \"\$HOME/t\" > \"\$HOME/.claude/settings.json\""
+keeping='cp "$HOME/.claude/settings.json" "$HOME/before"'
+# A jq that writes a cut file and says it went well.
+mkdir "$WORK/cutjq"
+printf '#!/bin/sh\nfor a; do case "$a" in *reduce*) printf %s; exit 0 ;; %s
+exec %q "$@"\n' "'{\"model\":'" 'esac; done' "$(command -v jq)" \
+  > "$WORK/cutjq/jq"; chmod +x "$WORK/cutjq/jq"
+left() { find "$R" "$C" -name '*.restore*' | grep -c .; }
+fresh built; undone "$moving; $keeping" "$WORK/cutjq:$PATH"
+check R7-cut-file-not-taken "$(cmp "$A" "$H/before" && echo same):$(said_told
+  ):$(left)" same:yes:yes:0
+fresh built; undone "$moving" "$NOJQ"
+check R8-no-jq-is-said "$(said_told)" yes:yes
+fresh built; undone ':' "$NOJQ"
+check R9-no-jq-nothing-moved "$(said_told):$OUT" no:no:
+fresh; : > "$A"
+undone "echo '{\"enabledPlugins\":{}}' > \"\$HOME/.claude/settings.json\""
+check R10-empty-saved-is-said "$(said_told)" yes:yes
+fresh built; chmod 644 "$A"; (umask 022; drift "$CLI")
+check R11-the-new-file-is-private "$(find "$A" -perm 600 | grep -c .)" 1
+# Through a link: one rename on the file it leads to, never a write in place.
+inode() { find "$1" -prune -exec ls -i {} + | awk '{print $1}'; }
+fresh link; chmod 644 "$R/settings.json"; before="$(inode "$R/settings.json")"
+drift "$CLI"
+check R12-linked-file-renamed "$(kind_of):$(got):$([ "$(inode \
+  "$R/settings.json")" = "$before" ] || echo renamed):$(find \
+  "$R/settings.json" -perm 644 | grep -c .):$(left)" \
+  'link:[{"p@m":true},null,"now"]:renamed:1:0'
+commit .
+fresh; mkdir "$H/real"; jq . "$R/settings.json" > "$H/real/settings.json"
+ln -s real/settings.json "$H/hop"; ln -s ../hop "$A"
+before="$(inode "$H/real/settings.json")"; drift "$CLI"
+check R13-relative-chain "$(kind_of):$([ -L "$H/hop" ] && echo link):$([ \
+  "$(inode "$H/real/settings.json")" = "$before" ] || echo renamed):$(got)" \
+  'link:link:renamed:[{"p@m":true},null,"now"]'
 
 # ── doctor.sh: its settings part, extracted ──
 { echo 'set -euo pipefail'; printf 'REPO=%q\n' "$R"
@@ -249,6 +298,8 @@ fresh built; start; check S1-well "$SRC:$(count)" 0:0
 edit '.permissions.deny = ["d1"]'; start
 check S2-protection "$SRC:$(count):$(has "$LINES" protection)" 0:1:yes
 start; check S3-every-opening "$(count)" 1
+fresh; echo '{"model":"m"}' > "$H/other"; ln -s "$H/other" "$A"; start
+check S9-link-elsewhere "$SRC:$(count):$(has "$LINES" protection)" 0:1:yes
 fresh built; edit '.invented = 1'; start
 check S4-outside "$(count):$(has "$LINES" outside)" 1:yes
 start; check S5-once "$(count)" 0

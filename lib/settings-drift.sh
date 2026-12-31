@@ -27,13 +27,40 @@ drift_write() {   # <settings file> <staged file>
     && jq -es 'length == 1 and (.[0] | type) == "object"' "$2" >/dev/null)
 }
 
+drift_target() {   # <path>: the file a chain of links leads to, or non-zero
+  local at="$1" to hops=0
+  while [ -L "$at" ]; do
+    hops=$((hops + 1)); [ "$hops" -le 16 ] || return 1
+    to="$(readlink "$at")" || return 1
+    case "$to" in /*) at="$to" ;; *) at="${at%/*}/$to" ;; esac
+  done
+  printf '%s\n' "$at"
+}
+
+# One rename beside the file a link leads to: the link stays one, and no
+# reader sees the file half written.
+drift_apply() {   # <settings file>
+  local to stage rc=0
+  to="$(drift_target "$1")" || return 1
+  stage="$to.restore"
+  rm -f "$stage"
+  # A linked file keeps its rights; the active real file is written private.
+  if { [ "$to" = "$1" ] || cp -p "$to" "$stage"; } \
+    && drift_write "$to" "$stage" && mv -f "$stage" "$to"
+  then :; else rc=1; fi
+  rm -f "$stage"
+  return "$rc"
+}
+
+# Non-zero, and said, when the plugin changes stay: a caller goes on.
 drift_restore() {
-  local dst="$HOME/.claude/settings.json" tmp="$HOME/.claude/settings.restore"
-  [ -s "$DRIFT" ] && command -v jq >/dev/null 2>&1 || return 0
-  if [ ! -e "$dst" ] || ! drift_moved "$dst"; then :
-  elif ! drift_write "$dst" "$tmp"
-  then echo "settings: plugin changes not put back in $dst" >&2
-  elif [ -L "$dst" ]; then cat "$tmp" > "$dst"
-  else mv -f "$tmp" "$dst"; fi
-  rm -f "$DRIFT" "$tmp"; DRIFT=""
+  local dst="$HOME/.claude/settings.json" rc=0
+  [ -n "$DRIFT" ] || return 0   # nothing saved, or already dealt with
+  if [ ! -e "$dst" ] || cmp -s "$DRIFT" "$dst"; then :
+  elif [ ! -s "$DRIFT" ] || ! command -v jq >/dev/null 2>&1; then rc=1
+  elif drift_moved "$dst"; then drift_apply "$dst" || rc=1
+  fi
+  [ "$rc" = 0 ] || echo "settings: plugin changes not put back in $dst" >&2
+  rm -f "$DRIFT"; DRIFT=""
+  return "$rc"
 }

@@ -30,6 +30,8 @@ link_settings() {
     echo "⚠️  jq not found: $dst not rebuilt, install it, then make link"
     SETTINGS_RC=1
   else
+    # A link to elsewhere would keep that file's lack of protections.
+    link_file "$REPO/settings.json" "$dst"
     echo "⚠️  jq not found: settings.json linked, not built: install it," \
       "then make link"
   fi
