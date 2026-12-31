@@ -729,6 +729,15 @@ echo '{"hooks":{}}' > "$P"; run preview
 check V34-would-be-refused "$RC:$(says 'a build would be refused:' hooks)" 1:2
 echo '{}' > "$P"; run preview --keep nothing
 check V35-bad-flag "$RC:$(says 'a build would be refused: unknown name')" 1:1
+# a line that names a loss: the first one does not say that nothing waits
+local first='settings: preview: a build would go through'
+local loses="$first; something there now would be lost, see below"
+built; edit '.permissions.deny += ["dz"]'; run preview
+check V39-lost-by-hand "${OUT%%$'\n'*}" "$loses"
+built; edit '.permissions.allow += ["Bash(*)"]'; run preview
+check V39-left-out-for-good "${OUT%%$'\n'*}" "$loses"
+built; edit '.mine = 1'; run preview --drop mine
+check V39-dropped "${OUT%%$'\n'*}" "$loses"
 }
 
 # A backups folder that is a link: nothing is written through it. The real one
@@ -1038,6 +1047,16 @@ truth_history() {
   git -C "$R" -c user.name=t -c user.email=t@t.invalid commit -qam bad
   commit "$TB"; truth one-bad-past-version
 }
+truth_lost() {   # a loss with no key to decide: the first line does not deny it
+  local n said=""
+  on '.permissions.deny += ["dz"]'; truth lost-nothing-waits
+  said="$said$(head -n 1 "$H/t-said" | grep -c 'nothing')"
+  on '.permissions.allow += ["Bash(*)"]'; truth left-out-nothing-waits
+  said="$said$(head -n 1 "$H/t-said" | grep -c 'nothing')"
+  on '.mine = 1'; truth dropped-nothing-waits --drop mine
+  said="$said$(head -n 1 "$H/t-said" | grep -c 'nothing')"
+  check T-first-line-after-a-loss "$said" 000
+}
 truth_checks() {
   local cases=0
   truth_base; truth_ground
@@ -1046,7 +1065,7 @@ truth_checks() {
 truth_more_checks() {
   local cases=0
   truth_keys; truth_permissions; truth_personal; truth_odd
-  truth_versions; truth_meets; truth_decide; truth_history
+  truth_versions; truth_meets; truth_decide; truth_history; truth_lost
   echo "$cases" > "$WORK/cases-truth_more"
 }
 # ── the session start says an ordinary thing once ──

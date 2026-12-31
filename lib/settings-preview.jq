@@ -288,15 +288,19 @@ def back_clause: .gn.keep as $doc
   | [.back[] | place_name($doc; .)]
   | if . == [] then ""
     else "; your kept value comes back for \(join(", "))" end;
-def first_line($keys; $d; $changes):
+# A line that names something lost: the first line never denies it above.
+def names_loss: any(.prot, .pref, .perm, .plug, .kept, .upd | .[];
+  .line | test("lost|left out"));
+def first_line($keys; $d; $changes; $loses):
   [.ga as $doc | $keys[] | place_name($doc; .)] as $wait
   | ([$d[] | .add | strings] | length) as $out
   | "settings: preview: a build would go through"
-    + (if $changes then "" else " and change nothing" end)
+    + (if $changes or $loses then "" else " and change nothing" end)
     + (if $wait != []
       then "; still waiting for your decision: \($wait | join(", "))"
-      elif $out == 0 and .back == [] then "; nothing waits for a decision"
-      else "; no key waits" end)
+      elif $out > 0 or .back != [] then "; no key waits"
+      elif $loses then "; something there now would be lost, see below"
+      else "; nothing waits for a decision" end)
     + left_out($out) + back_clause;
 def sections($keys; $d; $linked):
   [protection_lines($d)] as $prot
@@ -311,7 +315,7 @@ def sections($keys; $d; $linked):
 def preview($keys; $d; $self; $behind; $linked):
   ($behind or $linked != "false" or (.np | canon) != (.p | canon)) as $changes
   | sections($keys; $d; $linked) as $s
-  | [first_line($keys; $d; $changes),
+  | [first_line($keys; $d; $changes; $s | names_loss),
     ($s.prot | title("Protections")),
     ($s.pref | title("Preferences")),
     ($s.perm | title("Your permissions")),
