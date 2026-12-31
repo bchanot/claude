@@ -1661,6 +1661,35 @@ fi
 CHECK
 }
 
+# Emit the provider-key rule of the pre-commit hook. It needs no gitleaks,
+# which may not know these keys.
+_gitflow_key_block() {
+  cat <<'KEYS'
+
+# Provider keys, any branch, first commit included: the added lines of the
+# staged diff, long runs of filler characters set aside. The file is named,
+# never the value. Merges are not read.
+if [ ! -f "$gd/MERGE_HEAD" ]; then
+  seen=$({ git diff --cached -U0 --text --no-color --no-ext-diff --no-textconv
+           echo "rc=$?"; } | LC_ALL=C sed -nE -e '/^diff --git /h' \
+    -e 's/[xX0*._-]{20,}//g' \
+    -e '/^\+.*sk-ant-[a-z]+[0-9]+-[A-Za-z0-9_-]{40,}/{g;s/sk-ant-.*//;p;}' \
+    -e '/^rc=[0-9]+$/p')
+  case "$seen" in
+    rc=0) ;;
+    *"
+rc=0")
+      echo "gitflow pre-commit: BLOCKED — a provider key is staged, in:" >&2
+      printf '%s\n' "$seen" | sed -n 's/^diff --git /  /p' >&2
+      echo "  Use an environment variable. An example: cut the string, or build it at run time. A real key: revoke it." >&2
+      exit 1 ;;
+    *) echo "gitflow pre-commit: cannot read the staged changes: BLOCKED" >&2
+       exit 1 ;;
+  esac
+fi
+KEYS
+}
+
 # Emit the self-contained pre-commit hook. The protected-base test is INLINED
 # (mirror of gitflow_protected_base) because the hook runs in arbitrary project
 # repos with no access to this lib. Coherence guaranteed by gitflow-test.sh T10.
@@ -1672,6 +1701,7 @@ cat <<HOOK
 gd=\$(git rev-parse --git-dir)
 br=\$(git symbolic-ref --short -q HEAD 2>/dev/null)
 $(_gitflow_content_check_block)
+$(_gitflow_key_block)
 git rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0   # root commit — allow
 [ -f "\$gd/MERGE_HEAD" ] && exit 0                          # merge in progress — allow
 

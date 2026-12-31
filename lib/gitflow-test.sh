@@ -2364,6 +2364,67 @@ chk "T68f a folder that is gone: no hook said to run" \
     '[ $m_rc -eq 1 ] && grep -qF "setting kept, no hook runs from the folder it names, $not_ours" <<<"$m_out"'
 machine_off
 
+echo "T69 — provider keys refused at commit, the value never shown"
+_gitflow_emit_hook pre-commit > "$WORK/key-hook"
+# key-shaped values are built here, none is written in this file
+body=abcDE12345; body="$body$body$body$body"
+key="sk-$(printf ant)-api03-$body"
+filler=xxxxxxxxxxxxxxxxxxxx
+# staged <file> <line>: write and stage it
+staged() { printf '%s\n' "$2" > "$1"; git add -- "$1"; }
+# shellcheck disable=SC2034 # read inside chk strings
+keyrun() { k_rc=0; k_out="$("$HOOKSH" "$WORK/key-hook" 2>&1)" || k_rc=$?; }
+# refused <label> <text naming the file>
+# shellcheck disable=SC2034 # named is read inside the chk string
+refused() { local named="$2"; keyrun
+  chk "$1" \
+      '[ $k_rc -eq 1 ] && grep -qF "provider key" <<<"$k_out" && grep -qF "$named" <<<"$k_out" && ! grep -qF "$body" <<<"$k_out"'; }
+passes() { keyrun
+  chk "$1" '[ $k_rc -eq 0 ] && ! grep -q BLOCKED <<<"$k_out"'; }
+newrepo keys
+staged conf.txt "token=$key"
+refused "T69a the first commit of a repository" "a/conf.txt b/conf.txt"
+git rm -qf --cached conf.txt; echo a > a; git add a; git commit -q -m a
+for br in main feature/k; do
+  git checkout -q -B "$br"
+  staged conf.txt "token=$key"
+  refused "T69b on $br" "a/conf.txt b/conf.txt"
+  git rm -qf conf.txt
+done
+staged conf.txt "token=${key%?}"; passes "T69c 39 characters pass"
+staged conf.txt "token=sk-$(printf ant)-api03-$filler$filler"
+passes "T69d a long filler passes"
+staged conf.txt "token=$key"; git commit -q -m conf
+staged conf.txt "token=from-the-environment"
+passes "T69e removing a key passes"
+git commit -q -m gone
+odd="o'dd name é.txt"; staged "$odd" "token=$key"
+refused "T69f an odd file name" "dd name"
+git rm -qf -- "$odd"
+staged conf.txt "token=$key"
+mkdir -p "$WORK/no-gitleaks"
+for t in git sh sed grep; do
+  ln -s "$(command -v "$t")" "$WORK/no-gitleaks/$t"
+done
+g_rc=0
+# shellcheck disable=SC2034 # read inside the chk string
+g_out="$(PATH="$WORK/no-gitleaks" "$(command -v sh)" "$WORK/key-hook" 2>&1)" \
+  || g_rc=$?
+chk "T69g refused without gitleaks" \
+    '! PATH="$WORK/no-gitleaks" command -v gitleaks >/dev/null && [ $g_rc -eq 1 ] && grep -qF "provider key" <<<"$g_out"'
+mkdir -p "$WORK/no-diff"
+printf '#!/bin/sh\ncase "$*" in *" -U0 "*) exit 128 ;; esac\nexec "%s" "$@"\n' \
+  "$(command -v git)" > "$WORK/no-diff/git"
+chmod +x "$WORK/no-diff/git"
+g_rc=0
+# shellcheck disable=SC2034 # read inside the chk string
+g_out="$(PATH="$WORK/no-diff:$PATH" "$HOOKSH" "$WORK/key-hook" 2>&1)" || g_rc=$?
+chk "T69h an unreadable diff is refused" \
+    '[ $g_rc -eq 1 ] && grep -qF "cannot read the staged changes: BLOCKED" <<<"$g_out"'
+git rev-parse HEAD > "$(git rev-parse --git-dir)/MERGE_HEAD"
+passes "T69i a merge is not read"
+rm -f "$(git rev-parse --git-dir)/MERGE_HEAD"
+
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]

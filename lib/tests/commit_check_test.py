@@ -1260,7 +1260,8 @@ class Hook(Case):
         """A PATH that holds what the hook calls, gitleaks excepted."""
         d = self.home + '/bin'
         os.makedirs(d)
-        for tool in ('git', 'sh', 'bash', 'python3', 'dirname', 'grep'):
+        for tool in ('git', 'sh', 'bash', 'python3', 'dirname', 'grep',
+                     'sed'):
             os.symlink(shutil.which(tool), f'{d}/{tool}')
         self.env['PATH'] = d
 
