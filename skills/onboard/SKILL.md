@@ -958,7 +958,7 @@ CHALLENGE SUMMARY (STEP 7b — 3 lenses):
   Deferred (human-ack): <list | none>
   Lenses returned    : correctness / robustness / simplicity (NAME any that failed to return)
   MAJORs addressed   : <n> of <n returned> — <finding → the named change that closes it>
-  Rejected (re-read) : <none | R1 confirmed, <why> · R2 upheld, fixed>
+  Rejected (re-read) : <none | R1 confirmed, (certainty) <why> · R2 upheld, fixed>
 
 Prochaine étape : générer .claude/tasks/TODO.md depuis .claude/audits/AUDIT_PROPOSALS.md approuvé.
 

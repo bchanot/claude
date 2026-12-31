@@ -116,6 +116,7 @@ Template:
 # CONTRACT — <slug>
 - date: <YYYY-MM-DD> | flow: <ship-feature|feat|bugfix|hotfix|init-project|onboard|guardrails|a11y> | branch: <branch>
 - status: active
+- rejections: <path>   (only when the run already has a ledger, `lib/rejected-findings.md`)
 
 ## REQUEST (verbatim — IMMUTABLE)
 <the user's exact words>

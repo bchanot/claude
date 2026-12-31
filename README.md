@@ -86,7 +86,8 @@ re-read once by a fresh `rejection-reviewer`, which confirms the rejection,
 upholds the finding (it is then fixed) or sends it to you. At most two re-reads
 per run, then you decide. A kept BLOCKER ends with you, and so does a rejected
 security finding unless the re-read upholds it (it is then fixed). The
-summaries show it on a `Rejected (re-read)` line. The plan challenge
+summaries show it under `Rejected (re-read)`, one line per finding with its
+verdict, its reason and how certain the re-read is. The plan challenge
 is skipped when the run only places a decision you already made,
 `Challenge: skipped (placed decision: …)` standing in for its summary.
 The main loop writes no

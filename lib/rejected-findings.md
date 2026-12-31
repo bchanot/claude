@@ -44,7 +44,9 @@ it, so it cannot see the same one recorded twice.
    do findings that depend on each other. rc 3 = two re-reads were used: these
    rows go to the user.
 4. **Dispatch** one fresh agent, nothing else in its brief. Never the ledger:
-   it holds the other rows and their verdicts.
+   it holds the other rows and their verdicts. Neither a re-read nor a code
+   review reads one: `SUBJECT` leaves `.claude/tasks/rejections/` out, and so
+   does the range given to a code review.
 
    ```
    Agent(subagent_type="rejection-reviewer", description="re-read <rows>", prompt="""
@@ -55,7 +57,9 @@ it, so it cannot see the same one recorded twice.
    """)
    ```
 5. **Record**: write its report to a file as it came, then `rejections.sh
-   record <ledger> <n> <file>` (`none` when the agent died).
+   record <ledger> <n> <file>` (`none` when the agent died). It keeps, row by
+   row, the verdict, its reason and its certainty (`high`, `medium`, `low`,
+   else `not given`); of a security finding, the verdict and the certainty.
 
    | Verdict | What follows |
    |---|---|
@@ -63,8 +67,9 @@ it, so it cannot see the same one recorded twice.
    | upheld | fixed, then checked like any fix; `rejections.sh close <ledger> <Rn> fixed <commit or plan section>`. The main loop cannot reject it again |
    | undecidable | the user decides |
 
-   The user's answer: `rejections.sh close <ledger> <Rn> keep|fix <user,
-   date>`, their words in the contract. `fix` leaves the row open until fixed.
+   The user's answer: `rejections.sh close <ledger> <Rn> keep|fix <user date>`
+   (`user 2027-01-05`), their words in the contract. `fix` leaves the row open
+   until fixed. A reference is one plain line, without comma, quote or `$`.
 6. **Check**: `rejections.sh check <ledger>` says CLEAR before the caller's
    next step. OPEN(n) names what each row waits for, and a `count:` line each
    check whose count is off; MISSING, no ledger at that path.
@@ -75,8 +80,9 @@ it, so it cannot see the same one recorded twice.
 
 One re-read per finding, never two. Two re-reads per run (one lot of
 /orchestrate is one run), then the user decides. A report without its `PROOF:`
-line, or a row without one clear verdict, is a failure: `record` prints RETRY,
-one fresh agent takes the rows left; at the second failure they are upheld. A
+line, or a row without one clear verdict and its reason, is a failure: `record`
+prints RETRY, one fresh agent takes the rows left; at the second failure they
+are upheld. A certainty left out is no failure. A
 `NEW:` line joins the findings of the check under way and follows its rule.
 Grouping is provisional (user, 2026-12-28): it stays only if the quality bench
 gives the same verdicts one by one.
@@ -86,6 +92,9 @@ to the dispatcher in the report. A run with an open row is not complete.
 
 ## WHAT THE USER READS
 
-The `Rejected (re-read): …` line that `check` prints, pasted as it is in the
-summary the caller shows, with the reason of each verdict. No major finding
-set aside → `none`.
+What `check` prints, pasted as it is where the caller's summary says
+`Rejected (re-read)`: one line per row, each with
+its own verdict, its reason and its certainty, then how it ended or what it
+waits for. No major finding set aside → `none`. Rows are never merged, and a verdict is never replaced by the ending. Then one
+`counted:` line per check: a check that returned a major finding and has none
+was never counted.

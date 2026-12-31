@@ -170,7 +170,7 @@ CHALLENGE SUMMARY (STEP 2b — 3 lenses):
   Deferred (human-ack): <list | none>
   Lenses returned    : correctness / robustness / simplicity (NAME any that failed to return)
   MAJORs addressed   : <n> of <n returned> — <finding → the named change that closes it>
-  Rejected (re-read) : <none | R1 confirmed, <why> · R2 upheld, fixed>
+  Rejected (re-read) : <none | R1 confirmed, (certainty) <why> · R2 upheld, fixed>
 Approve and execute? (yes / request changes)
 ```
 This block EXPOSES each in-force item with the plan's CLAIMED disposition, for human
@@ -293,7 +293,9 @@ other ([[LRN-095]]).
 ## STEP 6 — CODE REVIEW
 First pass: dispatched with the gates (STEP 5 First pass). After a fix it
 re-runs only when it was red on the first pass, otherwise STEP 7 follows.
-Its brief says not to run the project suite: GATE 0 ran it.
+Its brief says not to run the project suite: GATE 0 ran it. The range it gives
+ends with `-- . ':(exclude).claude/tasks/rejections'`: the reviewer never reads
+a rejections ledger.
 Invoke `requesting-code-review` (vendored superpowers skill). **Model routing (BDR-077):** the
 review subagent it dispatches MUST carry `model: "opus"` and `effort="xhigh"` in the Agent call —
 craft review is dispatched judgment, never inherited from the session.
@@ -367,7 +369,7 @@ on the branch FINISH integrates.
 ## STEP 9 — FINISH
 `mcp__model-router__route(phase="plan")` first (route: back to the run's level).
 Before proposing the finish, the main loop prints the run's diff stat and its
-`Rejected (re-read)` line (`lib/rejected-findings.md`). A later merge proposal
+`Rejected (re-read)` lines (`lib/rejected-findings.md`). A later merge proposal
 names any code commit made after the last gates (doc and memory
 commits excepted).
 

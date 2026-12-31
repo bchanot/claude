@@ -121,7 +121,8 @@ plus untracked files). Run artifacts are in scope by default, whatever
 or `docs/superpowers/plans/`; on an existing plan, appended
 `MINOR dropped:` lines only;
 a ledger the diff ADDS or only appends to, path only
-(`.claude/tasks/rejections/`; never read it: it holds earlier findings);
+(`.claude/tasks/rejections/`; never read it: it holds earlier findings), as
+long as `git diff --numstat` shows 0 deletions on it, else it is out of scope;
 the CONTRACT you were handed, whole when
 untracked or added, else only its `EVIDENCE:` lines,
 `- run-base:` and `- rejections:` lines,

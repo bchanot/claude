@@ -581,7 +581,7 @@ CHALLENGE SUMMARY (STEP 1b — 3 lenses):
   Deferred (human-ack): <list | none>
   Lenses returned    : correctness / robustness / simplicity (NAME any that failed to return)
   MAJORs addressed   : <n> of <n returned> — <finding → the named change that closes it>
-  Rejected (re-read) : <none | R1 confirmed, <why> · R2 upheld, fixed>
+  Rejected (re-read) : <none | R1 confirmed, (certainty) <why> · R2 upheld, fixed>
 Approve all / select (ids) / skip all?
 ```
 

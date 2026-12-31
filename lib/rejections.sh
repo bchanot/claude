@@ -18,6 +18,7 @@ set -uo pipefail
 
 MAX_ROWS=5
 MAX_READS=2
+READS_USED='two re-reads used' # MAX_READS, in the words the user reads
 TITLE='# Rejections ledger:' # first line of a ledger, and of no other file
 
 refuse() { printf 'REFUSED: %s\n' "$1" >&2; exit 2; }
@@ -80,7 +81,7 @@ ledger() { # creates the ledger on its first line
 }
 
 name() { # a check or a reference: one short plain line, or refused
-  local plain='^[A-Za-z0-9][A-Za-z0-9 ._/#§-]{0,59}$'
+  local plain='^[A-Za-z0-9][A-Za-z0-9 ._/#§:()-]{0,59}$'
   [ "$1" = "$(printf '%s' "$1" | clean)" ] || refuse 'a name is one line'
   printf '%s' "$1" | grep -qE "$plain" ||
     refuse "not a plain name or reference: $1"
@@ -161,7 +162,7 @@ cmd_send() {
   send_guard "$f" "$@"
   k=$(($(reads "$f") + 1))
   if [ "$k" -gt "$MAX_READS" ]; then
-    for r in "$@"; do put "$f" "$r" over "$MAX_READS re-reads used"; done
+    for r in "$@"; do put "$f" "$r" over "$READS_USED"; done
     echo "ASK USER: $*"
     exit 3
   fi
@@ -170,36 +171,55 @@ cmd_send() {
   echo "RE-READ $k: $*"
 }
 
-answer() { # answer <report> <Rn>: "verdict why"; empty unless exactly one
-  awk -v r="$2" '
-    { sub(/^[ \t>`]+/, "") } # a report comes back indented or fenced
-    index($0, "RE-READ — " r " — ") == 1 {
-      $0 = substr($0, length("RE-READ — " r " — ") + 1); n++
-      if (match($0, /^(CONFIRMED|UPHELD|UNDECIDABLE) — ./))
-        out = tolower(substr($0, 1, index($0, " ") - 1)) " " \
-          substr($0, index($0, " — ") + length(" — "))
-    }
-    END { if (n == 1 && out != "") print out }' "$1"
+entries() { # the report's keyed lines, each with the lines it goes on over
+  awk '
+    function flush() { if (e != "") print e; e = "" }
+    /^[ \t>]*(```|~~~)/ { flush(); next }
+    { sub(/^[ \t>]+/, ""); key = $0
+      sub(/^[ \t>`*-]+/, "", key) } # a report comes back indented or listed
+    key ~ /^(RE-READ|NEW:|PROOF:|AT:)/ { flush(); e = key; next }
+    /^[ \t\r]*$/ { flush(); next }
+    e != "" { e = e " " $0 }
+    END { flush() }' "$1"
+}
+
+answer() { # answer <report> <Rn>: "verdict certainty why", none or one
+  entries "$1" | awk -v r="RE-READ — $2 — " '
+    /^PROOF: ./ { proof = 1 }
+    index($0, r) == 1 { n++; $0 = substr($0, length(r) + 1)
+      if (!match($0, /^(CONFIRMED|UPHELD|UNDECIDABLE) —/)) next
+      out = tolower(substr($0, 1, index($0, " ") - 1))
+      $0 = substr($0, RLENGTH + 1); sure = "none"
+      if (match(tolower($0), /^ *certainty: *(high|medium|low) *([|]|—|$)/)) {
+        split(tolower($0), word, /[^a-z]+/)
+        sure = word[3]; $0 = substr($0, RLENGTH + 1) }
+      out = out " " sure " " $0 }
+    END { if (n == 1 && proof) print out }'
 }
 
 take() { # writes the verdict the report gives to one row, if any
-  local got why
-  [ "$3" != none ] && grep -qE '^[[:space:]>`]*PROOF: .' "$3" || return 1
-  got=$(answer "$3" "$2" | clean)
-  [ -n "$got" ] || return 1
-  why=${got#* }
+  local verdict sure why
+  [ "$3" != none ] || return 1
+  read -r verdict sure why <<<"$(answer "$3" "$2" | clean)"
+  [ -n "$why" ] || return 1 # a verdict without its reason is no verdict
+  [ "$sure" != none ] || sure='not given'
   [ "$(field "$1" "$2" 4)" = ordinary ] || why='reason kept out of Git'
-  put "$1" "$2" "${got%% *}" "$why"
-  echo "$2 ${got%% *}"
+  put "$1" "$2" "$verdict" "certainty $sure | $why"
+  echo "$2 $verdict"
+}
+
+awaited() { # awaited <ledger> <n>: the rows re-read <n> has not answered
+  local r
+  for r in $(rows "$1"); do
+    grep -qxF -- "- $r | sent | $2" "$1" &&
+      [ "$(state "$1" "$r")" = sent ] && echo "$r"
+  done
 }
 
 cmd_record() { # rows left: a fresh agent once, then the findings stand
-  local f="$1" k="${2:-}" r waiting='' left=''
+  local f="$1" k="${2:-}" r waiting left=''
   [ "${3:-}" = none ] || [ -f "${3:-}" ] || refuse 'no report file'
-  for r in $(rows "$f"); do
-    grep -qxF -- "- $r | sent | $k" "$f" && [ "$(state "$f" "$r")" = sent ] &&
-      waiting="$waiting $r"
-  done
+  waiting=$(awaited "$f" "$k")
   [ -n "$waiting" ] || refuse "re-read $k waits for no verdict"
   for r in $waiting; do take "$f" "$r" "$3" || left="$left $r"; done
   [ -n "$left" ] || return 0
@@ -224,43 +244,48 @@ cmd_close() { # only the user keeps a finding that was not settled
   echo "$2 $3"
 }
 
-say() { # one row, in the words of the summary line
-  local now need
-  now=$(state "$1" "$2"); need=$(waits "$1" "$2")
-  case "$now" in
-    fixed) now='upheld, fixed' ;;
-    keep) now='kept by the user' ;;
-    open | sent) now='' ;;
-  esac
-  now="${now}${need:+${now:+, }waits for: $need}"
-  echo "$2 $now"
+say() { # one row: its verdict with certainty and reason, then how it ended
+  awk -F' [|] ' -v r="- $2" -v need="$(waits "$1" "$2")" '
+    $1 != r { next }
+    $2 ~ /^(confirmed|upheld|undecidable)$/ {
+      now = " " $2 ($3 ~ /^certainty / ? " (" $3 "): " $4 : ", " $3) }
+    $2 == "over" { now = " not re-read, " $3 }
+    $2 == "fix" { by = " on the user\047s word" }
+    $2 == "fixed" { end = "; fixed" by " " $3 }
+    $2 == "keep" { sub(/^user /, "", $3); end = "; kept by the user " $3 }
+    END { if (need != "") end = (now == "" ? " " : "; ") "waits for: " need
+      print substr(r, 3) now end }' "$1"
 }
 
-gaps() { # the checks where returned - changed - rejected is not 0
+account() { # per check, a lens with its agent; then where it is not 0
   awk -F' [|] ' '
     function see(c) { sub(/\/.*/, "", c)
-      if (!(c in n)) { n[c] = 0; order[++last] = c }
+      if (!(c in rows)) { rows[c] = 0; order[++last] = c }
       return c }
-    $2 == "open" { c = see($5); n[c]-- }
+    $2 == "open" { c = see($5); rows[c]++ }
     $1 ~ /^- check / && $2 == "returned" {
-      c = see(substr($1, length("- check ") + 1)); n[c] += $3 - $5 }
+      c = see(substr($1, length("- check ") + 1))
+      back[c] += $3; changed[c] += $5 }
     END { for (i = 1; i <= last; i++) { c = order[i]
-      if (n[c] != 0) { printf "%s%s = %d", sep, c, n[c]; sep = ", " } } }' "$1"
+        if (c in back) printf "counted: %s %d returned, %d changed, " \
+          "%d rejected\n", c, back[c], changed[c], rows[c]
+        n = back[c] - changed[c] - rows[c]
+        if (n != 0) { gap = gap sep c " = " n; sep = ", " } }
+      if (gap != "")
+        print "count: returned - changed - rejected is not 0: " gap }' "$1"
 }
 
 cmd_check() {
-  local f="$1" r line='' open=0 gap
+  local f="$1" r open=0 lines='' sums
   is_ledger "$f" || { echo "REJECTIONS — VERDICT: MISSING ($f)"; exit 2; }
   for r in $(rows "$f"); do
-    line="$line${line:+ · }$(say "$f" "$r")"
+    lines="$lines"$'\n'"$(say "$f" "$r")"
     [ -z "$(waits "$f" "$r")" ] || open=$((open + 1))
   done
-  echo "Rejected (re-read): ${line:-none}"
-  gap=$(gaps "$f")
-  if [ -n "$gap" ]; then
-    echo "count: returned - changed - rejected is not 0: $gap"
-    open=$((open + 1))
-  fi
+  echo "Rejected (re-read):${lines:- none}"
+  sums=$(account "$f")
+  [ -z "$sums" ] || printf '%s\n' "$sums"
+  if grep -q '^count:' <<<"$sums"; then open=$((open + 1)); fi
   [ "$open" -eq 0 ] || { echo "REJECTIONS — VERDICT: OPEN($open)"; exit 2; }
   echo 'REJECTIONS — VERDICT: CLEAR'
 }

@@ -142,8 +142,8 @@ The re-read judges a rejection this loop already wrote; it never chooses for it.
 Feed the orchestrator's gate:
 - the REVISED plan, and
 - a CHALLENGE SUMMARY: the count first (BLOCKER and MAJOR returned, changed the plan, rejected);
-  each one → the named change that closed it, or its `Rejected (re-read)`
-  line (`lib/rejected-findings.md` § WHAT THE USER READS); anything
+  each one → the named change that closed it, or its line under
+  `Rejected (re-read)` (`lib/rejected-findings.md` § WHAT THE USER READS); anything
   `[deferred]`; any lens that failed to return. When a BLOCKER or a MAJOR was
   returned, `rejections.sh check <ledger>`
   says CLEAR before the caller's next step (after the deferred stop below).
