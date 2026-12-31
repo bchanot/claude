@@ -40,9 +40,11 @@ source "$REPO/lib/gstack-links.sh"
 # hooks). The EXIT trap restores the 4 $REPO files in GUARDED_CONFIGS
 # (Step 7 runs `graphify claude install` from $REPO in a subshell, so the
 # trap covers its CLAUDE.md and .claude/settings.json writes whatever the
-# caller's cwd). `claude plugin
-# install` (Step 5) flips enable-states in settings.json. These 4 files are
-# maintained by hand + commit, never by the installer. Snapshot them now and
+# caller's cwd). `claude plugin install` (Step 5) flips enable-states in
+# ~/.claude/settings.json: the drift guard below puts them back, and while
+# that file is still a link to $REPO/settings.json this trap covers it too.
+# These 4 files are maintained by hand + commit, never by the installer.
+# Snapshot them now and
 # restore on exit so a run leaves them exactly as it found them. Pre-existing
 # local edits are preserved; only the installer's drift is undone. NOTE: this
 # makes these files install-immutable

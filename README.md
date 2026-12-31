@@ -42,6 +42,9 @@ make doctor      # verify everything
 
 `link.sh` symlinks the repo into `~/.claude/`, so editing here updates the
 live config — and `git log` is the audit trail of your entire setup.
+`settings.json` is the exception: `make link` builds the active file, a real
+one, from the last commit of the repo's file and your own
+`~/.claude/settings.personal.json` ([`MIGRATION.md`](./MIGRATION.md), "Personal preferences").
 Day to day:
 
 ```bash
@@ -395,7 +398,7 @@ managed-settings.json   → enterprise (cannot be overridden)
 CLI flags               → session only
 .claude/settings.local.json → personal machine overrides (gitignored)
 .claude/settings.json   → project rules (committed)
-~/.claude/settings.json → global user rules (this repo)
+~/.claude/settings.json → global user rules (built from this repo and your private file)
 ```
 
 DENY always wins over ALLOW at any level. `.claudeignore` applies independently.
@@ -584,7 +587,7 @@ bash update-all.sh          # update all components (CLI, plugins, submodules, s
 # Makefile (from repo directory)
 make install                # bootstrap: CLI + auth + symlinks + plugins
 make plugin                 # install plugins only
-make link                   # create/update symlinks into ~/.claude/, and bun and rtk in ~/.local/bin
+make link                   # symlinks into ~/.claude/, build its settings.json, bun and rtk in ~/.local/bin
 make doctor                 # diagnostic
 make update                 # update Claude Code, config, submodules, plugins, and verify
 make test [suite=lib/tests/x.test.sh]  # hermetic deterministic tests: every suite, or one
@@ -598,7 +601,7 @@ make profile-current dir=/path/to/project        # effective profile of this pro
 make new-skill name=myskill # scaffold agent + skill files
 ```
 
-`doctor.sh` checks: symlinks, GStack submodule, vendored skills (curl-pinned externals in `plugins.lock.json` + `link.sh`'s `EXTERNAL_SKILLS`; git-tree copies against their pinned commit, a warning naming `make plugin` when missing or stale), packs (census), profiles, Playwright browser cache, external tools (the table of `lib/tools.sh`: what stops without each one and how to get it), plugins, permissions, token budget, config consistency, git hooks (global core.hooksPath + generated githooks/), mods (loading link and `@skills-dir` state), scratchpad (TMPDIR quota), Higgsfield CLI and session, seo-data layer, auto memory (`autoMemoryEnabled` false in `settings.json`, leftover files under `~/.claude/projects/*/memory/`).
+`doctor.sh` checks: symlinks, GStack submodule, vendored skills (curl-pinned externals in `plugins.lock.json` + `link.sh`'s `EXTERNAL_SKILLS`; git-tree copies against their pinned commit, a warning naming `make plugin` when missing or stale), packs (census), profiles, Playwright browser cache, external tools (the table of `lib/tools.sh`: what stops without each one and how to get it), plugins, the active `settings.json` against what a build gives, permissions, token budget, config consistency, git hooks (global core.hooksPath + generated githooks/), mods (loading link and `@skills-dir` state), scratchpad (TMPDIR quota), Higgsfield CLI and session, seo-data layer, auto memory (`autoMemoryEnabled` false in the active `settings.json`, leftover files under `~/.claude/projects/*/memory/`).
 
 Committing to this repository needs gitleaks and a private project list: run `bash ~/.claude/lib/project-policy.sh init` once, and `bash ~/.claude/lib/gitflow.sh install-hook` in a fresh clone. The pre-commit hook then refuses private content; without the list it refuses every commit that adds or changes a file ([`docs/MEASURES.md`](./docs/MEASURES.md)).
 

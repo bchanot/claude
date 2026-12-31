@@ -230,7 +230,7 @@ réelle sur des projets factices et, si le programme le permet, une semaine de r
 
 ## Raccordement et dépannage
 
-Rien de ceci n'est en place tant que tu ne l'as pas accepté. Voici ce qui sera proposé pour `settings.json`, où
+Rien de ceci n'est en place tant que tu ne l'as pas accepté. Voici ce qui sera proposé pour le `settings.json` du dépôt, où
 `/chemin/vers/ton/dossier` se remplace par le chemin absolu de ton dossier personnel :
 
 ```json
@@ -240,10 +240,12 @@ Rien de ceci n'est en place tant que tu ne l'as pas accepté. Voici ce qui sera 
  "permissions": {"deny": ["Edit(~/.claude/project-policy.json)"]}}
 ```
 
-Une fois accepté, ce réglage se commite sur `develop` avec le hook, avant tout changement de branche. Sans
+Une fois accepté, ce réglage se commite sur `develop` avec le hook, avant tout changement de branche ; il
+agit après `make link`. Sans
 `"onFailure": "block"`, un hook en échec ou trop lent laisse passer l'appel. Avec, un hook cassé fait refuser les
 appels qu'il surveille, dont toutes les commandes : remets le fichier en état ou retire l'inscription, avec `!` ou un
-éditeur.
+éditeur. Retirée de `~/.claude/settings.json`, elle revient au `make link` suivant : retire-la aussi du `settings.json`
+du dépôt, par un commit.
 
 ## Mesures
 

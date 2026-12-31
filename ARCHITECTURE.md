@@ -12,10 +12,10 @@ claude-config/
 ├── README.md / USAGE.md / ARCHITECTURE.md / CHANGELOG.md / MIGRATION.md
 ├── version.txt            # Current release version
 ├── .env.example           # Placeholder template for ~/.claude/.env (secrets never committed)
-├── settings.json          # Global permissions (deny / ask / allow) + autoMode classifier tiers
+├── settings.json          # Shared base of ~/.claude/settings.json: permissions (deny / ask / allow), autoMode tiers, hooks
 ├── install.sh             # Bootstrap: Claude Code CLI + auth + submodules + link + plugins
 ├── install-plugins.sh     # One-shot installer: prerequisites + all plugins
-├── link.sh                # Symlinks this repo into ~/.claude/, sets git's global core.hooksPath, links lib/rtk-config.toml to the path `rtk config` reports, links bun and rtk into ~/.local/bin
+├── link.sh                # Symlinks this repo into ~/.claude/, builds its settings.json (lib/settings-build.sh), sets git's global core.hooksPath, links lib/rtk-config.toml to the path `rtk config` reports, links bun and rtk into ~/.local/bin
 ├── doctor.sh              # Setup diagnostic
 ├── update-all.sh          # One-command update for all components
 ├── Makefile               # Unified entry point: make install / doctor / update / test (make help)
@@ -32,7 +32,7 @@ claude-config/
 ├── mods/                  # Claude Code mods (function-hooks plugins), loaded through the skills/<name> symlink
 ├── skills-external/       # Vendored skill packs: gstack submodule, design skills, superpowers, agent-skills, MengTo scroll skills, Modern Web Guidance (mwg, chrome-extensions), 21st and Higgsfield packs (machine-owned copies gitignored)
 ├── templates/             # Per-project templates (CLAUDE.md, settings, memory registries, path-rule skeletons, deploy runbook, gitignore)
-└── lib/                   # Shared libs: gitflow, orchestration state (lib/orchestration.sh, read by /orchestrate), memory registry writer and reader (lib/memory.sh: add, status, journal; index, show, find, since), memory feedback reader (lib/memory-feedback/, bun), profiles (lib/profiles/*.json fragments, profile.sh, cc.sh), vendoring, route doctrine, gates, archetypes, architecture defaults, project-rule oracle, external tools table (lib/tools.sh, read by doctor.sh, link.sh, the session start and /orchestrate preflight), private project list reader (lib/project-policy.sh), commit content check (lib/commit-check.sh), local measures (lib/measures.sh), external provider check (lib/provider.sh, used by lib/deepseek-delegate.sh; its hook is not wired), tests
+└── lib/                   # Shared libs: settings build (settings-build.sh: active settings.json = shared base + private file; preview, status, undo), gitflow, orchestration state (lib/orchestration.sh, read by /orchestrate), memory registry writer and reader (lib/memory.sh: add, status, journal; index, show, find, since), memory feedback reader (lib/memory-feedback/, bun), profiles (lib/profiles/*.json fragments, profile.sh, cc.sh), vendoring, route doctrine, gates, archetypes, architecture defaults, project-rule oracle, external tools table (lib/tools.sh, read by doctor.sh, link.sh, the session start and /orchestrate preflight), private project list reader (lib/project-policy.sh), commit content check (lib/commit-check.sh), local measures (lib/measures.sh), external provider check (lib/provider.sh, used by lib/deepseek-delegate.sh; its hook is not wired), tests
 ```
 
 ## Architecture principles

@@ -210,14 +210,14 @@ is the only one that removes a real directory (`make plugin` replaces
 1. From the clone root. `~/.claude` is a real directory of symlinks into
    the clone, not the clone itself, so resolve the root first. `git pull
    --autostash` (a plain `git pull` aborts when `settings.json` is modified
-   locally and the incoming commits touch it; autostash keeps your UI
-   writes), then restore from HEAD the user-scope plugins the old
+   locally and the incoming commits touch it; autostash keeps what the
+   interface wrote there while `~/.claude/settings.json` was a link), then restore from HEAD the user-scope plugins the old
    `profile.sh` had toggled (`enabledPlugins`) and `skillOverrides`. Never
    `git checkout -- settings.json`: it would drop your UI writes.
 
    ```bash
    ep= next=
-   root="$(dirname "$(readlink -f ~/.claude/settings.json)")"
+   root="$(dirname "$(readlink -f ~/.claude/CLAUDE.md)")"
    [ -n "$root" ] && [ -f "$root/lib/profile.sh" ] && cd "$root" \
      || { echo "no clone root"; false; } \
      && git pull --autostash \
@@ -236,8 +236,8 @@ is the only one that removes a real directory (`make plugin` replaces
    ```
 
    Every command is chained with `&&` so that a failed step never reaches
-   `cp`, which writes through the symlink into the live tracked
-   `settings.json`; a failure prints `no clone root` or stops the chain
+   `cp`, which writes the tracked `settings.json`, the live one while
+   `~/.claude/settings.json` is still a link; a failure prints `no clone root` or stops the chain
    without closing your shell. `ep= next=` comes first so the final `rm -f`
    never removes a file an earlier run named. The first `jq -e` produces
    nothing, and fails, when HEAD's `enabledPlugins` is not an object (a
@@ -262,7 +262,7 @@ is the only one that removes a real directory (`make plugin` replaces
    a symlink in `~/.claude`.
 
    ```bash
-   root="$(dirname "$(readlink -f ~/.claude/settings.json)")"
+   root="$(dirname "$(readlink -f ~/.claude/CLAUDE.md)")"
    [ -f "$root/lib/profile.sh" ] && cd "$root" \
      || { echo "no clone root"; false; } \
      && mkdir -p skills-disabled skills-external \
@@ -285,7 +285,7 @@ is the only one that removes a real directory (`make plugin` replaces
      && rmdir skills-disabled && rm -f .active-profile
    ```
 
-3. From `$root`: `make link` (link.sh no longer links the design and scroll skills flat),
+3. From `$root`: `make link` (link.sh no longer links the design and scroll skills flat, and now builds `settings.json`: read "Personal preferences" first),
    `make plugin` (fills `skills-external/`; impeccable ends in
    `skills-external/impeccable`).
 4. `~/.bashrc`: delete `dtach_claude()` and `alias cc='dtach_claude'` (the
@@ -325,3 +325,98 @@ To migrate, run `bash ~/.claude/lib/memory.sh -C <project> upgrade` on a clean `
 - **Invalid `gitflow.autopush` value**: anything but unset, `true` or `false` now pushes nothing, where it used to push. `bash ~/.claude/lib/gitflow.sh push-mode` prints `invalid` in that case; fix the value by hand. A project with committed `.githooks/` keeps its old hooks until a session start rewrites them: commit that refresh so other clones get it.
 
 Also part of 3.0.0, each with its own section above: "Memory registries v2" (optional), "Auto memory off" and "Claude.ai-synced skills off" (check `claude --version` before pulling).
+
+## Personal preferences
+
+`~/.claude/settings.json` is no longer a link to the clone. `make link` builds it, a real file: the `settings.json` of the clone's last commit, plus `~/.claude/settings.personal.json`, plus what still waits for your decision. A change of the shared file therefore acts after `make link`, and only once committed.
+
+### First time on a machine
+
+Get the code with `git pull`, not `make update`, which builds without a preview. Close the other sessions, then, from the clone (`cd "$(dirname "$(readlink -f ~/.claude/CLAUDE.md)")"`):
+
+1. `bash ~/.claude/lib/settings-build.sh preview` writes no setting. Read it.
+2. Decide what it asks (next heading), then `make link`.
+3. `make doctor`. Compare if you like: `diff <(jq -S . settings.json) <(jq -S . ~/.claude/settings.json)`.
+4. Only once the active file is a file of its own: `[ ! -L ~/.claude/settings.json ] && git restore settings.json`.
+5. Restart the sessions.
+
+On a machine where the interface had changed the model and theme, added a plugin and a permission, an unknown key and a variable, and where a refusal had gone, the preview reads (invented values):
+
+```text
+settings: preview: a build would go through; still waiting for your decision: spinnerTipsEnabled, env.EDITOR_HINT; 1 added permission is left out unless you keep it
+Protections:
+  will be refused again: Bash(rm -rf *) (removed by hand, the base puts it back)
+  no longer allowed without a check: Bash(make test *): added without your decision, left out
+Preferences:
+  autoCompactWindow: stays 200000; your private file records it from this build on
+  model: stays "sonnet"; your private file records it from this build on
+  theme: stays "light"; your private file records it from this build on
+Plugins and marketplaces:
+  enabledPlugins.notes@example: on, added by you: a plugin may carry hooks, not read here
+  enabledPlugins.notes@example: stays on; your private file records it from this build on
+Base update:
+  settings.json: a link to the shared file today, a real file after
+To decide:
+  spinnerTipsEnabled: not what the base gives, left as it is until you decide
+    bash '/home/me/claude/lib/settings-build.sh' build --keep 'spinnerTipsEnabled'
+    bash '/home/me/claude/lib/settings-build.sh' build --drop 'spinnerTipsEnabled'
+    or set it in the base, by a commit
+  env.EDITOR_HINT: may touch a protection, left as it is until you decide
+    bash '/home/me/claude/lib/settings-build.sh' build --keep 'env.EDITOR_HINT'
+    bash '/home/me/claude/lib/settings-build.sh' build --drop 'env.EDITOR_HINT'
+    or set it in the base, by a commit
+  Bash(make test *): left out unless you keep it
+    bash '/home/me/claude/lib/settings-build.sh' build --keep 'Bash(make test *)'
+```
+
+The first line says whether a build would go through and what would still wait. Each section names what moves and why; `lost` means the value leaves your settings and the backup keeps it. `preview` ends with 0, 5 (something would still wait) or 1 (a build would be refused, with the reason). If the private file, the active file or the base moves in the 24 hours after a preview, the next build writes nothing, shows the new preview and ends with 1; run it again.
+
+### Deciding
+
+```bash
+bash ~/.claude/lib/settings-build.sh build --keep 'env.EDITOR_HINT' \
+  --keep 'Bash(make test *)' --drop spinnerTipsEnabled
+```
+
+It applies at once; the flags repeat, and `preview` accepts them too. `make link` alone decides nothing. A key nobody decided stays exactly as it is in the active file and is asked again. `--keep` of a key or of `env.NAME` records it in the private file, over whatever the base says; to stop keeping it, delete it there, then build. `--drop` acts once. A permission added by hand waits for `--keep`, and a refusal or a question of the base always wins: a permission that covers one, or is covered by one, including overlapping patterns, cannot be kept, nor can a whole tool, a text that starts with a wildcard or a value that looks like a secret. Other spellings of a refused act are not recognised: that decision is yours.
+
+`make link` ends with 1 when the build leaves something waiting or is refused, after doing everything else. If it is refused and the active file was a link to some other file, that link now points at the clone's `settings.json`, the other file untouched and named in the output.
+
+### When `make doctor` names a kind
+
+`bash ~/.claude/lib/settings-build.sh status` gives the detail. Exit codes: 0 up to date, 1 invalid, 3 protection, 5 a key waits, 4 the rest.
+
+| `settings:` line | Level | What to do |
+|---|---|---|
+| `protection missing or out of date` | fail | `make link` puts the base's refusals, hooks and permission mode back and leaves unkept permissions out; a key that may touch a protection needs `--keep` or `--drop` |
+| `outside change` | warn | `--keep`, `--drop`, or a commit in the base |
+| `personal preference that cannot apply` | warn | the line says which: wrong type, a base plugin turned off, a marketplace or a kept key the base also sets; fix the private file or the base |
+| `ordinary update available` | warn | `make link` |
+| `invalid configuration` | fail | the line names the cause (unreadable JSON, a key the private file may not hold, Git failing); fix it, then `make link` |
+
+The session start says the same in one line: at every opening for protection and invalid, once per content for the others. It is a hook of the file it judges, so a malformed file, `disableAllHooks` or a lost `SessionStart` entry silence it: only `make doctor` reports those. Nothing is rebuilt silently: only a command you run builds.
+
+### Undo
+
+```bash
+bash ~/.claude/lib/settings-build.sh undo          # the last backup
+bash ~/.claude/lib/settings-build.sh undo --first  # the very first state
+```
+
+Both need neither `jq` nor Git, and leave the private file as it is (choices made in the interface are taken into it first, when that can be done). A second `undo` brings back what the first replaced. `undo --first` gives the link to the clone again where the machine started from it or from no file; after `git restore`, that link reads the committed file, so the output lists what no longer applies, with a `cp` command to put it back when the backup holds nothing that must stay out of the repository.
+
+An undo does not last past the next `make link`, `make update` or `make plugin` (or `make install`): each rebuilds from the base and the private file, and turns a link back into a real file. To stay on the old state, run none of them, or correct the private file first. Before going back to an older version of this repository, run `undo --first`: its `link.sh` replaces the real file with a link.
+
+### A new machine
+
+Without a private file, `make link` gives the base alone. To carry your choices: `make link` on the old machine, then copy `~/.claude/settings.personal.json` to the new one and `make link` there. Without `jq` nothing is built: `make link` links the clone's file, or leaves an existing real file and ends with 1.
+
+### What stays private
+
+The private file, `~/.claude/settings.built.json` (the last result) and `~/.claude/settings-backups/` (`first.json`, never replaced, and the last ten) live outside the repository, files in mode 600, the folder in 700. The private file may hold `model`, `modelSettings`, `effortLevel`, `autoCompactWindow`, `theme`, `switchModelsOnFlag`, `remoteControlAtStartup`, `inputNeededNotifEnabled`, `skipAutoPermissionPrompt`, added `enabledPlugins`, `extraKnownMarketplaces` and `permissions.allow`, and `keep`; anything else is refused by name. No secret, key or token belongs there: put them in your shell environment. The tool refuses what looks like one, but it recognises shapes and proves nothing. Backups copy the active file as it was, including whatever it held.
+
+### Several versions open at once
+
+- All open sessions share one active file. A session reads refusals and hooks again at once but keeps its model.
+- A session can write its whole memory of the file back. A retired permission or a protection that returns is reported and removed by the next build; a model or a theme cannot be told apart from a choice.
+- The backups and `undo` serve that one file.
