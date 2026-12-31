@@ -104,14 +104,20 @@ def secret_name: (words) as $w
 def secret_value($v): secret($v) or any($v | key_names[]; secret_name);
 # A value that would be stored under keep: the names of its place count too.
 def secret_kept($k; $v): secret_value($v) or any($k[]; secret_name);
-def shown($v): if secret_value($v) then "(looks like a secret, not shown)"
-  else $v | tojson end;
 # ── added permissions ──
 # A code point nobody sees: control, direction or zero-width mark.
 def unseen: . < 32 or (. >= 127 and . <= 159) or . == 173 or . == 1564
   or . == 6158 or (. >= 8203 and . <= 8207) or (. >= 8232 and . <= 8238)
   or (. >= 8288 and . <= 8303) or . == 65279;
 def controls: any(explode[]; unseen);
+def hex2: "0123456789abcdef" as $h | (. / 16 | floor) as $a | (. % 16) as $b
+  | $h[$a:$a + 1] + $h[$b:$b + 1];
+# jq leaves most unseen marks as they are: escaped here, in JSON text.
+def visible: if controls | not then . else explode | map(if unseen
+    then "\\u" + (((. / 256) | floor | hex2) + ((. % 256) | hex2))
+    else [.] | implode end) | add end;
+def shown($v): if secret_value($v) then "(looks like a secret, not shown)"
+  else $v | tojson | visible end;
 # "Tool" or "Tool(spec)", a final ":*" read as " *"; anything else is null.
 def parsed: if type != "string" or controls then null else
   [capture("^(?<tool>[A-Za-z][A-Za-z0-9_-]*)(\\((?<spec>.+)\\))?$")][0]
@@ -158,13 +164,7 @@ def admitted($b): if . == [] then . else ($b | guards) as $g
 def is_permission: test("^[A-Z][A-Za-z]*$") or contains("(")
   or startswith("mcp__") or startswith("*");
 # ── printed names: every name goes through here ──
-def hex2: "0123456789abcdef" as $h | (. / 16 | floor) as $a | (. % 16) as $b
-  | $h[$a:$a + 1] + $h[$b:$b + 1];
-# jq leaves most unseen marks as they are: escaped here.
-def printed: if controls | not then . else tojson | .[1:-1] | explode
-  | map(if unseen
-    then "\\u" + (((. / 256) | floor | hex2) + ((. % 256) | hex2))
-    else [.] | implode end) | add end;
+def printed: if controls | not then . else tojson | .[1:-1] | visible end;
 def told: if secret_text then "(name withheld)" else printed end;
 # A place of $doc, by its position when one of its names looks like a secret.
 def place_name($doc; $k):
@@ -190,24 +190,30 @@ def quoted: if controls then "$'" + ([explode[]
 # ── divergences: {kind, place, what, choices}, then arg, row, head, done ──
 def div($kind; $place; $what): {$kind, $place, $what, choices: []};
 def entries($a; $k): $a.permissions | objects | .[$k] | arrays // [];
-def counted($place; $miss; $extra):
-  # .list: the preview names these one by one instead.
-  ((if $miss > 0 then div("protection"; $place;
-    "\($miss) missing: the base puts it back") else empty end),
-  (if $extra > 0 then div("protection"; $place;
-    "\($extra) not from the base: left out") else empty end))
+# $gone: what the base does not give any more, of which $was held before.
+def counted($place; $miss; $gone; $was):
+  ($gone - ($gone - $was) | length) as $retired
+  | (($gone | length) - $retired) as $extra
+  # .list: the preview names these itself.
+  | ((if $miss > 0 then div("protection"; $place;
+      "\($miss) missing: the base puts it back") else empty end),
+    (if $retired > 0 then div("protection"; $place;
+      "\($retired) the base retired: left out") else empty end),
+    (if $extra > 0 then div("protection"; $place;
+      "\($extra) not from the base: left out") else empty end))
   | .list = true;
-def ground_lists($b; $a; $t):
+def ground_lists($b; $a; $t; $r):
   ((("deny", "ask") as $s | [entries($a; $s)[]] as $have
     | ($b.permissions[$s] // []) as $base
     | counted("permissions.\($s)"; $base - $have | length;
-      $have - $base | length)),
+      $have - $base; [entries($r; $s)[]])),
   ([entries($a; "allow")[]] as $have
     | counted("permissions.allow"; ($b | allows) - $have | length;
-      $have - ($t | allows) | map(select(type != "string")) | length)));
+      $have - ($t | allows) | map(select(type != "string")); [])));
 # Permissions the active file adds that the private file does not hold: each
-# one by its text, with "add" when a --keep would take it.
-def added($b; $a; $gn; $past):
+# one by its text, with "add" when a --keep would take it, "why" when the last
+# result held it.
+def added($b; $a; $gn; $past; $r):
   ([$a | entries(.; "allow")[] | strings]
       - ($b | allows) - ($gn | allows)) as $more
   # The base's rules are only read when something was added.
@@ -221,7 +227,11 @@ def added($b; $a; $gn; $past):
       + "your decision, left out"
       + (if $gone then ", removed from the base" else "" end)
       + (if $why then "; cannot be kept: \($why)" else "" end))
-  | .add = (if $why then null else $t end)
+  | .add = (if $why then null else $t end) | .text = ($t | printed)
+  | if [entries($r; "allow")[]] | index([$t]) then .why = (if $gone
+      then "the base retired it"
+      else "no longer given by the base nor your private file" end)
+    else . end
   | if $gone then .head = "a permission removed from the base" else . end;
 # The private file's own, when they may not be added.
 def not_applied($b; $gn): (($gn | allows) - ($b | allows)) as $own
@@ -229,20 +239,21 @@ def not_applied($b; $gn): (($gn | allows) - ($b | allows)) as $own
   | $own[] | select(secret_text | not)
   | . as $t | refusal($g) as $why | select($why)
   | div("protection"; "private permissions.allow";
-    "\($t | printed): not applied, \($why)");
-def ground_hooks($b; $a): ($b | hooks_of) as $base | ($a | hooks_of) as $have
-  | ([($base + $have)[] | .[0]] | unique)[] as $e
+    "\($t | printed): not applied, \($why)") | .text = ($t | printed);
+def ground_hooks($b; $a; $r): ($b | hooks_of) as $base
+  | ($a | hooks_of) as $have
+  |([($base + $have)[] | .[0]] | unique)[] as $e
   | (if any($have[]; .[0] == $e) then $a else $b end) as $doc
   | counted(place_name($doc; ["hooks", $e]); $base - $have
       | map(select(.[0] == $e)) | length;
-      $have - $base | map(select(.[0] == $e)) | length);
+      $have - $base | map(select(.[0] == $e)); $r | hooks_of);
 def ground_other($b; $a): (([$b, $a | .permissions | objects | keys[]]
     | unique - ["deny", "ask", "allow"]
     | map(["permissions", .]))
     + [["autoMode"], ["disableAllHooks"]])[] as $k
   | select(($b | at($k) | canon) != ($a | at($k) | canon))
   | div("protection"; place_name($a; $k);
-    "differs from the base: the base wins");
+    "differs from the base: the base wins") | .list = true;
 # The base's env entries and statusLine guard too: removed by hand, not late.
 def removed($b; $a; $r): ($b | own)[] as $k
   | select(($k[0] == "env" or $k[0] == "statusLine")
@@ -305,19 +316,21 @@ def kept_notes($b; $gn; $was): ($gn | kept) as $now
     "removed in the interface: no longer kept")),
   ((($was | allows) - ($gn | allows))[] | div("update"; "permissions.allow";
     "\(told): removed in the interface: no longer kept"));
-# The places a build would change that nothing above explains.
+# .done: what a build settles, left out of what it prints afterwards.
+def late($place; $what): div("update"; $place; $what) | .done = true;
+# The places a build would change that nothing above explains. .did: the same,
+# said once the build has run.
 def moved($a; $r; $t; $told):
   (([$a, $t | (own, places)] | add | unique)[]) as $k
   | ($a | at($k) | canon) as $v | ($t | at($k) | canon) as $w
   | place_name(if $v == [] then $t else $a end; $k) as $place
   | select($v != $w and ($told | index([$place]) | not))
-  | div("update"; $place;
-    if $w == [] then "a build removes it"
-    elif $v != [] then "a build changes it"
-    elif ($r | at($k)) != [] then "removed by hand: a build puts it back"
-    else "a build adds it" end);
-# .done: what a build settles, left out of what it prints afterwards.
-def late($place; $what): div("update"; $place; $what) | .done = true;
+  | (if $w == [] then ["a build removes it", "removed"]
+    elif $v != [] then ["a build changes it", "changed"]
+    elif ($r | at($k)) != []
+    then ["removed by hand: a build puts it back", "removed by hand: put back"]
+    else ["a build adds it", "added"] end) as [$will, $did]
+  | div("update"; $place; $will) | .did = $did;
 def updates($told; $behind; $linked):
   (if $linked then late("settings.json"; "still a link") | .head = .what
     else empty end),
@@ -334,10 +347,16 @@ def row($self): "  " + (.row // "\(.kind)  \(.place): \(.what)"),
 def kinds: ["protection", "outside", "preference", "update"];
 def code: map(.kind) as $k | if $k | index(["protection"]) then 3
   elif $k | index(["outside"]) then 5 elif $k == [] then 0 else 4 end;
-def head($self; $behind; $waiting): . as $all
+# The words make doctor uses for the kinds (its settings_label).
+def plain_kinds: {protection: "protection missing or out of date",
+  outside: "outside change", update: "ordinary update available",
+  preference: "personal preference that cannot apply"};
+# $words: a name for each kind, else the kind itself (doctor.sh reads those).
+def head($self; $behind; $waiting; $words): . as $all
   | if . == [] then "up to date" else
     ([kinds[] as $k | [$all[] | select(.kind == $k) | .head // .place]
-      | select(. != []) | "\($k): \(unique | join(", "))"] | join("; "))
+      | select(. != []) | "\($words[$k] // $k): \(unique | join(", "))"]
+      | join("; "))
     + (if $behind then "; make link" else "" end)
     + (if $waiting then "; to decide: bash \($self | @sh) status" else "" end)
   end;
@@ -367,7 +386,7 @@ def keep_all($self): [.[] | .add | strings] | if . == [] then empty
 def divergences($ground; $keys; $behind; $linked; $past): . as $c | .b as $b
   | [$keys[] | name] as $names
   | [$ground[],
-    added($b; $c.a; $c.gn; $past),
+    added($b; $c.a; $c.gn; $past; $c.r),
     not_applied($b; $c.gn),
     secrets($c.a; $c.gn; $c.t),
     ($keys[] as $k | ($k | name) as $n

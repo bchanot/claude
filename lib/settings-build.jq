@@ -3,10 +3,11 @@
 # $mode "build" or "preview". In: $b base, $p private, $a active, $r the
 # reference a choice of the interface differs from, $h [past bases], $f
 # [[keep|drop, name]]; $new "true" without reference, then the private file
-# wins; $linked "true"; $self the script the printed commands run. Out:
-# {refused}, {bad}, or {private, target, built, left, clean, waiting,
-# divergences, code, head, rows, after, broken, behind, history}, and
-# "preview" (settings-preview.jq) in that mode.
+# wins; $linked "false", "shared" or "other" (the file a link leads to);
+# $self the script the printed commands run. Out: {refused}, {bad}, or
+# {private, target, built, left, odd, clean, waiting, divergences, code, head,
+# said, spoken, rows, after, broken, behind, history}, and "preview"
+# (settings-preview.jq) in that mode.
 # $mode "reference". In: $a a file to keep, $b base, $r last result. Out: $a
 # minus what neither of them nor the closed list knows.
 include "settings-report";
@@ -179,33 +180,50 @@ def allow_more($t): ($t - allows) as $more
     else (if (.permissions | type) == "object" then .
         else .permissions = {} end)
       | .permissions.allow = allows + $more end;
-# The active file with what is about to leave the private one: its backup.
+# A container of the wrong type: nothing can be written inside it.
+def odd: any(.a | misfits[];
+  IN(["env"], ["permissions"], ["permissions", "allow"]));
+# The active file, as it was, with what is about to leave the private one: its
+# backup.
 def left: ((.gp | kept) - (.np | kept)) as $gone
   | ((.gp | allows) - (.np | allows)) as $lost | . as $c
   | if $gone == [] and $lost == [] then null
-    else reduce $gone[] as $k ($c.ga; setpath($k; $c.gp.keep | getpath($k)))
-      | allow_more($lost) end;
+    else reduce $gone[] as $k ($c.a;
+        . as $now | try setpath($k; $c.gp.keep | getpath($k)) catch $now)
+      | if $c | odd then . else allow_more($lost) end end;
+# What the session start speaks of, for its digest: never printed.
+def spoken($keys): . as $c
+  | {moved: [(([$c.a, $c.t | atoms] | add | unique)[]) as $k
+      | [$k, ($c.a | at($k) | canon), ($c.t | at($k) | canon)]
+      | select(.[1] != .[2])],
+    carried: [$keys[] as $k | $c.ga | at($k) | canon],
+    kept: [($c.gn | kept)[] as $k | $c.b | at($k) | canon],
+    wrong: [$c.p | misfits[] as $k | getpath($k)]};
 # What a file holds that must not reach the shared, tracked one.
 def leaks($b): . as $f
   | any(([$f | .. | strings] - [$b | .. | strings])[]; secret_text)
     or any((($f | key_names) - ($b | key_names))[]; secret_name);
 # The base's own ground that differs: any of it rebuilds.
-def ground_of: [ground_lists(.b; .a; .t), ground_hooks(.b; .a),
+def ground_of: [ground_lists(.b; .a; .t; .r), ground_hooks(.b; .a; .r),
   ground_other(.b; .a), removed(.b; .ga; .r)];
 def report($keys; $self): . as $c | ground_of as $ground
   | ((.t | canon) != (.a | canon)) as $moved
   | ($ground != [] or $moved) as $behind
-  | divergences($ground; $keys; $behind; $linked == "true"; $h[0] // []) as $d
+  | divergences($ground; $keys; $behind; $linked != "false"; $h[0] // []) as $d
   | [$d | keep_all($self)] as $all
   | {waiting: ($keys | map(name)), carried: [$keys[] | place_name($c.ga; .)],
     divergences: $d, code: ($d | code),
-    head: ($d | head($self; $behind; $keys != [])), $behind,
+    head: ($d | head($self; $behind; $keys != []; {})), $behind,
+    said: ($d | head($self; $behind or $linked != "false"; $keys != [];
+      plain_kinds)),
+    spoken: spoken($keys),
     clean: ($keys == [] and ($moved | not) and ($c.a | leaks($c.b) | not)),
     rows: (mine(.b; .gn; .gp; .a | allows) + [$d[] | row($self)] + $all),
     after: (mine(.b; .gn; .gp; .t | allows)
-      + [$d[] | select(.done | not) | row($self)] + $all)}
-  + if $mode != "preview" then {} else {preview:
-      preview($keys; $d; $self; $behind; $linked == "true")} end;
+      + [$d[] | select(.done | not) | .what = (.did // .what) | row($self)]
+      + $all)}
+  + if $mode != "preview" then {}
+    else {preview: preview($keys; $d; $self; $behind; $linked)} end;
 # The flags applied, then the result and all that is said about it.
 def settle($all): . as $c
   | ($f | decided("keep"; $all)) as $yes
@@ -215,7 +233,7 @@ def settle($all): . as $c
   | .gn |= (keep_now($c.ga; $yes) | allow_more($new_ones - ($c.b | allows)))
   | .dropped = ($f | decided("drop"; $all))
   | .t = (.gn as $gn | .b | give($gn) | carry($c.ga; $keys))
-  | {private: .np, target: .t, $left,
+  | {private: .np, target: .t, $left, odd: ($left != null and ($c | odd)),
     built: (.b as $b | .t | without_carried($b; $keys)),
     history: (.gn as $gn | asks_history(.b; .ga; $gn)),
     broken: (. as $now | .b | missing($now.t))} + report($keys; $self);

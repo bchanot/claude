@@ -68,9 +68,12 @@ tighten() {   # rights of what is kept, even where someone widened them
 }
 
 # The small state: digests only, kept beside the backups.
-digest() {   # of what was read, whatever the flags: keys sorted
+# Of what was read, whatever the flags: an order that a build does not count
+# does not count here either.
+digest() {
   { echo "$LINKED"
-    jq -cS . "$W/base" "$W/private" "$W/active" "$W/ref"; } | cksum
+    jq -cS -L "$LIB" 'include "settings-report"; canon' \
+      "$W/base" "$W/private" "$W/active" "$W/ref"; } | cksum
 }
 
 # A folder made read-only stays so: nothing is kept, and that is said. Nothing
@@ -126,6 +129,7 @@ back_up() {
     keep_as "$W/saved" "$SAVED/first.json"
   fi
   # A kept value about to leave the private file goes in the numbered one.
+  [ ! -e "$W/odd" ] || number "$W/saved"
   [ ! -e "$W/left" ] || dup "$W/left" "$W/saved"
   number "$W/saved"
 }

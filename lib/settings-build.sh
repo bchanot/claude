@@ -6,8 +6,8 @@
 #            --keep NAME, --drop NAME decide a key it carries
 #   preview  what that build would do, in plain words; writes a digest of
 #            what it read, and a build stops once if that moved since
-#   status   what a build would do, by key name; start: its line, or nothing,
-#            an ordinary one once per content
+#   status   what a build would do, by key name; start: its line in the words
+#            of make doctor, or nothing, an ordinary one once per content
 #   undo     put the last backup back; --first: the very first state. Needs a
 #            backup only: a choice that cannot be taken in is said and passed
 # Exit: 0 up to date · 1 refused · 3 protection · 5 a key waits · 4 other.
@@ -44,10 +44,11 @@ read_all() {
   read_file "$PRIVATE" "$W/private"
   read_file "$ACTIVE" "$W/active"
   read_file "$BUILT" "$W/ref"
-  if [ ! -L "$ACTIVE" ]; then LINKED=false; else LINKED=true; fi
-  if [ -L "$ACTIVE" ] && [ "$ACTIVE" -ef "$REPO/settings.json" ]; then
-    dup "$W/base" "$W/ref"
-  elif [ -L "$ACTIVE" ] || [ ! -e "$ACTIVE" ] || [ ! -e "$BUILT" ]; then
+  if [ ! -L "$ACTIVE" ]; then LINKED=false
+  elif [ "$ACTIVE" -ef "$REPO/settings.json" ]; then LINKED=shared
+  else LINKED=other; fi
+  if [ "$LINKED" = shared ]; then dup "$W/base" "$W/ref"
+  elif [ "$LINKED" = other ] || [ ! -e "$ACTIVE" ] || [ ! -e "$BUILT" ]; then
     NEW=true; echo '{}' > "$W/ref"
   fi
 }
@@ -140,8 +141,11 @@ keep_active() {   # nothing to rebuild: only the choices are recorded
   put "$W/new-built" "$BUILT"
 }
 
-stage_left() {   # <whether the private file is about to lose an entry>
+# <whether the private file is about to lose an entry> <whether the active file
+# has no room for it>: then the file is backed up as it is, too.
+stage_left() {
   [ "$1" != true ] || stage left "$W/left"
+  [ "$2" != true ] || : > "$W/odd"
 }
 
 show_preview() {   # printed, then what it read is remembered
@@ -153,6 +157,7 @@ show_preview() {   # printed, then what it read is remembered
 
 cmd_preview() {
   MODE=preview; WHY="a build would be refused: "
+  plain_saved
   compute
   show_preview
   ! waiting || return 5
@@ -163,20 +168,24 @@ held_back() {   # what a preview of the day read has moved: it is shown again
   MODE=preview; compute; show_preview
 }
 
+# What was said or shown before is said again after a build or an undo.
+forget_state() { forget previewed; forget said; }
+
 cmd_build() {
-  local behind left
+  local behind left odd
   plain_saved; sweep
   compute
   if stale_preview; then held_back; return 1; fi
   stage private "$W/new-private"; stage target "$W/new-active"
   stage built "$W/new-built"; still "$ACTIVE" "$W/active"
   tighten
-  read -r behind left <<<"$(jq -r '"\(.behind) \(.left != null)"' "$W/out")"
-  stage_left "$left"
+  read -r behind left odd \
+    <<<"$(jq -r '"\(.behind) \(.left != null) \(.odd)"' "$W/out")"
+  stage_left "$left" "$odd"
   # Anything but a clear "false" rebuilds: the staged file is checked.
   if [ -L "$ACTIVE" ] || [ "$behind" != false ]; then rebuild
   else keep_active; fi
-  forget previewed
+  forget_state
   ! waiting || return 5
 }
 
@@ -187,24 +196,31 @@ cmd_status() {
   return "$(jq -r .code "$W/out")"
 }
 
-once() {   # <line>: an ordinary message, silent while it is the same
+# <line>: an ordinary message, silent while it and the values it speaks of are
+# the same; only their digest is kept.
+once() {
   local now
-  now="$(printf '%s' "$1" | cksum)"
+  now="$({ printf '%s\n' "$1"; jq -cS .spoken "$W/out"; } | cksum)"
   [ "$(recall said)" != "$now" ] || return 0
   echo "⚠️  $1"
   # Not kept: it is said again next time.
   remember "$now" said || true
 }
 
+said() { echo "settings: $(jq -r .said "$W/out")"; }
+
 cmd_start() {
   local out code=0
-  [ ! -L "$ACTIVE" ] || return 0
-  [ -e "$BUILT" ] || [ -e "$SAVED/first.json" ] || return 0
+  # Nothing built and no link: a machine the tool has not touched.
+  [ -L "$ACTIVE" ] || [ -e "$BUILT" ] || [ -e "$SAVED/first.json" ] || return 0
   out="$( (cmd_status) 2>&1)" || code=$?
+  out="${out%%$'\n'*}"
   case "$code" in
     0) forget said ;;
-    4|5) once "${out%%$'\n'*}" ;;
-    *) echo "⚠️  ${out%%$'\n'*}" ;;
+    3) echo "⚠️  $(said)" ;;
+    4|5) once "$(said)" ;;
+    1) echo "⚠️  settings: invalid configuration: ${out#settings: }" ;;
+    *) echo "⚠️  $out" ;;
   esac
 }
 
@@ -299,11 +315,11 @@ cmd_undo() {
   before="$(last_backup)"; keep_current
   [ "$(last_backup)" = "$before" ] || NUMBERED=1
   if [ "$first" = --first ] && [ -L "$SAVED/first.link" ]; then
-    if linkable; then back_to_link; forget previewed; return 0; fi
+    if linkable; then back_to_link; forget_state; return 0; fi
     unlinked
   fi
   restore "$from"
-  forget previewed
+  forget_state
 }
 
 add_flag() {   # <--keep | --drop> <name>
