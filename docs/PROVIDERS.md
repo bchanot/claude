@@ -142,10 +142,10 @@ pas pu être mesurées. `check` seul les compte toutes et ne lit aucun fichier.
 
 Le nom du dossier d'un client est trouvé avec `-`, `_` ou `.` entre ses mots, ni avec une espace ni collé
 (`dupont-renov`, pas « dupont renov ») : déclare-le dans `names` pour davantage. La lecture d'une page libère, dans son
-adresse, les noms que porte le nom du site. Des initiales collées ne sont lues en capitales que dans les étiquettes
-propres au site : jamais dans le suffixe (`.com`, `.net`), ni dans le second niveau d'un pays (`co.uk`, `asso.fr`), ni
-dans une étiquette que tout site porte (`www`, `api`, `app`, `cdn`, `dev`, `mail`, `static`, `web`, `blog`, `shop` et
-les autres noms de dossier courants).
+adresse, les noms que porte le nom du site, écrits tels que déclarés ou avec leurs mots collés ou séparés par des
+signes. Les écritures nouvelles n'y libèrent rien, ni les initiales avec un signe ou collées, ni le « et » collé d'un
+nom à partie courte : une page du propre site du client est refusée aussi quand la question, ou l'adresse, porte les
+initiales dans l'une de ces écritures (`a-b-c.fr` ou `?q=ABC` pour `A.B.C.`, `joetfils.fr` pour `Jo et Fils`).
 
 La liste privée se modifie à la main : une commande autre qu'une lecture qui la nomme est refusée, et la ligne
 `permissions.deny` du raccordement, une fois acceptée, fermera Edit et Write.

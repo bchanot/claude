@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -23,6 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 HOOK, LAUNCHER = f'{ROOT}/hooks/provider-guard.sh', f'{ROOT}/lib/provider.sh'
 sys.path[:0] = [f'{ROOT}/lib', f'{ROOT}/lib/provider']
+import gate
 import reach
 import rights
 
@@ -1254,27 +1256,30 @@ class Questions(Case):
         self.assertEqual(self.ask('WebSearch', q, self.work), '')
         self.assertIn('client', self.ask('WebSearch', q, self.mine))
 
-    def test_a_site_frees_the_initials_its_address_carries(self):
-        self.policy(work={'names': ['A.B.C.']})
-        for url in ('https://www.abc.example/?q=ABC',
-                    'https://www.abc.fr/?q=ABC',
-                    'https://shop.abc.co.uk/?q=ABC'):
-            with self.subTest(url):
-                self.assertEqual(self.ask('WebFetch', {'url': url}), '')
-        spy = {'url': 'https://find.example/?q=ABC'}
-        self.assertIn('a client project', self.ask('WebFetch', spy))
+    def test_a_site_frees_in_its_address_what_it_freed_before(self):
+        # (declared name, host, freed): the new writings free nothing
+        for name, host, freed in (
+                ('A.B.C.', 'www.abc.fr', False),
+                ('A.B.C.', 'a-b-c.fr', False),
+                ('A.B.C.', 'dev-a.b.c.example', False),
+                ('C.O.M.', 'www.google.com', False),
+                ('A.B.C', 'a.b.c.example', True),
+                ('SARL A.B.C.', 'sarl-abc.fr', True),
+                ('Jo et Fils', 'joetfils.fr', False),
+                ('Jo et Fils', 'jo-et-fils.fr', True),
+                ('Acme Shop', 'www.acme-shop.co.uk', True)):
+            entry = gate.project_policy.check_entry(
+                {'path': '/srv/web', 'class': 'client', 'names': [name]}, 1)
+            call = types.SimpleNamespace(entries=[entry], roots=[])
+            with self.subTest((name, host)):
+                self.assertEqual(bool(gate.Policy.in_host(call, host)), freed)
 
-    def test_a_label_no_site_owns_frees_no_initials(self):
-        self.policy(work={'names': ['C.O.M.', 'N.E.T.', 'A.P.I.', 'W.W.W.']})
-        for url in ('https://www.google.com/search?q=C.O.M.+facture',
-                    'https://example.net/?q=N.E.T.',
-                    'https://api.example.org/?q=A.P.I.',
-                    'https://www.example.org/?q=W.W.W.',
-                    'https://example.com.au/?q=C.O.M.',
-                    'https://example.com./?q=C.O.M.'):
-            with self.subTest(url):
-                self.assertIn('a client project',
-                              self.ask('WebFetch', {'url': url}))
+    def test_a_client_page_with_a_new_writing_is_refused(self):
+        self.policy(work={'names': ['A.B.C.']})
+        page = {'url': 'https://www.abc.example/'}
+        self.assertEqual(self.ask('WebFetch', page), '')
+        asked = {'url': 'https://www.abc.example/?q=ABC'}
+        self.assertIn('a client project', self.ask('WebFetch', asked))
 
     def test_without_a_list_questions_stay_open(self):
         os.unlink(self.home + '/.claude/project-policy.json')

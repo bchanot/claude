@@ -521,22 +521,38 @@ def loose(said, declared):
     return (BETWEEN if declared else r'[-_.]').join(parts)
 
 
+def plain_words(name):
+    """Words of a name in small letters, without their accents."""
+    plain = ''.join(c for c in unicodedata.normalize('NFC', name.lower())
+                    if not unicodedata.combining(c))
+    return [w for w in re.split(r'[\W_]+', plain) if w]
+
+
+def usual_word(name, declared):
+    """A name as written, or its words with what may stand between them;
+    initials alone as written only. A page of a site frees these writings of
+    its names, and no other."""
+    said = plain_words(name)
+    if declared and not any(len(w) > 1 for w in said):
+        return re.escape(name)
+    body = loose(said, declared)
+    return f'{re.escape(name)}|{body}' if body else re.escape(name)
+
+
 def word(name, declared):
     """A declared name is found whatever separates its parts ("Acme Shop",
     acme-shop, acmeshop, "Acme & Shop"). A folder name keeps a sign between
     them: with a space, `easy-read` would forbid two ordinary words. What is
     written as the name is always found."""
-    plain = ''.join(c for c in unicodedata.normalize('NFC', name.lower())
-                    if not unicodedata.combining(c))
-    said = [w for w in re.split(r'[\W_]+', plain) if w]
+    said = plain_words(name)
+    more = []
     if declared and not any(len(w) > 1 for w in said):
         # initials: no other writing below three, or without dots
-        more = [writings(initials(name))] if initials(name) else []
-    else:
-        more = [loose(said, declared)]
-        if declared and joined(said):  # `joetfils`, the "et" glued
-            more.append(spelled(''.join(said)))
-    return '|'.join([re.escape(name), *filter(None, more)])
+        if initials(name):
+            more = [writings(initials(name))]
+    elif declared and joined(said):  # `joetfils`, the "et" glued
+        more = [spelled(''.join(said))]
+    return '|'.join([usual_word(name, declared), *more])
 
 
 def whole(body):
