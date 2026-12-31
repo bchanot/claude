@@ -131,11 +131,17 @@ def strange($c): [$c.ga | places[] | . as $k | select(plugin($k))
   | ($c.ga | at($k) | canon) as $v
   | select(($c.b | at($k)) == [] and ($c.r | at($k) | canon) != $v
       and ($c.gp | at($k) | canon) != $v)];
+# Those neither the base lists nor the private file holds.
+def loose($c): [$c.ga | places[] | . as $k | select(plugin($k)
+  and ($c.b | at($k)) == [] and ($c.gp | at($k)) == [])];
 # Of those, one the base gave once and retired, or one switched off, waits for
 # a decision. At the first build a retired one with a value the base held goes.
-def unlisted($c; $past): reduce strange($c)[] as $k ({wait: [], gone: []};
+# A history that was not read may have retired any of the loose ones.
+def unlisted($c; $past): strange($c) as $new
+  | (if $c.unread then loose($c) - $new else [] end) as $unseen
+  | reduce ($new + $unseen)[] as $k ({wait: [], gone: []};
     ($c.ga | getpath($k)) as $v | (($c.gp | at($k)) == []) as $unheld
-    | ($unheld and any($past[]; at($k) != [])) as $old
+    | ($unheld and ($c.unread or any($past[]; at($k) != []))) as $old
     | ($k[0] == "enabledPlugins" and $v == false
         and ($unheld or ($c.new | not))) as $off
     | if (($old or $off) | not) or (storable($k; [$v]) | not) then .
@@ -260,7 +266,8 @@ def report($keys; $self): . as $c | ground_of as $ground
   + if $mode != "preview" then {}
     else {preview: preview($keys; $d; $self; $behind; $linked)} end;
 # The flags applied, then the result and all that is said about it.
-def wants_history: asks_history(.b; .ga; .gn) or strange(.) != [];
+def wants_history: asks_history(.b; .ga; .gn) or strange(.) != []
+  or loose(.) != [];
 def settle($all): . as $c
   | ($f | decided("keep"; $all + $c.back)) as $yes
   | ($all - $yes - ($f | decided("drop"; $all))) as $keys
@@ -284,7 +291,7 @@ def taken($past): . as $c | unlisted($c; $past) as $u
 def build($b; $p; $a; $r; $new): ($p | without($p | misfits; {})) as $gp
   | ($a | without($a | misfits; $r)) as $ga
   | ($h[0] // []) as $past
-  | {$b, $p, $a, $ga, $r, $gp, $new} | taken($past)
+  | {$b, $p, $a, $ga, $r, $gp, $new, unread: ($h[0] == false)} | taken($past)
   | . as $c | waits_own($past) + waits_listed($b; $ga; $c.t) + $c.wait
   | . as $all
   | ($f | bad_flag($c; $all)) as $bad

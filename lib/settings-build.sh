@@ -55,13 +55,15 @@ read_all() {
 }
 
 compute() {
+  rm -f "$W/history"
   read_all
   judge /dev/null
   # The history is read only when something is unknown, and before a flag is
-  # refused: it may be what makes the name one that waits.
-  if [ "$(jq -r '.history == true' "$W/out")" = true ] \
-    && past_bases "$W/history"
-  then judge "$W/history"; fi
+  # refused: it may be what makes the name one that waits. Not read: false.
+  if [ "$(jq -r '.history == true' "$W/out")" = true ]; then
+    past_bases "$W/history" || echo false > "$W/history"
+    judge "$W/history"
+  fi
   verdict
   case "$SAID" in
     refused) die "$PRIVATE holds what it may not:" \
@@ -95,13 +97,23 @@ judge() {   # <past bases>: the comparison, in $W/out
       && is_json "$W/out"; } || die "comparison failed"
 }
 
-# Every settings.json the history of the base holds; a cut history is none.
+# Every settings.json the history of the base holds, one that is no JSON left
+# out; without a repository there is no history. Non-zero: it was not read, and
+# a cut one is not.
 past_bases() {
-  [ -e "$REPO/.git" ] || return 1
+  [ -e "$REPO/.git" ] || { echo '[]' > "$1"; return 0; }
   [ "$(git -C "$REPO" rev-parse --is-shallow-repository)" = false ] || return 1
   git -C "$REPO" log --diff-filter=d --format='%H:settings.json' \
-    -- settings.json | git -C "$REPO" cat-file --batch='"x"' \
-    | jq -cs 'map(objects)' > "$1"
+    -- settings.json | git -C "$REPO" cat-file --batch=$'\001' \
+    | jq -Rs '[split("\u0001\n")[] | split("\n")
+        | map(select(endswith(":settings.json missing") | not)) | join("\n")
+        | fromjson? | objects]' > "$1" \
+    && [ "$(jq 'length > 0' "$1")" = true ]
+}
+
+say_unread() {   # after a compute: the history was asked for and not read
+  ! grep -qx false "$W/history" 2>/dev/null \
+    || echo "settings: the history of the base was not read"
 }
 
 # Judged by what jq prints too: what replaces the active file is one object
@@ -167,6 +179,7 @@ stage_left() {
 
 show_preview() {   # printed, then what it read is remembered
   jq -r '.preview[]' "$W/out"
+  say_unread
   remember "$(digest)" previewed \
     || echo "settings: preview not recorded in $SAVED: a build will not stop" \
       "on a change"
@@ -203,6 +216,7 @@ cmd_build() {
   # Anything but a clear "false" rebuilds: the staged file is checked.
   if [ -L "$ACTIVE" ] || [ "$behind" != false ]; then rebuild
   else keep_active; fi
+  say_unread
   forget_state
   ! waiting || return 5
 }
@@ -211,6 +225,7 @@ cmd_status() {
   compute
   jq -r '"settings: " + .head' "$W/out"
   rows rows
+  say_unread
   return "$(jq -r .code "$W/out")"
 }
 

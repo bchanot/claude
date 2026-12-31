@@ -1023,6 +1023,18 @@ truth_decide() {
   guarded_kept 'del(.env.MINE, .statusLine)'; truth kept-guarded-removed
   on '.hooks.New = 0 | .hooks.Stop += [0]'; truth malformed-hooks-added
 }
+truth_history() {
+  cut_history
+  written_back "$TB"; edit '.enabledPlugins["q@m"] = true'
+  PATH="$WORK/nolog:$PATH" truth history-not-read
+  check T-history-line "$(grep -c "$UNREAD" "$H/t-said")" 1
+  written_back "$TB"
+  PATH="$WORK/nocat:$PATH" truth history-not-read-decided \
+    --keep 'enabledPlugins.old@m' --drop 'enabledPlugins.was@m'
+  written_back "$TB"; printf '{"cut' > "$R/settings.json"
+  git -C "$R" -c user.name=t -c user.email=t@t.invalid commit -qam bad
+  commit "$TB"; truth one-bad-past-version
+}
 truth_checks() {
   local cases=0
   truth_base; truth_ground
@@ -1031,7 +1043,7 @@ truth_checks() {
 truth_more_checks() {
   local cases=0
   truth_keys; truth_permissions; truth_personal; truth_odd
-  truth_versions; truth_meets; truth_decide
+  truth_versions; truth_meets; truth_decide; truth_history
   echo "$cases" > "$WORK/cases-truth_more"
 }
 # ── the session start says an ordinary thing once ──
@@ -1171,6 +1183,58 @@ run build; check R29-first-build "$RC:$(gone):$(p)" '0:[null,null,null]:{}'
 fresh; jq "$KB | .enabledPlugins[\"old@m\"] = [\"2\"]" <<<"$BASE" > "$A"
 run build; check R30-first-build-other-value "$RC:$(waits outside):$(p)" \
   '5:enabledPlugins.old@m :{}'
+}
+# ── a history of the base that cannot be read ──
+failing() {   # <name> <tool> <argument it fails on>
+  mkdir -p "$WORK/$1"
+  { printf '#!/bin/sh\nfor a; do case "$a" in %s) exit 1 ;; esac; done\n' "$3"
+    printf 'exec %q "$@"\n' "$(command -v "$2")"; } > "$WORK/$1/$2"
+  chmod +x "$WORK/$1/$2"
+}
+cut_history() {   # the fakes: git log, git cat-file, the reading of the versions
+  failing nolog git log; failing nocat git cat-file; failing noread jq -Rs
+}
+with() {   # <fake> <verb…>
+  local front="$WORK/$1"; shift
+  OUT="$(HOME="$H" PATH="$front:$PATH" bash "$R/lib/settings-build.sh" \
+    "$@" 2>&1)"; RC=$?
+}
+UNREAD='the history of the base was not read'
+lines() { grep -c "$UNREAD" <<<"$OUT"; }
+ALL='enabledPlugins.old@m enabledPlugins.q@m enabledPlugins.was@m '
+ALL="${ALL}extraKnownMarketplaces.gone "
+unread_checks() {
+local how
+cut_history
+written_back "$KB"; edit '.enabledPlugins["q@m"] = true'; cp "$A" "$H/a"
+for how in nolog nocat noread; do
+  with "$how" status
+  check "U20-$how-all-wait" "$RC:$(waits outside):$(lines):$(has "$OUT" \
+    'retired since')" "5:$ALL:1:no"
+done
+with nolog preview; check U21-preview "$RC:$(lines):${OUT%%:*}" 5:1:settings
+with nolog build; check U22-build "$RC:$(lines):$(p):$(same "$A" "$H/a")" \
+  '5:1:{}:true'
+git clone -q --depth 1 "file://$R" "$R.shallow"; mkdir -p "$R.shallow/lib"
+cp "$R"/lib/settings-* "$R.shallow/lib/"
+OUT="$(HOME="$H" bash "$R.shallow/lib/settings-build.sh" status 2>&1)"
+check U23-shallow "$?:$(waits outside):$(lines)" "5:$ALL:1"
+run status; check U24-read-says-nothing "$RC:$(waits outside):$(lines)" \
+  "5:$NAMES:0"
+with nolog build --keep 'enabledPlugins.q@m' --keep 'enabledPlugins.old@m' \
+  --drop 'enabledPlugins.was@m' --drop extraKnownMarketplaces.gone
+check U25-decided "$RC:$(p .enabledPlugins):$(q '.enabledPlugins["was@m"]')" \
+  '0:{"old@m":true,"q@m":true}:null'
+with nolog status; check U26-the-persons-own-never-waits "$RC:$(lines)" 0:0
+# retired since the last build, the file not touched: it cannot be seen
+commit "$KB | $ONCE"; fresh link; run build; commit "$KB"; with nolog build
+check U27-not-dropped "$RC:$(waits outside):$(gone)" \
+  "5:$NAMES:[true,false,\"u\"]"
+# one version that is no JSON does not hide the others
+written_back "$KB"; printf '{"cut' > "$R/settings.json"
+git -C "$R" -c user.name=t -c user.email=t@t.invalid commit -qam bad
+commit "$KB"; run status
+check U28-one-bad-version "$RC:$(waits outside):$(lines)" "5:$NAMES:0"
 }
 off_checks() {
 local mod='enabledPlugins.model-router@skills-dir' set
@@ -1316,7 +1380,7 @@ check N72-private-file-there "$(has "$OUT" protection)" yes
 GROUPS_RUN='carried ground refusal secret history everything names
   keeps shapes perm old preview preview_edges preview_link start
   preview_reason guard truth truth_more start_said silent either
-  retired off again odd shape strict state'
+  retired unread off again odd shape strict state'
 group_job() {   # <name> <offset>: one group, counted from zero into its file
   apart "$1" "$2"; pass=0; fail=0; "${1}_checks"
   echo "$pass $fail" > "$WORK/count-$1"

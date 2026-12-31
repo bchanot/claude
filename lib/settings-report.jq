@@ -310,7 +310,7 @@ def secrets($a; $gn; $t):
     "permissions.allow"; "left out: move it to your shell environment"),
   secret_entries($gn | allows; []; "private permissions.allow";
     "not applied");
-def carried_what($how; $blind; $hidden; $v):
+def carried_what($how; $blind; $hidden; $v; $unread):
   if $blind then "its name looks like a secret: remove it from the settings "
     + "file by hand"
   elif $hidden then "looks like a secret, left as it is: move it to your "
@@ -321,17 +321,20 @@ def carried_what($how; $blind; $hidden; $v):
   then "not what the base gives, left as it is until you decide"
   elif $v == false
   then "switched off, no plugin of the base: left as it is until you decide"
+  elif $unread
+  then "not in the base, whose history was not read: left as it is until you "
+    + "decide"
   else "given once by the base and retired since, left as it is until you "
     + "decide" end;
 # An argument cannot hold NUL: a command would name another key.
 def unsayable($k): any($k[]; explode | index(0) != null);
 # $shared: another waiting place answers to the same name, no flag can pick.
-def carried($doc; $k; $shared): ($doc | getpath($k)) as $v
+def carried($doc; $k; $shared; $unread): ($doc | getpath($k)) as $v
   | treatment($k; $v) as $how
   | any($k[]; secret_text) as $blind
   | secret_kept($k; $v) as $hidden
   | div(if $how == "guarded" then "protection" else "outside" end;
-    place_name($doc; $k); carried_what($how; $blind; $hidden; $v)
+    place_name($doc; $k); carried_what($how; $blind; $hidden; $v; $unread)
     + (if $shared then "; another place has the same name: rename or remove "
         + "one by hand" else "" end)
     + (if unsayable($k) then "; no command can carry its name: change the "
@@ -455,7 +458,8 @@ def divergences($ground; $keys; $behind; $linked; $past): . as $c | .b as $b
     not_applied($b; $c.gn),
     secrets($c.a; $c.gn; $c.t),
     ($keys[] as $k | ($k | name) as $n
-      | carried($c.ga; $k; [$names[] | select(. == $n)] | length > 1)),
+      | carried($c.ga; $k; [$names[] | select(. == $n)] | length > 1;
+        $c.unread)),
     ($c.back[] as $k | back_note($c; $k)),
     wrong_type("active"; $c.a; $c.a | misfits),
     wrong_type("private"; $c.p; $c.p | misfits),
