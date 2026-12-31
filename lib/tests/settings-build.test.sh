@@ -1,0 +1,403 @@
+#!/usr/bin/env bash
+# lib/tests/settings-build.test.sh: lib/settings-build.sh and its callers on a
+# throwaway HOME and a throwaway repository. Every value here is invented.
+# shellcheck disable=SC2016  # snippets are written for the shells they feed
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+WORK="$(mktemp -d)" || exit 1; trap 'rm -rf "$WORK"' EXIT
+pass=0; fail=0
+check() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1));
+  printf 'FAIL %s: got[%s] want[%s]\n' "$1" "$2" "$3"; fi; }
+has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }
+R="$WORK/repo"; mkdir -p "$R/lib" "$WORK/bin" "$WORK/plain/lib"
+for d in "$R" "$WORK/plain"; do
+  cp "$ROOT/lib/settings-build.sh" "$ROOT/lib/settings-build.jq" "$d/lib/"
+done
+BASE='{"env":{"E":"1"},"permissions":{"allow":["a1","a2"],"deny":["d1","d2"],
+"ask":["k1"],"defaultMode":"auto"},"model":"base","theme":"dark","advisor":"x",
+"hooks":{"Stop":[{"hooks":[{"type":"command","command":"stop.sh"}]}],
+"SubagentStart":[{"hooks":[{"type":"command","command":"advisor.sh"}]}]},
+"enabledPlugins":{"p@m":true,"o@m":false},"autoMode":{"hard_deny":["h1"]}}'
+AFTER='del(.hooks.SubagentStart, .advisor) | .permissions.deny += ["d3"]'
+commit() {   # <jq program>: a new base, committed
+  jq "$1" <<<"$BASE" > "$R/settings.json"
+  git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t.invalid \
+    commit -qm t --allow-empty
+}
+fresh() {   # [link]: a new HOME, linked as today or empty
+  N=$((N+1)); H="$WORK/h$N"; C="$H/.claude"; mkdir -p "$C"
+  A="$C/settings.json"; P="$C/settings.personal.json"; S="$C/settings-backups"
+  [ "${1:-}" != link ] || ln -s "$R/settings.json" "$A"
+}
+run() { OUT="$(HOME="$H" bash "$R/lib/settings-build.sh" "$@" 2>&1)"; RC=$?; }
+q() { jq -c "$1" "$A"; }                                 # read the active file
+p() { jq -cS "${1:-.}" "$P"; }                           # the private one
+edit() { jq "$1" "$A" > "$H/t" && cat "$H/t" > "$A"; }   # the interface
+same() { jq -n --slurpfile x "$1" --slurpfile y "$2" '$x == $y'; }
+real() { if [ -L "$A" ]; then echo link; else echo file; fi; }
+OUT=""; RC=0; N=0; git init -q -b main "$R"; commit .
+# ── the same configuration as the link ──
+fresh link
+jq '.model = "mine" | del(.theme) | .autoCompactWindow = 5
+  | .modelSettings.m1.autoCompactWindow = 7 | .enabledPlugins["o@m"] = true
+  | .permissions.allow += ["mine"]' <<<"$BASE" > "$WORK/dirty"
+cat "$WORK/dirty" > "$R/settings.json"
+run status; check K1-status-writes-nothing \
+  "$RC:$(has "$OUT" 'still a link'):$(ls -A "$C")" 4:yes:settings.json
+run build; check K2-same "$RC:$(real):$(same "$A" "$WORK/dirty"):$(cmp \
+  "$R/settings.json" "$WORK/dirty")" 0:file:true:
+check K3-private "$(p)" '{"autoCompactWindow":5,"enabledPlugins":{"o@m":true},'\
+'"model":"mine","modelSettings":{"m1":{"autoCompactWindow":7}},'\
+'"permissions":{"allow":["mine"]},"theme":null}'
+commit .; run status; check K4-restored "$RC:$(same "$A" "$WORK/dirty")" 0:true
+# ── the interface, the base, and both ──
+edit '.model = "other" | .enabledPlugins["q@m"] = true | .theme = "light"
+  | .permissions.allow = ["new","a2","a1"]'
+run status; check I1-a-choice-is-not-late "$RC" 0
+run build; check I0-taken-in-and-said "$(has "$OUT" '(was "mine")')" yes
+run build; commit '.model = "newer" | .env.E = "2"'
+run status; check I2-behind "$RC:$(has "$OUT" 'would drop')" 4:no
+run build; check I3-choices-over-base "$(q '[.model, .enabledPlugins["q@m"],
+  .theme, .permissions.allow, .env.E]')" \
+  '["other",true,"light",["a1","a2","new"],"2"]'
+edit 'del(.enabledPlugins["q@m"]) | .enabledPlugins["o@m"] = false'; run build
+check I4-plugins-back-to-the-base "$(p .enabledPlugins)" '{}'
+commit .; ln -sf "$R/settings.json" "$A"   # what the old link.sh does
+edit '.model = "by-link"'; run build
+check I5-choice-through-the-link "$(real):$(q .model)" 'file:"by-link"'
+commit .; ln -sf "$R/settings.json" "$A"; run build
+check I6-clean-link "$(q '[.model, .theme]')" '["by-link","light"]'
+edit '.enabledPlugins["p@m"] = false'; run start
+check I7-turned-off-named "$(has "$OUT" 'base enables p@m, you turned')" yes
+run build; check I8-stays-on "$(q '.enabledPlugins["p@m"]'):$(p \
+  .enabledPlugins):$(has "$OUT" 'enables p@m')" 'true:{}:yes'
+cp "$P" "$WORK/p"
+jq '.enabledPlugins["p@m"] = false' "$WORK/p" > "$P"; run status
+check I9-nor-by-the-private-file "$RC:$(has "$OUT" 'base enables p@m')" 0:yes
+cat "$WORK/p" > "$P"
+# ── the Advisor base, an old session, what does not stay ──
+edit '.advisor = "changed here" | .env.MINE = "secret" | .disableAllHooks = true
+  | .hooks.Stop += [{"hooks":[{"type":"command","command":"mine.sh"}]}]'
+run start; check A0-said-before "$(grep -c 'would drop: \(advisor\|dis\|env\)' \
+  <<<"$OUT"):$(has "$OUT" env.MINE):$(has "$OUT" secret)" 1:yes:no
+cp "$A" "$WORK/memory"; commit "$AFTER"
+run status; check A1-missing "$RC:$(has "$OUT" 'permissions.deny: 1')" 3:yes
+run start; check A2-start "$RC:$(grep -c 'make link' <<<"$OUT")" 0:1
+gone='[.advisor, .hooks.SubagentStart, .env.MINE, .disableAllHooks,
+  (.hooks.Stop | length), (.permissions.deny | length), .model]'
+none='[null,null,null,null,1,3,"by-link"]'
+run build; check A3-gone "$(q "$gone")" "$none"
+check A4-named "$(grep -cE \
+  'not kept  (advisor|env.MINE|disableAllHooks|hooks.Stop): 1' <<<"$OUT")" 4
+check A6-saved "$(same "$(find "$S" -name '0*' | sort | tail -n 1)" \
+  "$WORK/memory")" true
+cat "$WORK/memory" > "$A"; run build
+check A7-old-session "$(q "$gone")" "$none"
+run start; check A8-silent "$RC:$OUT" 0:
+# ── refused, ignored, Git ──
+cp "$A" "$WORK/a"; cp "$P" "$WORK/p"
+for bad in '{"permissions":{"deny":[]}}' '{"hooks":{}}' '{"model":'; do
+  printf '%s' "$bad" > "$P"; run build; check "G1-refused $bad" \
+    "$RC:$(has "$OUT" settings.personal):$(cmp "$A" "$WORK/a")" 1:yes:
+done
+cat "$WORK/p" > "$P"; edit '.theme = 3 | .enabledPlugins = "x"'; run build
+check G2-wrong-type-in-the-active-file "$RC:$(q '[.theme, .enabledPlugins]'):$(
+  grep -c 'ignored   active file' <<<"$OUT")" \
+  '0:["light",{"p@m":true,"o@m":false}]:2'
+echo '{"theme":3,"model":"kept","enabledPlugins":{"q@m":"x"}}' > "$P"
+chmod 644 "$P"; run build
+check G3-wrong-type-in-the-private-file "$RC:$(q '[.theme, .model]'):$(
+  grep -c 'ignored   private file' <<<"$OUT"):$(p .theme):$(find "$C" -name \
+  '*.json' -type f ! -perm 600)" '0:["dark","kept"]:2:3:'
+edit '.disableAllHooks = true'; run status; check G9-hooks-off "$RC" 3
+run build; printf '#!/bin/sh\necho "git: broken" >&2; exit 1' > "$WORK/bin/git"
+chmod +x "$WORK/bin/git"; cp "$A" "$WORK/a"
+OUT="$(PATH="$WORK/bin:$PATH" HOME="$H" bash "$R/lib/settings-build.sh" 2>&1)"
+check G5-git-fails "$?:$(has "$OUT" 'git: broken'):$(cmp "$A" "$WORK/a")" 1:yes:
+rm -f "$WORK/bin/git"; fresh; jq . <<<"$BASE" > "$WORK/plain/settings.json"
+HOME="$H" bash "$WORK/plain/lib/settings-build.sh" >/dev/null
+check G6-no-repository "$?:$(same "$A" "$WORK/plain/settings.json")" 0:true
+printf '{"model":' > "$A"; run build
+check G7-malformed "$RC:$(cat "$A")" '1:{"model":'
+run undo; check G8-malformed-undo "$RC:$(q .model)" '0:"base"'
+# ── a build cut before each of its renames, then an interface write or not ──
+cat > "$WORK/bin/mv" <<'MV'
+#!/bin/sh
+if [ -z "${RACED:-}" ]; then echo x >> "$CUT"
+  [ "$(grep -c . "$CUT")" -ne "$AT" ] || { kill -9 "$PPID"; exit 1; }
+else jq '.model = "raced"' "$RACED" > "$RACED.t"; cat "$RACED.t" > "$RACED"; fi
+exec /bin/mv "$@"
+MV
+chmod +x "$WORK/bin/mv"
+start() {   # link | real | built
+  commit .; fresh; echo '{"theme":"copied"}' > "$P"
+  case "$1" in
+    link) ln -s "$R/settings.json" "$A"; edit '.model = "m"' ;;
+    real) echo '{"model":"m","theme":"default","junk":1}' > "$A" ;;
+    built) run build; edit '.model = "m"'; commit "$AFTER" ;;
+  esac
+}
+state() { echo "$(jq -cS . "$A") $(p)"; }
+for from in link real built; do for late in . '.theme = "late"'; do
+  start $from; run build; edit "$late"; run build; want="$(state)"; seen=""
+  for at in 1 2 3 4 5 6; do
+    start $from; : > "$WORK/cut"
+    (HOME="$H" CUT="$WORK/cut" AT=$at PATH="$WORK/bin:$PATH" bash \
+      "$R/lib/settings-build.sh"; :) >/dev/null 2>&1
+    seen="$seen$(jq -r '.model' "$A")"; edit "$late"; run build
+    [ "$(state)" = "$want" ] || seen="$seen!"
+  done
+  # Real file, cut before anything says it was read: the private file wins.
+  case "$from$late" in real.t*) want='m!m!m!m!mm' ;; *) want=mmmmmm ;; esac
+  check "C1-cut $from $late" "$seen" "$want"
+done; done
+start built; OUT="$(RACED="$A" PATH="$WORK/bin:$PATH" HOME="$H" bash \
+  "$R/lib/settings-build.sh" 2>&1)"
+check C2-changed-meanwhile "$?:$(has "$OUT" 'run it again')" 1:yes; run build
+check C3-then-taken "$RC:$(q '[.model, .advisor]')" '0:["raced",null]'
+# ── the way back ──
+commit .; fresh link; edit '.model = "day-one"'; cp "$A" "$WORK/dirty"
+run build; run undo
+check U1-undo "$RC:$(real):$(same "$A" "$WORK/dirty")" 0:file:true
+run build; edit '.model = "later"'; run undo
+check U2-choice-kept "$(p .model):$(q .model)" '"later":"day-one"'
+run build; run undo; run build; check U3-build-again "$(q .model)" '"later"'
+edit '.model = "day-one"'; run build; run undo --first
+check U4-first-same-content \
+  "$RC:$(real):$(q .model):$(has "$OUT" 'no longer')" '0:link:"day-one":no'
+run build; edit '.theme = "light"'; run build; commit .; run undo --first
+check U5-first-after-restore "$(real):$(q .model):$(has "$OUT" \
+  'no longer applied: model, theme. To')" 'link:"base":yes'
+eval "$(grep '^  cp ' <<<"$OUT")"
+check U6-the-command-said "$(q '[.model, .theme]')" '["day-one","light"]'
+commit .; fresh; echo '{"mine":1}' > "$A"; run build; cp "$S/first.json" "$H/f"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do commit ".env.N=$i"; run build; done
+check U7-ten-backups "$(find "$S" -name '0*' | sort | sed 's/.*\/0*//' \
+  | tr '\n' ' '):$(cmp "$S/first.json" "$H/f")" \
+  '4.json 5.json 6.json 7.json 8.json 9.json 10.json 11.json 12.json 13.json :'
+run undo --first; check U8-first-real-file "$(real):$(q .)" 'file:{"mine":1}'
+# ── a base on, then the way the tests break things ──
+valid() { if jq -es 'length == 1 and (.[0] | type) == "object"' "$1" \
+  >/dev/null 2>&1; then echo yes; else echo no; fi; }
+allvalid() { local f n=yes; for f in "$S"/first.json "$S"/[0-9]*.json; do
+  [ ! -e "$f" ] || [ "$(valid "$f")" = yes ] || n=no; done; echo "$n"; }
+skipped=0; ME="$(id -u)"
+skip() { skipped=$((skipped+1)); echo "SKIP $1: root is not refused"; }
+ready() {   # a built HOME with one backup, and a base that has moved since
+  commit .; fresh link; edit '.model = "mine"'; run build
+  cp "$A" "$H/previous"; commit '.env.E = "2"'
+}
+NEWER="$WORK/newer"; ready; run build; cp "$A" "$NEWER"
+via() {   # <PATH prefix> <verb…>: the builder with fake tools first
+  local front="$1"; shift
+  OUT="$(HOME="$H" PATH="$front:$PATH" "$BASH" "$R/lib/settings-build.sh" \
+    "$@" 2>&1)"; RC=$?
+}
+NOJQ="$WORK/nojq"; mkdir "$NOJQ"
+for t in bash cp mv ln chmod mkdir mktemp rm find sort tail basename dirname \
+  cmp cat git readlink id; do ln -s "$(command -v "$t")" "$NOJQ/$t"; done
+nojq() { OUT="$(HOME="$H" PATH="$NOJQ" "$BASH" "$R/lib/settings-build.sh" \
+  "$@" 2>&1)"; RC=$?; }
+REALJQ="$(command -v jq)"; mkdir "$WORK/badgit" "$WORK/badfilter"
+printf '#!/bin/sh\necho "git: broken" >&2\nexit 1\n' > "$WORK/badgit/git"
+printf '#!/bin/sh\nfor a; do [ "$a" != -f ] || exit 3; done\nexec %q "$@"\n' \
+  "$REALJQ" > "$WORK/badfilter/jq"
+chmod +x "$WORK/badgit/git" "$WORK/badfilter/jq"
+# ── the way back needs a backup, nothing else ──
+broken() {   # <how>: undo is run with that broken
+  case "$1" in
+    nojq) nojq undo ;;
+    git) via "$WORK/badgit" undo ;;
+    filter) via "$WORK/badfilter" undo ;;
+    refused) echo '{"hooks":{}}' > "$P"; run undo ;;
+    malformed) printf '{"model":' > "$P"; run undo ;;
+    empty) : > "$P"; run undo ;;
+    linked) mv "$P" "$H/p"; ln -s "$H/p" "$P"; run undo ;;
+    activebad) printf '{"model":' > "$A"; run undo ;;
+    activegone) rm -f "$A"; run undo ;;
+  esac
+}
+for how in nojq git filter refused malformed empty linked activebad \
+  activegone; do
+  ready; run build; broken "$how"
+  check "F1-undo-$how" "$RC:$(same "$A" "$H/previous"):$(allvalid)" 0:true:yes
+done
+for how in nojq git filter refused malformed; do
+  ready; run build
+  case "$how" in
+    nojq) nojq undo --first ;;
+    git) via "$WORK/badgit" undo --first ;;
+    filter) via "$WORK/badfilter" undo --first ;;
+    refused) echo '{"hooks":{}}' > "$P"; run undo --first ;;
+    malformed) printf '{"model":' > "$P"; run undo --first ;;
+  esac
+  check "F2-first-$how" "$RC:$(real)" 0:link
+done
+ready; run build; printf '{"model":' > "$P"; run undo
+check F3-said "$(has "$OUT" 'not taken in')" yes
+run undo --first; run undo --first
+check F4-first-twice "$RC:$(real)" 0:link
+ready; run build; nojq build; a="$RC:$(has "$OUT" 'jq is required')"
+nojq status; b="$RC"; nojq start
+check F5-jq-still-required "$a:$b:$RC:$(same "$A" "$NEWER")" 1:yes:1:1:true
+# ── an active file that cannot be checked ──
+ready; run build; printf '{"model":' > "$A"; run undo
+check F6-raw-kept "$(cat "$S/unreadable.txt"):$(has "$OUT" unreadable.txt)" \
+  '{"model"::yes'
+run undo
+check F7-twice-over-malformed "$RC:$(valid "$A"):$(allvalid):$(cat \
+  "$S/unreadable.txt")" '0:yes:yes:{"model":'
+ready; run build; edit '.model = "only-here"'; cp "$A" "$H/only"
+nojq undo; nojq undo
+check F8-nojq-twice-loses-nothing \
+  "$RC:$(cmp "$S/unreadable.txt" "$H/only" && echo kept)" 0:kept
+# ── after undo, the reference says nothing of what a hand added ──
+commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; run build; run undo
+check F9-reference "$(jq -cS . "$C/settings.built.json")" '{"model":"m"}'
+run status; check F10-hand-key-seen "$(has "$OUT" 'would drop: mine')" yes
+commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; run build; nojq undo
+run status
+check F11-nojq-hand-key-seen "$RC:$(has "$OUT" 'would drop: mine')" 3:yes
+run start; check F12-nojq-start-speaks "$(has "$OUT" 'mine')" yes
+# ── you turned it off ──
+commit '.enabledPlugins["p@m"] = false'; fresh link; run build; commit .
+run status; check T1-not-the-person "$RC:$(has "$OUT" 'you turned')" 4:no
+run build; echo '{"enabledPlugins":{"p@m":false}}' > "$P"; run status
+check T2-the-private-file "$(has "$OUT" 'you turned'):$(has "$OUT" \
+  'your private file turns it off')" no:yes
+# ── marketplaces: added entries are personal ──
+MK='{"source":{"source":"github","repo":"invented/place"}}'
+WITH='.extraKnownMarketplaces.bm = {"source":{"source":"directory",
+  "path":"/invented/base"}}'
+commit "$WITH"; fresh link
+edit ".extraKnownMarketplaces.mk = $MK"; run build
+check M1-added-kept "$RC:$(p .extraKnownMarketplaces.mk):$(q \
+  .extraKnownMarketplaces.mk)" "0:$(jq -cS . <<<"$MK"):$(jq -c . <<<"$MK")"
+check M2-name-only "$(has "$OUT" extraKnownMarketplaces.mk):$(has "$OUT" \
+  invented/place)" yes:no
+commit "$WITH | .env.E = \"2\""; run build
+check M3-over-a-new-base "$(q '.extraKnownMarketplaces | keys')" '["bm","mk"]'
+edit 'del(.extraKnownMarketplaces.bm)'; run build
+check M4-base-one-comes-back "$(q '.extraKnownMarketplaces | keys'):$(p \
+  '.extraKnownMarketplaces | keys')" '["bm","mk"]:["mk"]'
+jq '.extraKnownMarketplaces.bm = {"source":{"source":"github",
+  "repo":"invented/other"}}' "$P" > "$H/t"; cat "$H/t" > "$P"; run status
+check M5-base-name-not-applied \
+  "$RC:$(q .extraKnownMarketplaces.bm.source.path):$(has "$OUT" \
+    'extraKnownMarketplaces.bm: the base sets it')" \
+  '0:"/invented/base":yes'
+edit 'del(.extraKnownMarketplaces.mk)'; run build
+check M6-removed-by-hand "$RC:$(q '.extraKnownMarketplaces | keys'):$(p \
+  '.extraKnownMarketplaces | has("mk")')" '0:["bm"]:false'
+jq 'del(.extraKnownMarketplaces.bm)' "$P" > "$H/t"; cat "$H/t" > "$P"
+edit ".extraKnownMarketplaces.mk = $MK"; run build; commit .; run build
+check M7-base-removes-its-own "$(q '.extraKnownMarketplaces | keys')" '["mk"]'
+echo '{"extraKnownMarketplaces":{"x":"no"}}' > "$P"; run build
+check M8-wrong-type "$RC:$(has "$OUT" 'ignored   private file')" 0:yes
+# ── failures: the active file whole, and the way back ──
+ready; rm -f "$P"; run build
+check X1-no-private "$RC:$(valid "$A"):$(q .env.E)" '0:yes:"2"'
+run undo; check X1-back "$RC:$(valid "$A"):$(q .env.E)" '0:yes:"1"'
+for how in malformed empty; do
+  ready; cp "$A" "$H/before"
+  if [ "$how" = empty ]; then : > "$P"; else printf '{"model":' > "$P"; fi
+  run build; check "X2-$how" "$RC:$(cmp "$A" "$H/before" && echo same)" 1:same
+  run undo; check "X2-$how-back" "$RC:$(valid "$A")" 0:yes
+done
+if [ "$ME" -eq 0 ]; then skip X3-home; skip X4-backups; skip X5-unreadable; else
+  ready; cp "$A" "$H/before"; chmod 500 "$C"
+  run build; a="$RC:$(cmp "$A" "$H/before" && echo same)"
+  run undo; b="$RC:$(cmp "$A" "$H/before" && echo same)"; chmod 700 "$C"
+  check X3-home-not-writable "$a:$b" 1:same:1:same
+  run undo; check X3-back "$RC:$(valid "$A")" 0:yes
+  ready; chmod 500 "$S"; run build
+  check X4-backups-not-writable "$RC:$(same "$A" "$NEWER"):$(find "$S" -prune \
+    -perm 700 | grep -c .)" 0:true:1
+  run undo; check X4-back "$RC:$(same "$A" "$H/previous")" 0:true
+  ready; cp "$A" "$H/before"; chmod 000 "$A"; run build; chmod 600 "$A"
+  check X5-unreadable "$RC:$(cmp "$A" "$H/before" && echo same)" 1:same
+  chmod 000 "$A"; run undo
+  check X5-back "$RC:$(valid "$A"):$(cmp "$S/unreadable.txt" "$H/before" \
+    && echo kept)" 0:yes:kept
+fi
+# A write that really fails: files capped at 1024 bytes, a base larger.
+BIG='.env.BIG = ("x" * 5000)'
+full() {   # <signal: die | error> <verb>
+  OUT="$( (if [ "$1" = error ]; then trap '' XFSZ; fi; ulimit -f 1
+    HOME="$H" "$BASH" "$R/lib/settings-build.sh" "$2") 2>&1)"; RC=$?; }
+for sig in die error; do
+  commit "$BIG"; fresh link; edit '.model = "mine"'; run build
+  commit "$BIG | .env.E = \"2\""; cp "$A" "$H/before"
+  full "$sig" build
+  check "X6-full-$sig" "$([ "$RC" -ne 0 ] && echo failed):$(cmp "$A" \
+    "$H/before" && echo same):$(allvalid)" failed:same:yes
+  full "$sig" undo
+  check "X7-full-undo-$sig" "$([ "$RC" -ne 0 ] && echo failed):$(cmp "$A" \
+    "$H/before" && echo same):$(allvalid)" failed:same:yes
+  run undo; check "X6-back-$sig" "$RC:$(valid "$A")" 0:yes
+done
+# A tool that leaves a file cut short, and says so or not.
+mkdir "$WORK/cutcp" "$WORK/cutjq"
+cat > "$WORK/cutcp/cp" <<'CUT'
+#!/bin/sh
+echo x >> "$COUNT"
+[ "$(grep -c . "$COUNT")" -eq "$AT" ] || exec "$REAL" "$@"
+head -c $(($(wc -c < "$1") / 2)) "$1" > "$2"; exit "$CODE"
+CUT
+cat > "$WORK/cutjq/jq" <<'CUT'
+#!/bin/sh
+echo x >> "$COUNT"
+[ "$(grep -c . "$COUNT")" -eq "$AT" ] || exec "$REAL" "$@"
+out="$("$REAL" "$@")"; printf '%s' "$out" | head -c $((${#out} / 2))
+exit "$CODE"
+CUT
+chmod +x "$WORK/cutcp/cp" "$WORK/cutjq/jq"
+cut_build() {   # <tool> <call number> <exit code>
+  : > "$WORK/count"
+  COUNT="$WORK/count" AT="$2" CODE="$3" REAL="$(command -v "$1")" \
+    via "$WORK/cut$1" build
+}
+after_cut() {   # says nothing when all is well
+  cmp -s "$A" "$H/before" || [ "$(same "$A" "$NEWER" 2>/dev/null)" = true ] \
+    || { echo "active"; return; }
+  run build
+  [ "$RC:$(same "$A" "$NEWER")" = 0:true ] || { echo rebuild; return; }
+  run undo; [ "$RC:$(valid "$A"):$(allvalid)" = 0:yes:yes ] || echo back
+}
+for tool in cp jq; do
+  ready; cp "$A" "$H/before"; cut_build "$tool" 0 0
+  calls="$(grep -c . "$WORK/count")"; bad=""
+  check "X8-$tool-counted" "$([ "$calls" -gt 3 ] && echo yes)" yes
+  for code in 0 1; do for ((at = 1; at <= calls; at++)); do
+    ready; cp "$A" "$H/before"; cut_build "$tool" "$at" "$code"
+    got="$(after_cut)"; [ -z "$got" ] || bad="$bad $at/$code:$got"
+  done; done
+  check "X8-cut-short-$tool" "$bad" ""
+done
+# ── private rights, even where they were wider ──
+loose() { find "$S" -type f ! -perm 600; find "$S" -prune ! -perm 700; }
+ready; chmod 755 "$S"; chmod 644 "$S"/*.json; run build
+check X9-rights "$RC:$(loose)" 0:
+chmod 755 "$S"; chmod 644 "$S"/*.json; run build
+check X10-rights-nothing-to-do "$RC:$(loose)" 0:
+# ── the private file changed since it was read ──
+commit .; fresh link; edit '.model = "m"'; run build; commit '.env.E = "2"'
+cp "$A" "$H/before"
+OUT="$(RACED="$P" PATH="$WORK/bin:$PATH" HOME="$H" "$BASH" \
+  "$R/lib/settings-build.sh" 2>&1)"
+check P1-private-changed "$?:$(has "$OUT" 'run it again'):$(cmp "$A" \
+  "$H/before" && echo same):$(p .model)" '1:yes:same:"raced"'
+run build; check P2-then-taken "$RC:$(q .model)" '0:"raced"'
+# ── the installers' drift helper ──
+drift() { HOME="$H" bash -c "set -euo pipefail; . '$ROOT/lib/settings-drift.sh'
+  drift_save; jq '.enabledPlugins = {\"p@m\":false} | .model = \"now\"' '$A' \
+    > '$H/t'; cat '$H/t' > '$A'; drift_restore; drift_restore"; }
+fresh link; drift
+check L9-drift-link "$(real):$(q '[.enabledPlugins, .model]')" \
+  'link:[{"p@m":true,"o@m":false},"now"]'
+commit .; run build; drift; run build
+check L10-drift-file "$(real):$(p)" 'file:{"model":"now"}'
+# ── the real base, key for key ──
+BASE="$(cat "$ROOT/settings.json")"; commit .; fresh link; run build
+check R1-real-base "$RC:$(same "$A" "$R/settings.json"):$(p)" 0:true:{}
+printf 'PASS=%s FAIL=%s SKIP=%s\n' "$pass" "$fail" "$skipped"; [ "$fail" -eq 0 ]
