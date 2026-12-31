@@ -94,7 +94,7 @@ def whole($f; $b; $r): reduce ($f | own)[] as $k (.; ($f | at($k)) as $v
 # The reference becomes the last result: no secret goes in it.
 def unsecret: delpaths([places[] as $k
     | select(storable($k; [getpath($k)]) | not) | $k])
-  | if (.permissions.allow | type) == "array"
+  | if [.permissions | objects | .allow | arrays] != []
     then .permissions.allow |= map(select(type != "string"
       or (secret_text | not))) else . end;
 def reference($b; $r): . as $f | reduce closed[] as $k (sift($b; $r);
@@ -173,7 +173,9 @@ def without_carried($b; $keys): delpaths($keys)
 def asked($waiting): [.[] | select(.[0] == "keep") | .[1] as $n
   | select(all($waiting[]; name != $n)) | $n];
 def allow_more($t): ($t - allows) as $more
-  | if $more == [] then . else .permissions.allow += $more end;
+  | if $more == [] then .
+    else (if (.permissions | type) == "object" then . else .permissions = {} end)
+      | .permissions.allow = allows + $more end;
 # The active file with what is about to leave the private one: its backup.
 def left: ((.gp | kept) - (.np | kept)) as $gone
   | ((.gp | allows) - (.np | allows)) as $lost | . as $c
@@ -191,14 +193,14 @@ def report($keys; $self): . as $c | ground_of as $ground
   | ((.t | canon) != (.a | canon)) as $moved
   | ($ground != [] or $moved) as $behind
   | divergences($ground; $keys; $behind; $linked == "true"; $h[0] // []) as $d
-  | mine(.b; .gn; .gp) as $mine
   | [$d | keep_all($self)] as $all
   | {waiting: ($keys | map(name)), carried: [$keys[] | place_name($c.ga; .)],
     divergences: $d, code: ($d | code),
     head: ($d | head($self; $behind; $keys != [])), $behind,
     clean: ($keys == [] and ($moved | not) and ($c.a | leaks($c.b) | not)),
-    rows: ($mine + [$d[] | row($self)] + $all),
-    after: ($mine + [$d[] | select(.done | not) | row($self)] + $all)};
+    rows: (mine(.b; .gn; .gp; .a | allows) + [$d[] | row($self)] + $all),
+    after: (mine(.b; .gn; .gp; .t | allows)
+      + [$d[] | select(.done | not) | row($self)] + $all)};
 # The flags applied, then the result and all that is said about it.
 def settle($all): . as $c
   | ($f | decided("keep"; $all)) as $yes

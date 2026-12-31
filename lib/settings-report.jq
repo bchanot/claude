@@ -107,14 +107,24 @@ def secret_kept($k; $v): secret_value($v) or any($k[]; secret_name);
 def shown($v): if secret_value($v) then "(looks like a secret, not shown)"
   else $v | tojson end;
 # ── added permissions ──
-def controls: test("[\\x00-\\x1f\\x7f]");
+# A code point nobody sees: control, direction or zero-width mark.
+def unseen: . < 32 or (. >= 127 and . <= 159) or . == 173 or . == 1564
+  or . == 6158 or (. >= 8203 and . <= 8207) or (. >= 8232 and . <= 8238)
+  or (. >= 8288 and . <= 8303) or . == 65279;
+def controls: any(explode[]; unseen);
 # "Tool" or "Tool(spec)", a final ":*" read as " *"; anything else is null.
 def parsed: if type != "string" or controls then null else
   [capture("^(?<tool>[A-Za-z][A-Za-z0-9_-]*)(\\((?<spec>.+)\\))?$")][0]
   | if . == null then .
     else .spec |= (if . == null then . else sub(":\\*$"; " *") end) end end;
-def glob_re: "^" + (gsub("(?<c>[\\\\.+?^$|()\\[\\]{}])"; "\\\(.c)")
-  | gsub("\\*"; ".*")) + "$";
+# Stricter than what is read in the base: one rule, a tool name as written.
+def well_formed: test("^([A-Z]|mcp__)")
+  and (test("\\)[ \t,;]*[A-Za-z][A-Za-z0-9_-]*\\(") | not);
+# A final " *" also covers the text without it.
+def glob_re: endswith(" *") as $open
+  | (if $open then .[:-2] else . end)
+  | "^" + (gsub("(?<c>[\\\\.+?^$|()\\[\\]{}])"; "\\\(.c)")
+    | gsub("\\*"; ".*")) + (if $open then "( .*)?$" else "$" end);
 # The refusals and questions of the base (the input), ready to be compared.
 def guards: [.permissions | objects | (.deny, .ask) | arrays | .[] | parsed
   | values | .re = (.spec | if . == null then . else glob_re end)];
@@ -136,7 +146,7 @@ def too_wide: if test("^[ *:]*$") then "a whole tool"
 def refusal($guards): if type != "string" then "not a permission"
   elif secret_text then "it looks like a secret"
   else . as $text | parsed as $p
-    | if $p == null then "not a permission"
+    | if $p == null or ($text | well_formed | not) then "not a permission"
       elif $p.spec == null and ($text | one_tool | not) then "a whole tool"
       else ($p.spec | if . == null then null else too_wide end)
         // (if any($guards[]; meets($p; .))
@@ -148,7 +158,13 @@ def admitted($b): if . == [] then . else ($b | guards) as $g
 def is_permission: test("^[A-Z][A-Za-z]*$") or contains("(")
   or startswith("mcp__") or startswith("*");
 # ── printed names: every name goes through here ──
-def printed: if controls then tojson | .[1:-1] else . end;
+def hex2: "0123456789abcdef" as $h | (. / 16 | floor) as $a | (. % 16) as $b
+  | $h[$a:$a + 1] + $h[$b:$b + 1];
+# jq leaves most unseen marks as they are: escaped here.
+def printed: if controls | not then . else tojson | .[1:-1] | explode
+  | map(if unseen
+    then "\\u" + (((. / 256) | floor | hex2) + ((. % 256) | hex2))
+    else [.] | implode end) | add end;
 def told: if secret_text then "(name withheld)" else printed end;
 # A place of $doc, by its position when one of its names looks like a secret.
 def place_name($doc; $k):
@@ -159,13 +175,16 @@ def place_name($doc; $k):
       | ([$doc | getpath($k[:$i]) | objects | keys_unsorted][0] // []
         | index([$k[$i]]) // 0) as $n
       | "\($in), key \($n + 1) (name withheld)" end;
-def hex2: "0123456789abcdef" as $h | (. / 16 | floor) as $a | (. % 16) as $b
-  | $h[$a:$a + 1] + $h[$b:$b + 1];
-# One shell word that names the same text; $'…' keeps it on one line.
+def utf8: if . < 128 then [.]
+  elif . < 2048 then [192 + (. / 64 | floor), 128 + . % 64]
+  else [224 + (. / 4096 | floor), 128 + ((. / 64 | floor) % 64), 128 + . % 64]
+  end;
+# One shell word that names the same text; $'…' keeps it on one line, its
+# bytes spelled out for bash 3.2.
 def quoted: if controls then "$'" + ([explode[]
     | if . == 92 then "\\\\" elif . == 39 then "\\'" elif . == 10 then "\\n"
       elif . == 13 then "\\r" elif . == 9 then "\\t"
-      elif . < 32 or . == 127 then "\\x" + hex2
+      elif unseen then utf8 | map("\\x" + hex2) | add
       else [.] | implode end] | add) + "'"
   else @sh end;
 # ── divergences: {kind, place, what, choices}, then arg, row, head, done ──
@@ -211,7 +230,8 @@ def not_applied($b; $gn): (($gn | allows) - ($b | allows)) as $own
     "\($t | printed): not applied, \($why)");
 def ground_hooks($b; $a): ($b | hooks_of) as $base | ($a | hooks_of) as $have
   | ([($base + $have)[] | .[0]] | unique)[] as $e
-  | counted("hooks.\($e | printed)"; $base - $have
+  | (if any($have[]; .[0] == $e) then $a else $b end) as $doc
+  | counted(place_name($doc; ["hooks", $e]); $base - $have
       | map(select(.[0] == $e)) | length;
       $have - $base | map(select(.[0] == $e)) | length);
 def ground_other($b; $a): (([$b, $a | .permissions | objects | keys[]]
@@ -280,7 +300,9 @@ def kept_notes($b; $gn; $was): ($gn | kept) as $now
     | div("preference"; place_name($gn; $k);
       "kept by your decision, the base sets another value: yours is applied")),
   ((($was | kept) - $now)[] as $k | div("update"; place_name($was.keep; $k);
-    "removed in the interface: no longer kept"));
+    "removed in the interface: no longer kept")),
+  ((($was | allows) - ($gn | allows))[] | div("update"; "permissions.allow";
+    "\(told): removed in the interface: no longer kept"));
 # The places a build would change that nothing above explains.
 def moved($a; $r; $t; $told):
   (([$a, $t | (own, places)] | add | unique)[]) as $k
@@ -317,7 +339,11 @@ def head($self; $behind; $waiting): . as $all
     + (if $behind then "; make link" else "" end)
     + (if $waiting then "; to decide: bash \($self | @sh) status" else "" end)
   end;
-def personal($b; $gn; $gp): [($gn | places)[] as $k
+def allow_line($has): . as $t | "personal  permissions.allow: \(printed)"
+  + (if $has | index([$t]) then " (skips the auto mode check)"
+    else ": a build adds it (it will then skip the auto mode check)" end);
+# $has: the permissions the file in question holds.
+def personal($b; $gn; $gp; $has): [($gn | places)[] as $k
   | select(market($k) and ($b | held($k; [$gn | getpath($k)])) | not)
   | ($gp | maybe($k)) as $old
   | "personal  \(place_name($gn; $k))"
@@ -325,9 +351,8 @@ def personal($b; $gn; $gp): [($gn | places)[] as $k
       else ": " + shown($gn | getpath($k))
         + (if $old == ($gn | maybe($k)) then "" elif $old == [] then " (new)"
           else " (was \(shown($old[0])))" end) end)]
-  + [($gn | allows) - ($b | allows) | admitted($b) | .[]
-    | "personal  permissions.allow: \(printed) (skips the auto mode check)"];
-def mine($b; $gn; $gp): [personal($b; $gn; $gp)[],
+  + [($gn | allows) - ($b | allows) | admitted($b) | .[] | allow_line($has)];
+def mine($b; $gn; $gp; $has): [personal($b; $gn; $gp; $has)[],
   (($gn | kept)[] as $k | "kept      \(place_name($gn.keep; $k)): kept by your "
     + "decision" + (if treatment($k; $gn.keep | getpath($k)) == "guarded"
       then ", may touch a protection" else "" end))];
