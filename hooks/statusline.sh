@@ -34,10 +34,11 @@ _src="$(sed -n 's/^source=//p' <<<"$_plain" | head -1)"
 
 # Effort level: the live value when the harness exports it (skill/agent
 # `effort:` shifts included, BDR-107), else the persisted settings.json key
-# (.effortLevel — set by /effort or manual edit; symlinked into ~/.claude).
+# (.effortLevel — set by /effort or manual edit) of the active file.
 EFFORT="${CLAUDE_EFFORT:-}"
-if [ -z "$EFFORT" ] && [ -f "$REPO/settings.json" ]; then
-  EFFORT=$(jq -r '.effortLevel // "?"' "$REPO/settings.json" 2>/dev/null)
+if [ -z "$EFFORT" ] && [ -f "$HOME/.claude/settings.json" ]; then
+  EFFORT=$(jq -r '.effortLevel // "?"' "$HOME/.claude/settings.json" \
+    2>/dev/null)
 fi
 [ -z "$EFFORT" ] && EFFORT="?"
 

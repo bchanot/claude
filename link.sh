@@ -18,7 +18,25 @@ link_file() {
 }
 
 link_file "$REPO/CLAUDE.global.md" "$CLAUDE/CLAUDE.md"
-link_file "$REPO/settings.json" "$CLAUDE/settings.json"
+
+# settings.json is built, a real file. Without jq nothing can be built: the
+# link brings the refusals and the hooks, unless a real file is in place.
+SETTINGS_RC=0
+link_settings() {
+  local dst="$CLAUDE/settings.json"
+  if command -v jq >/dev/null 2>&1; then
+    bash "$REPO/lib/settings-build.sh" build || SETTINGS_RC=$?
+  elif [ -f "$dst" ] && [ ! -L "$dst" ]; then
+    echo "⚠️  jq not found: $dst not rebuilt, install it, then make link"
+    SETTINGS_RC=1
+  else
+    echo "⚠️  jq not found: settings.json linked, not built: install it," \
+      "then make link"
+  fi
+  # A refused build on a new machine must not leave it without protections.
+  if [ ! -e "$dst" ]; then link_file "$REPO/settings.json" "$dst"; fi
+}
+link_settings
 
 # Global git hooks (BDR-095): githooks/ is generated from lib/gitflow.sh so it
 # never drifts from the per-repo .githooks/ the lib writes, and git's GLOBAL
@@ -207,3 +225,10 @@ else
   echo "✅ $CHANGED symlink(s) updated in ~/.claude/"
 fi
 echo "   Next: bash install-plugins.sh"
+# Said last, so that it is read: everything above was done all the same.
+case "$SETTINGS_RC" in
+  0) ;;
+  5) echo "⚠️  settings.json written, something still waits, see above" >&2
+    exit 1 ;;
+  *) echo "❌ settings.json was not rebuilt, see above" >&2; exit 1 ;;
+esac

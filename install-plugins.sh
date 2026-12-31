@@ -72,7 +72,11 @@ if [ -n "$CFG_SNAPSHOT" ]; then
       cp "$REPO/$_cfg" "$CFG_SNAPSHOT/$_cfg"
     fi
   done
-  trap restore_curated_configs EXIT
+  # What `claude plugin` changes in the active settings is put back too.
+  # shellcheck source=lib/settings-drift.sh disable=SC1091
+  source "$REPO/lib/settings-drift.sh"
+  drift_save
+  trap 'drift_restore; restore_curated_configs' EXIT
 else
   err "Config guard could not be created (mktemp failed) — refusing to run" \
     "unguarded: CLAUDE.md/CLAUDE.global.md/.claude/settings.json/settings.json" \
@@ -1247,8 +1251,10 @@ echo ""
 # `make plugin` (and `make install`) finish complete — nothing left to do.
 echo "── Step 10: Refreshing symlinks (link.sh) ─────────────────"
 echo ""
+drift_restore   # before the build, or a plugin change reads as a choice
+LINK_FAILED=0
 if [ -f "$REPO/link.sh" ]; then
-  bash "$REPO/link.sh"
+  bash "$REPO/link.sh" || LINK_FAILED=1
 else
   warn "link.sh not found — run it manually to create skill symlinks"
 fi
@@ -1297,3 +1303,7 @@ echo "  npx skills at: ~/.agents/skills/ (symlinked into ~/.claude/skills/)"
 echo ""
 echo "  → Restart Claude Code — plugins load automatically"
 echo ""
+if [ "$LINK_FAILED" -ne 0 ]; then
+  err "link.sh failed or left something waiting, see Step 10 above"
+  exit 1
+fi

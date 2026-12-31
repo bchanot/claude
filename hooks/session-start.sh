@@ -306,6 +306,15 @@ echo "└───────────────────────�
 _tl_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/tools.sh"
 if [ -r "$_tl_lib" ]; then bash "$_tl_lib" start 2>/dev/null; fi
 unset _tl_lib
+# settings.json: one line when the active file is not what a build gives. The
+# script exits 0 whenever it can answer, so anything else is "not checked".
+_sb_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/settings-build.sh"
+if [ -r "$_sb_lib" ]; then
+  "${_SS_TMO[@]}" bash "$_sb_lib" start 2>/dev/null \
+    || echo "⚠️  settings: not checked (no jq, too slow or an error):" \
+      "make doctor"
+fi
+unset _sb_lib
 # graphify usage (BDR-125 phase 1): the rules left CLAUDE.global.md, which
 # keeps the 200-file threshold and a one-line reminder; they print where a
 # graph exists.

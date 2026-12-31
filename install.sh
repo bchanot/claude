@@ -104,7 +104,8 @@ fi
 # ── 5. Symlink config into ~/.claude/ ──
 echo ""
 echo "── Setting up symlinks..."
-bash "$REPO/link.sh"
+FAILED=""
+bash "$REPO/link.sh" || FAILED="link.sh"
 
 # ── 5b. Optional: connect a Google account for /seo FULL ──
 echo ""
@@ -119,12 +120,16 @@ fi
 # ── 6. Install plugins ──
 echo ""
 echo "── Installing plugins..."
-bash "$REPO/install-plugins.sh"
+bash "$REPO/install-plugins.sh" \
+  || FAILED="${FAILED:+$FAILED, }install-plugins.sh"
 
 # ── Done ──
 echo ""
 echo "═══════════════════════════════════════════"
 echo ""
+if [ -n "$FAILED" ]; then
+  err "Finished with errors, see above: $FAILED"
+fi
 ok "Bootstrap complete!"
 echo ""
 echo "  Start Claude Code in any project with:"
