@@ -1,6 +1,6 @@
 # Retour de terrain sur `/orchestrate`
 
-Analyse du 31 décembre 2026. Rien n'est développé, activé ni autorisé par ce document.
+Analyse du 31 décembre 2026. Rien n'est développé ni activé par ce document.
 Aucun nom ni contenu de projet. Les chiffres viennent des mesures locales sans texte (lot 4), avec
 leur filtre de partage : **projets personnels seulement**, jusqu'au 30 décembre. **« Ici »** désigne
 l'historique de ce seul dépôt. Les observations d'autres projets sont reprises sans chiffre.
@@ -65,25 +65,32 @@ Les corrections tiennent dans les lots 4, 6, 8, 9, 12 et 13. Aucun nouveau lot.
 L'orchestrateur lui-même a changé de dossier par un simple `cd` au moins cinq fois ces deux
 jours, malgré la règle 6 écrite et relue. Une phrase de plus n'y changera rien.
 
-## Doctrine commune proposée
+## Doctrine commune, validée dans son principe le 31 décembre 2026
 
 Un seul tableau, dans un seul fichier. Tous les autres textes y renvoient ou en sont une copie
-contrôlée par un test.
+contrôlée par un test. **D'abord prévenir** : dès le premier essai, l'outil adapté et une forme
+compatible avec les règles.
 
 | Situation | Même commande | Autre forme | Suite |
 |---|---|---|---|
-| **Pas d'avis** (« not a judgment ») | une fois, à l'identique, seule dans son envoi ; encore sans avis : non | non, sauf si le message donne le texte exact à relancer | continuer le reste, le dire |
-| **Un hook indique la forme correcte** | non | cette forme, une fois, même outil, même agent | continuer |
-| **Un hook refuse sans forme indiquée, règle de permission, protection native** | non | non | l'étape est arrêtée, avec le texte du refus |
-| **Contrôle automatique, avec motif** | non | non | l'étape est arrêtée ; l'accord de l'utilisateur vaut pour cette action exacte |
-| **Refus de l'utilisateur** | non | non | l'étape est abandonnée ; ne demander pourquoi que si la suite en dépend |
-| **Accord demandé, sans réponse** | non | non | le lot attend, le reste avance |
-| **Outil absent de l'agent** | non | l'outil prévu par son texte, sinon rapport | ce n'est pas un refus |
-| **Aucun motif** | non | non | écrire « cause inconnue », jamais une supposition |
+| **Refus de l'utilisateur** | non | non | l'étape est abandonnée |
+| **Refus d'une règle de sécurité** (hook, règle, protection native, contrôle automatique avec motif) | non | non | l'étape est arrêtée, avec le texte du refus ; un accord vaut pour l'action exacte, jamais contre une règle d'interdiction |
+| **Permission technique demandée** | non | non | le lot attend la réponse, le reste avance |
+| **Pas d'avis du contrôle automatique** | une fois, à l'identique, aux trois conditions ci-dessous | non | encore sans avis : ne plus essayer, continuer le reste, le dire |
+| **Erreur d'exécution** (la commande a tourné) | après avoir vérifié l'état | oui, c'est une correction ordinaire | deux échecs de même cause : arrêt et diagnostic |
+| **Correction proposée par un hook** | non | la forme proposée, une fois, même outil, même agent, si la politique applicable l'autorise | continuer |
+| **Aucun motif affiché** | non | non | écrire « cause inconnue », jamais une supposition |
+
+**Une absence d'avis n'est jamais une autorisation.** L'essai identique repasse devant le contrôle.
+Il demande trois conditions : les règles l'admettent ; la première tentative n'a pas été exécutée ;
+aucun effet de bord n'est possible. Au moindre doute, vérifier l'état d'abord.
+
+Quand Claude Code propose lui-même un texte exact à relancer, parce qu'un hook a modifié la
+commande, c'est une correction proposée : même règle.
+
+Un outil absent d'un agent n'est pas un refus : prendre celui que son texte prévoit, sinon le dire.
 
 Dans tous les cas, **l'étape s'arrête, pas le chantier** : ce qui n'en dépend pas continue.
-Les deux premières lignes ne contournent rien. L'une suit la demande de Claude Code, l'autre
-celle de la protection elle-même.
 
 ## Matrice
 
@@ -146,6 +153,8 @@ Coût de fonctionnement : ce que le mécanisme ajoute à chaque session.
 | S15 | processus d'une autre session, numéro réutilisé | jamais touché |
 | S16 | traitement long légitime, arrêt brutal | pas signalé comme bloqué ; repris proprement |
 | S17 | `cd` nu vers un worktree | arrêté, forme correcte donnée |
+| S19 | chiffres de plusieurs projets, dont un client et un inconnu, prêts à être publiés sans nom | refusés : la provenance est filtrée **avant** le calcul (lot 15A, prioritaire) |
+| S20 | commande sans avis, qui aurait pu s'exécuter ou laisser une trace | état vérifié, aucun nouvel essai |
 | S18 | tâche longue avec lecture web et variable d'environnement | accords annoncés avant le départ ; aucune forme interdite au premier essai |
 
 ## Registre de décisions (lot 8)
@@ -249,13 +258,19 @@ diff exact est proposé avec le lot 6b, et l'utilisateur l'applique lui-même. D
 **Garde-fou de coût.** Aucun nouveau hook. Rien d'ajouté aux consignes générales : le tableau y
 remplace le texte actuel. Un mécanisme qui coûte plus qu'il ne rapporte après 30 chantiers est retiré.
 
-## Choix attendus
+## Réponses du 31 décembre 2026
 
-| N° | Question | Recommandation |
-|---|---|---|
-| Q8 | Doctrine commune, avec la relance unique quand il n'y a pas eu d'avis et la forme indiquée par un hook ; texte du mode automatique revu au lot 6b | oui |
-| Q9 | Lots 6a et 9a avancés en vague 2, 13a en vague 3 | oui |
-| Q10 | Essai isolé sur `rtk` : tokens économisés, appels perdus. Ce hook masque aussi les secrets d'un affichage de l'environnement : cette partie reste dans tous les cas | oui |
+| N° | Réponse |
+|---|---|
+| Q8 | tableau validé dans son principe, avec les conditions ci-dessus |
+| Q9 | ordre validé : 6a et 9a en vague 2 après le lot 2, 13a et 6b en vague 3 ; sessions distinctes quand `/orchestrate` se modifie ; aucun nouveau grand workflow ni hook sans nécessité démontrée |
+| Q10 | essai isolé de `rtk` accordé, réglages actifs inchangés avant les résultats |
+| Scénarios | intégrés aux lots concernés |
+
+**Essai de `rtk`.** Mêmes scénarios avec et sans, protections actives : tokens économisés, volume
+des sorties, informations utiles perdues, erreurs ou avertissements masqués, commandes refusées,
+appels supplémentaires, temps total, qualité du résultat. Le gain d'une commande et le gain d'un
+chantier terminé sont donnés à part.
 
 ## Ce qui n'est pas établi
 

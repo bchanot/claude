@@ -66,12 +66,38 @@ des textes, puis sur tes vrais noms, en local et sans rien publier.
 2. Contrôle avant l'écriture, après la correction des hooks Git : les mêmes tests changent.
 3. Classement des leçons publiables, avec l'isolement entre projets (document 26).
 
-## Tes décisions
+## Décisions du 31 décembre 2026
 
-| Question | Recommandation |
+| Question | Réponse |
 |---|---|
-| 1. `ABC` collé pour `A.B.C.` ? | en capitales seulement |
-| 2. Premier mot d'un nom en deux mots ? | proposé, jamais ajouté d'office |
-| 3. Sans liste privée sur une machine ? | avertir, ne pas bloquer l'écriture |
-| 4. Messages de commit et noms de branche ? | les contrôler aussi |
-| 5. Leçon d'un projet personnel ? | possible, une par une, avec ton accord |
+| 1. `ABC` collé pour `A.B.C.` | en capitales seulement |
+| 2. Premier mot d'un nom composé | proposé, jamais ajouté d'office |
+| 3. Sans liste privée | avertissement à l'écriture, contrôles génériques maintenus |
+| 4. Messages de commit et noms de branche | contrôlés aussi |
+| 5. Leçon d'un projet personnel | avec un accord explicite, entrée par entrée ; jamais depuis un projet client |
+
+**Deux protections distinctes.** La tolérance du point 3 ne vaut qu'à l'écriture. Avant
+publication dans un dépôt protégé, les exigences actuelles restent entières.
+
+**Texte neutralisé dans un contrat.** L'intention et les exigences doivent rester les mêmes.
+Essai : pour chaque cas, chaque exigence du texte d'origine se retrouve dans le contrat, et le
+vérificateur, qui ne lit que le contrat, rend le même verdict. Sinon, l'utilisateur est consulté.
+
+## Scénario prioritaire : des statistiques de projets clients publiées
+
+C'est arrivé deux fois : dans `01-mesures.md`, avant la règle, puis dans un document de l'audit,
+malgré elle. Aucun nom n'y figurait. **Une statistique ne devient pas publiable parce qu'elle n'a
+plus de nom.**
+
+- **La provenance est filtrée avant le calcul**, pas après : seules les sessions qui n'ont touché
+  que des projets personnels entrent dans un chiffre destiné à un dépôt. Un projet inconnu compte
+  comme client.
+- `measures.sh report --share` le fait déjà. L'erreur est venue d'une lecture directe de la base,
+  qui le contourne.
+- À étudier : la voie partagée devient celle par défaut, la voie complète demande une option et
+  marque sa sortie « local seulement » ; le contrôle au commit refuse un texte qui porte cette marque.
+- Limite : un chiffre recopié à la main, sans la marque, ne peut pas être reconnu. Le document doit
+  dire de quels projets viennent ses chiffres, et un relecteur le vérifie.
+
+Essai : trois projets factices, un personnel, un client, un inconnu. Le total publié est celui du
+premier, et toute autre voie est refusée ou marquée.

@@ -61,7 +61,7 @@ Le moment 2 n'attend pas la fin du moment 1 : dès qu'une place se libère, le l
 Sans agent de développement, à tout moment : étude des attentes (lot 6) avec les mesures
 locales, essais du lot 18 avec ta vraie connexion, que tu lances.
 
-**Proposé le 31 décembre 2026, à valider** (`29-retour-terrain-orchestrate.md`) : après la fusion
+**Validé le 31 décembre 2026** (`29-retour-terrain-orchestrate.md`) : après la fusion
 du lot 2, le 6a (refus : diagnostic, doctrine, prévention), puis le 9a (contrat enregistré dès sa
 validation). Ils touchent les mêmes textes de workflow, donc l'un après l'autre.
 

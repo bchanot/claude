@@ -17,10 +17,10 @@ Validée le 28 décembre 2026, avec les précisions intégrées ci-dessous.
 
 Ordre, dépendances et parallélisation de la vague 2 : `21-carte-vague-2.md`.
 
-**Mise à jour proposée le 31 décembre 2026**, à valider : le retour de terrain sur `/orchestrate`
+**Mise à jour validée le 31 décembre 2026** : le retour de terrain sur `/orchestrate`
 (`29-retour-terrain-orchestrate.md`) découpe et avance une partie des lots 6, 9 et 13, et
 complète les lots 4, 8 et 12. Les fiches ci-dessous restent la base ; en cas d'écart, le
-document 29 l'emporte une fois validé.
+document 29 l'emporte.
 
 La validation ne vaut accord ni pour modifier un réglage actif, ni pour fusionner,
 ni pour activer un fournisseur.
