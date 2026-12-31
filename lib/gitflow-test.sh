@@ -2332,7 +2332,12 @@ echo "T68 — the fallback holds in every worktree, and says what still runs"
 side() { half "$1"
   git worktree add -q "$WORK/$1 other" -b feature/w develop; }
 side fb-old; echo "# edited" >> "$WORK/fb-old other/.githooks/post-merge"
-not_activated "T68a a worktree hook that differs under our header" 1
+# shellcheck disable=SC2034 # read inside the chk string
+refused_old="git hooks: 1 old file(s) of .githooks/, core.hooksPath not set"
+# shellcheck disable=SC2034 # read inside the chk string
+{ l_rc=0; l_out="$(gitflow_install_hook 2>&1)" || l_rc=$?; }
+chk "T68a a worktree hook that differs under our header: old, not activated" \
+    '[ $l_rc -eq 1 ] && ! local_value >/dev/null && grep -qxF "$refused_old" <<<"$l_out"'
 side fb-more; extra_hook "$WORK/fb-more other/.githooks/post-checkout"
 not_activated "T68b one more hook file in a linked worktree" 1
 side fb-lwt; mv "$WORK/fb-lwt other/.githooks" "$WORK/fb-lwt.hooks"
@@ -2390,6 +2395,29 @@ cd "$WORK/fb-bare wt" || exit 1
 git config --unset core.hooksPath 2>/dev/null
 chk "T68k a linked worktree of a bare repository → activated" \
     'gitflow_install_hook >/dev/null 2>&1 && [ "$(local_value)" = .githooks ]'
+
+# an older copy of ours is old, never someone else's file
+kept_next="$refresh; setting kept, run make link"
+newrepo st-lag; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+echo "# older" >> .githooks/pre-commit; echo notes > .githooks/README
+status "T68l an older copy of ours: old, not counted as not ours" 1 \
+  "$theirs; 1 old file(s) of .githooks/" "old: pre-commit" behind "$kept_next"
+forecast "T68l forecast"
+echo "# older" >> .githooks/pre-commit; extra_hook .githooks/post-checkout
+status "T68m an older copy and one file of the project" 1 \
+  "$theirs; $not_ours, 1 old file(s)" "old: pre-commit" \
+  "behind, 1 file(s) not ours" "$kept_next"
+forecast "T68m forecast"
+# the same two, from a linked worktree, through install-hook
+git worktree add -q "$WORK/st-lag other" -b feature/w develop
+echo "# older" >> "$WORK/st-lag other/.githooks/post-merge"
+rm -f .githooks/post-checkout
+extra_hook "$WORK/st-lag other/.githooks/post-checkout"
+# shellcheck disable=SC2034 # read inside the chk strings
+{ kept_said="git hooks: setting kept, git still runs .githooks, $not_ours, 1 old file(s)"
+  m_rc=0; m_out="$(gitflow_install_hook 2>&1)" || m_rc=$?; }
+chk "T68n both in a worktree: setting kept, both said" \
+    '[ $m_rc -eq 1 ] && [ "$(local_value)" = .githooks ] && grep -qxF "$kept_said" <<<"$m_out"'
 
 echo "T69 — provider keys refused at commit, the value never shown"
 _gitflow_emit_hook pre-commit > "$WORK/key-hook"

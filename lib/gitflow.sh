@@ -2178,28 +2178,44 @@ _gitflow_as_emitted() {
     && diff -q <(_gitflow_emit_hook "${1##*/}") "$1" >/dev/null 2>&1
 }
 
-# <dir>: the hook files that stand there and are not ours: under one of the
-# five names, anything but the hook as emitted; under another, what git runs.
+# <dir> → "<not ours> <old>", the files that keep git from being pointed there.
+# Under one of the five names, anything but the hook as emitted: old with our
+# header, not ours without it. Under another name, what git runs is not ours.
 _gitflow_strangers() {
-  local entry n=0
+  local entry theirs=0 old=0
   for entry in "$1"/* "$1"/.[!.]*; do
     case " ${GITFLOW_HOOKS[*]} " in
-      *" ${entry##*/} "*) ! _gitflow_as_emitted "$entry" || continue ;;
+      *" ${entry##*/} "*)
+        ! _gitflow_as_emitted "$entry" || continue
+        if _gitflow_ours "$entry"; then old=$((old+1)); continue; fi ;;
       *) [ -f "$entry" ] && [ -x "$entry" ] || continue ;;
     esac
-    n=$((n+1))
+    theirs=$((theirs+1))
   done
-  echo "$n"
+  echo "$theirs $old"
+}
+
+# <not ours> <old>: the two counts in words, nothing when both are zero.
+_gitflow_strangers_said() {
+  local out=""
+  [ "$1" -eq 0 ] || out="$1 file(s) of .githooks/ are not ours"
+  if [ "$2" -gt 0 ]; then
+    if [ -n "$out" ]; then out="$out, $2 old file(s)"
+    else out="$2 old file(s) of .githooks/"
+    fi
+  fi
+  [ -z "$out" ] || echo "$out"
 }
 
 # <worktree>: what keeps git from being pointed at its .githooks, if anything.
 _gitflow_folder_fault() {
-  local hd="$1/.githooks" others
+  local hd="$1/.githooks" theirs old said
   if [ -L "$hd" ]; then echo "a .githooks/ is a link"; return 0; fi
   if [ ! -d "$hd" ]; then echo "a worktree has no .githooks/"; return 0; fi
-  others=$(_gitflow_strangers "$hd")
-  if [ "$others" -gt 0 ]; then
-    echo "$others file(s) of .githooks/ are not ours"
+  read -r theirs old <<<"$(_gitflow_strangers "$hd")"
+  said=$(_gitflow_strangers_said "$theirs" "$old")
+  if [ -n "$said" ]; then
+    echo "$said"
   elif [ -n "$(_gitflow_hooks_gaps "$hd")" ]; then
     echo "a .githooks/ lacks a hook or holds one not executable"
   fi
@@ -2364,7 +2380,7 @@ _gitflow_status_runs() {
 _gitflow_status_copy() {           # <top>: the portable copy
   local hd="$1/.githooks" others out=""
   if [ -L "$hd" ] || [ ! -d "$hd" ]; then echo none; return 0; fi
-  others=$(_gitflow_foreign_count "$hd")
+  read -r others _ <<<"$(_gitflow_strangers "$hd")"
   if _gitflow_copy_ours "$1"; then
     out="up to date"
     [ -z "$(_gitflow_copy_lag "$1")" ] || out=behind
