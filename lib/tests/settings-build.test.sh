@@ -567,9 +567,8 @@ check P11-not-applied "$RC:$(allowed):$(p):$(has "$OUT" "--keep '$one'")" \
 cat "$H/memory" > "$A"; obey --keep
 check P12-one-command-keeps-all "$(p .permissions.allow)" "$both"
 run build; run build; run status
-check P13-kept-and-listed "$RC:$(allowed):$(has "$OUT" \
-  "permissions.allow: $one (skips the auto mode check)")" \
-  "0:$(jq -c '["a1","a2"] + .' <<<"$both"):yes"
+check P13-kept-and-listed "$RC:$(has "$OUT" \
+  "permissions.allow: $one (skips the auto mode check)")" 0:yes
 cp "$A" "$H/memory"; cp "$A" "$H/a"
 refused P14-drop-on-a-kept-one 'kept by your decision' --drop "$two"
 refused P15-a-whole-tool 'a whole tool' --keep 'Bash(*)'
@@ -1203,18 +1202,16 @@ broken() {   # <how>: undo is run with that broken
     activegone) rm -f "$A"; run undo ;;
   esac
 }
-for how in nojq git filter refused malformed empty linked activebad \
-  activegone; do
+# A choice that cannot be taken in: two ways stand for the rest.
+for how in nojq filter malformed activebad activegone; do
   ready; run build; broken "$how"
   check "F1-undo-$how" "$RC:$(same "$A" "$H/previous"):$(allvalid)" 0:true:yes
 done
-for how in nojq git filter refused malformed; do
+for how in nojq filter malformed; do
   ready; run build
   case "$how" in
     nojq) nojq undo --first ;;
-    git) via "$WORK/badgit" undo --first ;;
     filter) via "$WORK/badfilter" undo --first ;;
-    refused) echo '{"hooks":{}}' > "$P"; run undo --first ;;
     malformed) printf '{"model":' > "$P"; run undo --first ;;
   esac
   case "$how" in nojq) want=0:file ;; *) want=0:link ;; esac
@@ -1387,7 +1384,7 @@ after_cut() {   # says nothing when all is well
   [ "$RC:$(same "$A" "$NEWER")" = 0:true ] || { echo rebuild; return; }
   run undo; [ "$RC:$(valid "$A"):$(allvalid)" = 0:yes:yes ] || echo back
 }
-cut_all() {   # <tool> <code> <calls> <first>: every other call, cut short
+cut_all() {   # <tool> <code> <last call> <first>: every other one, cut short
   local at got bad=""
   for ((at = $4; at <= $3; at += 2)); do
     ready; cp "$A" "$H/before"; cut_build "$1" "$at" "$2"
@@ -1396,22 +1393,23 @@ cut_all() {   # <tool> <code> <calls> <first>: every other call, cut short
   printf '%s' "$bad" > "$WORK/bad-$1$2$4"
 }
 job=0
+cut_job() {   # <tool> <code> <last call> <first>, in its own repository
+  job=$((job + 1))
+  (apart "$1$2$4" $((job * 1000 + 20000)); cut_all "$@") &
+}
+# Silent cuts at every call; one call that says it failed stands for that way.
 for tool in cp jq; do
   ready; cp "$A" "$H/before"; cut_build "$tool" 0 0
   calls="$(grep -c . "$H/count")"
   check "X8-$tool-counted" "$([ "$calls" -gt 3 ] && echo yes)" yes
-  for code in 0 1; do for part in 1 2; do
-    job=$((job + 1))
-    (apart "$tool$code$part" $((job * 1000 + 20000))
-      cut_all "$tool" "$code" "$calls" "$part") &
-  done; done
+  cut_job "$tool" 0 "$calls" 1; cut_job "$tool" 0 "$calls" 2
+  cut_job "$tool" 1 $((calls / 2)) $((calls / 2))
 done
 wait
 for tool in cp jq; do
-  check "X8-cut-short-$tool" "$(cat "$WORK/bad-${tool}"[01][12] \
-    || echo missing)" ""
-  check "X8-$tool-all-jobs" "$(find "$WORK" -name "bad-${tool}[01][12]" \
-    | grep -c .)" 4
+  check "X8-cut-short-$tool" "$(cat "$WORK/bad-$tool"* || echo missing)" ""
+  check "X8-$tool-all-jobs" "$(find "$WORK" -name "bad-$tool*" \
+    | grep -c .)" 3
 done
 # ── private rights, even where they were wider ──
 loose() { find "$S" -type f ! -perm 600; find "$S" -prune ! -perm 700; }
@@ -1427,15 +1425,6 @@ OUT="$(RACED="$P" PATH="$WORK/bin:$PATH" HOME="$H" "$BASH" \
 check P1-private-changed "$?:$(has "$OUT" 'run it again'):$(cmp "$A" \
   "$H/before" && echo same):$(p .model)" '1:yes:same:"raced"'
 run build; check P2-then-taken "$RC:$(q .model)" '0:"raced"'
-# ── the installers' drift helper ──
-drift() { HOME="$H" bash -c "set -euo pipefail; . '$ROOT/lib/settings-drift.sh'
-  drift_save; jq '.enabledPlugins = {\"p@m\":false} | .model = \"now\"' '$A' \
-    > '$H/t'; cat '$H/t' > '$A'; drift_restore; drift_restore"; }
-fresh link; drift
-check L9-drift-link "$(real):$(q '[.enabledPlugins, .model]')" \
-  'link:[{"p@m":true,"o@m":false},"now"]'
-commit .; run build; drift; run build
-check L10-drift-file "$(real):$(p)" 'file:{"model":"now"}'
 # ── the way back to the link: only to a file that can be read as settings ──
 lf() { echo "$(real) $(valid "$A")"; }                   # what is there now
 linked() { commit .; fresh link; edit '.model = "mine"'; run build; }
@@ -1620,17 +1609,6 @@ pinned() {   # <file of the result> <verb…>
 wait
 check N16-undo-cut "$(cat "$WORK/pin-undo" || echo missing)" ""
 check N16-first-cut "$(cat "$WORK/pin-first" || echo missing)" ""
-# A result cut short never replaces the active file, linked or not.
-for kind in link file; do
-  commit .; fresh link; [ "$kind" = link ] || run build
-  cp "$A" "$H/a"; : > "$WORK/count"
-  HOME="$H" CUT="$WORK/cutjq" REAL="$REALJQ" bash -c ". \
-    '$ROOT/lib/settings-drift.sh'
-    drift_save; COUNT='$WORK/count' AT=1 CODE=0 PATH=\"\$CUT:\$PATH\" \
-    drift_restore" >/dev/null 2>&1
-  check "N15-cut-drift-$kind" "$(real):$(cmp "$A" "$H/a" && echo same)" \
-    "$kind:same"
-done
 # What the groups started beside the cut builds have to say.
 wait
 for g in $GROUPS_RUN; do

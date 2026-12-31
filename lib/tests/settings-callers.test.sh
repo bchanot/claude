@@ -233,6 +233,12 @@ left() { find "$R" "$C" -name '*.restore*' | grep -c .; }
 fresh built; undone "$moving; $keeping" "$WORK/cutjq:$PATH"
 check R7-cut-file-not-taken "$(cmp "$A" "$H/before" && echo same):$(said_told
   ):$(left)" same:yes:yes:0
+fresh link; cp "$R/settings.json" "$H/before"
+undone "$moving" "$WORK/cutjq:$PATH"
+cp "$H/before" "$H/linked"; jq '.enabledPlugins = {}' "$H/linked" > "$H/before"
+check R7-nor-through-a-link "$(kind_of):$(same "$A" "$H/before"):$(said_told
+  ):$(left)" link:true:yes:yes:0
+commit .
 # A write that lands between the read and the rename is kept, and that is said.
 mkdir "$WORK/racejq"
 cat > "$WORK/racejq/jq" <<'RACE'
