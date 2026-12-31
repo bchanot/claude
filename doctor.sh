@@ -439,7 +439,6 @@ case "$_hs_rc" in
   *) info "not in a git repository: no hooks to report" ;;
 esac
 [ "$_hs_rc" -gt 1 ] || printf '%s\n' "$_hs" | sed 's/^/    /'
-# shellcheck disable=SC2088 # a command to type, the tilde stays
 info "other repositories: bash ~/.claude/lib/gitflow.sh hooks-status <repository>..."
 unset _gh_cfg _h _hs _hs_rc
 echo ""
