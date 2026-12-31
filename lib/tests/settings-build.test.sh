@@ -2,6 +2,7 @@
 # lib/tests/settings-build.test.sh: lib/settings-build.sh and its callers on a
 # throwaway HOME and a throwaway repository. Every value here is invented.
 # shellcheck disable=SC2016  # snippets are written for the shells they feed
+# shellcheck disable=SC2030,SC2031  # a job counts on its own, then says it
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="$(mktemp -d)" || exit 1; trap 'rm -rf "$WORK"' EXIT
@@ -53,7 +54,8 @@ commit .; run status; check K4-restored "$RC:$(same "$A" "$WORK/dirty")" 0:true
 # ── the interface, the base, and both ──
 edit '.model = "other" | .enabledPlugins["q@m"] = true | .theme = "light"
   | .permissions.allow = ["new","a2","a1"]'
-run status; check I1-a-choice-is-not-late "$RC" 0
+run status; check I1-a-choice-not-yet-taken-in "$RC:$(has "$OUT" \
+  'not taken in')" 4:yes
 run build; check I0-taken-in-and-said "$(has "$OUT" '(was "mine")')" yes
 run build; commit '.model = "newer" | .env.E = "2"'
 run status; check I2-behind "$RC:$(has "$OUT" 'would drop')" 4:no
@@ -73,28 +75,31 @@ run build; check I8-stays-on "$(q '.enabledPlugins["p@m"]'):$(p \
   .enabledPlugins):$(has "$OUT" 'enables p@m')" 'true:{}:yes'
 cp "$P" "$WORK/p"
 jq '.enabledPlugins["p@m"] = false' "$WORK/p" > "$P"; run status
-check I9-nor-by-the-private-file "$RC:$(has "$OUT" 'base enables p@m')" 0:yes
+check I9-nor-by-the-private-file "$RC:$(has "$OUT" 'base enables p@m')" 4:yes
 cat "$WORK/p" > "$P"
 # ── the Advisor base, an old session, what does not stay ──
-edit '.advisor = "changed here" | .env.MINE = "secret" | .disableAllHooks = true
+edit '.advisor = "changed here" | .env.MINE = "hush" | .disableAllHooks = true
   | .hooks.Stop += [{"hooks":[{"type":"command","command":"mine.sh"}]}]'
-run start; check A0-said-before "$(grep -c 'would drop: \(advisor\|dis\|env\)' \
-  <<<"$OUT"):$(has "$OUT" env.MINE):$(has "$OUT" secret)" 1:yes:no
+run start; check A0-said-before "$(grep -c . <<<"$OUT"):$(has "$OUT" \
+  env.MINE):$(has "$OUT" advisor):$(has "$OUT" hush)" 1:yes:yes:no
 cp "$A" "$WORK/memory"; commit "$AFTER"
-run status; check A1-missing "$RC:$(has "$OUT" 'permissions.deny: 1')" 3:yes
+run status; check A1-missing \
+  "$RC:$(has "$OUT" 'permissions.deny: 1 missing')" 3:yes
 run start; check A2-start "$RC:$(grep -c 'make link' <<<"$OUT")" 0:1
 gone='[.advisor, .hooks.SubagentStart, .env.MINE, .disableAllHooks,
   (.hooks.Stop | length), (.permissions.deny | length), .model]'
-none='[null,null,null,null,1,3,"by-link"]'
-run build; check A3-gone "$(q "$gone")" "$none"
-check A4-named "$(grep -cE \
-  'not kept  (advisor|env.MINE|disableAllHooks|hooks.Stop): 1' <<<"$OUT")" 4
+none='["changed here",null,"hush",null,1,3,"by-link"]'
+run build; check A3-ground-wins-keys-carried "$RC:$(q "$gone")" "5:$none"
+check A4-named "$(grep -cE '^  (protection  (env\.MINE|disableAllHooks|'\
+'hooks\.Stop)|outside  advisor):' <<<"$OUT")" 4
 numbered() { find "$S" -name '0*' ! -name '*.ref.json' | sort; }
 refs() { find "$S" -name '0*.ref.json' | sort; }
 check A6-saved "$(same "$(numbered | tail -n 1)" "$WORK/memory")" true
 cat "$WORK/memory" > "$A"; run build
 check A7-old-session "$(q "$gone")" "$none"
-run start; check A8-silent "$RC:$OUT" 0:
+run build --drop advisor --drop env.MINE; run start
+check A8-silent-once-decided "$RC:$OUT:$(q '[.advisor, .env.MINE]')" \
+  '0::[null,null]'
 # ── refused, ignored, Git ──
 cp "$A" "$WORK/a"; cp "$P" "$WORK/p"
 for bad in '{"permissions":{"deny":[]}}' '{"hooks":{}}' '{"model":'; do
@@ -162,6 +167,231 @@ cut_from() {   # <link | real | built> <late edit> <file of the result>
   done
   printf '%s|%s' "$seen" "$kept" > "$3"
 }
+# ── carried until decided ──
+KB='.statusLine = {"type":"command","command":"sl.sh"} | .cleanup = 30'
+built() {   # the base of these groups, a HOME built from its link
+  commit "$KB"; fresh link; run build
+}
+waits() {   # <kind>: the places of that kind, in the order of the names
+  sed -n "s/^  $1  \([^:]*\):.*/\1/p" <<<"$OUT" | LC_ALL=C sort -u \
+    | tr '\n' ' '
+}
+keys() { q '[.mine, .cleanup, .permissions.deny[2]]'; }
+carried_checks() {
+built; edit '.mine = "ZZvalue1"'; commit "$KB | .permissions.deny += [\"d9\"]"
+run build
+check K10-refusal-lands-key-carried "$RC:$(keys)" '5:["ZZvalue1",30,"d9"]'
+check K11-never-stored "$(p 'has("keep")'):$(jq -c 'has("mine")' \
+  "$C/settings.built.json"):$(has "$OUT" ZZvalue1)" false:false:no
+run build; a="$RC:$(waits outside)"; commit "$KB | .env.E = \"2\""; run build
+check K12-asked-again "$a|$RC:$(waits outside):$(q .mine)" \
+  '5:mine |5:mine :"ZZvalue1"'
+run status; check K13-status "$RC:$(waits outside):$(has "$OUT" ZZvalue1)" \
+  '5:mine :no'
+run build --keep mine
+check K14-keep "$RC:$(p .keep):$(q .mine)" '0:{"mine":"ZZvalue1"}:"ZZvalue1"'
+edit '.mine = "ZZvalue2"'; run build; commit "$KB | .env.E = \"3\""; run build
+check K15-kept-follows "$RC:$(p .keep.mine):$(q '[.mine, .env.E]')" \
+  '0:"ZZvalue2":["ZZvalue2","3"]'
+run status; check K16-kept-listed "$RC:$(has "$OUT" \
+  'kept      mine: kept by your decision'):$(has "$OUT" ZZvalue)" 0:yes:no
+edit 'del(.mine)'; run build
+check K17-removed-there "$RC:$(p 'has("keep")'):$(q 'has("mine")'):$(has \
+  "$OUT" 'no longer kept')" 0:false:false:yes
+edit '.mine = "ZZvalue1"'; cp "$A" "$H/with"; run build --drop mine
+a="$RC:$(q 'has("mine")'):$(same "$(numbered | tail -n 1)" "$H/with")"
+cat "$H/with" > "$A"; run build
+check K18-drop-then-asked "$a:$RC:$(waits outside)" '0:false:true:5:mine '
+commit "$KB | .env.E = \"3\" | .mine = \"ZZvalue1\""; run build; a="$RC"
+run status; check K19-moved-to-the-base "$a:$RC:$(p 'has("keep")')" 0:0:false
+# an ordinary base key with another value
+built; edit '.cleanup = 7'; run build
+check K20-changed-base-key "$RC:$(q .cleanup):$(waits outside):$(jq -c \
+  'has("cleanup")' "$C/settings.built.json")" '5:7:cleanup :false'
+commit "$KB | .cleanup = 31"; run build
+check K21-still-carried "$RC:$(q .cleanup)" 5:7
+run build --drop cleanup; check K22-base-again "$RC:$(q .cleanup)" 0:31
+edit 'del(.cleanup)'; run build
+check K23-removed-base-key-comes-back "$RC:$(q .cleanup):$(has "$OUT" \
+  'update  cleanup: removed by hand')" 0:31:yes
+# a kept value the base also sets
+edit '.cleanup = 7'; run build --keep cleanup; run status
+check K24-kept-over-base "$RC:$(q .cleanup):$(has "$OUT" \
+  'preference  cleanup: kept')" 4:7:yes
+}
+# ── the ground of the base ──
+ground_checks() {
+ground='[.hooks, .autoMode, .disableAllHooks, .permissions]'
+built; cp "$A" "$H/base"
+edit '.autoMode = {"hard_deny":[],"allow":["ZZauto"]} | .disableAllHooks = true
+  | .permissions.defaultMode = "bypassPermissions" | .permissions.ask = []
+  | .permissions.allow = ["a1"]
+  | .permissions.additionalDirectories = ["/ZZfolder"]
+  | .permissions.deny = ["d1","ZZdeny"] | del(.hooks.Stop)
+  | .hooks.PreToolUse = [{"hooks":[{"type":"command","command":"ZZhook"}]}]'
+run status; a="$RC:$(waits protection):$(has "$OUT" ZZ)"
+check G12-both-ways-said "$(grep -c -e 'deny: 1 missing' \
+  -e 'deny: 1 not from the base' <<<"$OUT")" 2
+check G10-ground-named "$a" '3:autoMode disableAllHooks hooks.PreToolUse '\
+'hooks.Stop permissions.additionalDirectories permissions.allow '\
+'permissions.ask '\
+'permissions.defaultMode permissions.deny :no'
+run build; check G11-ground-is-the-base "$RC:$(jq -c "$ground" "$A")" \
+  "0:$(jq -c "$ground" "$H/base")"
+# ── names that may touch a protection ──
+built
+GUARDED='allowThing denyList disableThing skipIt strictKnown blocked_x
+  forceLogin hooksExtra permissionX sandbox credentialStore authMethod
+  mcpServers apiKeyHelper policies excludes secrets tokenX commandX
+  enableMcpjsonServers defaultMode trustX bypassX outer'
+HARMLESS='allowedThings includeCoAuthoredBy modelling tokenizer authored'
+for k in $GUARDED $HARMLESS; do
+  edit ".[\"$k\"] = 1"
+done
+# statusLine is guarded by its name, even with no word of the list in it.
+edit '.outer = {"a":[{"enableSandbox":1}]} | .env.MINE = "1"
+  | .statusLine = {"type":"other"}'
+sorted() { printf '%s\n' "$@" | LC_ALL=C sort | tr '\n' ' '; }
+# shellcheck disable=SC2086  # one name a word
+want="$(sorted $GUARDED env.MINE statusLine)"
+run status; check W1-guarded-names "$RC:$(waits protection)" "3:$want"
+# shellcheck disable=SC2086
+check W2-harmless-names "$(waits outside)" "$(sorted $HARMLESS)"
+run build; check W3-carried "$RC:$(q '[.sandbox, .env.MINE, .statusLine.type,
+  .includeCoAuthoredBy]')" '5:[1,"1","other",1]'
+built; edit '.env.MINE = "ZZenv" | .statusLine.command = "ZZline"'
+run build --keep env.MINE --keep statusLine
+check W4-kept "$RC:$(p .keep)" '0:{"env":{"MINE":"ZZenv"},'\
+'"statusLine":{"command":"ZZline","type":"command"}}'
+run status; check W5-kept-still-said "$RC:$(grep -c \
+  'kept by your decision, may touch a protection' <<<"$OUT"):$(has "$OUT" ZZ)" \
+  4:2:no
+}
+refused() {   # <name> <text expected> <flag…>: nothing written
+  local n="$1" t="$2"; shift 2; run build "$@"
+  check "$n" "$RC:$(has "$OUT" "$t"):$(cmp "$A" "$H/a" && echo same):$([ -e \
+    "$P" ] && p 'has("keep")')" 1:yes:same:false
+}
+# ── what keep may not hold, and flags refused ──
+refusal_checks() {
+built; edit '.mine = 1 | .env.MINE = "1"'; cp "$A" "$H/a"
+refused D10-unknown-name 'unknown name' --keep nothing
+refused D11-closed-name 'unknown name' --keep model
+refused D12-ground-name 'unknown name' --drop hooks
+refused D13-twice 'given twice' --keep mine --keep mine
+refused D14-both 'given twice' --keep mine --drop mine
+refused D15-one-bad-of-two 'unknown name' --keep mine --drop nothing
+refused D16-no-name 'usage' --keep
+cp "$P" "$WORK/p"
+for bad in model enabledPlugins extraKnownMarketplaces permissions hooks \
+  autoMode disableAllHooks env; do
+  printf '{"keep":{"%s":{}}}' "$bad" > "$P"
+  [ "$bad" != env ] || echo '{"keep":{"env":"ZZflat"}}' > "$P"
+  run build; check "D17-file-keep-$bad" "$RC:$(has "$OUT" "keep.$bad"):$(cmp \
+    "$A" "$H/a" && echo same):$(has "$OUT" ZZ)" 1:yes:same:no
+done
+echo '{"keep":"ZZflat"}' > "$P"; run build
+check D18-keep-not-an-object "$RC:$(has "$OUT" keep):$(has "$OUT" ZZ)" 1:yes:no
+for bad in '{"mine":"password=ZZhand000"}' '{"env":{"A_TOKEN":"ZZhand000"}}' \
+  '{"mine":{"a":[{"privateKey":"ZZhand000"}]}}'; do
+  printf '{"keep":%s}' "$bad" > "$P"; run build
+  check "D19-secret-by-hand $bad" "$RC:$(has "$OUT" keep.):$(has "$OUT" \
+    ZZhand):$(cmp "$A" "$H/a" && echo same)" 1:yes:no:same
+done
+cat "$WORK/p" > "$P"
+}
+# ── no secret in the private file, nor in any output ──
+secret_checks() {
+leaks() {   # files that hold one, the active file and the backups apart
+  grep -rl ZZSECRET "$C" 2>/dev/null | grep -v -e "^$S/" -e "^$A\$" | grep -c .
+}
+built
+edit '.mine = "sk-ZZSECRET1abcdefghijklmnop" | .svc.password = "ZZSECRET2"
+  | .permissions.allow += ["Bash(x --token ZZSECRET3abc)"]
+  | .extraKnownMarketplaces.mk = {"source":{"source":"git",
+    "url":"https://bob:ZZSECRET4@example.invalid/r.git"}}
+  | .theme = "password=ZZSECRET5" | .env.API_TOKEN = "ZZSECRET6"
+  | .modelSettings.m1.note = "Authorization: Bearer ZZSECRET7abc"'
+run status; all="$OUT"
+check S1-status "$RC:$(has "$OUT" 'permissions.allow, entry 3')" 3:yes
+run start; all="$all$OUT"; run build; all="$all$OUT"
+check S2-build "$RC:$(has "$all" ZZSECRET):$(leaks)" 5:no:0
+check S3-permission-left-out "$(q '.permissions.allow'):$(q '[.theme, .mine]' \
+  | grep -c ZZSECRET)" '["a1","a2"]:1'
+check S4-private-holds-none "$(p)" '{}'
+check S5-no-command-to-keep "$(has "$OUT" '--keep'):$(has "$OUT" \
+  'shell environment')" no:yes
+cp "$A" "$H/a"
+for name in mine svc theme env.API_TOKEN modelSettings \
+  extraKnownMarketplaces.mk; do
+  refused "S6-keep-refused-$name" 'cannot keep' --keep "$name"
+done
+run build --drop mine --drop svc --drop theme --drop env.API_TOKEN \
+  --drop modelSettings --drop extraKnownMarketplaces.mk
+check S7-dropped "$RC:$(grep -c ZZSECRET "$A"):$(leaks)" 0:0:0
+# a secret the person wrote in the private file: not printed, left there
+echo '{"permissions":{"allow":["Bash(y token=ZZSECRET8xyz)"]},
+  "model":"token=ZZSECRET9xyz"}' > "$P"; run build; all="$OUT"; run status
+check S8-hand-private "$(has "$all$OUT" ZZSECRET):$(q .permissions.allow):$(
+  p .permissions.allow | grep -c ZZSECRET8)" 'no:["a1","a2"]:1'
+# a kept value that turns into a secret is carried, the old one stays stored
+built; edit '.mine = "plain"'; run build --keep mine
+edit '.mine = "secret: ZZSECRET10"'; run build
+check S9-kept-turns-secret "$RC:$(p .keep.mine):$(q .mine):$(has "$OUT" \
+  ZZSECRET)" '5:"plain":"secret: ZZSECRET10":no'
+}
+# ── what the history of the base holds ──
+history_checks() {
+commit "$KB | .gone = \"ZZold\" | .env.GONE = \"ZZold\""; commit "$KB"
+old='.gone = "ZZold" | .env.GONE = "ZZold"'
+fresh; jq "$KB | $old" <<<"$BASE" > "$A"; run build
+check H1-base-held-it "$RC:$(q '[.gone, .env.GONE]')" '0:[null,null]'
+fresh; jq "$KB | $old | .gone = \"new\"" <<<"$BASE" > "$A"; run build
+check H2-never-held "$RC:$(q '[.gone, .env.GONE]'):$(waits outside)" \
+  '5:["new",null]:gone '
+git clone -q --depth 2 "file://$R" "$WORK/shallow"; mkdir -p "$WORK/shallow/lib"
+cp "$R"/lib/settings-build.* "$WORK/shallow/lib/"
+fresh; jq "$KB | $old" <<<"$BASE" > "$A"
+OUT="$(HOME="$H" bash "$WORK/shallow/lib/settings-build.sh" 2>&1)"
+check H3-shallow-asks "$?:$(q .gone)" '5:"ZZold"'
+}
+# ── one file with everything at once, and its printed commands ──
+everything_checks() {
+built; commit "$KB | .permissions.deny += [\"d9\"] | .cleanup = 31"
+edit ".mine = \"ZZmine\" | .cleanup = 30 | .[\"it's mine\"] = 1
+  | .env.MINE = \"ZZenv\""
+jq '.cleanup = 29' "$A" > "$H/t"; cat "$H/t" > "$A"; cp "$A" "$H/all"
+run status; check E1-status "$RC:$(waits protection):$(waits outside)" \
+  "3:env.MINE permissions.deny :cleanup it's mine mine "
+run build; check E2-build "$RC:$(q '[.permissions.deny[2], .mine, .cleanup,
+  .env.MINE]'):$(has "$OUT" ZZ)" '5:["d9","ZZmine",29,"ZZenv"]:no'
+obey() {   # <flag>: every printed command with it, as printed
+  local line lines; run status
+  lines="$(grep -e "^    bash .* build $1 " <<<"$OUT")"
+  while IFS= read -r line; do
+    OUT="$(HOME="$H" bash -c "$line" 2>&1)"
+  done <<<"$lines"
+}
+obey --keep; run status
+check E3-keep-as-printed "$RC:$(p '.keep | keys | length')" 4:4
+cat "$H/all" > "$A"; echo '{}' > "$P"; obey --drop; run status
+check E4-drop-as-printed "$RC:$(q '[.mine, .cleanup, .env.MINE]')" \
+  '0:[null,31,null]'
+# ── kinds ──
+built; edit '.env = "ZZflat"'; run status
+check T10-env-wrong-type "$RC:$(has "$OUT" 'ignored   active file, env'):$(has \
+  "$OUT" ZZ)" 4:yes:no
+built; commit "$KB | .theme = \"light\""; run status
+check T11-base-moved "$RC:$(has "$OUT" 'update  theme')" 4:yes
+}
+# Each group in a job, its own repository and HOME, beside the cut builds.
+GROUPS_RUN='carried ground refusal secret history everything'
+job=30
+for g in $GROUPS_RUN; do
+  job=$((job + 1))
+  (apart "$g" $((job * 1000)); pass=0; fail=0; "${g}_checks"
+    echo "$pass $fail" > "$WORK/count-$g") > "$WORK/said-$g" 2>&1 &
+done
 job=6
 for from in link real built; do for late in . '.theme = "late"'; do
   job=$((job + 1))
@@ -294,13 +524,13 @@ check F13-not-kept-not-replaced "$RC:$(cmp "$A" "$H/before" && echo same)" \
 # ── after undo, the reference says nothing of what a hand added ──
 commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; run build; run undo
 check F9-reference "$(jq -cS . "$C/settings.built.json")" '{"model":"m"}'
-run status; check F10-hand-key-seen "$(has "$OUT" 'would drop: mine')" yes
+run status; check F10-hand-key-seen "$(has "$OUT" 'outside  mine:')" yes
 commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; run build; nojq undo
 run status
-check F11-nojq-hand-key-seen "$RC:$(has "$OUT" 'would drop: mine')" 3:yes
+check F11-nojq-hand-key-seen "$RC:$(has "$OUT" 'outside  mine:')" 3:yes
 run start; check F12-nojq-start-speaks "$(has "$OUT" 'mine')" yes
 # The filter fails: the reference of the last result is still that result.
-commit .; fresh; echo '{"model":"m","z":1}' > "$A"; run build
+commit .; fresh; echo '{"model":"m"}' > "$A"; run build
 via "$WORK/badfilter" undo; run undo; commit '.theme = "light"'; run build
 check F14-failed-filter-nothing-pinned "$RC:$(p 'has("theme")')" 0:false
 # ── the reference saved with each backup ──
@@ -313,8 +543,8 @@ for way in run nojq; do
 done
 ready; run build; edit '.mine = 1 | .env.MINE = "x"'; commit '.env.E = "3"'
 run build; run undo; run status
-check B3-hand-entries-still-seen \
-  "$(has "$OUT" 'would drop: env.MINE, mine')" yes
+check B3-hand-entries-still-seen "$(has "$OUT" 'protection  env.MINE:'
+  ):$(has "$OUT" 'outside  mine:')" yes:yes
 # Known to the base and to the last result alike: once; changed by hand: not.
 ready; edit '.theme = "light"'; run build; run undo
 check B4-reference-is-the-file "$(same "$C/settings.built.json" "$A")" true
@@ -329,7 +559,7 @@ check B6-each-entry-once \
 ready; run build; rm -f "$S"/000*.ref.json; run undo
 check B7-no-reference "$RC:$([ -e "$C/settings.built.json" ] || echo none)" \
   0:none
-run start; check B8-start-still-speaks "$(has "$OUT" 'make link')" yes
+run start; check B8-start-still-speaks "$(has "$OUT" env.E)" yes
 # ── you turned it off ──
 commit '.enabledPlugins["p@m"] = false'; fresh link; run build; commit .
 run status; check T1-not-the-person "$RC:$(has "$OUT" 'you turned')" 4:no
@@ -356,7 +586,7 @@ jq '.extraKnownMarketplaces.bm = {"source":{"source":"github",
 check M5-base-name-not-applied \
   "$RC:$(q .extraKnownMarketplaces.bm.source.path):$(has "$OUT" \
     'extraKnownMarketplaces.bm: the base sets it')" \
-  '0:"/invented/base":yes'
+  '4:"/invented/base":yes'
 edit 'del(.extraKnownMarketplaces.mk)'; run build
 check M6-removed-by-hand "$RC:$(q '.extraKnownMarketplaces | keys'):$(p \
   '.extraKnownMarketplaces | has("mk")')" '0:["bm"]:false'
@@ -552,7 +782,7 @@ commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; : > "$WORK/cut"
 check N7-cut-reference "$(jq -c 'has("mine")' "$C/settings.built.json"):$(q \
   .mine)" false:1
 run build; run undo; run status
-check N7-still-seen "$(has "$OUT" 'would drop: mine')" yes
+check N7-still-seen "$(has "$OUT" 'outside  mine:')" yes
 # Through the link the base is the reference: a last result that happens to
 # match does not make a hand key known.
 commit .; fresh link; edit '.mine = 1'
@@ -613,7 +843,7 @@ check N14-link-and-target "$a:$(cat "$H/linked-to/file")" link:there
 ready; mv "$P" "$H/p"; ln -s "$H/p" "$P"; cp "$A" "$H/a"; run build
 check N20-private-link "$RC:$([ -L "$P" ] && echo link):$(cmp "$A" "$H/a" \
   && echo same)" 1:link:same
-sed 's/give(\$gn)) as \$t/give($gn) | del(.permissions.deny)) as $t/' \
+sed 's/carry(\$c.ga; \$keys))/& | .t |= del(.permissions.deny)/' \
   "$ROOT/lib/settings-build.jq" > "$WORK/plain/lib/settings-build.jq"
 fresh; echo '{"model":"m"}' > "$A"
 OUT="$(HOME="$H" bash "$WORK/plain/lib/settings-build.sh" 2>&1)"
@@ -662,6 +892,13 @@ for kind in link file; do
     drift_restore" >/dev/null 2>&1
   check "N15-cut-drift-$kind" "$(real):$(cmp "$A" "$H/a" && echo same)" \
     "$kind:same"
+done
+# What the groups started beside the cut builds have to say.
+wait
+for g in $GROUPS_RUN; do
+  cat "$WORK/said-$g"
+  read -r p f < "$WORK/count-$g" || { p=0; f=1; echo "FAIL $g did not end"; }
+  pass=$((pass + p)); fail=$((fail + f))
 done
 # ── the real base, key for key ──
 BASE="$(cat "$ROOT/settings.json")"; commit .; fresh link; run build

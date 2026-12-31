@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # lib/settings-build.sh: ~/.claude/settings.json = the shared base of the last
 # commit + ~/.claude/settings.personal.json, and nothing else.
-#   build    take in what the interface chose, then rebuild the active file
+#   build    take in what the interface chose, then rebuild the active file;
+#            --keep NAME, --drop NAME decide a key it carries
 #   status   what a build would do, by key name; start: its line, or nothing
 #   undo     put the last backup back; --first: the very first state. Needs a
 #            backup only: a choice that cannot be taken in is said and passed
-# Exit: 0 up to date · 1 refused · 3 a refusal or a hook is missing · 4 other.
+# Exit: 0 up to date · 1 refused · 3 protection · 5 a key waits · 4 other.
+# build: 0, 1 (nothing written), 5 (written, something still waits).
 # shortcut: no lock, the files are compared again just before each replace
 # (a write in that instant is lost). Upgrade: Claude Code's own lock, if any.
 set -euo pipefail
@@ -39,24 +41,29 @@ read_base() {   # a repository answers with its last commit, or nothing does
 }
 
 # The reference: the base for a link to the shared file, else the last result.
-compute() {
-  local new=false
+read_all() {
   [ ! -L "$PRIVATE" ] || die "$PRIVATE is a link, a build would replace it"
   read_base
   read_file "$PRIVATE" "$W/private"
   read_file "$ACTIVE" "$W/active"
   read_file "$BUILT" "$W/ref"
+  if [ ! -L "$ACTIVE" ]; then LINKED=false; else LINKED=true; fi
   if [ -L "$ACTIVE" ] && [ "$ACTIVE" -ef "$REPO/settings.json" ]; then
     dup "$W/base" "$W/ref"
   elif [ -L "$ACTIVE" ] || [ ! -e "$ACTIVE" ] || [ ! -e "$BUILT" ]; then
-    new=true; echo '{}' > "$W/ref"
+    NEW=true; echo '{}' > "$W/ref"
   fi
-  { jq -n --arg mode build --arg new "$new" --slurpfile b "$W/base" \
-      --slurpfile p "$W/private" --slurpfile a "$W/active" \
-      --slurpfile r "$W/ref" -f "$LIB/settings-build.jq" > "$W/out" \
-      && is_json "$W/out"; } || die "comparison failed"
-  ! jq -e .refused "$W/out" >/dev/null || die "$PRIVATE holds what only the" \
-    "base may set: $(jq -r '.refused | join(", ")' "$W/out")"
+}
+
+compute() {
+  read_all
+  judge /dev/null
+  # The history is read only when a key is unknown.
+  if jq -e .history "$W/out" >/dev/null && past_bases "$W/history"
+  then judge "$W/history"; fi
+  ! jq -e .refused "$W/out" >/dev/null || die "$PRIVATE holds what it may" \
+    "not: $(jq -r '.refused | join(", ")' "$W/out")"
+  ! jq -e .bad "$W/out" >/dev/null || die "$(jq -r .bad "$W/out")"
   jq -e '.broken == []' "$W/out" >/dev/null || die "a refusal would be lost"
 }
 
@@ -92,10 +99,32 @@ twin() {   # <file>: the backup that holds the same content
   return 1
 }
 
+# <mode> <base> <active> <reference> <past bases>
+filter() {
+  local private=/dev/null
+  [ "$1" != build ] || private="$W/private"
+  jq -n --arg mode "$1" --arg new "$NEW" --arg linked "$LINKED" \
+    --arg self "$LIB/settings-build.sh" --slurpfile b "$2" \
+    --slurpfile p "$private" --slurpfile a "$3" --slurpfile r "$4" \
+    --slurpfile h "$5" --slurpfile f "$FLAGS" -f "$LIB/settings-build.jq"
+}
+
 sift() {   # <file> <base> <last result>: the file minus what none of them knows
-  jq -n --arg mode reference --arg new false --slurpfile a "$1" \
-    --slurpfile b "$2" --slurpfile r "$3" --slurpfile p /dev/null \
-    -f "$LIB/settings-build.jq"
+  filter reference "$2" "$1" "$3" /dev/null
+}
+
+judge() {   # <past bases>: the comparison, in $W/out
+  { filter build "$W/base" "$W/active" "$W/ref" "$1" > "$W/out" \
+      && is_json "$W/out"; } || die "comparison failed"
+}
+
+# Every settings.json the history of the base holds; a cut history is none.
+past_bases() {
+  [ -e "$REPO/.git" ] || return 1
+  [ "$(git -C "$REPO" rev-parse --is-shallow-repository)" = false ] || return 1
+  git -C "$REPO" log --diff-filter=d --format='%H:settings.json' \
+    -- settings.json | git -C "$REPO" cat-file --batch='"x"' \
+    | jq -cs 'map(objects)' > "$1"
 }
 
 # <checked file> <out>: its reference, fixed now. None can be made: non-zero.
@@ -162,7 +191,8 @@ stage() {   # <key of the result> <staged file>
   { jq ".$1" "$W/out" > "$2" && is_json "$2"; } || die "cannot write in $DIR"
 }
 
-rows() { jq -r '.rows[] | "  " + .' "$W/out"; }
+rows() { jq -r '.rows[]' "$W/out" | sed 's/^\([^ ]\)/  \1/'; }
+waiting() { [ "$(jq '.waiting | length' "$W/out")" != 0 ]; }
 take_private() {
   still "$PRIVATE" "$W/private"; put "$W/new-private" "$PRIVATE"
 }
@@ -186,8 +216,11 @@ rebuild() {
 }
 
 keep_active() {   # nothing to rebuild: only the choices are recorded
-  [ "$(jq . "$W/private")" = "$(jq . "$W/new-private")" ] \
-    || { echo "settings: choices of the interface taken in"; rows; }
+  if [ "$(jq . "$W/private")" != "$(jq . "$W/new-private")" ]; then
+    echo "settings: choices of the interface taken in"; rows
+  elif waiting; then
+    echo "settings: waiting for your decision"; rows
+  fi
   take_private; chmod 600 "$ACTIVE"
   put "$W/new-built" "$BUILT"
 }
@@ -206,35 +239,27 @@ cmd_build() {
   plain_saved; sweep
   compute
   stage private "$W/new-private"; stage target "$W/new-active"
-  dup "$W/new-active" "$W/new-built"; still "$ACTIVE" "$W/active"
+  stage built "$W/new-built"; still "$ACTIVE" "$W/active"
   tighten
   # Anything but a clear "false" rebuilds: the staged file is checked.
   if [ -L "$ACTIVE" ] || [ "$(jq -r .behind "$W/out")" != false ]; then rebuild
   else keep_active; fi
+  ! waiting || return 5
 }
 
 cmd_status() {
-  local code=0 said="up to date"
   compute
-  if jq -e '.missing != []' "$W/out" >/dev/null; then
-    code=3 said="a refusal or a hook of the base is missing: make link"
-  elif [ -L "$ACTIVE" ]; then code=4 said="still a link: make link"
-  elif jq -e .behind "$W/out" >/dev/null; then
-    code=4 said="not what a build gives: make link"
-  fi
-  echo "settings: $said$(jq -r '(.drops | select(. != [])
-      | "; a build would drop: " + join(", ")),
-    (.notes[] | "; " + .)' "$W/out" | tr -d '\n')"
-  jq -r '.missing[] | "  missing   " + .' "$W/out"; rows
-  return "$code"
+  jq -r '"settings: " + .head' "$W/out"
+  rows
+  return "$(jq -r .code "$W/out")"
 }
 
 cmd_start() {
   local out
   [ ! -L "$ACTIVE" ] || return 0
   [ -e "$BUILT" ] || [ -e "$SAVED/first.json" ] || return 0
-  out="$( (cmd_status) 2>&1)" || true; out="${out%%$'\n'*}"
-  [ "$out" = "settings: up to date" ] || echo "⚠️  $out"
+  out="$( (cmd_status) 2>&1)" && return 0
+  echo "⚠️  ${out%%$'\n'*}"
 }
 
 # ── undo: nothing below needs more than a backup ──
@@ -313,8 +338,11 @@ restore() {   # <the backup it comes from>
 say_link() {
   local keys=""
   [ ! -s "$W/out" ] || keys="$(jq -r --slurpfile l "$REPO/settings.json" '
-    .target as $t | [.private | keys[] | select($t[.] != $l[0][.])]
-    | join(", ")' "$W/out")" || keys=""
+    .target as $t | .private
+    | [(del(.keep) | keys[] | [.]), (.keep // {} | to_entries[]
+      | if .key == "env" then .value | keys[] | ["env", .] else [.key] end)]
+    | map(select(. as $k | ($t | getpath($k)) != ($l[0] | getpath($k)))
+      | join(".")) | join(", ")' "$W/out")" || keys=""
   echo "settings: $ACTIVE is the link again"
   [ -n "$keys" ] || return 0
   # Without a copy of what was there, there is no command to give.
@@ -372,12 +400,28 @@ cmd_undo() {
   restore "$from"
 }
 
+add_flag() {   # <--keep | --drop> <name>
+  jq -n --arg o "${1#--}" --arg n "$2" '[$o, $n]' >> "$W/flags" \
+    || die "cannot write in $DIR"
+}
+
+read_flags() {   # [--keep NAME | --drop NAME]…
+  while [ "$#" -gt 0 ]; do
+    case "$1:$#" in --keep:1|--drop:1) die "$usage" ;; esac
+    case "$1" in --keep|--drop) add_flag "$1" "$2"; shift 2 ;;
+      *) die "$usage" ;;
+    esac
+  done
+  FLAGS="$W/flags"
+}
+
 verb="${1:-build}"
-usage="usage: settings-build.sh build | status | start | undo [--first]"
-[ "$#" -le 2 ] || die "$usage"
-case "$verb:${2:-}" in
-  undo:|undo:--first) ;;
-  build:|status:|start:)
+[ "$#" -eq 0 ] || shift
+usage="usage: settings-build.sh build [--keep NAME] [--drop NAME] | status |"
+usage="$usage start | undo [--first]"
+case "$verb:$#:${1:-}" in
+  undo:0:|undo:1:--first) ;;
+  build:*|status:0:|start:0:)
     command -v jq >/dev/null 2>&1 || die "jq is required" ;;
   *) die "$usage" ;;
 esac
@@ -386,4 +430,7 @@ case "$verb" in
   *) W="$(mktemp -d "${TMPDIR:-/tmp}/settings.XXXXXX")" ;;
 esac || die "no temporary folder"
 trap 'rm -rf "$W"' EXIT
-"cmd_$verb" "${2:-}"
+NEW=false; LINKED=false; FLAGS=/dev/null
+if [ "$verb" = build ]; then
+  : > "$W/flags"; read_flags "$@"; cmd_build
+else "cmd_$verb" "${1:-}"; fi
