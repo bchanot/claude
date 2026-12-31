@@ -419,7 +419,7 @@ _gh_cfg=$(git config --global core.hooksPath 2>/dev/null || true)
 if [ "$_gh_cfg" = '~/.claude/githooks' ] || [ "$_gh_cfg" = "$HOME/.claude/githooks" ]; then
   pass "global core.hooksPath → $_gh_cfg (every repo protected + auto-pushed)"
 else
-  warn "global core.hooksPath is '${_gh_cfg:-unset}' — expected ~/.claude/githooks (run: make link)"
+  warn "global core.hooksPath is '${_gh_cfg:-unset}' — expected ~/.claude/githooks (run: make link); until then not covered machine-wide: commit on main or develop, content check before a commit, automatic push, veto on the deletion of main and develop"
 fi
 while IFS= read -r _h; do   # hook set owned by lib/gitflow.sh
   if [ ! -f "$REPO/githooks/$_h" ]; then

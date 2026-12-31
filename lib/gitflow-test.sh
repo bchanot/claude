@@ -46,7 +46,8 @@ packs_clean() { local cmd="$1" out b gd; shift; gd="$(git rev-parse --git-dir)"
                 if printf '%s' "$out" | grep -q BLOCKED; then return 1; fi
                 for b in "$@"; do [ ! -e "$gd/refs/heads/$b" ] || return 1; done; }
 # Machine-wide hooks as `make link` leaves them: a folder the lib fills, named
-# by a global configuration of this suite. Off unless a case turns them on.
+# by a global configuration of this suite. On, as on a set-up machine: the lib
+# never points git at a repository's folder. A case turns them off itself.
 MH="$WORK/machine/hooks"
 mkdir -p "$WORK/machine" || exit 1
 _gitflow_write_hook "$MH" >/dev/null || exit 1
@@ -54,6 +55,7 @@ printf '[core]\n\thooksPath = %s\n' "$MH" > "$WORK/machine/gitconfig"
 machine_on()  { export GIT_CONFIG_GLOBAL="$WORK/machine/gitconfig"; }
 machine_off() { export GIT_CONFIG_GLOBAL=/dev/null; }
 local_value() { git config --local --get core.hooksPath; }
+machine_on
 
 echo "T1 — pure predicates"
 chk "type feature"        '[ "$(gitflow_branch_type feature/x)" = feature ]'
@@ -70,7 +72,7 @@ chk "base chore=develop"   '[ "$(gitflow_base_for chore)" = develop ]'
 chk "not protected chore"  '! gitflow_protected_base chore/x'
 
 echo "T2 — init fresh (BLK-010 root commit)"
-newrepo fresh; echo scaffold > README.md; hookon
+newrepo fresh; echo scaffold > README.md; hookon; machine_off
 gitflow_init "chore: scaffold" >/dev/null 2>&1
 chk "main exists"        'git rev-parse --verify -q refs/heads/main >/dev/null'
 chk "develop exists"     'git rev-parse --verify -q refs/heads/develop >/dev/null'
@@ -79,7 +81,8 @@ chk "gitignore created"  '[ -f .gitignore ]'
 chk "socle: !.claude/deploy/" 'grep -qxF "!.claude/deploy/" .gitignore'
 chk "socle: !.claude/rules/" 'grep -qxF "!.claude/rules/" .gitignore'
 chk "socle: re-ignore PENDING" 'grep -qxF ".claude/deploy/PENDING.json" .gitignore'
-chk "hook installed"     '[ -x .githooks/pre-commit ] && [ "$(git config core.hooksPath)" = .githooks ]'
+is "copy written, no local value" \
+    "$(truth [ -x .githooks/pre-commit ])$(truth local_value)" yn
 chk "tree CLEAN after init"  '[ -z "$(git status --porcelain)" ]'
 chk "hook TRACKED in commit" 'git ls-files --error-unmatch .githooks/pre-commit >/dev/null 2>&1'
 chk "socle IN root commit"   'grep -qxF ".claude/deploy/PENDING.json" < <(git show HEAD:.gitignore)'
@@ -87,7 +90,6 @@ newrepo fresh-mw; echo scaffold > README.md; hookon; machine_on
 gitflow_init "chore: scaffold" >/dev/null 2>&1
 chk "T2 machine-wide hooks: copy written, no local value" \
     '[ -x .githooks/pre-commit ] && ! local_value >/dev/null'
-machine_off
 
 echo "T2b — init existing (master→main rename + adoption via chore/gitflow-adopt merge)"
 newrepo existing
@@ -118,10 +120,10 @@ chk "T2c adoption branch deleted"                  '! git rev-parse --verify -q 
 chk "T2c develop created from main"                '[ "$(git rev-parse develop)" = "$(git rev-parse main)" ]'
 chk "T2c repo hook active afterwards" \
     '! local_value >/dev/null && [ "$(git config --type=path core.hooksPath)" = "$MH" ]'
-machine_off
 newrepo live-bare; echo a > a.txt; git add -A; git commit -q -m a; hookon
-gitflow_init >/dev/null 2>&1
-chk "T2c without machine-wide hooks → .githooks" '[ "$(local_value)" = .githooks ]'
+machine_off; gitflow_init >/dev/null 2>&1
+is "T2c without machine-wide hooks → no local value" "$(truth local_value)" n
+machine_on
 
 echo "T3 — hook blocks/permits after init"
 cd "$WORK/fresh" || exit 1
@@ -301,7 +303,7 @@ GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null gitflow_init >/dev/null 
 chk "T15 rc 1 (identity unset)"    "[ $init_rc -eq 1 ]"
 chk "T15 no develop branch"        '! git rev-parse --verify -q refs/heads/develop >/dev/null'
 chk "T15 unborn HEAD (no commit)"  '! git rev-parse --verify -q HEAD >/dev/null 2>&1'
-chk "T15 hooksPath unset"          '[ -z "$(git config core.hooksPath 2>/dev/null)" ]'
+chk "T15 hooksPath unset"          '[ -z "$(git config --local core.hooksPath 2>/dev/null)" ]'
 chk "T15 nothing staged"           '[ -z "$(git diff --cached --name-only)" ]'
 chk "T15 no .gitignore written"    '[ ! -e .gitignore ]'
 chk "T15 no .githooks written"     '[ ! -d .githooks ]'
@@ -549,7 +551,6 @@ is "T20o install-hook outside a repository → refused" \
     "$(truth [ "$rc" != 0 ])$(truth grep -qF "wants a git repository" \
         <<<"$said")" yy
 chk "T20p and nothing is written" '[ -z "$(ls -A)" ]'
-machine_off
 
 echo "T21 — pre-commit whitelist + per-repo protect opt-out"
 newrepo wl; echo a>a; hookon; gitflow_init >/dev/null 2>&1
@@ -1961,6 +1962,13 @@ own_state() { cksum .git/config .githooks/*; }
 ours_said="gitflow hooks do not run here"
 link_said="git hooks: machine-wide hooks missing or old → make link"
 moved_said="git hooks: now run from the machine-wide folder"
+all_four="commit on main or develop, content check before a commit,"
+all_four="$all_four automatic push, veto on the deletion of main and develop"
+off_said="git hooks: protections that do not run here until make link is run"
+off_said="$off_said in the configuration repository: $all_four"
+# said_off <output>: what does not run, then how to install, each on its line
+said_off() { truth grep -qxF "$off_said" <<<"$1"
+  truth grep -qxF "$link_said" <<<"$1"; }
 for st in off on; do
   "machine_$st"
   own_repo "own-$st" '# the project hook'
@@ -1978,21 +1986,39 @@ for st in off on; do
   own_repo "setup-$st" '# the project hook'
   before="$(cksum .githooks/pre-commit .githooks/post-checkout)"
   b_out="$(gitflow_init 2>&1)"; b_rc=$?
-  # without machine-wide hooks the fallback cannot activate that folder: rc 1
-  want_rc=0; [ "$st" = on ] || want_rc=1
   now="$(cksum .githooks/pre-commit .githooks/post-checkout)"
   is "T66b ($st) init completes, the project's files untouched" \
       "$b_rc $(truth git rev-parse -q --verify refs/heads/develop
-        )$(truth [ "$now" = "$before" ])" "$want_rc yy"
+        )$(truth [ "$now" = "$before" ])" "0 yy"
   is "T66b ($st) the file left alone is counted, nothing activated" \
       "$(truth grep -qF \
           "1 file(s) of .githooks/ are not ours, left as they are" \
           <<<"$b_out")$(truth local_value)" yn
-  [ "$st" = on ] || is "T66b (off) the files that would run are counted" \
-      "$(truth grep -qF \
-          "2 file(s) of .githooks/ are not ours, core.hooksPath not set" \
-          <<<"$b_out")" y
+  [ "$st" = on ] || is "T66b (off) what does not run is said, and make link" \
+      "$(said_off "$b_out")" yy
+  git checkout -q -b visit
+  is "T66b ($st) no file of the project runs" \
+      "$(truth [ -e "$WORK/setup-$st.ran" ])" n
 done
+
+# the lib never points git at a repository's folder, however whole that folder
+# is, the copy it has just written included
+machine_off
+newrepo whole; echo a>a; hookon
+w_rc=0; w_out="$(gitflow_init 2>&1)" || w_rc=$?
+is "T66m init ends well, sets nothing, says what does not run" \
+    "$w_rc $(truth local_value)$(said_off "$w_out")" "0 nyy"
+is "T66m the copy is written and whole" "$(_gitflow_hooks_gaps .githooks)" ""
+w_rc=0; w_out="$(gitflow_install_hook 2>&1)" || w_rc=$?
+is "T66m install-hook says the same, sets nothing, rc 1" \
+    "$w_rc $(truth local_value)$(said_off "$w_out")" "1 nyy"
+gitflow_reconcile_hooks >/dev/null 2>&1
+is "T66m a session start sets nothing" "$(truth local_value)" n
+newrepo asks-off; echo '{"version": 1, "allow": []}' >.commit-check.json
+git add -A; git commit -q -m a; hookon
+is "T66n the check that will not run names the install that brings it" \
+    "$(truth grep -qxF "commit check: not active in this clone → make link in\
+ the configuration repository" <<<"$(gitflow_reconcile_hooks 2>/dev/null)")" y
 
 machine_on
 newrepo added; echo a>a; hookon; gitflow_init >/dev/null 2>&1
@@ -2034,10 +2060,12 @@ now="$(cksum "$out/linked"/*)"
 is "T66d a linked .githooks is not refreshed either" \
     "$(truth [ "$now" = "$d_before" ])$(truth local_value)" yn
 
+# set_before: the value an earlier lib left in a repository
+set_before() { git config core.hooksPath .githooks; }
 # moved_repo <name>: set up as before (relative value), an origin, a linked
 # worktree at "<name> wt"; then the machine-wide hooks are there
 moved_repo() { newrepo "$1"; echo a>a; hookon; machine_off
-  gitflow_init >/dev/null 2>&1; git init -q --bare "$WORK/$1.git"
+  gitflow_init >/dev/null 2>&1; set_before; git init -q --bare "$WORK/$1.git"
   git remote add origin "$WORK/$1.git"; git push -q origin main develop 2>/dev/null
   git worktree add -q "$WORK/$1 wt" -b feature/linked develop; machine_on; }
 # protects <bare> <base> <branch>: in the current checkout
@@ -2073,6 +2101,7 @@ kept() { local was out; was="$(local_value)"
   out="$(gitflow_reconcile_hooks 2>/dev/null)"
   is "$1" "$(local_value)|$out" "$was|$2"; }
 newrepo nomachine; echo a>a; hookon; machine_off; gitflow_init >/dev/null 2>&1
+set_before
 kept "T66f machine-wide hooks absent → value kept, said" "$link_said"
 # other_machine <name>: a second machine-wide folder, to be spoiled
 other_machine() { _gitflow_write_hook "$WORK/$1/hooks" >/dev/null
@@ -2144,30 +2173,26 @@ for cmd in gitflow_install_hook gitflow_init; do
   done
 done
 
-# the fallback: without machine-wide hooks, .githooks is activated only when
-# all git would run there is ours
+# without machine-wide hooks, no folder of a repository is activated, whatever
+# it holds
 machine_off
-# half <name>: an initialised repository, its local value removed
-half() { newrepo "$1"; echo a>a; hookon; gitflow_init >/dev/null 2>&1
-  git config --unset core.hooksPath; }
-# not_activated <label> <count>: install-hook sets no value, says how many
-not_activated() { local out rc=0 want="$2 file(s) of .githooks/ are not ours"
-  out="$(gitflow_install_hook 2>&1)" || rc=$?
-  is "$1" \
-      "$rc $(truth local_value)$(truth grep -qF \
-          "$want, core.hooksPath not set" <<<"$out")" "1 ny"; }
+# half <name>: an initialised repository, no local value
+half() { newrepo "$1"; echo a>a; hookon; gitflow_init >/dev/null 2>&1; }
+# never_activated <label> [<PATH prefix>]: install-hook sets no value, says so
+never_activated() { local out rc=0
+  out="$(PATH="${2:+$2:}$PATH" gitflow_install_hook 2>&1)" || rc=$?
+  is "$1" "$rc $(truth local_value)$(said_off "$out")" "1 nyy"; }
 extra_hook() { printf '#!/bin/sh\n' > "$1"; chmod +x "$1"; }
 half fb-extra; extra_hook .githooks/post-checkout
-not_activated "T66i another hook file → not activated" 1
+never_activated "T66i another hook file → never activated"
 half fb-link; cp -p .githooks/post-commit "$WORK/fb-link.hook"
 rm -f .githooks/post-commit; ln -s "$WORK/fb-link.hook" .githooks/post-commit
-not_activated "T66i one of the five is a link → not activated" 1
+never_activated "T66i one of the five is a link → never activated"
 half fb-wt; git worktree add -q "$WORK/fb-wt other" -b feature/w develop
 extra_hook "$WORK/fb-wt other/.githooks/post-checkout"
-not_activated "T66i another hook file in a linked worktree → not activated" 1
+never_activated "T66i another hook file in a linked worktree → never activated"
 half fb-doc; echo notes > .githooks/README
-chk "T66i a file git does not run → activated" \
-    'gitflow_install_hook >/dev/null 2>&1 && [ "$(local_value)" = .githooks ]'
+never_activated "T66i a file git does not run → never activated"
 
 newrepo ignore-link; echo a>a; git add a; git commit -q -m a; hookon
 echo keep > "$WORK/linked-ignore"; ln -s "$WORK/linked-ignore" .gitignore
@@ -2181,7 +2206,6 @@ chk "T66k and nothing is written" \
 words() { local d; for d in "$WORK/four" "$WORK/four wt" "$WORK/four-clone"; do
     [ "$(cd "$d" && _gitflow_hooks_case "$d")" = "$1" ] || return 1; done; }
 newrepo four; echo a>a; hookon; machine_off; gitflow_init >/dev/null 2>&1
-git config --unset core.hooksPath
 git worktree add -q "$WORK/four wt" -b feature/w develop
 git clone -q "$WORK/four" "$WORK/four-clone" 2>/dev/null
 chk "T66t none: main, linked worktree, clone" 'words none'
@@ -2220,10 +2244,12 @@ else
 fi
 
 echo "T67 — hooks-status: which hooks run, read only"
-# status <label> <rc> <runs> <complete> <copy> <next>: the current repository
-status() { local out rc=0 want
-  want="$(printf '%s\n  runs     : %s\n  complete : %s\n  copy     : %s\n  next     : %s' \
-    "$(git rev-parse --show-toplevel)" "$3" "$4" "$5" "$6")"
+# status <label> <rc> <runs> <complete> <copy> <next> [<inactive>]: the report
+# on the current repository
+status() { local out rc=0 want off=""
+  [ -z "${7:-}" ] || off="$(printf '\n  inactive : %s' "$7")"
+  want="$(printf '%s\n  runs     : %s\n  complete : %s%s\n  copy     : %s\n  next     : %s' \
+    "$(git rev-parse --show-toplevel)" "$3" "$4" "$off" "$5" "$6")"
   out="$(gitflow_hooks_status 2>&1)" || rc=$?
   is "$1" "$rc|$out" "$2|$want"
   [ "$out" = "$want" ] || printf '%s\n' "$out"; }
@@ -2255,6 +2281,8 @@ refresh="copy to refresh, then commit"
 removes="session start removes the local setting"
 own="your own setting, left alone"
 theirs="the project's .githooks, set by gitflow"
+install="run make link in the configuration repository"
+stays="setting kept, $install"
 
 machine_on
 newrepo st-machine; echo a>a; hookon; gitflow_init >/dev/null 2>&1
@@ -2275,24 +2303,24 @@ status "T67c linked worktree" 1 "$theirs" yes "up to date" "$removes"
 git -C "$WORK/st-ours" config --unset core.hooksPath
 
 machine_off
-newrepo st-none; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+newrepo st-none; echo a>a; hookon; gitflow_init >/dev/null 2>&1; set_before
 status "T67d no machine-wide hooks, value set" 1 "$theirs" yes "up to date" \
-  "run make link"
+  "$stays"
 forecast "T67d forecast"
 git config --unset core.hooksPath
 status "T67e no machine-wide hooks, no value" 1 nothing "$all_five" \
-  "up to date" "run make link"
+  "up to date" "$install" "$all_four"
 forecast "T67e forecast"
 other_machine st-old; echo "# old" >> "$WORK/st-old/hooks/post-merge"
 status "T67f machine-wide hooks old" 1 machine-wide "old: post-merge" \
-  "up to date" "run make link"
+  "up to date" "$install"
 forecast "T67f forecast"
 
 machine_on
 own_repo st-own '# the project hook'; git config core.hooksPath .githooks
 status "T67g a project's own folder, named by the user" 1 "its own folder" \
   "missing: post-commit post-merge reference-transaction commit-msg; old: pre-commit" \
-  "2 file(s) not ours" "$own"
+  "2 file(s) not ours" "$own" "$all_four"
 untouched_by_status "T67g nothing changes on disk" "$PWD"
 chk "T67g no hook runs, no file of the project is named" \
     '[ ! -e "$WORK/st-own.ran" ] && ! grep -q post-checkout < <(gitflow_hooks_status 2>&1)'
@@ -2321,6 +2349,11 @@ if [ -f "$HERE/../doctor.sh" ]; then
           <<<"$s_out")$(truth grep -qF "runs     : machine-wide" <<<"$s_out"
         )$(truth grep -qF "gitflow.sh hooks-status <repository>" \
           <<<"$s_out")" yyy
+  cd "$WORK/st-machine" || exit 1
+  machine_off; s_out="$(bash "$WORK/doctor-hooks.sh" 2>&1)"; machine_on
+  is "T67j without machine-wide hooks doctor says what does not run" \
+      "$(truth grep -qF "inactive : $all_four" <<<"$s_out"
+        )$(truth grep -qF "not covered machine-wide: $all_four" <<<"$s_out")" yy
   cd "$WORK/nowhere" || exit 1
   s_out="$(bash "$WORK/doctor-hooks.sh" 2>&1)"
   is "T67j outside a repository → said, doctor goes on" \
@@ -2330,94 +2363,71 @@ else
 fi
 machine_off
 
-echo "T68 — the fallback holds in every worktree, and says what still runs"
+echo "T68 — no machine-wide hooks: never activated, a value there is kept"
 # side <name>: half <name> and a linked worktree at "<name> other"
 side() { half "$1"
   git worktree add -q "$WORK/$1 other" -b feature/w develop; }
 side fb-old; echo "# edited" >> "$WORK/fb-old other/.githooks/post-merge"
-refused_old="git hooks: 1 old file(s) of .githooks/, core.hooksPath not set"
-l_rc=0; l_out="$(gitflow_install_hook 2>&1)" || l_rc=$?
-is "T68a a worktree hook that differs under our header: old, not activated" \
-    "$l_rc $(truth local_value
-      )$(truth grep -qxF "$refused_old" <<<"$l_out")" "1 ny"
+never_activated "T68a a worktree hook edited under our header → never activated"
 side fb-more; extra_hook "$WORK/fb-more other/.githooks/post-checkout"
-not_activated "T68b one more hook file in a linked worktree" 1
+never_activated "T68b one more hook file in a worktree → never activated"
 side fb-lwt; mv "$WORK/fb-lwt other/.githooks" "$WORK/fb-lwt.hooks"
 ln -s "$WORK/fb-lwt.hooks" "$WORK/fb-lwt other/.githooks"
-l_rc=0; l_out="$(gitflow_install_hook 2>&1)" || l_rc=$?
-is "T68c a linked .githooks in a worktree → not activated" \
-    "$l_rc $(truth local_value)$(truth grep -qF \
-        "a .githooks/ is a link, core.hooksPath not set" <<<"$l_out")" "1 ny"
-
-# the value the lib set is there already: kept, and said as it is
-newrepo fb-kept; echo a>a; hookon; gitflow_init >/dev/null 2>&1
-extra_hook .githooks/post-checkout
-not_ours="1 file(s) of .githooks/ are not ours"
-kept_said="git hooks: setting kept, git still runs .githooks, $not_ours"
-m_rc=0; m_out="$(gitflow_install_hook 2>&1)" || m_rc=$?
-is "T68d the value is kept, rc 1" "$m_rc $(local_value)" "1 .githooks"
-is "T68d what still runs is said, and make link" \
-    "$(truth grep -qxF "$kept_said" <<<"$m_out"
-      )$(truth grep -qxF "$link_said" <<<"$m_out"
-      )$(truth grep -q "not set" <<<"$m_out")" yyn
-status "T68e hooks-status says the same" 1 "$theirs; $not_ours" yes \
-  "up to date, 1 file(s) not ours" "setting kept, run make link"
-forecast "T68e forecast"
-git config core.hooksPath "$WORK/elsewhere/fb-kept/.githooks"
-m_rc=0; m_out="$(gitflow_install_hook 2>&1)" || m_rc=$?
-is "T68f a folder that is gone: no hook said to run" \
-    "$m_rc $(truth grep -qF \
-        "setting kept, no hook runs from the folder it names, $not_ours" \
-        <<<"$m_out")" "1 y"
-machine_off
-
-# refused_with <label> <fault> [<PATH prefix>]: install-hook sets no value
-refused_with() { local out rc=0 want="git hooks: $2, core.hooksPath not set"
-  out="$(PATH="${3:+$3:}$PATH" gitflow_install_hook 2>&1)" || rc=$?
-  is "$1" \
-      "$rc $(truth local_value) $(grep -cxF "$want" <<<"$out")" "1 n 1"; }
-lacking="a .githooks/ lacks a hook or holds one not executable"
+never_activated "T68c a linked .githooks in a worktree → never activated"
 side fb-nodir; mv "$WORK/fb-nodir other/.githooks" "$WORK/fb-nodir.hooks"
-refused_with "T68g a worktree without .githooks/" "a worktree has no .githooks/"
+never_activated "T68g a worktree without .githooks/ → never activated"
 side fb-gone; rm -f "$WORK/fb-gone other/.githooks/pre-commit"
-refused_with "T68h a worktree whose pre-commit is deleted" "$lacking"
+never_activated "T68h a worktree without its pre-commit → never activated"
 side fb-noexec; chmod -x "$WORK/fb-noexec other/.githooks/pre-commit"
-refused_with "T68i a worktree whose pre-commit is not executable" "$lacking"
+never_activated "T68i a pre-commit not executable → never activated"
 half fb-nolist; mkdir -p "$WORK/no-list"
 printf '#!/bin/sh\ncase "$*" in *"worktree list"*) exit 128 ;; esac\nexec "%s" "$@"\n' \
   "$(command -v git)" > "$WORK/no-list/git"
 chmod +x "$WORK/no-list/git"
-refused_with "T68j the worktree listing fails" \
-  "the worktrees cannot be listed" "$WORK/no-list"
-# a bare repository's own entry is no worktree to look at
+never_activated "T68j the worktree listing fails → never activated" \
+  "$WORK/no-list"
 half fb-source; git clone -q --bare "$WORK/fb-source" "$WORK/fb-bare.git"
 git -C "$WORK/fb-bare.git" worktree add -q "$WORK/fb-bare wt" develop 2>/dev/null
 cd "$WORK/fb-bare wt" || exit 1
-git config --unset core.hooksPath 2>/dev/null
-chk "T68k a linked worktree of a bare repository → activated" \
-    'gitflow_install_hook >/dev/null 2>&1 && [ "$(local_value)" = .githooks ]'
+never_activated "T68k a worktree of a bare repository → never activated"
+
+# the value an earlier lib set is there already: kept, and said as it is
+newrepo fb-kept; echo a>a; hookon; gitflow_init >/dev/null 2>&1; set_before
+extra_hook .githooks/post-checkout
+kept_said="git hooks: setting kept, git still runs the folder it names"
+kept_said="$kept_said, 1 file(s) there are not ours"
+m_rc=0; m_out="$(gitflow_install_hook 2>&1)" || m_rc=$?
+is "T68d the value is kept, rc 1" "$m_rc $(local_value)" "1 .githooks"
+is "T68d what still runs is said, and make link; nothing is called missing" \
+    "$(truth grep -qxF "$kept_said" <<<"$m_out"
+      )$(truth grep -qxF "$link_said" <<<"$m_out"
+      )$(truth grep -q "do not run here" <<<"$m_out")" yyn
+status "T68e hooks-status says the same" 1 "$theirs" yes \
+  "up to date, 1 file(s) not ours" "$stays"
+forecast "T68e forecast"
+git config core.hooksPath "$WORK/elsewhere/fb-kept/.githooks"
+m_rc=0; m_out="$(gitflow_install_hook 2>&1)" || m_rc=$?
+is "T68f a folder that is gone: no hook said to run, all four said" \
+    "$m_rc $(truth grep -qxF "git hooks: setting kept" <<<"$m_out"
+      )$(said_off "$m_out")" "1 yyy"
 
 # an older copy of ours is old, never someone else's file
-kept_next="$refresh; setting kept, run make link"
-newrepo st-lag; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+kept_next="$refresh; $stays"
+newrepo st-lag; echo a>a; hookon; gitflow_init >/dev/null 2>&1; set_before
 echo "# older" >> .githooks/pre-commit; echo notes > .githooks/README
 status "T68l an older copy of ours: old, not counted as not ours" 1 \
-  "$theirs; 1 old file(s) of .githooks/" "old: pre-commit" behind "$kept_next"
+  "$theirs" "old: pre-commit" behind "$kept_next"
 forecast "T68l forecast"
 echo "# older" >> .githooks/pre-commit; extra_hook .githooks/post-checkout
 status "T68m an older copy and one file of the project" 1 \
-  "$theirs; $not_ours, 1 old file(s)" "old: pre-commit" \
-  "behind, 1 file(s) not ours" "$kept_next"
+  "$theirs" "old: pre-commit" "behind, 1 file(s) not ours" "$kept_next"
 forecast "T68m forecast"
-# the same two, from a linked worktree, through install-hook
+# from a linked worktree, through install-hook: what runs there is said
 git worktree add -q "$WORK/st-lag other" -b feature/w develop
-echo "# older" >> "$WORK/st-lag other/.githooks/post-merge"
-rm -f .githooks/post-checkout
 extra_hook "$WORK/st-lag other/.githooks/post-checkout"
-kept_said="git hooks: setting kept, git still runs .githooks, $not_ours"
-kept_said="$kept_said, 1 old file(s)"
+cd "$WORK/st-lag other" || exit 1
 m_rc=0; m_out="$(gitflow_install_hook 2>&1)" || m_rc=$?
-is "T68n both in a worktree: setting kept, both said" \
+is "T68n in a worktree: setting kept, its file said" \
     "$m_rc $(local_value) $(truth grep -qxF "$kept_said" <<<"$m_out")" \
     "1 .githooks y"
 
