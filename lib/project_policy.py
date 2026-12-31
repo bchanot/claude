@@ -47,6 +47,8 @@ JOINERS = {'and', 'et'}
 DOTTED = r'(?<!\w)[^\W\d_](?:\.[^\W\d_](?!\w))+\.?'
 # what may stand between spread initials: a sign or a pair, the same all along
 SIGNS = ('.', '-', ' ', *(a + b for a in '.- ' for b in '.- '))
+# a sign as typed, or as a text copied from a page writes it (no-break ones)
+TYPED = {'.': r'\.', '-': '[-\u2011]', ' ': '[ \xa0\u202f]'}
 FLAGS = ('public_names', 'generic_folder')
 KEYS = {'path', 'class', *FLAGS, *LISTS}
 
@@ -65,7 +67,7 @@ def git(cwd, *args):
     try:
         r = subprocess.run(['git', '-C', cwd, *args], env=env, timeout=5,
                            capture_output=True, text=True)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):
         return ''
     return r.stdout.strip() if r.returncode == 0 else ''
 
@@ -230,6 +232,65 @@ def offered(e):
         if not any(k.fullmatch(text) for k in known):
             out[text] = None
     return list(out)
+
+
+def own_folder():
+    """Where this file really is: the repository it belongs to is the
+    ordinary text `check --names` measures against."""
+    return os.path.dirname(os.path.realpath(__file__))
+
+
+def tracked_files(folder):
+    """Files git tracks in the repository holding folder, none when git
+    cannot say. A .env file and whatever goes through a link stay closed."""
+    top = git(folder, 'rev-parse', '--show-toplevel')
+    names = git(top, 'ls-files', '-z').split('\0') if top else []
+    paths = [os.path.join(top, n) for n in names if n and '.env' not in n]
+    return [p for p in paths
+            if os.path.realpath(p) == p and os.path.isfile(p)]
+
+
+def text_of(path):
+    """Content of a text file, '' for a binary or an unreadable one."""
+    try:
+        with open(path, 'rb') as h:
+            data = h.read()
+    except OSError:
+        return ''
+    return '' if b'\0' in data else data.decode('utf-8', 'replace')
+
+
+def count_lines(text, wanted, count):
+    """Add to count the lines of a text that hold each form, read as the
+    commit check reads a line. wanted: form to (its words, its pattern)."""
+    import commit_shapes
+    flat = bare(text)
+    # the pattern is slow, and asked only where every word of the form is
+    here = [f for f, (parts, _) in wanted.items()
+            if all(p in flat for p in parts)]
+    rows = zip(text.split('\n'), flat.split('\n')) if here else ()
+    for line, low in rows:
+        for f in here:
+            parts, found = wanted[f]
+            count[f] += all(p in low for p in parts) and commit_shapes.named(
+                commit_shapes.plain(line), found)
+
+
+def held(forms, folder):
+    """Lines of the tracked text of a repository that hold each form; None
+    when nothing could be measured."""
+    files = tracked_files(folder) if forms else []
+    if forms and not files:
+        return None
+    # `python3 -I` leaves the folder of this file out of the path
+    sys.path.append(os.path.dirname(os.path.realpath(__file__)))
+    wanted = {f: ([w for w in re.split(r'[\W_]+', bare(f))
+                   if w and w not in JOINERS],
+                  re.compile(whole(word(f, True)))) for f in forms}
+    count = dict.fromkeys(forms, 0)
+    for path in files:
+        count_lines(text_of(path), wanted, count)
+    return count
 
 
 def check_entry(e, n):
@@ -437,7 +498,7 @@ def spread(letters, sign):
     single = r'[^\W\d_]'
     # after ". " a small letter is a word of the sentence
     then = r'(?-i:[A-ZÀ-ÖØ-Þ])' if sign == '. ' else single
-    mark = re.escape(sign)
+    mark = ''.join(TYPED[c] for c in sign)
     body = mark.join(spelled(bare(c)) for c in letters)
     return (rf'(?<!(?<![^\W_]){single}{mark}){body}'
             rf'(?!{mark}{then}(?![^\W_]))')
@@ -525,7 +586,24 @@ def remarks(e, left):
             for serious, n, what in kinds if n]
 
 
-def tell(k, e, listed, shown):
+def tell_offers(k, more, count):
+    """The shorter forms, for `check --names`: one that ordinary text holds
+    is not proposed, and listed apart with its count. count: None when it
+    could not be measured."""
+    found = [f for f in more if count and count[f]]
+    free = [f for f in more if f not in found]
+    none = 'nothing to propose' if found else 'nothing more'
+    print(f'entry {k} does not protect: ' + (', '.join(free) or none))
+    if more and count is None:
+        print(f'note entry {k}: could not be measured against ordinary text '
+              '(no repository or no git here)')
+    if found:
+        print(f'entry {k}: not proposed, already found in ordinary text here: '
+              + ', '.join(f'{f} ({count[f]} line{"s" * (count[f] > 1)})'
+                          for f in found))
+
+
+def tell(k, e, listed, shown, count):
     """What check says of one client entry; whether something is missing."""
     names, left = sorted(names_of(e, listed)), lacking(e, listed)
     print(f'entry {k}, client: {len(names)} protected names')
@@ -541,9 +619,19 @@ def tell(k, e, listed, shown):
     if shown:
         print(f'entry {k} protects: ' + ', '.join(names))
         print(f'entry {k} leaves out: ' + (', '.join(left) or 'nothing'))
-        print(f'entry {k} does not protect: '
-              + (', '.join(more) or 'nothing more'))
+        tell_offers(k, more, count)
     return any(serious for serious, _ in said)
+
+
+def tell_clients(entries, shown):
+    """What check says of each client entry, True for one that misses
+    something. With the words (shown), the repository is read once for all."""
+    listed = {e['path'] for e in entries}
+    clients = [(k, e) for k, e in enumerate(entries, 1)
+               if e['class'] == 'client']
+    count = held({f for _, e in clients for f in offered(e)},
+                 own_folder()) if shown else None
+    return [tell(k, e, listed, shown, count) for k, e in clients]
 
 
 def check(shown=False):
@@ -554,11 +642,9 @@ def check(shown=False):
     except PolicyError as err:
         print(f'refused: {err}. Until it is fixed, every project is unknown')
         return 1
-    listed = {e['path'] for e in entries}
     n = sum(e['class'] == 'client' for e in entries)
     print(f'usable: {len(entries) - n} personal, {n} client')
-    bad = [tell(k, e, listed, shown) for k, e in enumerate(entries, 1)
-           if e['class'] == 'client']
+    bad = tell_clients(entries, shown)
     said = [f'entry {k}: this folder does not exist' for k, e
             in enumerate(entries, 1) if not os.path.isdir(e['path'])]
     said += [unnamed_warning(entries)] if unnamed(entries) else []

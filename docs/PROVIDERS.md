@@ -109,7 +109,7 @@ seulement de trois initiales ou plus, déclarées avec leurs points (`A.B.C.` ou
 écritures :
 
 - avec un point, un tiret ou une espace entre les lettres, ou deux de ces signes, les mêmes tout du long (`A-B-C`,
-  `A. B. C.`), dans toute casse ;
+  `A. B. C.`), dans toute casse ; l'espace et le tiret insécables d'un texte copié comptent comme les autres ;
 - collé en capitales seulement (`ABC`, pas `abc` ni `Abc`), accents facultatifs.
 
 Limites des sigles :
@@ -121,8 +121,8 @@ Limites des sigles :
 - Des signes mêlés (`A.B-C`) ne sont pas cherchés.
 - Le contrôle avant commit lit aussi les mots d'un `camelCase` (`parseABCFile`), pas les questions. Il coupe un mot en
   capitales après une lettre accentuée (`COMPLÉTER` devient `COMPLÉ TER`) et peut y voir des initiales à tort.
-- Des initiales égales à un sigle courant le bloqueront partout. Déclare-les alors avec des tirets (`A-B-C`), une
-  écriture qui n'est cherchée que telle quelle.
+- Des initiales égales à un sigle courant le bloqueront partout, surtout collé en capitales : c'est le prix de cette
+  écriture. Déclare-les alors avec des tirets (`A-B-C`), une écriture qui n'est cherchée que telle quelle.
 - Avec la forme juridique (`SARL A.B.C.`), le sigle seul n'est pas protégé : ajoute `A.B.C.`.
 - Deux initiales (`J.P.`), des initiales liées par `&` (`H&M`, pas `HM`) ou déclarées avec des espaces ou des tirets
   ne sont trouvées que telles quelles.
@@ -131,6 +131,14 @@ Un nom déclaré avec « et » ou « and » est aussi trouvé collé en un mot (
 partie a au moins deux caractères et l'une au moins trois : ni `A et Bertrand` ni `Li et Wu`. `check --names` propose en
 plus, sans rien ajouter, le premier mot d'un nom de deux mots s'il peut désigner quelqu'un, et le nom sans sa forme
 juridique quand ce sont des initiales ou qu'il tient un « et » entre de telles parties, pas toutes d'usage courant.
+
+Avant de proposer une forme, quelle qu'elle soit, `check --names` la cherche dans les fichiers texte suivis du dépôt où
+se trouve cette configuration, comme le ferait le contrôle avant commit (les fichiers `.env` et les liens sont laissés
+fermés). Une forme absente de toutes les lignes est proposée. Une forme présente ne l'est pas : elle est listée à part
+avec son nombre de lignes, à toi de juger, car le vrai nom d'un client peut en être la raison. Seuls la forme et le
+nombre s'affichent. Cette mesure ne connaît que les textes de ce dépôt : un mot ordinaire qui n'y figure pas est
+proposé quand même, relis la liste. Sans dépôt ou sans Git, les formes sont proposées avec la mention qu'elles n'ont
+pas pu être mesurées. `check` seul les compte toutes et ne lit aucun fichier.
 
 Le nom du dossier d'un client est trouvé avec `-`, `_` ou `.` entre ses mots, ni avec une espace ni collé
 (`dupont-renov`, pas « dupont renov ») : déclare-le dans `names` pour davantage. La lecture d'une page libère, dans son

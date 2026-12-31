@@ -33,8 +33,8 @@ sans sa forme juridique quand il reste deux vrais mots, dont un qui n'est pas de
 déclarées avec leurs points (`A.B.C.`) sont aussi trouvées avec des points, des tirets ou des espaces, et collées en
 capitales ; deux initiales, et celles liées par `&`, ne le sont que telles quelles. Un « et » ou un « and » collé est vu
 quand chaque partie a deux caractères et l'une trois. Les limites sont dans [PROVIDERS.md](PROVIDERS.md). Rien d'autre
-n'est deviné : `check` compte, par entrée client, les variantes que rien ne protège, `check --names` les liste, et tu
-ajoutes à `names` celles que les gens écrivent.
+n'est deviné : `check` compte, par entrée client, les variantes que rien ne protège, `check --names` les liste (celles
+que le texte de ce dépôt contient déjà sont mises à part), et tu ajoutes à `names` celles que les gens écrivent.
 Avec `"names": ["SARL Boulangerie Marchetti", "Marchetti"]`, « Boulangerie Marchetti » est trouvé (forme juridique
 retirée) et « Marchetti » parce qu'il est déclaré. Avec `"names": ["Cabinet Verdier & Associés"]`, `check --names`
 propose `Verdier Associés`, `Cabinet Verdier` et `Verdier`, non protégés avant leur ajout. Ces noms sont inventés.

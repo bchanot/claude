@@ -82,6 +82,13 @@ CASES = [
     ('A.B.C.', 'A.B-C', False),
     ('A.B.C.', 'envoyé à A B C', False),  # the hole of the spaces
     ('S.A.R.', 'S.A.R.L.', False),
+    # no-break spaces and hyphens of a text copied from a page
+    ('A.B.C.', 'A\xa0B\xa0C', True),
+    ('A.B.C.', 'a.\u202fb.\u202fc.', True),
+    ('A.B.C.', 'A\u2011B\u2011C', True),
+    ('A.B.C.', 'A\xa0B\xa0C\xa0D', False),
+    ('A.B.C.', 'A\u2011B\u2011C\u2011D', False),
+    ('A.B.C.', 'A.\xa0B.\xa0C.\xa0D.', False),
     # what is written as declared is found everywhere, as before
     ('A.B.C', 'A.B.C.D.', True),
     ('A.B.C', 'x.a.b.c', True),
