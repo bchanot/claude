@@ -540,6 +540,7 @@ check N7-filter-before-copy "$(jq -c 'has("mine")' "$S/first.ref.json")" false
 commit .
 # ── what is read back ──
 ready; run build; last="$(numbered | tail -n 1)"
+last="${last:-$WORK/none.json}"   # never a path relative to where it runs
 printf '{"cut' > "${last%.json}.ref.json"; run undo
 check N8-damaged-reference "$RC:$(same "$A" "$H/previous"):$(has "$OUT" \
   .ref.json):$([ -e "$C/settings.built.json" ] || echo none)" 0:true:yes:none
