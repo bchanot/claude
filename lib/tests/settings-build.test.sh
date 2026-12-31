@@ -645,6 +645,10 @@ rich() {   # a kept key, then the base moves and the file is changed by hand
     | .hooks.PreToolUse = [{"hooks":[{"type":"command","command":"ZZ_hook"}]}]
     | .otherKey = "ZZ_other" | .permissions.allow += ["Bash(npm test)"]'
 }
+headings() {   # the section titles of the output, on one line
+  grep -E '^[A-Z][A-Za-z ]*:$' <<<"$OUT" \
+    | tr '\n' ' '
+}
 preview_checks() {
 rich; local before commands after
 before="$(tree)"; run preview
@@ -653,7 +657,7 @@ check V10-writes-its-digest-only "$RC:$(told):$([ "$(tree)" = "$before" ] \
 check V11-first-line "${OUT%%$'\n'*}" "settings: preview: a build would go \
 through; still waiting for your decision: otherKey; 2 added permissions \
 are left out unless you keep them"
-check V12-sections "$(grep -E '^[A-Z][A-Za-z ]*:$' <<<"$OUT" | tr '\n' ' ')" \
+check V12-sections "$(headings)" \
   'Protections: Preferences: Kept keys: Base update: To decide: '
 check V13-protections "$(says \
   'will be refused again: d1 (removed by hand, the base puts it back)' \
@@ -989,6 +993,36 @@ truth_meets() {   # where the base, the file and the private file meet
     "permissions":{"allow":["a1"]}}' > "$P"
   truth private-entry-equal-to-the-base
 }
+# What a base gave once: two plugins and a marketplace.
+ONCE='.enabledPlugins["old@m"] = true | .enabledPlugins["was@m"] = false
+  | .extraKnownMarketplaces.gone = {"source":{"source":"git","url":"u"}}'
+written_back() {   # <base>: built with what it gave, retired, then written back
+  commit "$1 | $ONCE"; fresh link; run build; cp "$A" "$H/memory"
+  commit "$1"; run build; cat "$H/memory" > "$A"
+}
+guarded_kept() {   # <jq program>: kept env and statusLine, then that edit
+  on '.env.MINE = "v" | .statusLine.command = "v.sh"'
+  run build --keep env.MINE --keep statusLine; edit "$1"
+}
+truth_decide() {
+  written_back "$TB"; truth retired-written-back
+  written_back "$TB"
+  truth retired-written-back-decided --keep 'enabledPlugins.old@m' \
+    --drop 'enabledPlugins.was@m'
+  commit "$TB | $ONCE"; commit "$TB"; fresh
+  jq "$TB | $ONCE" <<<"$BASE" > "$A"; truth retired-at-the-first-build
+  on '.enabledPlugins["z@m"] = false'; truth plugin-switched-off
+  on '.enabledPlugins["z@m"] = false'
+  truth plugin-switched-off-kept --keep 'enabledPlugins.z@m'
+  on; echo '{"enabledPlugins":{"z@m":true}}' > "$P"; run build
+  edit '.enabledPlugins["z@m"] = false'; truth own-plugin-switched-off
+  guarded_kept '.env.MINE = "w" | .statusLine.command = "w.sh"'
+  truth kept-guarded-changed
+  guarded_kept '.env.MINE = "w"'
+  truth kept-guarded-taken --keep env.MINE
+  guarded_kept 'del(.env.MINE, .statusLine)'; truth kept-guarded-removed
+  on '.hooks.New = 0 | .hooks.Stop += [0]'; truth malformed-hooks-added
+}
 truth_checks() {
   local cases=0
   truth_base; truth_ground
@@ -997,7 +1031,7 @@ truth_checks() {
 truth_more_checks() {
   local cases=0
   truth_keys; truth_permissions; truth_personal; truth_odd
-  truth_versions; truth_meets
+  truth_versions; truth_meets; truth_decide
   echo "$cases" > "$WORK/cases-truth_more"
 }
 # ── the session start says an ordinary thing once ──
@@ -1104,10 +1138,184 @@ check V62-only-the-base-could "$(says \
   'extraKnownMarketplaces.bm: its address will change (the base changed it)')" 1
 }
 
+# ── what an old session writes back, a plugin switched off ──
+gone() { q '[.enabledPlugins["old@m"], .enabledPlugins["was@m"],
+  .extraKnownMarketplaces.gone.source.url]'; }
+NAMES='enabledPlugins.old@m enabledPlugins.was@m extraKnownMarketplaces.gone '
+retired_checks() {
+written_back "$KB"; run status
+check R20-written-back-named "$RC:$(waits outside)" "5:$NAMES"
+run preview
+check R21-preview "$(says "--keep 'enabledPlugins.old@m'" \
+  "--drop 'extraKnownMarketplaces.gone'"):$(has "$OUT" 'added by you')" 2:no
+run start; check R22-start "$(has "$OUT" enabledPlugins.old@m)" yes
+run build; check R23-carried-not-stored "$RC:$(p):$(gone)" '5:{}:[true,false,"u"]'
+run build; check R24-asked-again "$RC:$(waits outside)" "5:$NAMES"
+run build --keep 'enabledPlugins.old@m' --drop 'enabledPlugins.was@m' \
+  --keep extraKnownMarketplaces.gone
+check R25-decided "$RC:$(gone):$(p '[.enabledPlugins,
+  .extraKnownMarketplaces.gone.source.url, .keep]')" \
+  '0:[true,null,"u"]:[{"old@m":true},"u",null]'
+run status; check R26-then-silent "$RC" 0
+# chosen by the person, in the private file: not concerned
+commit "$KB | $ONCE"; fresh link
+echo '{"enabledPlugins":{"old@m":true}}' > "$P"; run build; commit "$KB"
+run build; check R27-the-persons-own-stays "$RC:$(q \
+  '.enabledPlugins["old@m"]')" 0:true
+# the first build: gone when the base held that value, asked otherwise
+fresh; jq "$KB | $ONCE" <<<"$BASE" > "$A"; run preview
+check R28-first-build-preview "$(says \
+  'enabledPlugins.old@m: on now, not set after (the base retired it')" 1
+run build; check R29-first-build "$RC:$(gone):$(p)" '0:[null,null,null]:{}'
+fresh; jq "$KB | .enabledPlugins[\"old@m\"] = [\"2\"]" <<<"$BASE" > "$A"
+run build; check R30-first-build-other-value "$RC:$(waits outside):$(p)" \
+  '5:enabledPlugins.old@m :{}'
+}
+off_checks() {
+local mod='enabledPlugins.model-router@skills-dir' set
+set='.enabledPlugins["model-router@skills-dir"]'
+built; edit "$set = false"; run status
+check F20-switched-off-waits "$RC:$(waits outside)" "5:$mod "
+run build; check F21-carried "$RC:$(q "$set"):$(p)" 5:false:{}
+run build --keep "$mod"
+check F22-kept "$RC:$(q "$set"):$(p .enabledPlugins)" \
+  '0:false:{"model-router@skills-dir":false}'
+# one of the person's own, switched off in the interface
+built; echo '{"enabledPlugins":{"z@m":true}}' > "$P"; run build
+edit '.enabledPlugins["z@m"] = false'; run status
+check F23-own-one-waits "$RC:$(waits outside)" '5:enabledPlugins.z@m '
+run build; check F24-private-keeps-true "$RC:$(q '.enabledPlugins["z@m"]'):$(p \
+  '.enabledPlugins["z@m"]')" 5:false:true
+run build --drop 'enabledPlugins.z@m'
+check F25-dropped "$RC:$(q '.enabledPlugins["z@m"]')" 0:true
+# a real file at the first build, and a private file that says so itself
+fresh; jq "$KB | $set = false" <<<"$BASE" > "$A"; run build
+check F26-first-build "$RC:$(q "$set"):$(p)" 5:false:{}
+built; echo '{"enabledPlugins":{"z@m":false}}' > "$P"; run build
+check F27-written-by-hand "$RC:$(q '.enabledPlugins["z@m"]')" 0:false
+}
+# ── a kept key that may touch a protection asks again ──
+held_now() { q '[.env.MINE, .statusLine.command, .mine]'; }
+again_checks() {
+built; edit '.env.MINE = "one" | .statusLine.command = "one.sh" | .mine = "one"'
+run build --keep env.MINE --keep statusLine --keep mine
+edit '.env.MINE = "two" | .statusLine.command = "two.sh" | .mine = "two"'
+cp "$A" "$H/memory"; run status
+check K30-named "$RC:$(waits protection):$(has "$OUT" \
+  'mine: kept value changed'):$(has "$OUT" two)" \
+  '3:env.MINE statusLine :yes:no'
+run preview; check K31-preview "$(says "--keep 'env.MINE'" \
+  'your kept value comes back')" 2
+run start; check K32-start "$(has "$OUT" env.MINE)" yes
+run build; check K33-kept-value-stays "$RC:$(held_now)" \
+  '0:["one","one.sh","two"]'
+check K34-private "$(p '[.keep.env.MINE, .keep.statusLine.command,
+  .keep.mine]')" '["one","one.sh","two"]'
+check K35-new-one-backed-up-and-said "$(jq -r .env.MINE \
+  "$(numbered | tail -n 1)"):$(has "$OUT" 'the new one is in the backup')" \
+  two:yes
+cat "$H/memory" > "$A"; run build --keep env.MINE --keep statusLine
+check K36-taken-by-keep "$RC:$(held_now):$(p .keep.env.MINE)" \
+  '0:["two","two.sh","two"]:"two"'
+edit 'del(.env.MINE)'; run status
+check K37-removal-named "$RC:$(waits protection)" '3:env.MINE '
+run build; check K38-removal-does-not-follow "$RC:$(q .env.MINE):$(p \
+  .keep.env.MINE)" '0:"two":"two"'
+}
+# ── a malformed hook, a name no command can carry, marks nobody sees ──
+odd_checks() {
+built; edit '.hooks.New = 0'; run status
+check H20-malformed-hook "$RC:$(waits protection)" '3:hooks.New '
+run build; check H21-left-out "$RC:$(q '.hooks | has("New")')" 0:false
+built; edit '.hooks.Stop += [0]'; run status
+check H22-beside-the-base-one "$RC:$(waits protection)" '3:hooks.Stop '
+built; edit '.["a\u0000b"] = 1 | .env["c\u0000d"] = "x"'; run status
+check N60-no-command-for-a-nul "$RC:$(grep -c -e '--keep' -e '--drop' \
+  <<<"$OUT"):$(has "$OUT" 'a\u0000b'):$(has "$OUT" 'c\u0000d')" 3:0:yes:yes
+run preview; check N61-nor-in-the-preview "$(grep -c -e '--keep' <<<"$OUT")" 0
+check N62-marks-nobody-sees "$(jq -rn -L "$ROOT/lib" 'include "settings-report";
+  [4447,4448,6155,12644,65024,65039,65440,917505,917631,917760,917999]
+  | map(select(unseen | not)) | tojson')" '[]'
+built; edit '.theme = "a\udb40\udc41b\u3164c\ufe0f"'; run preview
+check N63-escaped "$(says 'a\udb40\udc41b\u3164c\ufe0f')" 1
+check N64-shell-word "$(eval "printf %s $(jq -rn -L "$ROOT/lib" \
+  'include "settings-report"; "x\udb40\udc41y" | quoted')")" \
+  $'x\xf3\xa0\x81\x81y'
+}
+# ── secret shapes, the list of lib/provider/questions.py ──
+shape_checks() {
+local yes no long=abcdefghij0123456789ABCD
+yes=("Authorization: Basic dXNlcjppbnZlbnRlZHBhc3M="
+  "Authorization: token $long" "\"Authorization\": \"Basic $long\""
+  "authorization=token $long" "Authorization: Bearer abcd1234"
+  "password=\"abc'defgh1\"" "secret: 'abc\"defgh1'")
+no=("Authorization: Basic short" "Authorization: token \$TOKEN"
+  "gh auth token refresh" "the authorization of a basic request")
+check S20-shapes-seen "$(jq -rn -L "$ROOT/lib" 'include "settings-report";
+  [$ARGS.positional[] | select(secret_text | not)] | tojson' \
+  --args "${yes[@]}")" '[]'
+check S21-shapes-left "$(jq -rn -L "$ROOT/lib" 'include "settings-report";
+  [$ARGS.positional[] | select(secret_text)] | tojson' --args "${no[@]}")" '[]'
+}
+# ── what strict JSON refuses ──
+strict() {   # <text>: what the check of lib/settings-files.sh says of it
+  printf '%s' "$1" > "$H/s"
+  if bash -c '. "$0"; strict_json "$1"' "$ROOT/lib/settings-files.sh" "$H/s"
+  then echo yes; else echo no; fi
+}
+strict_checks() {
+local t said=""
+built
+for t in 030 .5 5. +1 nan NaN Infinity -Infinity -nan 01.5 1.e3 '[1,01]'; do
+  said="$said$(strict "{\"a\":$t}")"
+done
+check J1-refused "$said" nononononononononononono
+check J2-strings-are-not-concerned "$(strict \
+  '{"030":"nan .5 \" +1 \\","b":[-0.5e+10,0,true,false,null],"c":"\\\" 01"}
+')" yes
+cp "$A" "$H/a"
+echo '{"autoCompactWindow":030}' > "$P"; run build
+check J3-private "$RC:$(has "$OUT" settings.personal):$(cmp "$A" "$H/a" \
+  && echo same)" 1:yes:same
+run start; check J4-said-at-the-start "$(has "$OUT" 'invalid configuration')" \
+  yes
+rm -f "$P"; printf '{"mine":.5}' > "$A"; cp "$A" "$H/a"; run build
+check J5-active "$RC:$(has "$OUT" 'not a valid JSON'):$(cmp "$A" "$H/a" \
+  && echo same)" 1:yes:same
+cp "$R/settings.json" "$H/base"; printf '{"cleanup":+1}' > "$R/settings.json"
+git -C "$R" -c user.name=t -c user.email=t@t.invalid commit -qam t
+fresh; run build
+check J6-base "$RC:$(has "$OUT" 'base is not'):$(real)" 1:yes:file
+# large: many short strings, many escapes, a long list of numbers
+jq -nc '{a: [range(200000) | "q\"\\"], b: [range(200000)]}' > "$H/large"
+local begin=$SECONDS
+check J7-large "$(bash -c '. "$0"; strict_json "$1" && echo yes' \
+  "$ROOT/lib/settings-files.sh" "$H/large"):$((SECONDS - begin < 20))" yes:1
+}
+# ── the state files and the start ──
+state_checks() {
+built; echo there > "$H/target"; chmod 644 "$H/target"
+ln -s "$H/target" "$S/previewed"; ln -s "$H/target" "$S/said"; run preview
+check V70-nothing-through-a-link "$(cat "$H/target"):$(find "$H/target" \
+  -perm 644 | grep -c .):$(has "$OUT" 'not recorded')" there:1:yes
+edit '.mine = 1'; run start
+check V71-said-not-written-through "$(cat "$H/target"):$(has "$OUT" mine)" \
+  there:yes
+# both reference files gone, the active file real
+built; rm "$C/settings.built.json" "$S/first.json"
+edit '.permissions.deny = []'; run start
+check N70-backups-folder-left "$(has "$OUT" protection)" yes
+fresh; jq '.permissions.deny = []' <<<"$BASE" > "$A"; run start
+check N71-untouched-machine "$OUT" ""
+echo '{}' > "$P"; run start
+check N72-private-file-there "$(has "$OUT" protection)" yes
+}
+
 # Each group in a job, its own repository and HOME, beside the cut builds.
 GROUPS_RUN='carried ground refusal secret history everything names
   keeps shapes perm old preview preview_edges preview_link start
-  preview_reason guard truth truth_more start_said silent either'
+  preview_reason guard truth truth_more start_said silent either
+  retired off again odd shape strict state'
 group_job() {   # <name> <offset>: one group, counted from zero into its file
   apart "$1" "$2"; pass=0; fail=0; "${1}_checks"
   echo "$pass $fail" > "$WORK/count-$1"

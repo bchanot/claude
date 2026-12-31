@@ -143,10 +143,10 @@ def protection_lines($d):
   allow_lines, odd_lines("deny", "ask", "allow"), hook_lines, ground_lines,
   other_lines($d);
 # ── preferences, plugins, marketplaces ──
-def plugin($k): $k[0] == "enabledPlugins" or market($k);
 # Why a personal place moves: the run's own flag, the private file, or why.
 def moved_why($k; $v; $w):
   if .dropped | index([$k]) then "you drop it, \(lost)"
+  elif .retired | index([$k]) then "the base retired it: \(lost)"
   else (.gn | maybe($k)) as $g
     | if $g != [] and ($g == $w or ($g == [null] and $w == []))
         and (.b | held($k; $g) | not)
@@ -163,6 +163,8 @@ def preference_lines: . as $c
   | line($at; "\($at): \(word($v)) now, \(word($w)) after "
     + "(\($c | moved_why($k; $v; $w)))");
 def added_plugin($k): $k[0] == "enabledPlugins"
+  # One that waits is not added: "To decide" names it.
+  and (.keys | index([$k])) == null
   and switch(.t | at($k)) == "on" and switch(.b | at($k)) != "on";
 def recorded($k): (.np | maybe($k)) != []
   and (.p | maybe($k)) != (.np | maybe($k));
@@ -283,6 +285,10 @@ def left_out($n): if $n == 0 then ""
   else "; \(many($n; "added permission")) "
     + (if $n == 1 then "is left out unless you keep it"
       else "are left out unless you keep them" end) end;
+def back_clause: .gn.keep as $doc
+  | [.back[] | place_name($doc; .)]
+  | if . == [] then ""
+    else "; your kept value comes back for \(join(", "))" end;
 def first_line($keys; $d; $changes):
   [.ga as $doc | $keys[] | place_name($doc; .)] as $wait
   | ([$d[] | .add | strings] | length) as $out
@@ -290,9 +296,9 @@ def first_line($keys; $d; $changes):
     + (if $changes then "" else " and change nothing" end)
     + (if $wait != []
       then "; still waiting for your decision: \($wait | join(", "))"
-      elif $out == 0 then "; nothing waits for a decision"
+      elif $out == 0 and .back == [] then "; nothing waits for a decision"
       else "; no key waits" end)
-    + left_out($out);
+    + left_out($out) + back_clause;
 def sections($keys; $d; $linked):
   [protection_lines($d)] as $prot
   | [preference_lines, private_lines(false), note_lines($d)] as $pref

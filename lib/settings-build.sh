@@ -57,10 +57,12 @@ read_all() {
 compute() {
   read_all
   judge /dev/null
+  # The history is read only when something is unknown, and before a flag is
+  # refused: it may be what makes the name one that waits.
+  if [ "$(jq -r '.history == true' "$W/out")" = true ] \
+    && past_bases "$W/history"
+  then judge "$W/history"; fi
   verdict
-  # The history is read only when a key is unknown.
-  if [ "$SAID" = history ] && past_bases "$W/history"
-  then judge "$W/history"; verdict; fi
   case "$SAID" in
     refused) die "$PRIVATE holds what it may not:" \
       "$(jq -r '.refused | join(", ")' "$W/out")" ;;
@@ -71,8 +73,7 @@ compute() {
 
 verdict() {
   SAID="$(jq -r 'if .refused then "refused" elif .bad then "bad"
-    elif .broken != [] then "broken" elif .history then "history"
-    else "" end' "$W/out")"
+    elif .broken != [] then "broken" else "" end' "$W/out")"
 }
 
 # <mode> <base> <active> <reference> <past bases>

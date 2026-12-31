@@ -401,7 +401,6 @@ settings_kinds() {  # <head> <status output>: one verdict per kind with a row
 settings_added() {  # <status output>: what comes on top of the base
   local line left='^  protection  permissions\.allow: \(.*: added without \)'
   while IFS= read -r line; do info "${line//\\/\\\\}"; done < <(sed -n \
-    -e '/^  personal  enabledPlugins\..*: false/d' \
     -e "s/$left/added permission: \\1/p" \
     -e 's/^  personal  permissions\.allow: /added permission: /p' \
     -e 's/^  personal  enabledPlugins\./added plugin: /p' \

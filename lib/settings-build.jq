@@ -19,6 +19,9 @@ def without($bad; $ref): reduce $bad[] as $k (.;
 def may_keep($k; $v): $k != ["env"]
   and (treatment($k; $v) | IN("guarded", "ordinary"))
   and (secret_kept($k; $v) | not);
+# What --keep takes: that, or a waiting plugin or marketplace.
+def may_take($k; $v): if plugin($k) then secret_kept($k; $v) | not
+  else may_keep($k; $v) end;
 def refused_keep: .keep as $keep | if $keep == null then []
   elif ($keep | type) != "object" then ["keep"]
   else [kept[] as $k | select(may_keep($k; ($keep | at($k))[0]) | not)
@@ -60,10 +63,12 @@ def capture($b; $p; $a; $r; $new): ($b | give($p)) as $now
     else .permissions = {allow: $allow} end;
 def tidy: if .keep.env == {} then del(.keep.env) else . end
   | if .keep == {} then del(.keep) else . end;
-# A kept value follows the interface; removed there, its entry goes.
+# A kept value follows the interface; removed there, its entry goes. One that
+# may touch a protection follows --keep only (again, below).
 def follow($a; $r; $now; $new): reduce kept[] as $k (.;
     ($a | at($k)) as $v
-    | if $new or $v == ($r | at($k)) or $v == ($now | at($k)) then .
+    | if $new or $v == ($r | at($k)) or $v == ($now | at($k))
+        or may_touch($k; .keep | at($k); $v) then .
       elif $v == [] then delpaths([["keep"] + $k])
       elif secret_kept($k; $v[0]) then .
       else setpath(["keep"] + $k; $v[0]) end)
@@ -104,6 +109,7 @@ def waits_own($h): . as $c | ($c.gn | kept) as $kept
     | ($c.r | at($k) | canon) as $was
     | select(if $kept | index([$k])
         then ($c.new | not) and $v != $was and $v != ($c.t | at($k) | canon)
+          and (may_touch($k; $c.gn.keep | at($k); $c.ga | at($k)) | not)
         elif ($c.b | at($k)) == []
         then any($h[]; (at($k) | canon) == $v) | not
         else $v != ($c.b | at($k) | canon) and $v != $was end)
@@ -118,6 +124,39 @@ def asks_history($b; $a; $gn): ($gn | kept) as $kept
   | any(($a | own)[]; . as $k
     | ($b | at($k)) == [] and ($kept | index([$k]) | not))
   or ($a | allows) - ($b | allows) - ($gn | allows) != [];
+# ── plugins and marketplaces the closed list may not take in ──
+# Those of the active file that neither the base nor the private file gives so,
+# changed since the last build.
+def strange($c): [$c.ga | places[] | . as $k | select(plugin($k))
+  | ($c.ga | at($k) | canon) as $v
+  | select(($c.b | at($k)) == [] and ($c.r | at($k) | canon) != $v
+      and ($c.gp | at($k) | canon) != $v)];
+# Of those, one the base gave once and retired, or one switched off, waits for
+# a decision. At the first build a retired one with a value the base held goes.
+def unlisted($c; $past): reduce strange($c)[] as $k ({wait: [], gone: []};
+    ($c.ga | getpath($k)) as $v | (($c.gp | at($k)) == []) as $unheld
+    | ($unheld and any($past[]; at($k) != [])) as $old
+    | ($k[0] == "enabledPlugins" and $v == false
+        and ($unheld or ($c.new | not))) as $off
+    | if (($old or $off) | not) or (storable($k; [$v]) | not) then .
+      elif $old and ($c.new or $linked == "shared")
+        and any($past[]; (at($k) | canon) == ([$v] | canon))
+      then .gone += [$k] else .wait += [$k] end);
+# The private file keeps what it had at these places: nothing is taken in.
+def as_before($p; $keys): reduce $keys[] as $k (.; ($p | maybe($k)) as $old
+    | if $old != [] then setpath($k; $old[0])
+      else delpaths([$k])
+        | if .[$k[0]] == {} and ($p | has($k[0]) | not)
+          then del(.[$k[0]]) else . end
+      end);
+# ── kept keys that may touch a protection ──
+# Changed or removed in the file since the last build: the kept value stays.
+def again($c): [($c.gp | kept)[] as $k
+  | ($c.gp.keep | at($k)) as $mine | ($c.ga | at($k)) as $v
+  | select(($c.new | not) and may_touch($k; $mine; $v)
+      and ($v | canon) != ($c.r | at($k) | canon)
+      and ($v | canon) != ($mine | canon))
+  | $k];
 # ── decisions of this run ──
 # A permission is named by its place when its text looks like a secret.
 def said_as($n; $seen): if ($n | secret_text | not) then $n | told
@@ -148,18 +187,20 @@ def bad_one($op; $n; $c; $waiting): [$waiting[] | select(name == $n)] as $ks
       + "name of more than one waiting place, nothing written"
     elif $ks == [] then bad_other($op; $n; $c)
     elif $op == "keep"
-      and any($ks[]; . as $k | may_keep($k; $c.ga | getpath($k)) | not)
+      and any($ks[]; . as $k | may_take($k; $c.ga | getpath($k)) | not)
     then "cannot keep \($n | told): a secret, or a key of the closed list; "
       + "nothing written"
     else empty end;
 def bad_flag($c; $waiting): . as $ops | [$ops[][1]] as $said
   | [($said | group_by(.)[] | select(length > 1)
       | "name given twice: \(.[0] | told), nothing written"),
-    ($ops[] | bad_one(.[0]; .[1]; $c; $waiting))][0];
+    ($ops[] | .[0] as $op | bad_one($op; .[1]; $c;
+      $waiting + (if $op == "keep" then $c.back else [] end)))][0];
 def decided($op; $waiting): [.[] | select(.[0] == $op) | .[1] as $n
   | $waiting[] | select(name == $n)];
+# A plugin or a marketplace goes to its own place in the private file.
 def keep_now($a; $keys): reduce $keys[] as $k (.;
-  setpath(["keep"] + $k; $a | getpath($k)));
+  setpath(if plugin($k) then $k else ["keep"] + $k end; $a | getpath($k)));
 def carry($a; $keys): reduce $keys[] as $k (.; setpath($k; $a | getpath($k)));
 # The last result never holds what is carried.
 def without_carried($b; $keys): delpaths($keys)
@@ -197,7 +238,7 @@ def leaks($b): . as $f
     or any((($f | key_names) - ($b | key_names))[]; secret_name);
 # The base's own ground that differs: any of it rebuilds.
 def ground_of: [ground_lists(.b; .a; .t; .r), ground_hooks(.b; .a; .r),
-  ground_other(.b; .a), removed(.b; .ga; .r)];
+  odd_hooks(.b; .a), ground_other(.b; .a), removed(.b; .ga; .r; .gn)];
 def report($keys; $self): . as $c | ground_of as $ground
   | ((.t | canon) != (.a | canon)) as $moved
   | ($ground != [] or $moved) as $behind
@@ -212,33 +253,43 @@ def report($keys; $self): . as $c | ground_of as $ground
     clean: ($keys == [] and ($moved | not) and ($c.a | leaks($c.b) | not)),
     rows: (mine(.b; .gn; .gp; .a | allows) + [$d[] | row($self)] + $all),
     after: (mine(.b; .gn; .gp; .t | allows)
-      + [$d[] | select(.done | not) | .what = (.did // .what) | row($self)]
+      + [$d[] | select(.done | not)
+        | if has("did") then .what = .did | .choices = [] else . end
+        | row($self)]
       + $all)}
   + if $mode != "preview" then {}
     else {preview: preview($keys; $d; $self; $behind; $linked)} end;
 # The flags applied, then the result and all that is said about it.
+def wants_history: asks_history(.b; .ga; .gn) or strange(.) != [];
 def settle($all): . as $c
-  | ($f | decided("keep"; $all)) as $yes
+  | ($f | decided("keep"; $all + $c.back)) as $yes
   | ($all - $yes - ($f | decided("drop"; $all))) as $keys
-  | ($c | left) as $left | ($f | asked($all)) as $new_ones
+  | ($c | left) as $left | ($f | asked($all + $c.back)) as $new_ones
   | .np |= (keep_now($c.ga; $yes) | allow_more($new_ones - ($c.b | allows)))
   | .gn |= (keep_now($c.ga; $yes) | allow_more($new_ones - ($c.b | allows)))
   | .dropped = ($f | decided("drop"; $all))
+  | .back -= $yes | .keys = $keys
   | .t = (.gn as $gn | .b | give($gn) | carry($c.ga; $keys))
   | {private: .np, target: .t, $left, odd: ($left != null and ($c | odd)),
     built: (.b as $b | .t | without_carried($b; $keys)),
-    history: (.gn as $gn | asks_history(.b; .ga; $gn)),
+    history: wants_history,
     broken: (. as $now | .b | missing($now.t))} + report($keys; $self);
+# The files read, without their wrong types, and the private file to be.
+def taken($past): . as $c | unlisted($c; $past) as $u
+  | .np = (.p | capture($c.b; $c.gp; $c.ga; $c.r; $c.new)
+    | as_before($c.gp; $u.wait + $u.gone)
+    | follow($c.ga; $c.r; $c.b | give($c.gp); $c.new))
+  | .gn = (.np | without(misfits; {})) | .t = (.gn as $gn | .b | give($gn))
+  | .retired = $u.gone | .back = again($c) | .wait = $u.wait;
 def build($b; $p; $a; $r; $new): ($p | without($p | misfits; {})) as $gp
   | ($a | without($a | misfits; $r)) as $ga
-  | ($p | capture($b; $gp; $ga; $r; $new)
-    | follow($ga; $r; $b | give($gp); $new)) as $np
-  | ($np | without(misfits; {})) as $gn
-  | {$b, $p, $a, $ga, $r, $gp, $gn, $np, $new, t: ($b | give($gn))}
-  | . as $c | ($h[0] // [] | . as $past | $c | waits_own($past))
-    + waits_listed($b; $ga; $c.t) | . as $all
+  | ($h[0] // []) as $past
+  | {$b, $p, $a, $ga, $r, $gp, $new} | taken($past)
+  | . as $c | waits_own($past) + waits_listed($b; $ga; $c.t) + $c.wait
+  | . as $all
   | ($f | bad_flag($c; $all)) as $bad
-  | if $bad then {$bad} else $c | settle($all) end;
+  | if $bad then {$bad, history: ($c | wants_history)}
+    else $c | settle($all) end;
 if $mode == "reference" then $a[0] | reference($b[0] // {}; $r[0] // {})
 else ($p[0] | refused) as $no | if $no != [] then {refused: $no}
   else build($b[0]; $p[0]; $a[0]; $r[0]; $new == "true") end end

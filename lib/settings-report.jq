@@ -7,6 +7,7 @@ def types: {model: "string", modelSettings: "object", effortLevel: "string",
   remoteControlAtStartup: "boolean", inputNeededNotifEnabled: "boolean",
   skipAutoPermissionPrompt: "boolean"};
 def market($k): $k[0] == "extraKnownMarketplaces";
+def plugin($k): $k[0] == "enabledPlugins" or market($k);
 # The personal places a file holds, as paths, and the permissions it adds.
 def places: [keys_unsorted[] | select(types[.]) | [.]]
   + [("enabledPlugins", "extraKnownMarketplaces") as $n
@@ -53,6 +54,8 @@ def own: . as $f
   | map(select(. as $k
     | treatment($k; ($f | at($k))[0]) | IN("guarded", "ordinary")));
 def name: join(".");
+# $x, $y: the values of a place, as at() gives them.
+def may_touch($k; $x; $y): any($x[], $y[]; treatment($k; .) == "guarded");
 def kept: [.keep | objects | to_entries[]
   | if .key == "env" and (.value | type) == "object"
     then .value | keys_unsorted[] | ["env", .] else [.key] end];
@@ -258,6 +261,15 @@ def ground_hooks($b; $a; $r): ($b | hooks_of) as $base
   | counted(place_name($doc; ["hooks", $e]); $base - $have
       | map(select(.[0] == $e)) | length;
       $have - $base | map(select(.[0] == $e)); $r | hooks_of);
+def hook_list: type == "array" and all(.[]; type == "object"
+  and (.hooks | type == "array" and all(.[]; type == "object")));
+# What was added that is no hook: hooks_of does not see it, nothing counts it.
+def odd_hooks($b; $a): ($b | hooks_of) as $base | ($a | hooks_of) as $have
+  | (($base - $have) + ($have - $base) | map(.[0])) as $counted
+  | $a.hooks | objects | to_entries[] | .key as $e
+  | select((.value | hook_list | not) and ($counted | index([$e])) == null)
+  | div("protection"; place_name($a; ["hooks", $e]);
+    "not a list of hooks, added by hand: left out");
 def ground_other($b; $a): (([$b, $a | .permissions | objects | keys[]]
     | unique - ["deny", "ask", "allow"]
     | map(["permissions", .]))
@@ -266,8 +278,10 @@ def ground_other($b; $a): (([$b, $a | .permissions | objects | keys[]]
   | div("protection"; place_name($a; $k);
     "differs from the base: the base wins") | .list = true;
 # The base's env entries and statusLine guard too: removed by hand, not late.
-def removed($b; $a; $r): ($b | own)[] as $k
+# A kept one is told by back_note.
+def removed($b; $a; $r; $gn): ($gn | kept) as $kept | ($b | own)[] as $k
   | select(($k[0] == "env" or $k[0] == "statusLine")
+    and ($kept | index([$k])) == null
     and ($a | at($k)) == [] and ($r | at($k)) != [])
   | div("protection"; place_name($b; $k);
     "removed by hand: the base puts it back");
@@ -282,25 +296,47 @@ def secrets($a; $gn; $t):
     "permissions.allow"; "left out: move it to your shell environment"),
   secret_entries($gn | allows; []; "private permissions.allow";
     "not applied");
-def carried_what($how; $blind; $hidden):
+def carried_what($how; $blind; $hidden; $v):
   if $blind then "its name looks like a secret: remove it from the settings "
     + "file by hand"
   elif $hidden then "looks like a secret, left as it is: move it to your "
     + "shell environment, then drop it"
   elif $how == "guarded"
   then "may touch a protection, left as it is until you decide"
-  else "not what the base gives, left as it is until you decide" end;
+  elif $how != "listed"
+  then "not what the base gives, left as it is until you decide"
+  elif $v == false
+  then "switched off, no plugin of the base: left as it is until you decide"
+  else "given once by the base and retired since, left as it is until you "
+    + "decide" end;
+# An argument cannot hold NUL: a command would name another key.
+def unsayable($k): any($k[]; explode | index(0) != null);
 # $shared: another waiting place answers to the same name, no flag can pick.
-def carried($doc; $k; $shared): treatment($k; $doc | getpath($k)) as $how
+def carried($doc; $k; $shared): ($doc | getpath($k)) as $v
+  | treatment($k; $v) as $how
   | any($k[]; secret_text) as $blind
-  | secret_kept($k; $doc | getpath($k)) as $hidden
+  | secret_kept($k; $v) as $hidden
   | div(if $how == "guarded" then "protection" else "outside" end;
-    place_name($doc; $k); carried_what($how; $blind; $hidden)
+    place_name($doc; $k); carried_what($how; $blind; $hidden; $v)
     + (if $shared then "; another place has the same name: rename or remove "
-        + "one by hand" else "" end))
+        + "one by hand" else "" end)
+    + (if unsayable($k) then "; no command can carry its name: change the "
+        + "settings file by hand" else "" end))
   | .arg = ($k | name)
-  | .choices = if $blind or $shared then [] elif $hidden then ["drop"]
-    else ["keep", "drop", "base"] end;
+  | .choices = if $blind or $shared or unsayable($k) then []
+    elif $hidden then ["drop"] else ["keep", "drop", "base"] end;
+# A kept key that may touch a protection, changed or removed in the file: the
+# build puts the kept value back, a new one waits for a new --keep.
+def back_note($c; $k): ($c.ga | at($k)) as $v
+  | (if $v == [] then "removed from" else "changed in" end
+      + " the settings file") as $how
+  | div("protection"; place_name($c.gn.keep; $k);
+      "\($how): your kept value comes back")
+  | .list = true
+  | .did = "\($how): your kept value is back"
+    + (if $v == [] then "" else ", the new one is in the backup" end)
+  | if $v == [] or secret_kept($k; $v[0]) or unsayable($k) then .
+    else .arg = ($k | name) | .choices = ["keep"] end;
 def wrong_type($where; $doc; $bad): $bad[]
   | div("preference"; place_name($doc; .); "wrong type")
   | .row = "ignored   \($where) file, \(.place): wrong type";
@@ -325,6 +361,10 @@ def kept_notes($b; $gn; $was): ($gn | kept) as $now
       "kept by your decision, the base sets another value: yours is applied")),
   ((($was | kept) - $now)[] as $k | div("update"; place_name($was.keep; $k);
     "removed in the interface: no longer kept")),
+  (($was | kept)[] as $k | select($now | index([$k]))
+    | select(($gn.keep | at($k) | canon) != ($was.keep | at($k) | canon))
+    | div("update"; place_name($gn.keep; $k);
+      "kept value changed in the interface: your private file follows")),
   ((($was | allows) - ($gn | allows))[] | div("update"; "permissions.allow";
     "\(told): removed in the interface: no longer kept"));
 # .done: what a build settles, left out of what it prints afterwards.
@@ -402,6 +442,7 @@ def divergences($ground; $keys; $behind; $linked; $past): . as $c | .b as $b
     secrets($c.a; $c.gn; $c.t),
     ($keys[] as $k | ($k | name) as $n
       | carried($c.ga; $k; [$names[] | select(. == $n)] | length > 1)),
+    ($c.back[] as $k | back_note($c; $k)),
     wrong_type("active"; $c.a; $c.a | misfits),
     wrong_type("private"; $c.p; $c.p | misfits),
     plugin_notes($b; $c.gn; turned($b; $c.ga; $c.r)),
