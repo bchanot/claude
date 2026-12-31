@@ -39,7 +39,8 @@ echo ""
 # 1. Core symlinks
 # ────────────────────────────────────────────────────────────
 echo "── Symlinks ──"
-# Expected: CLAUDE.md, agents, skills, templates, lib, rules, hooks/session-start.sh
+# Expected: CLAUDE.md, agents, skills, templates, lib, rules,
+# hooks/session-start.sh
 _EXPECTED_LINKS=7
 _LINK_PASS=0
 
@@ -351,8 +352,9 @@ check_automode() {
   done <<< "$out"
 }
 
-# The active file against what a build would give. The first line of `status`
-# reads "<kind>: places; <kind>: places", with exit 3 to 5; 1 is a refusal.
+# The active file against what a build would give. `status` ends with 3 to 5 on
+# a difference, 1 on a refusal: the kinds come from its rows, the places from
+# its first line, "<kind>: places; <kind>: places".
 settings_label() {  # <kind>
   case "$1" in
     protection) echo "protection missing or out of date" ;;
@@ -362,28 +364,37 @@ settings_label() {  # <kind>
   esac
 }
 
-settings_places() {  # <kind> <head>: its places, or non-zero
+settings_has() {  # <kind> <status output>: does a row carry it
+  local rows="$1  "
+  [ "$1" != preference ] \
+    || rows="$rows|ignored   |the base enables |not applied "
+  grep -qE "^  ($rows)" <<<"$2"
+}
+
+# The head is one line, and a key name may hold "; outside: ": it is cut only
+# at the kinds that do follow.
+settings_places() {  # <kind> <head> <kinds that follow>
   local rest="; $2" next
-  case "$rest" in *"; $1: "*) ;; *) return 1 ;; esac
   rest="${rest#*"; $1: "}"
-  for next in protection outside preference update; do
-    rest="${rest%%"; $next: "*}"
-  done
-  rest="${rest%%; to decide: *}"
+  for next in $3; do rest="${rest%%"; $next: "*}"; done
+  rest="${rest%; to decide: *}"
   printf '%s\n' "${rest%; make link}"
 }
 
-settings_kinds() {  # <head>: one verdict per kind present
+settings_kinds() {  # <head> <status output>: one verdict per kind with a row
   local kind places said found=""
   for kind in protection outside preference update; do
-    places="$(settings_places "$kind" "$1")" || continue
+    ! settings_has "$kind" "$2" || found="$found $kind"
+  done
+  for kind in $found; do
+    places="$(settings_places "$kind" "$1" "${found#*"$kind"}")"
     # pass, warn and fail read backslashes: a name keeps its own.
     said="settings: $(settings_label "$kind"): ${places//\\/\\\\}"
     if [ "$kind" = protection ]; then fail "$said"; else warn "$said"; fi
-    found=1
   done
   [ -n "$found" ] || fail "settings: not checked: ${1//\\/\\\\}"
-  case "$1" in *"; make link"*) info "apply: make link" ;; esac
+  case "$1" in *"; make link" | *"; make link; to decide: "*)
+    info "apply: make link" ;; esac
   info "details and decisions: bash $REPO/lib/settings-build.sh status"
 }
 
@@ -410,7 +421,7 @@ check_settings() {
     *:) fail "settings: not checked: no answer (exit $code)" ;;
     0:*) pass "settings: $head" ;;
     1:*) fail "settings: invalid configuration: ${head//\\/\\\\}" ;;
-    [345]:*) settings_kinds "$head" ;;
+    [345]:*) settings_kinds "$head" "$out" ;;
     *) fail "settings: not checked: no answer (exit $code)" ;;
   esac
   settings_added "$out"

@@ -296,7 +296,25 @@ check D12-kept-key "$(has "$OUT" \
 fresh built; edit '.permissions.allow += ["Bash(written back)"]'; doctor
 check D15-left-out-permission-text "$(has "$OUT" \
   'info added permission: Bash(written back): added without')" yes
-fresh built; echo 'exit 9' > "$R/lib/settings-build.sh"; doctor
+fresh built; edit '."zz; protection: a" = 1'; doctor
+check D16-a-name-is-no-kind "$(verdicts):$(has "$OUT" \
+  'outside change: zz; protection: a')" 'warn outside change;:yes'
+fresh built; echo '{"enabledPlugins":{"p@m":false}}' > "$P"; doctor
+check D17-plugin-row "$(has "$(verdicts)" \
+  'warn personal preference that cannot apply;')" yes
+commit '.extraKnownMarketplaces.bm = {"source":{}}'; fresh built
+echo '{"extraKnownMarketplaces":{"bm":{"source":{"a":1}}}}' > "$P"; doctor
+check D18-marketplace-row "$(has "$(verdicts)" \
+  'warn personal preference that cannot apply;')" yes
+commit '.permissions.allow += ["Bash(old one)"]'; fresh built; commit .; doctor
+check D20-retired-permission-text "$(has "$OUT" \
+  'info added permission: Bash(old one): added without your decision, left '\
+'out, removed from the base')" yes
+fresh built
+printf 'echo "settings: something odd"; exit 4\n' > "$R/lib/settings-build.sh"
+doctor; check D19-unrecognised "$RC:$(verdicts):$(has "$OUT" 'something odd')" \
+  '1:fail not checked;:yes'
+echo 'exit 9' > "$R/lib/settings-build.sh"; doctor
 check D13-no-answer "$RC:$(verdicts)" '1:fail not checked;'
 cp "$ROOT/lib/settings-build.sh" "$R/lib/"; doctor "$NOJQ"
 check D14-no-jq "$RC:$(of fail):$(has "$OUT" 'jq is missing')" 1:1:yes
