@@ -58,6 +58,11 @@ cli_unavailable() {
   return 1
 }
 
+# failed_names OUTPUT: one line per `(fail) <name> [<time>]` of plugin test.
+failed_names() {
+  printf '%s\n' "$1" | sed -n 's/^(fail) \(.*\) \[[^]]*\]$/  failed: \1/p'
+}
+
 check_cli() {
   local name="$1" dir="$2" out rc=0
   validate_strict "$dir" || rc=$?
@@ -74,6 +79,7 @@ check_cli() {
   if [ "$rc" -eq 124 ]; then ko "$name: plugin test timed out after ${CLI_TIMEOUT}s"
   elif [ "$rc" -ne 0 ]; then
     ko "$name: plugin test rc=$rc: $(printf '%s' "$out" | tail -3 | tr '\n' ' ')"
+    failed_names "$out"
   else ok "$name: plugin test passed"; fi
 }
 
@@ -92,6 +98,24 @@ strict_discriminates() {
   else check "strict control: per-file warnings fail --strict" "$rc" 1; fi
 }
 
+# failures_are_named: a mod with a failing test gets that test's name printed,
+# not the passing one's. check_cli runs in a subshell: its FAIL is not ours.
+failures_are_named() {
+  local dir="$WORK/failfix" out got
+  mkdir -p "$dir/.claude-plugin" "$dir/hooks"
+  echo '{"name":"failfix"}' > "$dir/.claude-plugin/plugin.json"
+  echo '{"modules":["./register.ts"]}' > "$dir/hooks/hooks.json"
+  echo 'export default function register() {}' > "$dir/hooks/register.ts"
+  printf '%s\n' "import { test, expect } from 'claude-code/testing'" \
+    "test('fixture passes', () => { expect(1).toBe(1) })" \
+    "test('fixture fails on purpose', () => { expect(1).toBe(2) })" \
+    > "$dir/hooks/register.test.ts"
+  out=$(check_cli failfix "$dir")
+  got=$(printf '%s\n' "$out" | grep '^  failed: ')
+  check "failing control: the failing test is named" \
+    "$got" "  failed: fixture fails on purpose"
+}
+
 manifests=()
 for m in "$ROOT"/mods/*/.claude-plugin/plugin.json; do
   [ -f "$m" ] && manifests+=("$m")
@@ -103,7 +127,7 @@ if reason=$(cli_unavailable); then
   use_cli=0
   echo "SKIP: claude plugin test unavailable ($reason) — validate/test not run"
 fi
-[ "$use_cli" -eq 1 ] && strict_discriminates
+if [ "$use_cli" -eq 1 ]; then strict_discriminates; failures_are_named; fi
 
 for m in ${manifests[@]+"${manifests[@]}"}; do
   dir="$(dirname "$(dirname "$m")")"; name="$(basename "$dir")"
