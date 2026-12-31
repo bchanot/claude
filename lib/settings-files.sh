@@ -61,9 +61,34 @@ tighten() {   # rights of what is kept, even where someone widened them
   local f
   [ -d "$SAVED" ] || return 0
   chmod 700 "$SAVED"
-  for f in "$SAVED"/*.json "$SAVED"/unchecked-*; do
+  for f in "$SAVED"/*.json "$SAVED"/unchecked-* "$SAVED"/previewed \
+    "$SAVED"/said; do
     if [ -f "$f" ] && [ ! -L "$f" ]; then chmod 600 "$f"; fi
   done
+}
+
+# The small state: digests only, kept beside the backups.
+digest() {   # of what was read, whatever the flags: keys sorted
+  { echo "$LINKED"
+    jq -cS . "$W/base" "$W/private" "$W/active" "$W/ref"; } | cksum
+}
+
+# A folder made read-only stays so: nothing is kept, and that is said. Nothing
+# is written nor removed through a linked folder.
+remember() {   # <digest> <name>
+  [ ! -L "$SAVED" ] \
+    && { [ -d "$SAVED" ] || mkdir -p "$SAVED"; } 2>/dev/null \
+    && { printf '%s\n' "$1" > "$SAVED/$2"; } 2>/dev/null \
+    && chmod 600 "$SAVED/$2"
+}
+
+recall() { cat "$SAVED/$1" 2>/dev/null || true; }
+
+forget() { [ -L "$SAVED" ] || rm -f "$SAVED/$1" 2>/dev/null || true; }
+
+stale_preview() {   # a preview of the day, and what it read has moved since
+  [ -n "$(find "$SAVED/previewed" -mmin -1440 2>/dev/null)" ] \
+    && [ "$(recall previewed)" != "$(digest)" ]
 }
 
 keep_as() {   # <checked file> <backup>: the reference first, then the content

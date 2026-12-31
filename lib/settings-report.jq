@@ -191,10 +191,12 @@ def quoted: if controls then "$'" + ([explode[]
 def div($kind; $place; $what): {$kind, $place, $what, choices: []};
 def entries($a; $k): $a.permissions | objects | .[$k] | arrays // [];
 def counted($place; $miss; $extra):
-  (if $miss > 0 then div("protection"; $place;
+  # .list: the preview names these one by one instead.
+  ((if $miss > 0 then div("protection"; $place;
     "\($miss) missing: the base puts it back") else empty end),
   (if $extra > 0 then div("protection"; $place;
-    "\($extra) not from the base: left out") else empty end);
+    "\($extra) not from the base: left out") else empty end))
+  | .list = true;
 def ground_lists($b; $a; $t):
   ((("deny", "ask") as $s | [entries($a; $s)[]] as $have
     | ($b.permissions[$s] // []) as $base

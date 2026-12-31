@@ -267,7 +267,8 @@ run build --keep env.MINE --keep statusLine
 check W4-kept "$RC:$(p .keep)" '0:{"env":{"MINE":"ZZ_env"},'\
 '"statusLine":{"command":"ZZ_line","type":"command"}}'
 run status; check W5-kept-still-said "$RC:$(grep -c \
-  'kept by your decision, may touch a protection' <<<"$OUT"):$(has "$OUT" ZZ_)" \
+  'kept by your decision, may touch a protection' <<<"$OUT"):$(has \
+  "$OUT" ZZ_)" \
   4:2:no
 # a container of the wrong type: said by the tool, never by jq
 fresh; echo '{"permissions":["x"],"model":"m"}' > "$A"; run build
@@ -463,7 +464,7 @@ built; edit '.model = "z" | .permissions.allow += ["a1"]'; run status
 a="$(has "$OUT" 'not taken in')"; run build
 check V5-no-late-text-after-a-build "$a:$(has "$OUT" 'not taken in'):$(has \
   "$OUT" 'not what a build gives')" yes:no:no
-# a permission the undo took back is not applied, whatever the private file holds
+# what the undo took back is not applied, whatever the private file holds
 built; run build --keep 'Bash(undone)'; run undo; run status
 check V6-not-applied-after-undo "$(has "$OUT" 'Bash(undone): a build adds it'
   ):$(has "$OUT" 'Bash(undone) (skips')" yes:no
@@ -596,9 +597,137 @@ ln -s "$R/settings.json" "$A"; run status
 check O7-first-named "$RC:$(has "$OUT" 'removed from the base')" 3:yes
 run build; check O8-first-removed "$(allowed):$(p)" '["a1"]:{}'
 }
+# ── the preview ──
+tree() {   # every file but the preview's digest, with its content
+  (cd "$C" && find . ! -name previewed | sort \
+    && find . -type f ! -name previewed | sort \
+    | while IFS= read -r f; do cksum "$f"; done)
+}
+says() {   # <text…>: how many of them the output holds
+  local t n=0
+  for t in "$@"; do [ "$(has "$OUT" "$t")" = no ] || n=$((n + 1)); done
+  echo "$n"
+}
+told() { if [ -e "$S/previewed" ]; then echo kept; else echo gone; fi; }
+rich() {   # a kept key, then the base moves and the file is changed by hand
+  commit "$KB | .permissions.allow += [\"Bash(retired one)\"]"
+  fresh link; run build
+  edit '.myKey = "ZZ_kept"'; run build --keep myKey
+  commit "$KB | .permissions.deny += [\"d9\"] | .cleanup = 31"
+  edit '.permissions.deny -= ["d1"] | .model = "invented-model"
+    | .hooks.PreToolUse = [{"hooks":[{"type":"command","command":"ZZ_hook"}]}]
+    | .otherKey = "ZZ_other" | .permissions.allow += ["Bash(npm test)"]'
+}
+preview_checks() {
+rich; local before commands after
+before="$(tree)"; run preview
+check V10-writes-its-digest-only "$RC:$(told):$([ "$(tree)" = "$before" ] \
+  && echo same):$(find "$S/previewed" -perm 600 | grep -c .)" 5:kept:same:1
+check V11-first-line "${OUT%%$'\n'*}" "settings: preview: a build would go \
+through; still waiting for your decision: otherKey; 2 added permission(s) \
+stay out until you keep them"
+check V12-sections "$(grep -E '^[A-Z][A-Za-z ]*:$' <<<"$OUT" | tr '\n' ' ')" \
+  'Protections: Preferences: Kept keys: Base update: To decide: '
+check V13-protections "$(says 'will be refused: d1 (missing' \
+  'will be refused: d9 (missing' 'on hooks.PreToolUse, not from the base' \
+  'no longer allowed without a check: Bash(npm test): added without' \
+  'Bash(retired one): added without your decision, left out, removed from')" 5
+check V14-values "$(says 'model: stays "invented-model"; your private file' \
+  'myKey: kept by your decision' 'cleanup: takes the base' \
+  'otherKey: not what the base gives'):$(has "$OUT" ZZ_)" 4:no
+check V25-each-thing-said-once "$(says 'the base puts it back' \
+  'not from the base: left out')" 0
+commands="$(grep '^    bash' <<<"$OUT")"
+run status
+check V15-same-commands "$commands" "$(grep '^    bash' <<<"$OUT")"
+run build
+after="$(q '[.permissions.deny, .permissions.allow, (.hooks | has(
+  "PreToolUse")), .model, .cleanup, .myKey, .otherKey]')"
+check V16-the-build-does-it "$RC:$(told):$after" '5:gone:[["d1","d2","d9"],'\
+'["a1","a2"],false,"invented-model",31,"ZZ_kept","ZZ_other"]'
+# what moved since the preview stops one build, and only one
+run preview; edit '.theme = "light"'; cp "$A" "$H/a"; run build
+check V17-active-changed "$RC:$(says 'changed since' 'preview: a build' \
+  'theme: stays "light"'):$(cmp "$A" "$H/a" && echo same):$(told)" 1:3:same:kept
+run build; check V18-then-goes-through "$RC:$(told)" 5:gone
+run preview; echo '{"theme":"light","model":"by-hand","keep":{"myKey":1}}' \
+  > "$P"; run build
+check V19-private-changed "$RC:$(says 'changed since')" 1:1
+run preview; commit "$KB | .cleanup = 32"; run build
+check V20-base-moved "$RC:$(says 'changed since')" 1:1
+# other flags do not count, an old preview neither, an undo clears it
+run preview --keep otherKey
+check V21-with-a-flag "$RC:$(says 'otherKey: kept by your decision, whatever' \
+  'from this build on' 'nothing waits')" 0:3
+run build; check V22-flags-alone-go-through "$RC:$(says 'changed since')" 5:0
+run preview; touch -t 200001010000 "$S/previewed"; edit '.theme = "dark"'
+run build; check V23-old-preview-ignored "$RC:$(says 'changed since')" 5:0
+run preview; run undo; check V24-undo-clears-it "$RC:$(told)" 0:gone
+}
+preview_edges_checks() {
+built; run preview
+check V30-nothing "$RC:$OUT" "0:settings: preview: a build would go through \
+and change nothing; nothing waits for a decision"
+echo '{"theme":null}' > "$P"
+edit '.disableAllHooks = true
+  | .enabledPlugins = {"p@m":false,"o@m":false,"q@m":true}'
+run preview
+check V31-lost-and-plugins "$RC:$(says \
+  'disableAllHooks: differs from the base' 'the change by hand is lost' \
+  'theme: "dark" now, not set after' 'enabledPlugins.p@m: off now, on after' \
+  'enabledPlugins.q@m: on, added by you' 'Plugins added:' \
+  'base enables p@m, you turned it off')" 0:7
+built; run build --keep 'Bash(mine)'
+edit '.permissions.allow -= ["Bash(mine)"]'
+run preview --keep 'Bash(more)'
+check V32-permissions "$RC:$(says 'Permissions added:' \
+  'Bash(more): will be allowed without a check, kept from this build on' \
+  'Bash(mine): removed in the interface: no longer kept')" 0:3
+fresh; run preview
+check V33-new-machine "$RC:$(says 'will be refused: 2 rules of the base' \
+  'will be asked first: 1 rules'):$(has "$OUT" 'refused: d1')" 0:2:no
+echo '{"hooks":{}}' > "$P"; run preview
+check V34-would-be-refused "$RC:$(says 'a build would be refused:' hooks)" 1:2
+echo '{}' > "$P"; run preview --keep nothing
+check V35-bad-flag "$RC:$(says 'a build would be refused: unknown name')" 1:1
+}
+
+# A backups folder that is a link: nothing is written through it. The real one
+# is moved aside, only to a name that does not exist, in this throwaway HOME.
+preview_link_checks() {
+built
+if [ ! -e "$H/aside" ] && [ ! -L "$H/aside" ]; then
+  mv "$S" "$H/aside"; mkdir "$H/other-place"; ln -s "$H/other-place" "$S"
+fi
+run preview
+check V36-linked-folder "$([ -L "$S" ] && echo link):$RC:$(says \
+  'not recorded'):$(ls -A "$H/other-place")" link:0:1:
+echo there > "$H/other-place/said"; run start
+check V37-nor-removed-through-it "$(cat "$H/other-place/said")" there
+}
+# ── the session start says an ordinary thing once ──
+start_checks() {
+built; edit '.mine = 1'; local a
+run start; a="$(has "$OUT" mine)"; run start
+check N40-once "$a:$RC:$OUT:$(find "$S/said" -perm 600 | grep -c .)" yes:0::1
+run build --drop mine; run start; edit '.mine = 1'; run start
+check N42-again-after-up-to-date "$(has "$OUT" mine)" yes
+edit '.other = 1'; run start; a="$(has "$OUT" other)"; run start
+check N41-again-on-new-content "$a:$OUT" yes:
+if [ "$(id -u)" -ne 0 ]; then
+  rm -f "$S/said"; chmod 500 "$S"; run start; a="$(has "$OUT" mine)"; run start
+  chmod 700 "$S"
+  check N43-speaks-when-it-cannot-keep "$a:$(has "$OUT" mine):$RC" yes:yes:0
+fi
+edit '.permissions.deny = []'; run start; a="$(has "$OUT" protection)"
+run start; check N44-protection-every-time "$a:$(has "$OUT" protection)" yes:yes
+echo '{"hooks":{}}' > "$P"; run start; a="$(has "$OUT" 'may not')"; run start
+check N45-invalid-every-time "$a:$(has "$OUT" 'may not')" yes:yes
+}
+
 # Each group in a job, its own repository and HOME, beside the cut builds.
 GROUPS_RUN='carried ground refusal secret history everything names
-  keeps shapes perm old'
+  keeps shapes perm old preview preview_edges preview_link start'
 job=30
 for g in $GROUPS_RUN; do
   job=$((job + 1))

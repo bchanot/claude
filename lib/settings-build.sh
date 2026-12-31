@@ -4,11 +4,14 @@
 # decision. This file holds the verbs; lib/settings-files.sh the files.
 #   build    take in what the interface chose, then rebuild the active file;
 #            --keep NAME, --drop NAME decide a key it carries
-#   status   what a build would do, by key name; start: its line, or nothing
+#   preview  what that build would do, in plain words; writes a digest of
+#            what it read, and a build stops once if that moved since
+#   status   what a build would do, by key name; start: its line, or nothing,
+#            an ordinary one once per content
 #   undo     put the last backup back; --first: the very first state. Needs a
 #            backup only: a choice that cannot be taken in is said and passed
 # Exit: 0 up to date · 1 refused · 3 protection · 5 a key waits · 4 other.
-# build: 0, 1 (nothing written), 5 (written, something still waits).
+# build, preview: 0, 1 (nothing written), 5 (something still waits).
 # shortcut: no lock, the files are compared again just before each replace
 # (a write in that instant is lost). Upgrade: Claude Code's own lock, if any.
 set -euo pipefail
@@ -21,7 +24,7 @@ PRIVATE="$DIR/settings.personal.json"; BUILT="$DIR/settings.built.json"
 SAVED="$DIR/settings-backups"
 # shellcheck source=lib/settings-files.sh
 . "$LIB/settings-files.sh"
-die() { echo "settings: $*" >&2; exit 1; }
+die() { echo "settings: ${WHY:-}$*" >&2; exit 1; }
 jq_works() { command -v jq >/dev/null 2>&1 && jq -n . >/dev/null 2>&1; }
 is_json() { jq -es 'length == 1 and (.[0] | type) == "object"' "$1" \
   >/dev/null 2>&1; }
@@ -73,7 +76,7 @@ verdict() {
 # <mode> <base> <active> <reference> <past bases>
 filter() {
   local private=/dev/null
-  [ "$1" != build ] || private="$W/private"
+  [ "$1" = reference ] || private="$W/private"
   jq -n -L "$LIB" --arg mode "$1" --arg new "$NEW" --arg linked "$LINKED" \
     --arg self "$LIB/settings-build.sh" --slurpfile b "$2" \
     --slurpfile p "$private" --slurpfile a "$3" --slurpfile r "$4" \
@@ -85,7 +88,7 @@ sift() {   # <file> <base> <last result>: the file minus what none of them knows
 }
 
 judge() {   # <past bases>: the comparison, in $W/out
-  { filter build "$W/base" "$W/active" "$W/ref" "$1" > "$W/out" \
+  { filter "$MODE" "$W/base" "$W/active" "$W/ref" "$1" > "$W/out" \
       && is_json "$W/out"; } || die "comparison failed"
 }
 
@@ -141,10 +144,30 @@ stage_left() {   # <whether the private file is about to lose an entry>
   [ "$1" != true ] || stage left "$W/left"
 }
 
+show_preview() {   # printed, then what it read is remembered
+  jq -r '.preview[]' "$W/out"
+  remember "$(digest)" previewed \
+    || echo "settings: preview not recorded in $SAVED: a build will not stop" \
+      "on a change"
+}
+
+cmd_preview() {
+  MODE=preview; WHY="a build would be refused: "
+  compute
+  show_preview
+  ! waiting || return 5
+}
+
+held_back() {   # what a preview of the day read has moved: it is shown again
+  echo "settings: what the preview read has changed since, nothing written"
+  MODE=preview; compute; show_preview
+}
+
 cmd_build() {
   local behind left
   plain_saved; sweep
   compute
+  if stale_preview; then held_back; return 1; fi
   stage private "$W/new-private"; stage target "$W/new-active"
   stage built "$W/new-built"; still "$ACTIVE" "$W/active"
   tighten
@@ -153,6 +176,7 @@ cmd_build() {
   # Anything but a clear "false" rebuilds: the staged file is checked.
   if [ -L "$ACTIVE" ] || [ "$behind" != false ]; then rebuild
   else keep_active; fi
+  forget previewed
   ! waiting || return 5
 }
 
@@ -163,12 +187,25 @@ cmd_status() {
   return "$(jq -r .code "$W/out")"
 }
 
+once() {   # <line>: an ordinary message, silent while it is the same
+  local now
+  now="$(printf '%s' "$1" | cksum)"
+  [ "$(recall said)" != "$now" ] || return 0
+  echo "⚠️  $1"
+  # Not kept: it is said again next time.
+  remember "$now" said || true
+}
+
 cmd_start() {
-  local out
+  local out code=0
   [ ! -L "$ACTIVE" ] || return 0
   [ -e "$BUILT" ] || [ -e "$SAVED/first.json" ] || return 0
-  out="$( (cmd_status) 2>&1)" && return 0
-  echo "⚠️  ${out%%$'\n'*}"
+  out="$( (cmd_status) 2>&1)" || code=$?
+  case "$code" in
+    0) forget said ;;
+    4|5) once "${out%%$'\n'*}" ;;
+    *) echo "⚠️  ${out%%$'\n'*}" ;;
+  esac
 }
 
 # ── undo: nothing below needs more than a backup ──
@@ -262,10 +299,11 @@ cmd_undo() {
   before="$(last_backup)"; keep_current
   [ "$(last_backup)" = "$before" ] || NUMBERED=1
   if [ "$first" = --first ] && [ -L "$SAVED/first.link" ]; then
-    if linkable; then back_to_link; return 0; fi
+    if linkable; then back_to_link; forget previewed; return 0; fi
     unlinked
   fi
   restore "$from"
+  forget previewed
 }
 
 add_flag() {   # <--keep | --drop> <name>
@@ -285,11 +323,11 @@ read_flags() {   # [--keep NAME | --drop NAME]…
 
 verb="${1:-build}"
 [ "$#" -eq 0 ] || shift
-usage="usage: settings-build.sh build [--keep NAME] [--drop NAME] | status |"
-usage="$usage start | undo [--first]"
+usage="usage: settings-build.sh build | preview [--keep NAME] [--drop NAME] |"
+usage="$usage status | start | undo [--first]"
 case "$verb:$#:${1:-}" in
   undo:0:|undo:1:--first) ;;
-  build:*|status:0:|start:0:)
+  build:*|preview:*|status:0:|start:0:)
     command -v jq >/dev/null 2>&1 || die "jq is required" ;;
   *) die "$usage" ;;
 esac
@@ -298,7 +336,8 @@ case "$verb" in
   *) W="$(mktemp -d "${TMPDIR:-/tmp}/settings.XXXXXX")" ;;
 esac || die "no temporary folder"
 trap 'rm -rf "$W"' EXIT
-NEW=false; LINKED=false; FLAGS=/dev/null
-if [ "$verb" = build ]; then
-  : > "$W/flags"; read_flags "$@"; cmd_build
-else "cmd_$verb" "${1:-}"; fi
+NEW=false; LINKED=false; FLAGS=/dev/null; MODE=build; WHY=""
+case "$verb" in
+  build|preview) : > "$W/flags"; read_flags "$@"; "cmd_$verb" ;;
+  *) "cmd_$verb" "${1:-}" ;;
+esac

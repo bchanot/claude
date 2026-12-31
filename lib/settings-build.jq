@@ -1,14 +1,16 @@
 # lib/settings-build.jq: active file = base + private file + what still waits
 # for a decision. Places, secrets and texts: settings-report.jq.
-# $mode "build". In: $b base, $p private, $a active, $r the reference a choice
-# of the interface differs from, $h [past bases], $f [[keep|drop, name]];
-# $new "true" without reference, then the private file wins; $linked "true";
-# $self the script the printed commands run. Out: {refused}, {bad}, or
-# {private, target, built, left, clean, waiting, divergences, code, head,
-# rows, after, broken, behind, history}.
+# $mode "build" or "preview". In: $b base, $p private, $a active, $r the
+# reference a choice of the interface differs from, $h [past bases], $f
+# [[keep|drop, name]]; $new "true" without reference, then the private file
+# wins; $linked "true"; $self the script the printed commands run. Out:
+# {refused}, {bad}, or {private, target, built, left, clean, waiting,
+# divergences, code, head, rows, after, broken, behind, history}, and
+# "preview" (settings-preview.jq) in that mode.
 # $mode "reference". In: $a a file to keep, $b base, $r last result. Out: $a
 # minus what neither of them nor the closed list knows.
 include "settings-report";
+include "settings-preview";
 def without($bad; $ref): reduce $bad[] as $k (.;
   ($ref | try getpath($k) catch null) as $v
   | if $v == null then delpaths([$k]) else setpath($k; $v) end);
@@ -174,7 +176,8 @@ def asked($waiting): [.[] | select(.[0] == "keep") | .[1] as $n
   | select(all($waiting[]; name != $n)) | $n];
 def allow_more($t): ($t - allows) as $more
   | if $more == [] then .
-    else (if (.permissions | type) == "object" then . else .permissions = {} end)
+    else (if (.permissions | type) == "object" then .
+        else .permissions = {} end)
       | .permissions.allow = allows + $more end;
 # The active file with what is about to leave the private one: its backup.
 def left: ((.gp | kept) - (.np | kept)) as $gone
@@ -200,7 +203,9 @@ def report($keys; $self): . as $c | ground_of as $ground
     clean: ($keys == [] and ($moved | not) and ($c.a | leaks($c.b) | not)),
     rows: (mine(.b; .gn; .gp; .a | allows) + [$d[] | row($self)] + $all),
     after: (mine(.b; .gn; .gp; .t | allows)
-      + [$d[] | select(.done | not) | row($self)] + $all)};
+      + [$d[] | select(.done | not) | row($self)] + $all)}
+  + if $mode != "preview" then {} else {preview:
+      preview($keys; $d; $self; $behind; $linked == "true")} end;
 # The flags applied, then the result and all that is said about it.
 def settle($all): . as $c
   | ($f | decided("keep"; $all)) as $yes
@@ -208,6 +213,7 @@ def settle($all): . as $c
   | ($c | left) as $left | ($f | asked($all)) as $new_ones
   | .np |= (keep_now($c.ga; $yes) | allow_more($new_ones - ($c.b | allows)))
   | .gn |= (keep_now($c.ga; $yes) | allow_more($new_ones - ($c.b | allows)))
+  | .dropped = ($f | decided("drop"; $all))
   | .t = (.gn as $gn | .b | give($gn) | carry($c.ga; $keys))
   | {private: .np, target: .t, $left,
     built: (.b as $b | .t | without_carried($b; $keys)),
