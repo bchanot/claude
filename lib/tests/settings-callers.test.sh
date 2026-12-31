@@ -233,6 +233,25 @@ left() { find "$R" "$C" -name '*.restore*' | grep -c .; }
 fresh built; undone "$moving; $keeping" "$WORK/cutjq:$PATH"
 check R7-cut-file-not-taken "$(cmp "$A" "$H/before" && echo same):$(said_told
   ):$(left)" same:yes:yes:0
+# A write that lands between the read and the rename is kept, and that is said.
+mkdir "$WORK/racejq"
+cat > "$WORK/racejq/jq" <<'RACE'
+#!/bin/sh
+for a; do case "$a" in *reduce*)
+  "$REAL" "$@"; rc=$?
+  "$REAL" '.model = "raced"' "$HOME/.claude/settings.json" > "$HOME/raced"
+  cat "$HOME/raced" > "$HOME/.claude/settings.json"; exit "$rc" ;;
+esac; done
+exec "$REAL" "$@"
+RACE
+chmod +x "$WORK/racejq/jq"
+for how in built link; do
+  fresh "$how"
+  REAL="$(command -v jq)" undone "$moving" "$WORK/racejq:$PATH"
+  check "R14-write-meanwhile-$how" "$(jq -c '[.enabledPlugins, .model]' \
+    "$A"):$(said_told):$(left)" '[{},"raced"]:yes:yes:0'
+  commit .
+done
 fresh built; undone "$moving" "$NOJQ"
 check R8-no-jq-is-said "$(said_told)" yes:yes
 fresh built; undone ':' "$NOJQ"

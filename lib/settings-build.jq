@@ -68,15 +68,6 @@ def follow($a; $r; $now; $new): reduce kept[] as $k (.;
       elif secret_kept($k; $v[0]) then .
       else setpath(["keep"] + $k; $v[0]) end)
   | tidy;
-def missing($have): . as $b
-  | [(("deny", "ask") as $k | ($b.permissions[$k] // [])
-        - [$have.permissions | objects | .[$k] | arrays | .[]]
-      | select(. != []) | "permissions.\($k)"),
-    ((hooks_of - ($have | hooks_of)) | .[] | "hooks.\(.[0])"),
-    ($have | select(.disableAllHooks == true) | "disableAllHooks"),
-    (select(.permissions.defaultMode != $have.permissions.defaultMode)
-      | "permissions.defaultMode"),
-    (select(.autoMode != $have.autoMode) | "autoMode")];
 # ── the reference of a backup ──
 # Entry by entry: a value is known when the base or the last result has it.
 def sift($b; $r):
@@ -138,17 +129,18 @@ def stop_keeping($n): "\($n) is kept by your decision. To stop keeping it, "
   + "settings file, then build. Nothing written";
 # A name that is no waiting place: a permission, or nothing known.
 def bad_other($op; $n; $c): [$c.a | entries(.; "allow")[]] as $seen
-  | said_as($n; $seen) as $as
+  | said_as($n; $seen) as $called
   | if $op == "drop"
       and (any($c.gn | kept | .[]; name == $n)
         or ($c.gn | allows | index([$n])) != null)
-    then stop_keeping($as)
-    elif ($n | is_permission | not) then "unknown name: \($as), nothing written"
+    then stop_keeping($called)
+    elif ($n | is_permission | not)
+    then "unknown name: \($called), nothing written"
     elif $op == "keep" then ($n | refusal($c.b | guards)) as $why
-      | if $why then "cannot keep \($as): \($why); nothing written"
+      | if $why then "cannot keep \($called): \($why); nothing written"
         else empty end
     elif ($seen | index([$n])) != null then empty
-    else "unknown name: \($as), nothing written" end;
+    else "unknown name: \($called), nothing written" end;
 def bad_one($op; $n; $c; $waiting): [$waiting[] | select(name == $n)] as $ks
   | ($ks != [] and (($c.ga | allows) - ($c.b | allows) | index([$n])) != null)
     as $both

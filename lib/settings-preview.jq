@@ -66,22 +66,23 @@ def odd_lines($s): "permissions.\($s)" as $at
         + "a rule will be left out, lost, the backup keeps it")
       else empty end);
 def hooked($e): map(select(.[0] == $e));
-def hook_line($at; $on; $n; $will; $of; $why): if $n == 0 then empty
-  else line($at; "\($will): \(many($n; "hook"))\($of) on \($on) (\($why))") end;
+def hook_line($n; $will; $of; $why): if $n == 0 then empty
+  else line(.at; "\($will): \(many($n; "hook"))\($of) on \(.on) (\($why))") end;
 def event_lines($e; $doc): place_name($doc; ["hooks", $e]) as $at
   | (if $e | secret_text then $at else $e | printed end) as $on
   | (.t | hooks_of | hooked($e)) as $want
   | (.a | hooks_of | hooked($e)) as $have
   | (.r | hooks_of | hooked($e)) as $was
   | ($want - $have) as $come | ($have - $want) as $go
-  | hook_line($at; $on; $come - $was | length; "will run"; " of the base";
+  | {$at, $on}
+  | hook_line($come - $was | length; "will run"; " of the base";
       "comes from the base"),
-    hook_line($at; $on; ($come | length) - ($come - $was | length);
+    hook_line(($come | length) - ($come - $was | length);
       "will run again"; " of the base";
       "removed by hand, the base puts it back"),
-    hook_line($at; $on; ($go | length) - ($go - $was | length);
+    hook_line(($go | length) - ($go - $was | length);
       "will no longer run"; ""; "the base retired it"),
-    hook_line($at; $on; $go - $was | length; "will no longer run"; "";
+    hook_line($go - $was | length; "will no longer run"; "";
       "added by hand, lost, the backup keeps it"),
     (if ($have | twice) and ($want | twice | not) then line($at;
       "\($at): a hook written more than once will be written once")
@@ -161,11 +162,15 @@ def preference_lines: . as $c
   | place_name(if $w == [] then $c.a else $c.t end; $k) as $at
   | line($at; "\($at): \(word($v)) now, \(word($w)) after "
     + "(\($c | moved_why($k; $v; $w)))");
+def added_plugin($k): $k[0] == "enabledPlugins"
+  and switch(.t | at($k)) == "on" and switch(.b | at($k)) != "on";
+def recorded($k): (.np | maybe($k)) != []
+  and (.p | maybe($k)) != (.np | maybe($k));
 def plugin_lines: . as $c
   | ([.a, .t | .enabledPlugins | objects | keys[]] | unique)[] as $n
   | ["enabledPlugins", $n] as $k
   | ($c.a | at($k)) as $v | ($c.t | at($k)) as $w
-  | (switch($w) == "on" and switch($c.b | at($k)) != "on") as $added
+  | ($c | added_plugin($k)) as $added
   | select($v != $w or $added)
   | place_name($c.t; $k) as $at
   | line($at; "\($at): "
@@ -173,7 +178,9 @@ def plugin_lines: . as $c
       else "\(switch($v)) now, \(switch($w)) after "
         + "(\($c | moved_why($k; $v; $w)))" end)
     + (if $added then ", added by you: a plugin may carry hooks, not read here"
-      else "" end));
+      else "" end)
+    + (if $added and $v == $w and ($c | recorded($k))
+      then "; your private file records it from this build on" else "" end));
 def market_lines: . as $c
   | ([.a, .t | .extraKnownMarketplaces | objects | keys[]] | unique)[] as $n
   | ["extraKnownMarketplaces", $n] as $k
@@ -198,6 +205,8 @@ def private_lines($plugins): . as $c
   | ([.p, .np | places[] | select(plugin(.) == $plugins)] | unique)[] as $k
   | select(($c.a | at($k) | canon) == ($c.t | at($k) | canon)
       and ($c.p | maybe($k)) != ($c.np | maybe($k)))
+  # A new plugin of yours: its own line says it.
+  | select($c | (added_plugin($k) and recorded($k)) | not)
   | $c | private_line($k);
 def note_lines($d): $d[] | select(.kind == "preference")
   | line(.place; "\(.place): \(.what)");

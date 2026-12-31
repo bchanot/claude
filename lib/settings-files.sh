@@ -209,6 +209,19 @@ restore() {   # <the backup it comes from>
   echo "settings: $1 is back in $ACTIVE"
 }
 
+protected() {   # the file put back is seen to hold the base's protections
+  jq_works && (read_base) >/dev/null 2>&1 \
+    && jq -en -L "$LIB" --slurpfile b "$W/base" --slurpfile a "$ACTIVE" \
+      'include "settings-report"; $b[0] | missing($a[0]) == []' \
+      >/dev/null 2>&1
+}
+
+say_protections() {   # without jq or Git it cannot be seen: said as a "may"
+  protected || printf '%s %q status\n' \
+    "settings: protections may be missing in $ACTIVE: check with bash" \
+    "$LIB/settings-build.sh"
+}
+
 linkable() {   # the repository's file can be read as settings
   local to="$REPO/settings.json"
   [ -f "$to" ] || return 1

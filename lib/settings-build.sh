@@ -332,11 +332,12 @@ cmd_undo() {
   before="$(last_backup)"; keep_current
   [ "$(last_backup)" = "$before" ] || NUMBERED=1
   if [ "$first" = --first ] && [ -L "$SAVED/first.link" ]; then
-    if linkable; then back_to_link; forget_state; return 0; fi
+    if linkable; then back_to_link; forget_state; say_protections; return 0; fi
     unlinked
   fi
   restore "$from"
   forget_state
+  say_protections
 }
 
 add_flag() {   # <--keep | --drop> <name>

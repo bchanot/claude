@@ -41,6 +41,14 @@ snapshot() {   # <name> <command…>
   if [ -d "$at" ]; then fresh; cp -pR "$at/." "$C/"; return; fi
   "$@"; cp -pR "$C" "$at"
 }
+# ── what jq 1.6 refuses, and five parameters at most ──
+FILTERS=("$ROOT"/lib/settings-{build,report,preview}.jq)
+KEYWORDS='__loc__|and|as|catch|def|elif|else|end|foreach|if|import|include'
+KEYWORDS="$KEYWORDS|label|not|or|reduce|then|try"
+check Q1-no-keyword-bound "$(cat "${FILTERS[@]}" \
+  | grep -cE "[\$]($KEYWORDS)([^A-Za-z0-9_]|\$)")" 0
+check Q2-five-parameters "$(cat "${FILTERS[@]}" \
+  | grep -cE '^def [a-z0-9_]+\(([^;)]*;){5}')" 0
 # ── the same configuration as the link ──
 fresh link
 jq '.model = "mine" | del(.theme) | .autoCompactWindow = 5
@@ -507,6 +515,18 @@ run build; check Z4-base-marketplace-wins \
   '0:"/invented/base":no'
 edit '.permissions.allow += ["Bash(gh auth token refresh)"]'; run status
 check Z5-a-command-is-no-secret "$(has "$OUT" 'looks like a secret')" no
+# a plugin the base turns on takes no other value than true
+local off
+for off in '[]' '["9.9.9"]'; do
+  commit "$KB"; built; edit ".enabledPlugins[\"p@m\"] = $off"; run status
+  a="$RC:$(has "$OUT" 'base enables p@m, you turned')"; run build
+  check "Z9-base-plugin $off" "$a:$(q '.enabledPlugins["p@m"]'):$(p \
+    .enabledPlugins)" '4:yes:true:{}'
+  echo "{\"enabledPlugins\":{\"p@m\":$off}}" > "$P"; run status
+  a="$RC:$(has "$OUT" 'your private file turns it off')"; run build
+  check "Z10-private-plugin $off" "$a:$(q '.enabledPlugins["p@m"]')" \
+    4:yes:true
+done
 # the order inside a hook counts, in the base's ground and in a guarded key
 commit "$KB | .statusLine.args = [\"1\",\"2\"]
   | .hooks.Stop[0].hooks[0]
@@ -692,6 +712,8 @@ check V31-lost-and-plugins "$RC:$(says \
   'theme: "dark" now, not set after' 'enabledPlugins.p@m: off now, on after' \
   'enabledPlugins.q@m: on, added by you' 'Plugins and marketplaces:' \
   'base enables p@m, you turned it off')" 0:7
+check V38-new-plugin-said-once "$(grep -c 'enabledPlugins\.q@m' <<<"$OUT"):$(
+  says 'not read here; your private file records it from this build on')" 1:1
 built; run build --keep 'Bash(mine)'
 edit '.permissions.allow -= ["Bash(mine)"]'
 run preview --keep 'Bash(more)'
@@ -1471,6 +1493,19 @@ ready; cp "$A" "$H/a"; run build --dry-run
 a="$RC:$(has "$OUT" usage):$(cmp "$A" "$H/a" && echo same)"
 run undo --first now
 check N9-arguments "$a:$RC:$(has "$OUT" usage)" 1:yes:same:1:yes
+# A file put back that may lack protections of the base is said, once.
+may() { grep -c 'protections may be missing.*settings-build\.sh status' \
+  <<<"$OUT"; }
+ready; run build; run undo; check U9-whole-is-silent "$RC:$(may)" 0:0
+ready; commit '.permissions.deny += ["d9"]'; run build; run undo
+check U10-a-refusal-lacks "$RC:$(q '.permissions.deny | length'):$(may)" 0:2:1
+commit .; fresh; echo '{"model":"m"}' > "$A"; run build; run undo --first
+check U11-first-lacks "$RC:$(may)" 0:1
+ready; run build; nojq undo; check U12-may-without-jq "$RC:$(may)" 0:1
+ready; run build; via "$WORK/badgit" undo
+check U13-may-without-git "$RC:$(may)" 0:1
+linked; run undo --first; check U14-whole-link-is-silent "$(real):$(may)" link:0
+commit .
 ready; run build; rm "$S/first.json"; run undo --first
 a="$RC:$(has "$OUT" 'first.json is missing')"; run undo
 check N10-no-first "$a:$RC:$(same "$A" "$H/previous")" 1:yes:0:true

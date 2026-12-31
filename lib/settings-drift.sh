@@ -38,17 +38,20 @@ drift_target() {   # <path>: the file a chain of links leads to, or non-zero
 }
 
 # One rename beside the file a link leads to: the link stays one, and no
-# reader sees the file half written.
+# reader sees the file half written. The content is read once and compared
+# just before the rename: a write made meanwhile is not overwritten.
 drift_apply() {   # <settings file>
-  local to stage rc=0
+  local to stage seen="$DRIFT.seen" rc=0
   to="$(drift_target "$1")" || return 1
   stage="$to.restore"
   rm -f "$stage"
   # A linked file keeps its rights; the active real file is written private.
-  if { [ "$to" = "$1" ] || cp -p "$to" "$stage"; } \
-    && drift_write "$to" "$stage" && mv -f "$stage" "$to"
+  if (umask 077; cp "$to" "$seen") \
+    && { [ "$to" = "$1" ] || cp -p "$to" "$stage"; } \
+    && drift_write "$seen" "$stage" && cmp -s "$seen" "$to" \
+    && mv -f "$stage" "$to"
   then :; else rc=1; fi
-  rm -f "$stage"
+  rm -f "$stage" "$seen"
   return "$rc"
 }
 

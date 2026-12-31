@@ -56,14 +56,25 @@ def name: join(".");
 def kept: [.keep | objects | to_entries[]
   | if .key == "env" and (.value | type) == "object"
     then .value | keys_unsorted[] | ["env", .] else [.key] end];
-# A plugin the base enables may carry hooks: no private entry turns it off.
+# A plugin the base enables may carry hooks: no value but true is taken for
+# it, a list of versions neither.
 def turned_off($k; $v): ($k | length) == 2 and getpath($k) == true
-  and ($v == [] or $v[0] == false or $v[0] == null);
+  and $v != [true];
 # What the base (the input) keeps for itself: that, and its marketplaces.
 def held($k; $v): turned_off($k; $v)
   or (market($k) and getpath($k) != null);
 def hooks_of: [.hooks | objects | to_entries[] | .key as $e | .value[]?
   | objects | del(.hooks) as $g | .hooks[]? | [$e, $g, .]];
+# What of the base's (the input) protections $have does not hold.
+def missing($have): . as $b
+  | [(("deny", "ask") as $k | ($b.permissions[$k] // [])
+        - [$have.permissions | objects | .[$k] | arrays | .[]]
+      | select(. != []) | "permissions.\($k)"),
+    ((hooks_of - ($have | hooks_of)) | .[] | "hooks.\(.[0])"),
+    ($have | select(.disableAllHooks == true) | "disableAllHooks"),
+    (select(.permissions.defaultMode != $have.permissions.defaultMode)
+      | "permissions.defaultMode"),
+    (select(.autoMode != $have.autoMode) | "autoMode")];
 def fits($k): type as $t | if ($k | length) == 1 then types[$k[0]] == $t
   elif market($k) then $t == "object"
   else $t == "boolean" or $t == "array" end;
