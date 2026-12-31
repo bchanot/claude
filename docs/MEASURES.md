@@ -36,8 +36,10 @@ quand chaque partie a deux caractères et l'une trois. Les limites sont dans [PR
 n'est deviné : `check` compte, par entrée client, les variantes que rien ne protège, `check --names` les liste (celles
 que le texte de ce dépôt contient déjà sont mises à part), et tu ajoutes à `names` celles que les gens écrivent.
 Avec `"names": ["SARL Boulangerie Marchetti", "Marchetti"]`, « Boulangerie Marchetti » est trouvé (forme juridique
-retirée) et « Marchetti » parce qu'il est déclaré. Avec `"names": ["Cabinet Verdier & Associés"]`, `check --names`
-propose `Verdier Associés`, `Cabinet Verdier` et `Verdier`, non protégés avant leur ajout. Ces noms sont inventés.
+retirée) et « Marchetti » parce qu'il est déclaré. Avec `"names": ["Cabinet Verdier & Associés"]`, les variantes
+`Verdier Associés`, `Cabinet Verdier` et `Verdier` ne sont pas protégées avant leur ajout. `check --names` ne propose
+que les variantes qu'aucune ligne suivie de ce dépôt ne contient : ces trois-là, écrites dans ses tests et ses pages,
+sont listées à part avec leur nombre de lignes. Ces noms sont inventés.
 Pour un client, chaque dossier depuis celui de l'entrée jusqu'à un dépôt (deux niveaux au plus) protège aussi son nom :
 avec `clients/acmecorp/website`, `acmecorp` est protégé. Les noms courants (`web`, `app`, `clients`), de technologie
 (`wordpress`, `nextjs`), de moins de trois caractères ou sans lettre sont laissés de côté. `"generic_folder": true`

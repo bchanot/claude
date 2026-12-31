@@ -67,7 +67,7 @@ def git(cwd, *args):
     try:
         r = subprocess.run(['git', '-C', cwd, *args], env=env, timeout=5,
                            capture_output=True, text=True)
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError):
         return ''
     return r.stdout.strip() if r.returncode == 0 else ''
 
@@ -243,8 +243,13 @@ def own_folder():
 def tracked_files(folder):
     """Files git tracks in the repository holding folder, none when git
     cannot say. A .env file and whatever goes through a link stay closed."""
-    top = git(folder, 'rev-parse', '--show-toplevel')
-    names = git(top, 'ls-files', '-z').split('\0') if top else []
+    try:  # a path that is no UTF-8 leaves the repository unmeasured
+        top = git(folder, 'rev-parse', '--show-toplevel')
+        # no program the configuration of that repository names is run
+        names = git(top, '-c', 'core.fsmonitor=false', 'ls-files',
+                    '-z').split('\0') if top else []
+    except UnicodeDecodeError:
+        return []
     paths = [os.path.join(top, n) for n in names if n and '.env' not in n]
     return [p for p in paths
             if os.path.realpath(p) == p and os.path.isfile(p)]

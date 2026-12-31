@@ -422,6 +422,27 @@ class Measure(Case):
                          {'Chez': 2, 'Nortek': 0})
         self.assertIsNone(pp.held(['Chez'], self.d))
 
+    def test_a_program_the_repository_names_does_not_run(self):
+        repo, mark = self.repository(), self.d + '/ran'
+        self.write('hook', f'#!/bin/sh\n: > "{mark}"\n')
+        os.chmod(self.d + '/hook', 0o755)
+        self.git('config', 'core.fsmonitor', self.d + '/hook', cwd=repo)
+        self.assertEqual(pp.held(['Nortek'], repo), {'Nortek': 0})
+        self.assertFalse(os.path.exists(mark))
+
+    def test_an_odd_path_stops_the_measure_and_nothing_else(self):
+        repo, odd = self.repository(), os.fsdecode(b'caf\xe9')
+        self.write('repo/' + odd, 'x\n')
+        self.git('add', odd, cwd=repo)
+        self.assertIsNone(pp.held(['Nortek'], repo))
+        # as before for every other caller of git(): an odd path is an
+        # error, never « no repository »
+        away = f'{self.d}/{odd}'
+        self.git('init', '-q', away)
+        os.mkdir(away + '/sub')
+        with self.assertRaises(UnicodeDecodeError):
+            pp.git(away + '/sub', 'rev-parse', '--git-dir')
+
     def test_a_form_ordinary_text_holds_is_set_apart(self):
         out = self.said(['Chez Marcel', 'Nortek Conseil'],
                         self.repository())

@@ -137,8 +137,9 @@ se trouve cette configuration, comme le ferait le contrôle avant commit (les fi
 fermés). Une forme absente de toutes les lignes est proposée. Une forme présente ne l'est pas : elle est listée à part
 avec son nombre de lignes, à toi de juger, car le vrai nom d'un client peut en être la raison. Seuls la forme et le
 nombre s'affichent. Cette mesure ne connaît que les textes de ce dépôt : un mot ordinaire qui n'y figure pas est
-proposé quand même, relis la liste. Sans dépôt ou sans Git, les formes sont proposées avec la mention qu'elles n'ont
-pas pu être mesurées. `check` seul les compte toutes et ne lit aucun fichier.
+proposé quand même, relis la liste. Sans dépôt, sans Git ou avec un chemin suivi qui n'est pas en UTF-8, les formes
+sont proposées avec la mention qu'elles n'ont pas pu être mesurées. `check` seul les compte toutes et ne lit aucun
+fichier.
 
 Le nom du dossier d'un client est trouvé avec `-`, `_` ou `.` entre ses mots, ni avec une espace ni collé
 (`dupont-renov`, pas « dupont renov ») : déclare-le dans `names` pour davantage. La lecture d'une page libère, dans son
