@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# lib/tests/settings-callers.test.sh: what calls lib/settings-build.sh and what
+# reads the active file, on a throwaway HOME and repository. link.sh and
+# session-start.sh run whole; the installers and doctor.sh by their extracted
+# parts. Every value here is invented.
+# shellcheck disable=SC2016  # snippets are written for the shells they feed
+set -u
+unset SESSION_START_RUNNING CLAUDE_PROFILE CLAUDE_PROFILE_SETTINGS
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+WORK="$(mktemp -d)" || exit 1; trap 'rm -rf "$WORK"' EXIT
+pass=0; fail=0
+check() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1));
+  printf 'FAIL %s: got[%s] want[%s]\n' "$1" "$2" "$3"; fi; }
+has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }
+
+# ── fixture: a repository with the real scripts, the rest stubbed ──
+R="$WORK/repo"; mkdir -p "$R/lib" "$R/hooks" "$R/skills" "$WORK/stub" \
+  "$WORK/cwd"
+cp "$ROOT"/lib/settings-* "$ROOT/lib/detect-plugins.sh" "$R/lib/"
+cp "$ROOT/link.sh" "$R/"; cp "$ROOT/hooks/session-start.sh" "$R/hooks/"
+echo ':' > "$R/lib/gitflow.sh"; echo ':' > "$R/lib/tools.sh"
+echo 'link_gstack_helpers() { echo 0; }' > "$R/lib/gstack-links.sh"
+# rtk reports no config path: nothing outside the fake HOME is linked
+printf '#!/bin/sh\nexit 0\n' > "$WORK/stub/rtk"; chmod +x "$WORK/stub/rtk"
+BASE='{"permissions":{"allow":["a1"],"deny":["d1","d2"],"ask":["k1"],
+"defaultMode":"auto"},"model":"base","autoMemoryEnabled":false,
+"hooks":{"Stop":[{"hooks":[{"type":"command","command":"stop.sh"}]}]},
+"enabledPlugins":{"p@m":true},"autoMode":{"hard_deny":["h1"]}}'
+commit() {   # <jq program>: a new base, committed
+  jq "$1" <<<"$BASE" > "$R/settings.json"
+  git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t.invalid \
+    commit -qm t --allow-empty
+}
+N=0
+fresh() {   # [link | built]: a new HOME
+  N=$((N+1)); H="$WORK/h$N"; C="$H/.claude"; mkdir -p "$C"
+  A="$C/settings.json"; P="$C/settings.personal.json"
+  case "${1:-}" in
+    link) ln -s "$R/settings.json" "$A" ;;
+    built) build ;;
+  esac
+}
+build() { HOME="$H" bash "$R/lib/settings-build.sh" build "$@" >/dev/null 2>&1; }
+edit() { jq "$1" "$A" > "$H/t" && cat "$H/t" > "$A"; }
+kind_of() { if [ -L "$A" ]; then echo link; elif [ -f "$A" ]; then echo file
+  else echo none; fi; }
+same() { jq -n --slurpfile x "$1" --slurpfile y "$2" '$x == $y'; }
+git init -q -b main "$R"; commit .
+# A PATH that holds what the scripts call, but no jq.
+NOJQ="$WORK/nojq"; mkdir "$NOJQ"
+for t in bash sh cat head tail sed grep awk tr cut git mktemp rm ln mkdir \
+  readlink dirname basename timeout ls find wc sort date uname perl cksum cmp \
+  cp mv chmod stat iconv env; do
+  p="$(command -v "$t")" && ln -s "$p" "$NOJQ/$t"
+done
+
+# ── link.sh, run whole ──
+link() {   # [PATH]
+  OUT="$(HOME="$H" PATH="${1:-$WORK/stub:$PATH}" "$BASH" "$R/link.sh" 2>&1)"
+  RC=$?; REST="$(has "$OUT" 'Next: bash install-plugins.sh')"
+}
+fresh; link
+check L1-new-machine "$RC:$REST:$(kind_of):$(same "$A" "$R/settings.json")" \
+  0:yes:file:true
+fresh built; edit '.invented = 1'; link
+check L2-waits "$RC:$REST:$(has "$OUT" 'waiting for your decision'):$(has \
+  "$OUT" 'still waits')" 1:yes:yes:yes
+fresh built; echo '{"hooks":{}}' > "$P"; cp "$A" "$H/before"; link
+check L3-refused "$RC:$REST:$(has "$OUT" 'holds what it may not'):$(has "$OUT" \
+  'not rebuilt'):$(cmp "$A" "$H/before")" 1:yes:yes:yes:
+fresh; echo '{"hooks":{}}' > "$P"; link
+check L4-refused-new-machine "$RC:$(kind_of):$(same "$A" "$R/settings.json")" \
+  1:link:true
+fresh; link "$NOJQ"
+check L5-no-jq "$RC:$REST:$(kind_of):$(has "$OUT" 'jq not found')" \
+  0:yes:link:yes
+link "$NOJQ"; check L6-no-jq-again "$RC:$(kind_of)" 0:link
+fresh built; cp "$A" "$H/before"; link "$NOJQ"
+check L7-no-jq-real-file "$RC:$REST:$(kind_of):$(has "$OUT" \
+  'not rebuilt'):$(cmp "$A" "$H/before")" 1:yes:file:yes:
+
+# ── the end of each installer, on a link.sh or a doctor.sh that fails ──
+F="$WORK/flow"; mkdir -p "$F/lib" "$WORK/home"
+cp "$ROOT/lib/settings-drift.sh" "$F/lib/"
+stub() { printf 'echo %s-ran; exit %s\n' "$1" "$2" > "$F/$1.sh"; }
+flow() {   # <script> <first line of its end>
+  { printf 'set -euo pipefail; REPO=%q; HOME=%q\n' "$F" "$WORK/home"
+    echo 'info() { :; }; ok() { echo "$1"; }; warn() { echo "$1"; }'
+    grep '^err()' "$ROOT/$1" | sed 's/\${RED}//;s/\${NC}//'
+    echo '. "$REPO/lib/settings-drift.sh"'; sed -n "/^$2/,\$p" "$ROOT/$1"
+  } > "$F/run.sh"; OUT="$(bash "$F/run.sh" 2>&1)"; RC=$?
+  LAST="$(tail -n 1 <<<"$OUT")"; }
+stub link 1; stub doctor 0; flow update-all.sh '# ── 10'
+check U1-update-goes-on "$RC:$(has "$OUT" doctor-ran):$(has "$LAST" \
+  link.sh)" 1:yes:yes
+stub link 0; stub doctor 1; flow update-all.sh '# ── 10'
+check U2-doctor-named "$RC:$(has "$LAST" doctor.sh):$(has "$LAST" \
+  link.sh)" 1:yes:no
+stub doctor 0; flow update-all.sh '# ── 10'
+check U3-update-well "$RC:$LAST" 0:doctor-ran
+stub link 1; flow install-plugins.sh '# STEP 10'
+check P1-plugins-go-on "$RC:$(has "$OUT" 'Install Summary'):$(has "$LAST" \
+  link.sh)" 1:yes:yes
+stub link 0; flow install-plugins.sh '# STEP 10'
+check P2-plugins-well "$RC:$(has "$OUT" 'link.sh failed')" 0:no
+stub link 1; stub install-plugins 0; flow install.sh '# ── 5\. '
+check I1-install-goes-on "$RC:$(has "$OUT" install-plugins-ran):$(has "$OUT" \
+  'Bootstrap complete'):$(has "$LAST" 'link.sh')" 1:yes:no:yes
+stub link 0; stub install-plugins 1; flow install.sh '# ── 5\. '
+check I2-plugins-named "$RC:$(has "$LAST" install-plugins.sh):$(has "$LAST" \
+  ' link.sh')" 1:yes:no
+stub install-plugins 0; flow install.sh '# ── 5\. '
+check I3-install-well "$RC:$(has "$OUT" 'Bootstrap complete')" 0:yes
+
+# The plugin changes are put back before the build, and by an early exit too.
+line() { grep -nE "$2" "$ROOT/$1.sh" | head -n 1 | cut -d: -f1; }
+order() {   # <script>: saved before claude plugin, restored before link.sh
+  local save change back run
+  save="$(line "$1" '^ *drift_save$')"
+  back="$(line "$1" '^ *drift_restore( +#.*)?$')"
+  change="$(line "$1" 'claude plugin (marketplace add|install|enable|update) ')"
+  run="$(line "$1" '^ *bash "\$REPO/link\.sh"')"
+  [ "${save:-9999}" -lt "${change:-0}" ] && [ "${back:-9999}" -lt \
+    "${run:-0}" ] && grep -qE "^ *trap .*drift_restore.* EXIT" "$ROOT/$1.sh" \
+    && echo ok || echo "save=$save change=$change back=$back run=$run"
+}
+check W1-install-plugins-order "$(order install-plugins)" ok
+check W2-update-order "$(order update-all)" ok
+check W3-curated-still-guarded "$(grep -cE \
+  '^ *trap .*drift_restore; restore_curated_configs.* EXIT' \
+  "$ROOT/install-plugins.sh")" 1
+
+# ── settings-drift.sh: plugins and marketplaces come back ──
+drift() {   # <jq program, what claude plugin does>
+  HOME="$H" bash -c "set -euo pipefail; . '$ROOT/lib/settings-drift.sh'
+    drift_save
+    jq '$1' '$A' > '$H/t' 2>/dev/null || jq -n '{} | $1' > '$H/t'
+    cat '$H/t' > '$A'; drift_restore; drift_restore"
+}
+CLI='.enabledPlugins = {"new@x": true} | .model = "now"
+  | .extraKnownMarketplaces.x = {"source": {"repo": "a/x"}}'
+got() { jq -cS '[.enabledPlugins, .extraKnownMarketplaces, .model]' "$A"; }
+fresh built; drift "$CLI"
+check R1-file "$(got)" '[{"p@m":true},null,"now"]'
+# The model is not the CLI's: it is taken in, the two others are not.
+build; check R2-only-the-rest-taken-in "$(jq -c . "$P")" '{"model":"now"}'
+fresh link; cp "$R/settings.json" "$H/repo"; drift "$CLI"
+check R3-link "$(kind_of):$(got)" 'link:[{"p@m":true},null,"now"]'
+cp "$H/repo" "$R/settings.json"
+fresh link; jq -c . "$R/settings.json" > "$WORK/compact"
+cp "$WORK/compact" "$R/settings.json"
+HOME="$H" bash -c ". '$ROOT/lib/settings-drift.sh'; drift_save; drift_restore"
+check R4-not-rewritten-when-nothing-moved \
+  "$(cmp "$R/settings.json" "$WORK/compact" && echo same)" same
+commit .
+fresh built; edit '.extraKnownMarketplaces.mine = {"source": {"repo": "a/m"}}'
+drift "$CLI"; check R5-marketplaces-as-they-were \
+  "$(jq -c '.extraKnownMarketplaces | keys' "$A")" '["mine"]'
+fresh; drift "$CLI"
+check R6-no-file-before "$(got)" '[null,null,"now"]'
+
+# ── doctor.sh: its settings part, extracted ──
+{ echo 'set -euo pipefail'; printf 'REPO=%q\n' "$R"
+  for f in pass fail warn info; do
+    printf '%s() { printf "%s %%s\\n" "$1"; }\n' "$f" "$f"; done
+  sed -n '/^settings_label() {/,/^echo "── Permissions ──"$/p' \
+    "$ROOT/doctor.sh" | sed '$d'
+  echo 'check_settings; echo end'
+} > "$WORK/doctor.sh"
+doctor() {   # [PATH]
+  OUT="$(HOME="$H" PATH="${1:-$PATH}" "$BASH" "$WORK/doctor.sh" 2>&1)"
+  RC="$(grep -c '^end$' <<<"$OUT")"
+}
+of() { grep -c "^$1" <<<"$OUT"; }
+verdicts() { grep -E '^(pass|fail|warn) ' <<<"$OUT" \
+  | sed 's/^\([a-z]*\) settings: \([^:]*\).*/\1 \2/' | tr '\n' ';'; }
+fresh built; doctor
+check D1-well "$RC:$(verdicts)" '1:pass up to date;'
+commit '.permissions.ask = ["k1"] | .model = "newer"'; doctor
+check D2-update "$(verdicts)" 'warn ordinary update available;'
+check D3-how "$(has "$OUT" 'make link'):$(has "$OUT" \
+  "bash $R/lib/settings-build.sh status")" yes:yes
+commit .
+fresh link; doctor
+check D4-link-today "$RC:$(verdicts)" '1:warn ordinary update available;'
+fresh built; echo '{"model": 5}' > "$P"; doctor
+check D5-preference "$(verdicts)" 'warn personal preference that cannot apply;'
+fresh built; edit '.invented = "hush-value"'; doctor
+check D6-outside "$(verdicts):$(has "$OUT" invented):$(has "$OUT" hush)" \
+  'warn outside change;:yes:no'
+fresh built; edit '.permissions.deny = ["d1"]'; doctor
+check D7-protection "$RC:$(verdicts):$(has "$OUT" permissions.deny)" \
+  '1:fail protection missing or out of date;:yes'
+edit '.invented = 1'; doctor
+check D8-one-line-a-kind "$(verdicts)" \
+  'fail protection missing or out of date;warn outside change;'
+fresh built; echo '{"hooks": {}}' > "$P"; doctor
+check D9-invalid "$RC:$(verdicts):$(has "$OUT" 'may not: hooks')" \
+  '1:fail invalid configuration;:yes'
+fresh built; build --keep 'Bash(invented run)'
+echo '{"permissions": {"allow": ["Bash(invented run)"]},
+"enabledPlugins": {"mine@x": true}, "keep": {"env": {"INVENTED": "1"}}}' > "$P"
+build; doctor
+check D10-added-permission "$(has "$OUT" \
+  'info added permission: Bash(invented run) (skips the auto mode check)')" yes
+check D11-added-plugin "$(has "$OUT" 'info added plugin: mine@x: true')" yes
+check D12-kept-key "$(has "$OUT" \
+  'info env.INVENTED: kept by your decision')" yes
+fresh built; echo 'exit 9' > "$R/lib/settings-build.sh"; doctor
+check D13-no-answer "$RC:$(verdicts)" '1:fail not checked;'
+cp "$ROOT/lib/settings-build.sh" "$R/lib/"; doctor "$NOJQ"
+check D14-no-jq "$RC:$(of fail):$(has "$OUT" 'jq is missing')" 1:1:yes
+
+# ── doctor.sh: the old checks, and the active file elsewhere ──
+check O1-no-link-check "$(grep -c '^check_symlink "settings.json"' \
+  "$ROOT/doctor.sh"):$(grep -c '^_EXPECTED_LINKS=7$' "$ROOT/doctor.sh")" 0:1
+check O2-tracked-file-not-read "$(grep -c '\$REPO/settings\.json' \
+  "$ROOT/doctor.sh")" 0
+section() {   # <first line> <line after the last>
+  { echo 'set -euo pipefail'; printf 'REPO=%q\n' "$R"
+    for f in pass fail warn info; do
+      printf '%s() { printf "%s %%s\\n" "$1"; }\n' "$f" "$f"; done
+    echo 'check_settings() { echo settings-checked; }; check_automode() { :; }'
+    echo 'automem_leftover_dirs() { echo 0; }'
+    sed -n "/^$1\$/,/^$2/p" "$ROOT/doctor.sh" | sed '$d'
+  } > "$WORK/section.sh"; OUT="$(HOME="$H" bash "$WORK/section.sh" 2>&1)"
+}
+fresh built; commit '.autoMemoryEnabled = true'
+section 'echo "── Permissions ──"' '# 5b\.'
+check O3-permissions-section "$(of settings-checked):$(has "$OUT" \
+  'info Deny rules in the active file: 2'):$(has "$OUT" committed)" 1:yes:no
+section 'echo "── Auto memory ──"' '# 6\.'
+check O4-auto-memory-of-the-active-file "$(has "$OUT" \
+  'pass active settings.json: autoMemoryEnabled false')" yes
+commit .
+
+# ── hooks/session-start.sh, run whole ──
+start() {   # [PATH]: LINES = its settings lines, SRC = its exit code
+  OUT="$(cd "$WORK/cwd" && HOME="$H" PATH="${1:-$PATH}" \
+    SESSION_START_OFFLINE=1 "$BASH" "$R/hooks/session-start.sh" \
+    </dev/null 2>/dev/null)"; SRC=$?
+  LINES="$(grep 'settings: ' <<<"$OUT")"
+}
+count() { grep -c 'settings: ' <<<"$OUT"; }
+fresh built; start; check S1-well "$SRC:$(count)" 0:0
+edit '.permissions.deny = ["d1"]'; start
+check S2-protection "$SRC:$(count):$(has "$LINES" protection)" 0:1:yes
+start; check S3-every-opening "$(count)" 1
+fresh built; edit '.invented = 1'; start
+check S4-outside "$(count):$(has "$LINES" outside)" 1:yes
+start; check S5-once "$(count)" 0
+fresh built; start "$NOJQ"
+check S6-no-jq "$SRC:$(count):$(has "$LINES" 'not checked')" 0:1:yes
+echo 'exec sleep 30' > "$R/lib/settings-build.sh"
+begin=$SECONDS; start
+check S7-never-answers "$SRC:$(count):$(has "$LINES" 'not checked'):$((SECONDS \
+  - begin < 15))" 0:1:yes:1
+echo 'exit 1' > "$R/lib/settings-build.sh"; start
+check S8-error "$SRC:$(count):$(has "$LINES" 'not checked')" 0:1:yes
+cp "$ROOT/lib/settings-build.sh" "$R/lib/"
+
+printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

@@ -39,8 +39,8 @@ echo ""
 # 1. Core symlinks
 # ────────────────────────────────────────────────────────────
 echo "── Symlinks ──"
-# Expected: CLAUDE.md, settings.json, agents, skills, templates, lib, rules, hooks/session-start.sh
-_EXPECTED_LINKS=8
+# Expected: CLAUDE.md, agents, skills, templates, lib, rules, hooks/session-start.sh
+_EXPECTED_LINKS=7
 _LINK_PASS=0
 
 check_symlink() {
@@ -59,7 +59,7 @@ check_symlink() {
   fi
 
   # Correctly wired iff the canonical path lands inside the repo. This is true
-  # for a direct symlink (CLAUDE.md, settings.json) AND for a real file reached
+  # for a direct symlink (CLAUDE.md) AND for a real file reached
   # through a symlinked ANCESTOR dir (hooks/, skills/, agents/, lib/, templates/
   # are dir-level symlinks — their children are real files under $REPO). A stray
   # real copy in ~/.claude resolves to itself (outside $REPO) → still flagged as
@@ -84,7 +84,6 @@ if [ "$_claude_md_target" != "$REPO/CLAUDE.global.md" ]; then
 $REPO/CLAUDE.global.md; run: bash link.sh"
 fi
 unset _claude_md_target
-check_symlink "settings.json"
 check_symlink "agents"
 check_symlink "skills"
 check_symlink "templates"
@@ -144,19 +143,6 @@ fi
 if grep -Eq 'alias cc=|dtach_claude' "$HOME/.bashrc" 2>/dev/null; then
   warn "\$HOME/.bashrc still has alias cc= or dtach_claude: remove them, the alias shadows cc()"
 fi
-_ep_head="$(git -C "$REPO" show HEAD:settings.json 2>/dev/null | jq -S '{enabledPlugins, skillOverrides}' 2>/dev/null || true)"
-_ep_work="$(jq -S '{enabledPlugins, skillOverrides}' "$REPO/settings.json" 2>/dev/null || true)"
-if [ -z "$_ep_head" ] || [ -z "$_ep_work" ]; then
-  warn "enabledPlugins and skillOverrides check skipped (jq or git show failed)"
-elif [ "$_ep_head" = "$_ep_work" ]; then
-  pass "settings.json enabledPlugins and skillOverrides match HEAD (no user-scope residue)"
-else
-  warn "user-scope residue: $(diff <(echo "$_ep_head") <(echo "$_ep_work") | grep '^[<>]' | tr -s ' ' | tr '\n' ';'); restore per MIGRATION "Profiles and packs" step 1"
-fi
-_m="$(jq -r '.model // "-"' "$REPO/settings.json" 2>/dev/null || echo "-")"
-if [ "$_m" = "opus[1m]" ]; then pass "settings.json model is opus[1m]"
-else warn "settings.json model is $_m (tracked default is opus[1m])"; fi
-unset _ep_head _ep_work _m
 
 echo ""
 
@@ -365,7 +351,72 @@ check_automode() {
   done <<< "$out"
 }
 
+# The active file against what a build would give. The first line of `status`
+# reads "<kind>: places; <kind>: places", with exit 3 to 5; 1 is a refusal.
+settings_label() {  # <kind>
+  case "$1" in
+    protection) echo "protection missing or out of date" ;;
+    outside) echo "outside change" ;;
+    preference) echo "personal preference that cannot apply" ;;
+    update) echo "ordinary update available" ;;
+  esac
+}
+
+settings_places() {  # <kind> <head>: its places, or non-zero
+  local rest="; $2" next
+  case "$rest" in *"; $1: "*) ;; *) return 1 ;; esac
+  rest="${rest#*"; $1: "}"
+  for next in protection outside preference update; do
+    rest="${rest%%"; $next: "*}"
+  done
+  rest="${rest%%; to decide: *}"
+  printf '%s\n' "${rest%; make link}"
+}
+
+settings_kinds() {  # <head>: one verdict per kind present
+  local kind places said found=""
+  for kind in protection outside preference update; do
+    places="$(settings_places "$kind" "$1")" || continue
+    # pass, warn and fail read backslashes: a name keeps its own.
+    said="settings: $(settings_label "$kind"): ${places//\\/\\\\}"
+    if [ "$kind" = protection ]; then fail "$said"; else warn "$said"; fi
+    found=1
+  done
+  [ -n "$found" ] || fail "settings: not checked: ${1//\\/\\\\}"
+  case "$1" in *"; make link"*) info "apply: make link" ;; esac
+  info "details and decisions: bash $REPO/lib/settings-build.sh status"
+}
+
+settings_added() {  # <status output>: what comes on top of the base
+  local line
+  while IFS= read -r line; do info "${line//\\/\\\\}"; done < <(sed -n \
+    -e '/^  personal  enabledPlugins\..*: false/d' \
+    -e 's/^  personal  permissions\.allow: /added permission: /p' \
+    -e 's/^  personal  enabledPlugins\./added plugin: /p' \
+    -e 's/^  kept  *//p' <<<"$1")
+}
+
+check_settings() {
+  local out head code=0
+  if ! command -v jq >/dev/null 2>&1; then
+    fail "settings: not checked: jq is missing"
+    return 0
+  fi
+  out="$(bash "$REPO/lib/settings-build.sh" status 2>&1)" || code=$?
+  head="$(grep '^settings: ' <<<"$out" | head -n 1)" || head=""
+  head="${head#settings: }"
+  case "$code:$head" in
+    *:) fail "settings: not checked: no answer (exit $code)" ;;
+    0:*) pass "settings: $head" ;;
+    1:*) fail "settings: invalid configuration: ${head//\\/\\\\}" ;;
+    [345]:*) settings_kinds "$head" ;;
+    *) fail "settings: not checked: no answer (exit $code)" ;;
+  esac
+  settings_added "$out"
+}
+
 echo "── Permissions ──"
+check_settings
 
 SETTINGS="$HOME/.claude/settings.json"
 if [ -f "$SETTINGS" ] || [ -L "$SETTINGS" ]; then
@@ -385,21 +436,7 @@ print(len(d.get('permissions',{}).get('deny',[])))
   if [ "$DENY_COUNT" = "?" ]; then
     warn "Could not parse deny count (python3 unavailable or JSON parse error)"
   else
-    # Expected = deny count in the last COMMITTED settings.json. A hardcoded
-    # number drifts on every legit deny-list edit (false-warned for weeks at
-    # 100 vs 99 — LRN-047 class); deriving from HEAD auto-tracks legit edits
-    # and still flags live-vs-committed divergence.
-    EXPECTED_DENY=$(git -C "$REPO" show HEAD:settings.json 2>/dev/null | python3 -c "
-import json,sys
-print(len(json.load(sys.stdin).get('permissions',{}).get('deny',[])))
-" 2>/dev/null || echo "?")
-    if [ "$EXPECTED_DENY" = "?" ]; then
-      warn "Could not derive expected deny count from committed settings.json"
-    elif [ "$DENY_COUNT" -eq "$EXPECTED_DENY" ] 2>/dev/null; then
-      pass "Deny rules: $DENY_COUNT (matches committed settings.json)"
-    else
-      warn "Deny rules: $DENY_COUNT (committed: $EXPECTED_DENY) — live settings diverge from last commit"
-    fi
+    info "Deny rules in the active file: $DENY_COUNT"
   fi
 
   check_automode
@@ -455,10 +492,12 @@ echo ""
 # left under ~/.claude/projects/<slug>/memory/ is never loaded again.
 # ────────────────────────────────────────────────────────────
 echo "── Auto memory ──"
-if jq -e '.autoMemoryEnabled == false' "$REPO/settings.json" >/dev/null 2>&1; then
-  pass "settings.json: autoMemoryEnabled false"
+if jq -e '.autoMemoryEnabled == false' "$HOME/.claude/settings.json" \
+  >/dev/null 2>&1; then
+  pass "active settings.json: autoMemoryEnabled false"
 else
-  warn "settings.json: autoMemoryEnabled is not false — the auto-memory section loads every session (BDR-125 phase 1)"
+  warn "active settings.json: autoMemoryEnabled is not false — the \
+auto-memory section loads every session (BDR-125 phase 1)"
 fi
 _am=$(automem_leftover_dirs "$HOME/.claude/projects")
 if [ "$_am" -gt 0 ]; then
