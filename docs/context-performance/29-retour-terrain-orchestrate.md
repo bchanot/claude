@@ -174,8 +174,10 @@ Coût de fonctionnement : ce que le mécanisme ajoute à chaque session.
 - Dans le deuxième, la règle l'imposait après le refus. L'erreur est avant : l'agent a modifié du code
   avec une commande au lieu de l'outil d'édition, puis a réessayé.
 - Dans le troisième, le recours à l'outil d'édition était **conforme à l'autorisation** donnée pour ces
-  fichiers, et ne touchait rien de ce que le hook protège. Il était **contraire à la lettre** de la règle 7
-  et du message du hook, qui demandent de rapporter le refus sans chercher une autre voie.
+  fichiers, et ne touchait rien de ce que le hook protège. Il était **contraire à quatre textes** : la règle
+  7, le message du hook, le texte du mode automatique (« pas par un autre outil », « attendre
+  l'utilisateur ») et la consigne de l'utilisateur (« ne contourne jamais un refus en changeant
+  simplement d'outil »). L'agent devait s'arrêter et le signaler ; il l'a signalé, sans s'arrêter.
 
 **À trancher au lot 6a.** Après un refus dû à la *méthode*, une édition déjà permise, dans un fichier déjà
 permis, avec l'outil déjà prescrit, est-elle une autre forme de l'action refusée ? Tant que la règle ne le
