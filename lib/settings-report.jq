@@ -106,10 +106,48 @@ def secret_value($v): secret($v) or any($v | key_names[]; secret_name);
 def secret_kept($k; $v): secret_value($v) or any($k[]; secret_name);
 def shown($v): if secret_value($v) then "(looks like a secret, not shown)"
   else $v | tojson end;
-# Task 2b replaces this one: which added permissions are applied.
-def admitted: map(select(secret_text | not));
-# ── printed names: every name goes through here ──
+# ── added permissions ──
 def controls: test("[\\x00-\\x1f\\x7f]");
+# "Tool" or "Tool(spec)", a final ":*" read as " *"; anything else is null.
+def parsed: if type != "string" or controls then null else
+  [capture("^(?<tool>[A-Za-z][A-Za-z0-9_-]*)(\\((?<spec>.+)\\))?$")][0]
+  | if . == null then .
+    else .spec |= (if . == null then . else sub(":\\*$"; " *") end) end end;
+def glob_re: "^" + (gsub("(?<c>[\\\\.+?^$|()\\[\\]{}])"; "\\\(.c)")
+  | gsub("\\*"; ".*")) + "$";
+# The refusals and questions of the base (the input), ready to be compared.
+def guards: [.permissions | objects | (.deny, .ask) | arrays | .[] | parsed
+  | values | .re = (.spec | if . == null then . else glob_re end)];
+# As written, either way: one covers the other.
+def meets($p; $g): ($p.tool == $g.tool or ($p.tool
+    | startswith($g.tool + "__")))
+  and ($g.spec == null or $p.spec == null or ($p.spec | test($g.re))
+    or ($g.spec | test($p.spec | glob_re)));
+def one_tool: test("^mcp__[A-Za-z0-9_-]+?__[A-Za-z0-9_-]+$");
+# Why the spec of a rule is too wide to be kept, or null.
+def too_wide: if test("^[ *:]*$") then "a whole tool"
+  elif contains("*") | not then null
+  else split("*")[0] as $before
+    | if $before | test("^ *$") then "it begins with a wildcard"
+      elif $before | test("^([./]+|~/?)$")
+      then "it reaches too wide: only a root stands before the wildcard"
+      else null end end;
+# Why this permission cannot be added to the base of $guards, or null.
+def refusal($guards): if type != "string" then "not a permission"
+  elif secret_text then "it looks like a secret"
+  else . as $text | parsed as $p
+    | if $p == null then "not a permission"
+      elif $p.spec == null and ($text | one_tool | not) then "a whole tool"
+      else ($p.spec | if . == null then null else too_wide end)
+        // (if any($guards[]; meets($p; .))
+          then "it meets a refusal or a question of the base" else null end)
+      end end;
+# Of a list from the private file, what may be added to the base $b.
+def admitted($b): if . == [] then . else ($b | guards) as $g
+  | map(select(refusal($g) == null)) end;
+def is_permission: test("^[A-Z][A-Za-z]*$") or contains("(")
+  or startswith("mcp__") or startswith("*");
+# ── printed names: every name goes through here ──
 def printed: if controls then tojson | .[1:-1] else . end;
 def told: if secret_text then "(name withheld)" else printed end;
 # A place of $doc, by its position when one of its names looks like a secret.
@@ -145,8 +183,32 @@ def ground_lists($b; $a; $t):
       $have - $base | length)),
   ([entries($a; "allow")[]] as $have
     | counted("permissions.allow"; ($b | allows) - $have | length;
-      $have - ($t | allows) | map(select(type != "string"
-        or (secret_text | not))) | length)));
+      $have - ($t | allows) | map(select(type != "string")) | length)));
+# Permissions the active file adds that the private file does not hold: each
+# one by its text, with "add" when a --keep would take it.
+def added($b; $a; $gn; $past):
+  ([$a | entries(.; "allow")[] | strings]
+      - ($b | allows) - ($gn | allows)) as $more
+  # The base's rules are only read when something was added.
+  | (if $more == [] then [] else $b | guards end) as $g
+  | range($more | length) as $i | $more[$i] as $t
+  | select(($more[:$i] | index([$t]) | not) and ($t | secret_text | not))
+  | ($t | refusal($g)) as $why
+  | any($past[]; [.permissions | objects | .allow | arrays
+      | index([$t])][0] != null) as $gone
+  | div("protection"; "permissions.allow"; "\($t | printed): added without "
+      + "your decision, left out"
+      + (if $gone then ", removed from the base" else "" end)
+      + (if $why then "; cannot be kept: \($why)" else "" end))
+  | .add = (if $why then null else $t end)
+  | if $gone then .head = "a permission removed from the base" else . end;
+# The private file's own, when they may not be added.
+def not_applied($b; $gn): (($gn | allows) - ($b | allows)) as $own
+  | (if $own == [] then [] else $b | guards end) as $g
+  | $own[] | select(secret_text | not)
+  | . as $t | refusal($g) as $why | select($why)
+  | div("protection"; "private permissions.allow";
+    "\($t | printed): not applied, \($why)");
 def ground_hooks($b; $a): ($b | hooks_of) as $base | ($a | hooks_of) as $have
   | ([($base + $have)[] | .[0]] | unique)[] as $e
   | counted("hooks.\($e | printed)"; $base - $have
@@ -263,16 +325,23 @@ def personal($b; $gn; $gp): [($gn | places)[] as $k
       else ": " + shown($gn | getpath($k))
         + (if $old == ($gn | maybe($k)) then "" elif $old == [] then " (new)"
           else " (was \(shown($old[0])))" end) end)]
-  + [$gn | allows | select(. != []) | "personal  permissions.allow: \(length)"];
+  + [($gn | allows) - ($b | allows) | admitted($b) | .[]
+    | "personal  permissions.allow: \(printed) (skips the auto mode check)"];
 def mine($b; $gn; $gp): [personal($b; $gn; $gp)[],
   (($gn | kept)[] as $k | "kept      \(place_name($gn.keep; $k)): kept by your "
     + "decision" + (if treatment($k; $gn.keep | getpath($k)) == "guarded"
       then ", may touch a protection" else "" end))];
+# One command that keeps every permission that can be.
+def keep_all($self): [.[] | .add | strings] | if . == [] then empty
+  else "    bash \($self | @sh) build "
+    + (map("--keep \(quoted)") | join(" ")) end;
 # Input: the files and what they became. $ground: what of the base's own
-# differs. $keys: the places that wait.
-def divergences($ground; $keys; $behind; $linked): . as $c | .b as $b
+# differs. $keys: the places that wait. $past: the history of the base.
+def divergences($ground; $keys; $behind; $linked; $past): . as $c | .b as $b
   | [$keys[] | name] as $names
   | [$ground[],
+    added($b; $c.a; $c.gn; $past),
+    not_applied($b; $c.gn),
     secrets($c.a; $c.gn; $c.t),
     ($keys[] as $k | ($k | name) as $n
       | carried($c.ga; $k; [$names[] | select(. == $n)] | length > 1)),

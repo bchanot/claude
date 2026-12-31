@@ -31,7 +31,7 @@ def give($p): . as $b | reduce ($p | places)[] as $k (.;
     ($p | getpath($k)) as $v | if $b | held($k; [$v]) then .
       elif $v == null then delpaths([$k]) else setpath($k; $v) end)
   | reduce ($p | kept)[] as $k (.; setpath($k; ($p.keep | at($k))[0]))
-  | (($p | allows | admitted) - ($b | allows)) as $more
+  | (($p | allows) - ($b | allows) | admitted($b)) as $more
   | if $more == [] then . else .permissions.allow += $more end;
 # A place set as in the base needs no entry; a null key means "removed".
 def store($k; $v; $b): if ($k | length) == 1 then setpath($k; $v[0])
@@ -49,10 +49,12 @@ def capture($b; $p; $a; $r; $new): ($b | give($p)) as $now
             else $v != ($r | maybe($k)) and $v != ($now | maybe($k)) end)
           and storable($k; $v)
         then store($k; $v; $b) else . end)
-  | (($p | allows) - (if $new then [] else ($r | allows) - ($a | allows) end)
-      + (($a | allows) - ($r | allows) - ($now | allows) | admitted))
+  # A permission is never taken in: only --keep adds one. It still leaves
+  # when the person removes it.
+  | (($p | allows) - (if $new then [] else ($r | allows) - ($a | allows) end))
     as $allow
-  | if $allow == ($p | allows) then . else .permissions = {allow: $allow} end;
+  | if $allow == ($p | allows) then . elif $allow == [] then del(.permissions)
+    else .permissions = {allow: $allow} end;
 def tidy: if .keep.env == {} then del(.keep.env) else . end
   | if .keep == {} then del(.keep) else . end;
 # A kept value follows the interface; removed there, its entry goes.
@@ -118,23 +120,43 @@ def waits_listed($b; $a; $t): [($a | places)[] as $k | ($a | getpath($k)) as $v
   | select((storable($k; [$v]) | not) and $v != ($t | getpath($k))
       and ($b | held($k; [$v]) | not))
   | $k];
-def asks_history($b; $a; $kept): any(($a | own)[]; . as $k
-  | ($b | at($k)) == [] and ($kept | index([$k]) | not));
+def asks_history($b; $a; $gn): ($gn | kept) as $kept
+  | any(($a | own)[]; . as $k
+    | ($b | at($k)) == [] and ($kept | index([$k]) | not))
+  or ($a | allows) - ($b | allows) - ($gn | allows) != [];
 # ── decisions of this run ──
+# A permission is named by its place when its text looks like a secret.
+def said_as($n; $seen): if ($n | secret_text | not) then $n | told
+  else ($seen | index([$n])) as $i
+    | if $i == null then "(name withheld)"
+      else "permissions.allow, entry \($i + 1)" end end;
+def stop_keeping($n): "\($n) is kept by your decision. To stop keeping it, "
+  + "delete it in ~/.claude/settings.personal.json, or remove it from the "
+  + "settings file, then build. Nothing written";
+# A name that is no waiting place: a permission, or nothing known.
+def bad_other($op; $n; $c): [$c.a | entries(.; "allow")[]] as $seen
+  | said_as($n; $seen) as $as
+  | if $op == "drop"
+      and (any($c.gn | kept | .[]; name == $n)
+        or ($c.gn | allows | index([$n])) != null)
+    then stop_keeping($as)
+    elif ($n | is_permission | not) then "unknown name: \($as), nothing written"
+    elif $op == "keep" then ($n | refusal($c.b | guards)) as $why
+      | if $why then "cannot keep \($as): \($why); nothing written"
+        else empty end
+    elif ($seen | index([$n])) != null then empty
+    else "unknown name: \($as), nothing written" end;
 def bad_one($op; $n; $c; $waiting): [$waiting[] | select(name == $n)] as $ks
-  | if ($ks | length) > 1 then "ambiguous name: \($n | told) is the name of "
-      + "more than one waiting place, nothing written"
-    elif $ks != [] then
-      if $op == "keep"
-        and any($ks[]; . as $k | may_keep($k; $c.ga | getpath($k)) | not)
-      then "cannot keep \($n | told): a secret, or a key of the closed list; "
-        + "nothing written"
-      else empty end
-    elif $op == "drop" and any($c.gn | kept | .[]; name == $n)
-    then "\($n | told) is kept by your decision. To stop keeping it, delete "
-      + "it under keep in ~/.claude/settings.personal.json, or remove the key "
-      + "from the settings file, then build. Nothing written"
-    else "unknown name: \($n | told), nothing written" end;
+  | ($ks != [] and (($c.ga | allows) - ($c.b | allows) | index([$n])) != null)
+    as $both
+  | if ($ks | length) > 1 or $both then "ambiguous name: \($n | told) is the "
+      + "name of more than one waiting place, nothing written"
+    elif $ks == [] then bad_other($op; $n; $c)
+    elif $op == "keep"
+      and any($ks[]; . as $k | may_keep($k; $c.ga | getpath($k)) | not)
+    then "cannot keep \($n | told): a secret, or a key of the closed list; "
+      + "nothing written"
+    else empty end;
 def bad_flag($c; $waiting): . as $ops | [$ops[][1]] as $said
   | [($said | group_by(.)[] | select(length > 1)
       | "name given twice: \(.[0] | told), nothing written"),
@@ -147,10 +169,17 @@ def carry($a; $keys): reduce $keys[] as $k (.; setpath($k; $a | getpath($k)));
 # The last result never holds what is carried.
 def without_carried($b; $keys): delpaths($keys)
   | if .env == {} and ($b | has("env") | not) then del(.env) else . end;
+# The permissions --keep adds: the names that are no waiting place.
+def asked($waiting): [.[] | select(.[0] == "keep") | .[1] as $n
+  | select(all($waiting[]; name != $n)) | $n];
+def allow_more($t): ($t - allows) as $more
+  | if $more == [] then . else .permissions.allow += $more end;
 # The active file with what is about to leave the private one: its backup.
-def left: ((.gp | kept) - (.np | kept)) as $gone | . as $c
-  | if $gone == [] then null else reduce $gone[] as $k ($c.ga;
-      setpath($k; $c.gp.keep | getpath($k))) end;
+def left: ((.gp | kept) - (.np | kept)) as $gone
+  | ((.gp | allows) - (.np | allows)) as $lost | . as $c
+  | if $gone == [] and $lost == [] then null
+    else reduce $gone[] as $k ($c.ga; setpath($k; $c.gp.keep | getpath($k)))
+      | allow_more($lost) end;
 # What a file holds that must not reach the shared, tracked one.
 def leaks($b): . as $f
   | any(([$f | .. | strings] - [$b | .. | strings])[]; secret_text)
@@ -161,24 +190,26 @@ def ground_of: [ground_lists(.b; .a; .t), ground_hooks(.b; .a),
 def report($keys; $self): . as $c | ground_of as $ground
   | ((.t | canon) != (.a | canon)) as $moved
   | ($ground != [] or $moved) as $behind
-  | divergences($ground; $keys; $behind; $linked == "true") as $d
+  | divergences($ground; $keys; $behind; $linked == "true"; $h[0] // []) as $d
   | mine(.b; .gn; .gp) as $mine
+  | [$d | keep_all($self)] as $all
   | {waiting: ($keys | map(name)), carried: [$keys[] | place_name($c.ga; .)],
     divergences: $d, code: ($d | code),
     head: ($d | head($self; $behind; $keys != [])), $behind,
     clean: ($keys == [] and ($moved | not) and ($c.a | leaks($c.b) | not)),
-    rows: ($mine + [$d[] | row($self)]),
-    after: ($mine + [$d[] | select(.done | not) | row($self)])};
+    rows: ($mine + [$d[] | row($self)] + $all),
+    after: ($mine + [$d[] | select(.done | not) | row($self)] + $all)};
 # The flags applied, then the result and all that is said about it.
 def settle($all): . as $c
   | ($f | decided("keep"; $all)) as $yes
   | ($all - $yes - ($f | decided("drop"; $all))) as $keys
-  | ($c | left) as $left
-  | .np |= keep_now($c.ga; $yes) | .gn |= keep_now($c.ga; $yes)
+  | ($c | left) as $left | ($f | asked($all)) as $new_ones
+  | .np |= (keep_now($c.ga; $yes) | allow_more($new_ones - ($c.b | allows)))
+  | .gn |= (keep_now($c.ga; $yes) | allow_more($new_ones - ($c.b | allows)))
   | .t = (.gn as $gn | .b | give($gn) | carry($c.ga; $keys))
   | {private: .np, target: .t, $left,
     built: (.b as $b | .t | without_carried($b; $keys)),
-    history: (.gn as $gn | asks_history(.b; .ga; $gn | kept)),
+    history: (.gn as $gn | asks_history(.b; .ga; $gn)),
     broken: (. as $now | .b | missing($now.t))} + report($keys; $self);
 def build($b; $p; $a; $r; $new): ($p | without($p | misfits; {})) as $gp
   | ($a | without($a | misfits; $r)) as $ga

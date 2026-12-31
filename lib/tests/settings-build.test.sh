@@ -39,27 +39,29 @@ OUT=""; RC=0; N=0; git init -q -b main "$R"; commit .
 fresh link
 jq '.model = "mine" | del(.theme) | .autoCompactWindow = 5
   | .modelSettings.m1.autoCompactWindow = 7 | .enabledPlugins["o@m"] = true
-  | .permissions.allow += ["mine"]' <<<"$BASE" > "$WORK/dirty"
+  | .permissions.allow += ["Bash(mine)"]' <<<"$BASE" > "$WORK/dirty"
 cat "$WORK/dirty" > "$R/settings.json"
 run status; check K1-status-writes-nothing \
-  "$RC:$(has "$OUT" 'still a link'):$(ls -A "$C")" 4:yes:settings.json
-run build; check K2-same "$RC:$(real):$(same "$A" "$WORK/dirty"):$(cmp \
+  "$RC:$(has "$OUT" 'still a link'):$(ls -A "$C")" 3:yes:settings.json
+run build --keep 'Bash(mine)'
+check K2-same "$RC:$(real):$(same "$A" "$WORK/dirty"):$(cmp \
   "$R/settings.json" "$WORK/dirty")" 0:file:true:
 check K3-private "$(p)" '{"autoCompactWindow":5,"enabledPlugins":{"o@m":true},'\
 '"model":"mine","modelSettings":{"m1":{"autoCompactWindow":7}},'\
-'"permissions":{"allow":["mine"]},"theme":null}'
+'"permissions":{"allow":["Bash(mine)"]},"theme":null}'
 commit .; run status; check K4-restored "$RC:$(same "$A" "$WORK/dirty")" 0:true
 # ── the interface, the base, and both ──
 edit '.model = "other" | .enabledPlugins["q@m"] = true | .theme = "light"
-  | .permissions.allow = ["new","a2","a1"]'
+  | .permissions.allow = ["Bash(new)","a2","a1","Bash(mine)"]'
 run status; check I1-a-choice-not-yet-taken-in "$RC:$(has "$OUT" \
-  'not taken in')" 4:yes
-run build; check I0-taken-in-and-said "$(has "$OUT" '(was "mine")')" yes
+  'not taken in')" 3:yes
+run build --keep 'Bash(new)'
+check I0-taken-in-and-said "$(has "$OUT" '(was "mine")')" yes
 run build; commit '.model = "newer" | .env.E = "2"'
 run status; check I2-behind "$RC:$(has "$OUT" 'would drop')" 4:no
 run build; check I3-choices-over-base "$(q '[.model, .enabledPlugins["q@m"],
   .theme, .permissions.allow, .env.E]')" \
-  '["other",true,"light",["a1","a2","new"],"2"]'
+  '["other",true,"light",["a1","a2","Bash(mine)","Bash(new)"],"2"]'
 edit 'del(.enabledPlugins["q@m"]) | .enabledPlugins["o@m"] = false'; run build
 check I4-plugins-back-to-the-base "$(p .enabledPlugins)" '{}'
 commit .; ln -sf "$R/settings.json" "$A"   # what the old link.sh does
@@ -152,13 +154,13 @@ apart() {   # <name> <offset>: in a job, its own repository and HOME numbers
   git -C "$R" init -q -b main; commit .
 }
 cut_from() {   # <link | real | built> <late edit> <file of the result>
-  local at want seen="" kept=""
-  start "$1"; run build; edit "$2"; run build; want="$(state)"
+  local at want seen="" kept="" keep=(build --keep 'Bash(invented one)')
+  start "$1"; run "${keep[@]}"; edit "$2"; run "${keep[@]}"; want="$(state)"
   for at in 1 2 3 4 5 6 7 8; do
     start "$1"; : > "$H/cut"
     (HOME="$H" CUT="$H/cut" AT=$at PATH="$WORK/bin:$PATH" bash \
-      "$R/lib/settings-build.sh"; :) >/dev/null 2>&1
-    seen="$seen$(jq -r '.model' "$A")"; edit "$2"; run build
+      "$R/lib/settings-build.sh" "${keep[@]}"; :) >/dev/null 2>&1
+    seen="$seen$(jq -r '.model' "$A")"; edit "$2"; run "${keep[@]}"
     [ "$(state)" = "$want" ] || seen="$seen!"
     kept="$kept$(jq -r 'if .permissions.allow | index(["Bash(invented one)"])
       then "" else "lost" end' "$A")"
@@ -472,7 +474,8 @@ edit '.permissions.allow += ["Bash(gh auth token refresh)"]'; run status
 check Z5-a-command-is-no-secret "$(has "$OUT" 'looks like a secret')" no
 # the order inside a hook counts, in the base's ground and in a guarded key
 commit "$KB | .statusLine.args = [\"1\",\"2\"]
-  | .hooks.Stop[0].hooks[0] += {args:[\"a\",\"b\"],allowedEnvVars:[\"X\",\"Y\"]}"
+  | .hooks.Stop[0].hooks[0]
+    += {args:[\"a\",\"b\"],allowedEnvVars:[\"X\",\"Y\"]}"
 for turned in args allowedEnvVars; do
   fresh link; run build
   edit ".hooks.Stop[0].hooks[0].$turned |= reverse"
@@ -492,9 +495,79 @@ for held in carried secret; do
     "$OUT" ZZ)" "no:yes:yes:$([ "$held" = carried ] && echo yes || echo no):no"
 done
 }
+# ── added permissions ──
+allowed() { q .permissions.allow; }
+perm_checks() {
+local one='Bash(npm test)' two="Bash(it's here)" both
+both="$(jq -cn '$ARGS.positional' --args "$one" "$two")"
+built; jq '.permissions.allow += $ARGS.positional' "$A" --args "$one" "$two" \
+  'Bash(*)' > "$H/t"; cat "$H/t" > "$A"
+run status; check P10-left-out-named "$RC:$(has "$OUT" \
+  "$one: added without your decision, left out"):$(has "$OUT" \
+  'Bash(*): added without your decision, left out; cannot be kept: a whole')" \
+  3:yes:yes
+cp "$A" "$H/memory"; run build
+check P11-not-applied "$RC:$(allowed):$(p):$(has "$OUT" "--keep '$one'")" \
+  '0:["a1","a2"]:{}:yes'
+cat "$H/memory" > "$A"; obey --keep
+check P12-one-command-keeps-all "$(p .permissions.allow)" "$both"
+run build; run build; run status
+check P13-kept-and-listed "$RC:$(allowed):$(has "$OUT" \
+  "permissions.allow: $one (skips the auto mode check)")" \
+  "0:$(jq -c '["a1","a2"] + .' <<<"$both"):yes"
+cp "$A" "$H/memory"; cp "$A" "$H/a"
+refused P14-drop-on-a-kept-one 'kept by your decision' --drop "$two"
+refused P15-a-whole-tool 'a whole tool' --keep 'Bash(*)'
+refused P16-unknown-still 'unknown name' --drop 'Bash(never seen)'
+refused P17-a-secret 'looks like a secret' \
+  --keep 'Bash(x --token=ZZSECRET99abc)'
+check P17-not-printed "$(has "$OUT" ZZSECRET)" no
+# removed by the person, then written back by an old session
+edit '.permissions.allow -= ["Bash(npm test)"]'; run build
+check P18-removed-there-leaves "$(p .permissions.allow):$(jq \
+  '.permissions.allow | index(["Bash(npm test)"]) != null' \
+  "$(numbered | tail -n 1)")" "[\"Bash(it's here)\"]:true"
+cat "$H/memory" > "$A"; run status
+check P19-written-back "$RC:$(has "$OUT" "$one: added without"):$(has "$OUT" \
+  'removed from the base')" 3:yes:no
+run build; check P20-and-removed "$(has "$(allowed)" npm):$(has "$(p)" npm)" \
+  no:no
+# a kept one the base has since come to refuse
+commit "$KB | .permissions.deny += [\"Bash(it*)\"]"; run build
+a="$(has "$OUT" 'not applied')"; run build
+check P21-refused-since "$a:$(has "$OUT" 'not applied'):$(allowed):$(has \
+  "$(p)" here)" 'yes:yes:["a1","a2"]:yes'
+run status; check P22-and-said "$RC" 3
+}
+# ── an old session writes its memory back ──
+old_checks() {
+built; cp "$A" "$R/memory"
+local less="$KB | .permissions.allow -= [\"a2\"]"
+commit "$less"; run build; check O1-gone "$(allowed)" '["a1"]'
+cat "$R/memory" > "$A"; run status
+check O2-named "$RC:$(has "$OUT" \
+  'a2: added without your decision, left out, removed from the base')" 3:yes
+run start; a="$(has "$OUT" 'removed from the base')"; run start
+check O3-at-each-opening "$a:$(has "$OUT" 'removed from the base')" yes:yes
+run build; check O4-removed-never-stored "$(allowed):$(p)" '["a1"]:{}'
+# with a refusal and a hook the base added since, and an unknown key
+commit "$less | .permissions.deny += [\"d9\"] | .hooks.PreToolUse =
+  [{\"hooks\":[{\"type\":\"command\",\"command\":\"g.sh\"}]}]"; run build
+jq '.mine = 1' "$R/memory" > "$A"; run status
+check O5-all-at-once "$RC:$(waits protection):$(waits outside)" \
+  '3:hooks.PreToolUse permissions.allow permissions.deny :mine '
+run build; check O6-all-at-once-built "$RC:$(q '[.permissions.allow,
+  .permissions.deny[2], (.hooks.PreToolUse | length), .mine]'):$(p)" \
+  '5:[["a1"],"d9",1,1]:{}'
+# the first build, from the link
+commit "$less"; fresh; cat "$R/memory" > "$R/settings.json"
+ln -s "$R/settings.json" "$A"; run status
+check O7-first-named "$RC:$(has "$OUT" 'removed from the base')" 3:yes
+run build; check O8-first-removed "$(allowed):$(p)" '["a1"]:{}'
+}
 # Each group in a job, its own repository and HOME, beside the cut builds.
 GROUPS_RUN='carried ground refusal secret history everything names
-  keeps shapes'
+  keeps shapes perm old'
 job=30
 for g in $GROUPS_RUN; do
   job=$((job + 1))
@@ -1011,4 +1084,33 @@ done
 # ── the real base, key for key ──
 BASE="$(cat "$ROOT/settings.json")"; commit .; fresh link; run build
 check R1-real-base "$RC:$(same "$A" "$R/settings.json"):$(p)" 0:true:{}
+# ── added permissions against the real base ──
+KEPT=('Bash(npm test)' 'Bash(docker ps)' 'Bash(cargo test *)'
+  'Read(~/notes/**)' mcp__srv__tool)
+NOT=(Bash 'Bash(*)' 'Bash(* x)' 'Bash(git *)' 'Bash(rm *)' 'Bash(rm:*)'
+  'Bash(rm -rf build)' 'Edit(**)' WebFetch 'Bash(x --token=ZZSECRET99abc)'
+  'Bash(npm test' 'Edit(/**)' 'Read(~/**)' 'Read(//**)' 'Read(~*)' 'Bash(./*)'
+  'Read(../**)' mcp__srv 'mcp__srv__*')
+check T20-table "$(jq -rn -L "$ROOT/lib" --slurpfile b "$R/settings.json" '
+  include "settings-report"; ($b[0] | guards) as $g
+  | [$ARGS.positional[] | select(refusal($g) == null)] | tojson' \
+  --args "${NOT[@]}" "${KEPT[@]}")" \
+  "$(jq -cn '$ARGS.positional' --args "${KEPT[@]}")"
+gained() {   # what the active file allows beyond the base
+  jq -c --slurpfile b "$R/settings.json" \
+    '.permissions.allow - $b[0].permissions.allow' "$A"
+}
+jq '.permissions.allow += $ARGS.positional' "$A" --args "${NOT[@]}" \
+  "${KEPT[@]}" > "$H/t"; cat "$H/t" > "$A"; run build
+check T21-none-without-a-decision "$(gained):$(p)" '[]:{}'
+flags=(); for t in "${KEPT[@]}"; do flags+=(--keep "$t"); done
+run build "${flags[@]}"
+want="$(jq -cn '$ARGS.positional | sort' --args "${KEPT[@]}")"
+check T22-kept-by-flag "$RC:$(gained | jq -c sort)" "0:$want"
+run build --keep 'Bash(git *)'
+check T23-refused-by-flag "$RC:$(has "$OUT" 'cannot keep')" 1:yes
+jq -n '{permissions: {allow: $ARGS.positional}}' --args "${NOT[@]}" \
+  "${KEPT[@]}" > "$P"; run build
+check T24-private-by-hand "$(gained | jq -c sort):$(has "$OUT" \
+  'not applied'):$(has "$OUT" ZZ)" "$want:yes:no"
 printf 'PASS=%s FAIL=%s SKIP=%s\n' "$pass" "$fail" "$skipped"; [ "$fail" -eq 0 ]

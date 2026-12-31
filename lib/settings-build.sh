@@ -130,6 +130,8 @@ keep_active() {   # nothing to rebuild: only the choices are recorded
     echo "settings: choices of the interface taken in"; rows after
   elif waiting; then
     echo "settings: waiting for your decision"; rows after
+  elif [ "$(jq -r .code "$W/out")" = 3 ]; then
+    echo "settings: not applied"; rows after
   fi
   take_private; chmod 600 "$ACTIVE"
   put "$W/new-built" "$BUILT"
