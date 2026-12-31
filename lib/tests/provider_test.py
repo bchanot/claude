@@ -838,7 +838,9 @@ class Commands(Case):
             self.assertEqual(view[k], left[k], k)
         with self.assertRaises(IndexError):
             view[len(left)]
-        for bad in (-1, slice(-1, None), slice(0, -1), slice(None, None, 2)):
+        for bad in (-1, slice(-1, None), slice(0, -1), slice(None, None, 2),
+                    slice(None, None, 0), slice(0, 2, 0),
+                    slice(None, None, 1)):
             with self.assertRaises(IndexError, msg=bad):
                 view[bad]
         with self.assertRaises(TypeError):

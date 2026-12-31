@@ -375,7 +375,8 @@ class Rest:
 
     def __getitem__(self, k):
         first = k if not isinstance(k, slice) else k.start or 0
-        if first < 0 or isinstance(k, slice) and (k.step or (k.stop or 0) < 0):
+        if first < 0 or isinstance(k, slice) and (
+                k.step is not None or (k.stop or 0) < 0):
             raise IndexError('Rest is read forwards')
         if not isinstance(k, slice):
             return self.words[self.at + k]
