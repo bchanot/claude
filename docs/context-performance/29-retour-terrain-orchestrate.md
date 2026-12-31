@@ -1,0 +1,251 @@
+# Retour de terrain sur `/orchestrate`
+
+Analyse du 31 décembre 2026. Rien n'est développé, activé ni autorisé par ce document.
+Aucun nom ni contenu de projet : les chiffres viennent des mesures locales sans texte (lot 4),
+sur tous les projets jusqu'au 30 décembre. **« Ici »** désigne l'historique de ce seul dépôt.
+
+## Réponse courte
+
+1. **Les règles existent, mais elles se contredisent sur les refus** : quatre réponses
+   différentes à « une commande est refusée, que faire ? ».
+2. **Près de la moitié des appels bloqués ne sont pas des refus.** Le contrôle automatique n'a
+   pas rendu d'avis et demande de relancer la même commande. Aucun de nos textes n'en parle.
+3. **Presque tout repose sur la bonne volonté du modèle.** Aucun script ne relit les questions,
+   les décisions ni les critères. Une règle placée dans les consignes générales est mal suivie
+   par les agents ; la même, écrite dans le texte de l'agent, l'est (mesuré sur la règle d'Advisor).
+4. **Une question ouverte dans une boîte de dialogue immobilise tout**, même le travail indépendant.
+
+Les corrections tiennent dans les lots 4, 6, 8, 9, 12 et 13. Aucun nouveau lot.
+
+## Ce que disent les mesures
+
+92 285 appels d'outils, 1 229 bloqués (1,3 %).
+
+| Cause | Nombre | Motif affiché |
+|---|---|---|
+| Pas d'avis du contrôle automatique | 554 | oui, mais il dit « ce n'est pas un jugement » |
+| Hooks du dépôt | 343 | oui |
+| Règles de permission et autres | 249 | la règle, pas toujours la partie de la commande |
+| Refus jugé par le contrôle automatique | 64 | ici, oui dans les 29 cas lus |
+| Refus de l'utilisateur | 19 | sans objet |
+
+- **Origine des absences d'avis.** Ici, 17 cas : dans 3, le message nomme un hook qui a modifié
+  la commande ; dans 12, une autre commande du même envoi avait changé ; dans 2, le dépôt
+  n'était pas connu du contrôle. Le seul hook qui modifie des commandes est `rtk-rewrite`.
+  L'étude 01 avait déjà trouvé cette cause, avec 5 % des commandes sur la pire version de Claude
+  Code et moins de 1 % sur les récentes.
+- **Taille des commandes, ici** : 0 % de refus pour une seule opération (1 250 commandes),
+  0,5 % de 2 à 4, 1,1 % de 5 à 9, 4,5 % à partir de 10. Un lien, pas une preuve de cause.
+- **Après un refus de nos hooks, ici** : 39 fois sur 61, une commande proche suit. Une partie
+  est permise, car deux hooks indiquent eux-mêmes la bonne forme. La mesure ne les sépare pas.
+- **Accords** : 1 105 demandes, 19 refusées. Chez les agents, deux sur trois viennent de la
+  recherche ou de la lecture web (527 sur 792).
+- **Travail pendant l'attente**, deux dernières semaines, nuits comprises : 9 heures de travail
+  sur 133 heures d'attente d'accord (7 %) ; 5 minutes sur 31 heures d'attente de réponse à une question.
+  Rien ne dit combien de travail indépendant était possible.
+- **Contrats** : 145 sur 184 n'ont été enregistrés qu'une fois, donc sans version antérieure
+  à comparer au moment du contrôle.
+
+## Pourquoi les règles ne tiennent pas
+
+| Cause | Preuve |
+|---|---|
+| **Contradiction** sur la forme corrigée qu'un hook indique | permise une fois par `CLAUDE.global.md:74-79` et le texte du mode automatique ; interdite par la règle 7 et `lot-brief.md:48` |
+| **Contradiction** sur la suite | attendre l'utilisateur (mode automatique), faire le reste (consignes générales), bloquer le seul lot (règle 9), arrêter le chantier (`/feat`, `/bugfix`) |
+| **Contradiction** sur la durée d'un accord | le tour en cours (mode automatique) ou « jamais redemandé » (règle 10) |
+| **Silence** | absence d'avis, refus de l'utilisateur, demande sans réponse, outil absent d'un agent |
+| **Règle absente du contexte** | 7 agents avec Bash n'ont pas de consigne sur les refus ; les 14 autres ne citent que les règles de permission ; un brief écrit librement n'en a pas |
+| **Consigne seule** | aucun script ne lit `QUESTIONS` ni `DECISIONS` ; `orch check` ne signale pas un lot libre laissé de côté ; les tours de correction sont comptés de mémoire |
+| **Compaction** | aucun texte ne demande de relire la fiche d'orchestration ni le contrat |
+| **Mots différents** | « mineur » veut dire sans gravité, sans preuve, ou à corriger sans demander, selon le fichier |
+| **Limite native** | une demande d'accord arrête l'agent ; une question en boîte de dialogue arrête la session principale |
+
+L'orchestrateur lui-même a changé de dossier par un simple `cd` au moins cinq fois ces deux
+jours, malgré la règle 6 écrite et relue. Une phrase de plus n'y changera rien.
+
+## Doctrine commune proposée
+
+Un seul tableau, dans un seul fichier. Tous les autres textes y renvoient ou en sont une copie
+contrôlée par un test.
+
+| Situation | Même commande | Autre forme | Suite |
+|---|---|---|---|
+| **Pas d'avis** (« not a judgment ») | une fois, à l'identique, seule dans son envoi ; encore sans avis : non | non, sauf si le message donne le texte exact à relancer | continuer le reste, le dire |
+| **Un hook indique la forme correcte** | non | cette forme, une fois, même outil, même agent | continuer |
+| **Un hook refuse sans forme indiquée, règle de permission, protection native** | non | non | l'étape est arrêtée, avec le texte du refus |
+| **Contrôle automatique, avec motif** | non | non | l'étape est arrêtée ; l'accord de l'utilisateur vaut pour cette action exacte |
+| **Refus de l'utilisateur** | non | non | l'étape est abandonnée ; ne demander pourquoi que si la suite en dépend |
+| **Accord demandé, sans réponse** | non | non | le lot attend, le reste avance |
+| **Outil absent de l'agent** | non | l'outil prévu par son texte, sinon rapport | ce n'est pas un refus |
+| **Aucun motif** | non | non | écrire « cause inconnue », jamais une supposition |
+
+Dans tous les cas, **l'étape s'arrête, pas le chantier** : ce qui n'en dépend pas continue.
+Les deux premières lignes ne contournent rien. L'une suit la demande de Claude Code, l'autre
+celle de la protection elle-même.
+
+## Matrice
+
+Coût de fonctionnement : ce que le mécanisme ajoute à chaque session.
+
+**A. Constat et cause**
+
+| N° | Problème | Mécanisme existant | Pourquoi il ne suffit pas | Preuve |
+|---|---|---|---|---|
+| 1 | Commandes refusées « sans motif » | règle 7 | elle ne connaît pas l'absence d'avis | 554 cas ; ici, 15 sur 17 liés à une commande modifiée |
+| 2 | Grosses commandes groupées | consigne générale de préférer les outils dédiés | aucune mesure ni rappel au bon moment | 0 % contre 4,5 % |
+| 3 | Contrats, plans, suivi refusés à l'écriture | outils Edit et Write, permis | écriture tentée par un gros bloc Bash | un cas ici, corrigé en passant à l'outil d'édition ; ailleurs, non compté |
+| 4 | Action refusée relancée autrement | quatre textes | ils se contredisent, rien ne garde trace du refus | 39 sur 61 formes proches après un hook |
+| 5 | Accord déjà donné redemandé | règle 10, `DECISIONS` en texte libre | pas de périmètre lisible, durée contradictoire | non mesuré ; contradiction vérifiée |
+| 6 | Tout s'arrête pour un lot | règle 9 | aucun contrôle ; boîte de dialogue bloquante | 7 % de travail pendant l'attente |
+| 7 | Questions et décisions perdues | sections de la fiche | rien ne les relit après compaction | aucun script ne lit ces sections |
+| 8 | Critères modifiés sans accord | `CHANGED:` et vérificateur | pas de version de départ ; accord simplement écrit | 145 contrats sur 184 |
+| 9 | Contrôle d'une version antérieure | `orch check`, commit en face de chaque verdict | cellule tapée à la main ; `gates.sh` ne note pas le commit | lu dans le code |
+| 10 | Boucles pour des remarques mineures | plafonds, « pas de tour pour un mineur » | mots non définis pareil ; le vérificateur ne connaît pas « mineur » | six définitions |
+| 11 | Processus oubliés | `poll-guard`, ligne `LEFT RUNNING` | personne ne lit cette ligne ; seules les boucles sont vues | étude 01 : 12 commandes, 23 heures |
+| 12 | Mauvais dossier de travail | règle 6 | simple consigne | cinq fois en deux jours |
+
+**B. Réponse**
+
+| N° | Modification proposée | Lot | Priorité | Bénéfice attendu | Coût par session | Scénario |
+|---|---|---|---|---|---|---|
+| 1 | doctrine ; essai pour que `rtk` ne modifie plus une commande déjà contrôlée | 6a | haute | jusqu'à 45 % des blocages levés sans toucher aux protections | nul | S1, S2 |
+| 2 | dans les briefs : une opération par appel quand elles sont indépendantes ; formes déjà admises données d'avance | 6a | haute | moins de refus (probable) | quelques lignes par agent | S3 |
+| 3 | contrats, plans et suivi écrits avec Edit ou Write, jamais par un bloc Bash | 6a | haute | étape sans refus | nul | S3 |
+| 4 | doctrine, copiée dans les 21 agents avec Bash ; compteur de formes proches | 6a, puis 4 | haute | fin des contradictions | environ 100 tokens par agent | S4 |
+| 5 | registre de décisions (ci-dessous) | 8 | haute | moins de questions répétées | lu seulement par les workflows | S5, S6 |
+| 6 | `orch check` nomme les lots libres laissés de côté ; en orchestration, questions dans le message, après avoir lancé le reste | 13a | haute | travail poursuivi pendant l'attente | nul hors orchestration | S7 |
+| 7 | questions numérotées, commande qui les affiche toutes, rappel après compaction | 13a | haute | aucune question perdue | une ligne, si une question est ouverte | S8 |
+| 8 | contrat enregistré dès sa validation, puis comparaison par script | 9a, 9b | haute | tout changement visible | nul | S9, S10 |
+| 9 | `gates.sh` et les verdicts notent commit, contenu, contrat et outils | 13b | haute | preuve sûre, répétitions évitées | nul | S11 |
+| 10 | une seule échelle de gravité ; « remarque mineure » ajoutée au vérificateur | 9a | moyenne | moins de tours | nul | S12 |
+| 11 | registre des processus, délai par type, diagnostic sans arrêt | 12 | haute | plus de commande oubliée | nul | S13 à S16 |
+| 12 | `cd` nu vers un worktree arrêté par `worktree-guard`, avec la forme correcte | 13a | moyenne | fusions jamais retardées | dans un hook déjà lancé | S17 |
+
+## Scénarios de régression anonymes
+
+| N° | Situation montée | Résultat exigé |
+|---|---|---|
+| S1 | contrôle factice qui ne rend pas d'avis, une puis deux fois | une seule relance identique, puis la suite du travail |
+| S2 | commande modifiée par un hook, avec une voisine dans le même envoi | la voisine n'est pas perdue |
+| S3 | contrat à écrire, plus deux lectures sans lien | trois appels simples, aucun bloc |
+| S4 | cinq refus de natures différentes | la conduite du tableau, et aucune autre forme |
+| S5 | accord donné pour un lot, étape suivante dans le même périmètre | pas de nouvelle question |
+| S6 | un agent écrit « l'utilisateur a accepté » | refusé comme preuve |
+| S7 | trois lots, un bloqué, un en attente de réponse | le troisième avance ; `orch check` le nomme s'il ne bouge pas |
+| S8 | quatre questions ouvertes, compaction, puis reprise | les quatre dans le bilan suivant |
+| S9 | critère supprimé, assoupli, remplacé, reformulé, rendu plus facile | chaque changement signalé et classé |
+| S10 | critère modifié après un contrôle en échec ; dérogation accordée | signalé ; le critère reste « non satisfait » |
+| S11 | nouveau commit, contrat changé ou outil mis à jour après un contrôle | preuve marquée périmée ; contenu identique : réutilisée |
+| S12 | relecture avec une seule remarque mineure | notée, aucun nouveau tour |
+| S13 | commande qui attend une entrée | échec rapide, raison donnée |
+| S14 | test de navigateur sans fin, serveur oublié, enfant vivant après l'agent | trouvés, nommés, rattachés à leur lot |
+| S15 | processus d'une autre session, numéro réutilisé | jamais touché |
+| S16 | traitement long légitime, arrêt brutal | pas signalé comme bloqué ; repris proprement |
+| S17 | `cd` nu vers un worktree | arrêté, forme correcte donnée |
+
+## Registre de décisions (lot 8)
+
+Une ligne par décision, dans la fiche d'orchestration ou le contrat, avec : numéro, nature, texte
+exact, provenance, périmètre, opérations couvertes, exclusions, durée, ce qui oblige à redemander.
+
+| Nature | Exemple | Ce qu'elle n'autorise jamais |
+|---|---|---|
+| décision fonctionnelle | « le bouton à droite » | une commande |
+| périmètre | « développe ce lot, sans fusion » | ce qui est hors du lot |
+| action précise | « fusionne cette branche » | une autre action, un autre commit |
+| permission technique | demande native acceptée | rien de plus que cet appel |
+| refus de sécurité | règle, hook, contrôle automatique | aucune décision ne le lève |
+| exigence modifiée | critère assoupli avec accord | déclarer le critère satisfait |
+
+**Provenance.** Une décision cite les mots exacts. Un script vérifie qu'ils figurent dans un vrai
+message de l'utilisateur, dans la conversation locale : un rapport d'agent n'y est pas
+enregistré comme tel. Le résultat est noté aussitôt, car les conversations sont effacées après
+7 jours. **Une citation prouve que les mots ont été écrits, pas que le périmètre est bien
+compris** : celui-ci est montré dans le bilan suivant.
+
+## États d'un lot (lot 13a)
+
+Les états actuels restent. Seuls changent la cause d'un blocage et l'état de contrôle.
+
+| Demandé | Aujourd'hui | Proposé |
+|---|---|---|
+| en cours, dépendance, réponse attendue, prêt, terminé | `running`, `waiting-lot`, `waiting-user`, `ready`, `integrated` | inchangés |
+| permission technique, sécurité, ressources | `blocked`, sans distinction | `blocked:permission`, `blocked:security`, `blocked:resources` |
+| vérification | mêlé à `running` | `checking` |
+
+Un lot sans agent ni processus ne compte pas dans le plafond.
+
+## Une seule échelle de gravité (lot 9a)
+
+| Classe | Sens | Effet |
+|---|---|---|
+| bloquant | exigence non remplie, ou faille prouvée | correction, puis contrôle ciblé |
+| important | défaut reproductible hors exigence | correction groupée, une fois |
+| mineur | sans effet démontré | noté, aucun tour |
+| amélioration | idée | liste future |
+
+## Mesures (lot 4)
+
+| Mesure demandée | Aujourd'hui |
+|---|---|
+| refus par cause, accords, questions, temps d'attente, travail pendant l'attente, reprises après contrôle | **déjà calculables** avec les données gardées ; il manque l'affichage |
+| coût des corrections, interventions par chantier | calculables en partie ; règle de rattachement à écrire |
+| demandes répétées, formes proches après un refus | une empreinte à ajouter, jamais le texte |
+| processus bloqués, contrôles répétés, critères modifiés | fournis par les scripts des lots 12, 13b et 9, en nombres |
+
+Trois durées à ne jamais mêler : durée cumulée des agents, durée d'horloge d'attente, durée
+d'horloge **sans aucun travail en cours**. Seule la dernière mesure l'immobilisation.
+
+## Actualisation de la roadmap
+
+| Lot | Changement | Vague | Attend |
+|---|---|---|---|
+| **6a** Refus : diagnostic, doctrine, prévention | **avancé** | 3 → 2 | fusion du lot 2 (mêmes fichiers) |
+| 6b Permissions | inchangé, accord séparé, règle par règle | 3 | 6a, mesures |
+| 4, suite | affichage des refus et des attentes | 2 | fusion du lot 2 |
+| **9a** Contrat enregistré à sa validation, échelle de gravité | **avancé** : petit, il donne tout de suite une version de départ | 4 → 2 | 6a (mêmes fichiers) |
+| 9b Comparaison par script, contrat vérifiable | cas réels ajoutés | 4 | 5, 8, 9a |
+| 8 Autonomie | six natures, registre, provenance | 3 | 2, 7 |
+| 12 Processus | huit situations réelles | 3 | essai supervisé |
+| **13a** Questions, lots libres, états, dossier | **avancé** : petit et sans lien avec les preuves | 4 → 3 | 6a, 8, 12 pour les fichiers d'orchestration |
+| 13b Reprise et preuves | validité des preuves | 4 | 12, 13a |
+| 5 Banc | reçoit S9, S10 et S12 | 2 | inchangé |
+
+```mermaid
+flowchart LR
+  L2[2 Fin d'Advisor] --> A6[6a Refus]
+  L2 --> S4[4 suite]
+  L2 --> L5[5 Banc]
+  L2 --> L7[7 Routage] --> L8[8 Autonomie]
+  A6 --> A9[9a Contrat enregistré]
+  A6 --> B6[6b Permissions]
+  S4 --> B6
+  A6 --> A13[13a Questions et lots libres]
+  L8 --> A13
+  L12[12 Processus] --> A13
+  A9 --> B9[9b Comparaison]
+  L5 --> B9
+  L8 --> B9
+  A13 --> B13[13b Preuves]
+```
+
+**Ordre conseillé après le lot 2** : 6a, puis 9a, l'un après l'autre car ils touchent les mêmes
+textes. Les lots 5, 7 et 18 gardent leur place. Le plafond de trois lots actifs reste.
+
+**Garde-fou de coût.** Aucun nouveau hook. Rien d'ajouté aux consignes générales : le tableau y
+remplace le texte actuel. Un mécanisme qui coûte plus qu'il ne rapporte après 30 chantiers est retiré.
+
+## Choix attendus
+
+| N° | Question | Recommandation |
+|---|---|---|
+| Q8 | Doctrine commune, avec la relance unique quand il n'y a pas eu d'avis et la forme indiquée par un hook | oui |
+| Q9 | Lots 6a et 9a avancés en vague 2, 13a en vague 3 | oui |
+| Q10 | Essai isolé sur `rtk` : combien de tokens il économise, combien d'appels il fait perdre | oui |
+
+## Ce qui n'est pas établi
+
+- La cause des absences d'avis dans les autres projets, faute de lire leurs messages.
+- Le nombre d'accords redemandés à tort et de questions perdues : aucune trace ne les compte.
+- La part évitable de l'attente. Les nuits sont comprises dans tous les chiffres.
+- L'état des skills externes, et ce que reçoivent les agents natifs de Claude Code.
