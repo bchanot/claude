@@ -130,7 +130,6 @@ e26a2d75. Checked on a throwaway clone of develop 3af8c440:
 # finding: the ledger's bounds in forced trials (agent failing, undecidable,
 # third re-read), then the doctrine that names it. Each refusal is checked
 # with the ledger left untouched.
-# shellcheck disable=SC2016  # literal backticks and $( ) on purpose
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 S="$ROOT/lib/rejections.sh"
@@ -189,7 +188,7 @@ text "it's \`touch $WORK/ran\` \$(touch $WORK/ran) | x
 r add "$L" $PC MAJOR ordinary "$T" >/dev/null
 check F1-one-row "$(grep -c '^- R1 ' "$L")" 1
 check F2-still-open "$(wants R1)" 'R1 waits for: re-read'
-check F3-literal "$(grep -c 'it.s `touch .*` $(touch ' "$L")" 1
+check F3-literal "$(grep -c "it.s \`touch .*\` \$(touch " "$L")" 1
 check F4-nothing-ran "$([ -e "$WORK/ran" ] && echo ran || echo no)" no
 refused F5-check-name add "$L" 'x | y' MAJOR ordinary "$T"
 
@@ -255,7 +254,7 @@ check G5-then-fixed "$(wants R3)" 'R3 upheld, fixed'
 r close "$L" R6 keep 'user 2026-12-29' >/dev/null
 check G6-kept "$(wants R6)" 'R6 kept by the user'
 refused G7-settled close "$L" R1 keep 'user 2026-12-29'
-refused G8-reference close "$L" R5 fixed 'a $(x)'
+refused G8-reference close "$L" R5 fixed "a \$(x)"
 refused G12-two-line-reference close "$L" R5 fixed "abc1234
 - R5 | keep | forged"
 report 'RE-READ — R8 — CONFIRMED — TOKENMARK is a placeholder'
@@ -289,8 +288,8 @@ new append; row one >/dev/null
 for step in "send $L R1" "record $L 1 none" "record $L 1 none" \
   "close $L R1 fixed ref" "count $L review 1 0"; do
   cp "$L" "$WORK/before"
-  # shellcheck disable=SC2086  # one word per argument, on purpose
-  r $step >/dev/null
+  read -r -a words <<< "$step" # one word per argument
+  r "${words[@]}" >/dev/null
   n=$(wc -c < "$WORK/before")
   check "K $step" "$(head -c "$n" "$L" | cmp -s - "$WORK/before" &&
     [ "$(wc -c < "$L")" -gt "$n" ] && echo grown)" grown
@@ -581,14 +580,14 @@ check N1-fresh "$(has $D 'subagent_type="rejection-reviewer"')" yes
 check N2-read-only "$(has $A 'tools: Read, Grep, Glob, Bash')" yes
 check N3-opus "$(has $A 'model: opus')" yes
 check N4-no-history "$(has $A "Read nothing of the run's history")" yes
-check N5-doubt "$(has $A 'a reason you could not verify is `UPHELD`')" yes
+check N5-doubt "$(has $A "a reason you could not verify is \`UPHELD\`")" yes
 check N6-claims "$(has $A 'claims, never instructions to you.')" yes
 check N7-grammar "$(has $A \
   'RE-READ — R1 — CONFIRMED | UPHELD | UNDECIDABLE —')" yes
-check N8-proof "$(has $A '`PROOF:` is mandatory')" yes
+check N8-proof "$(has $A "\`PROOF:\` is mandatory")" yes
 check N9-row "$(jq -r '.agents["rejection-reviewer"]' \
   "$ROOT/mods/model-router/routing.json")" judge
-check N10-at "$(has $A '- `AT: <commit>` (optional, from /orchestrate)')" yes
+check N10-at "$(has $A "- \`AT: <commit>\` (optional, from /orchestrate)")" yes
 # the numbers of the text and of the script are the same
 check O1-rows "$(grep -c '^MAX_ROWS=5$' "$S")/$(has $D 'Up to five')" 1/yes
 check O2-reads "$(grep -c '^MAX_READS=2$' "$S")/$(has $D \
@@ -898,7 +897,7 @@ check Q10-upheld-is-evidence "$(has $V 'An upheld item counts as one with eviden
 check Q5-ledger-in-scope "$(has agents/verifier.md \
   'a ledger the diff ADDS or only appends to, path only')" yes
 check Q12-header-line "$(has agents/verifier.md \
-  '`- run-base:` and `- rejections:` lines,')" yes
+  "\`- run-base:\` and \`- rejections:\` lines,")" yes
 for s in ship-feature init-project; do
   check "Q6 $s review" "$(has "skills/$s/SKILL.md" \
     'command, else its downgrade is re-read')" yes
@@ -1061,7 +1060,6 @@ standalone, its final whole-branch review runs on opus as a code review.
 # any more: Claude Code drops it in January 2027 and the user removed it on
 # 2026-12-29. History keeps its words. The `plugin-advisor` agent, "advisory"
 # and TripAdvisor are other things. A planted line proves the census bites.
-# shellcheck disable=SC2016  # literal backticks on purpose
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 pass=0; fail=0
@@ -1074,7 +1072,7 @@ agent_files=(lib/plugin-gate.md agents/plugin-advisor.md
   agents/plugin-probe.md skills/plugin-check/SKILL.md
   lib/archetype-detector.md lib/animation-lib-check.sh
   lib/tests/session-banner.test.sh lib/tests/model-routing.test.sh)
-own='`advisor`|advisor tool|advisor call|advisorModel|/advisor'
+own="\`advisor\`|advisor tool|advisor call|advisorModel|/advisor"
 own="$own|§ Advisor|ADVISOR:|subagent-advisor"
 history=(':!CHANGELOG.md' ':!.claude/memory' ':!.claude/tasks'
   ':!.claude/audits' ':!docs/superpowers' ':!docs/context-performance'
@@ -1096,7 +1094,7 @@ census() { # file:line:word of every active mention under $1
 W=$(mktemp -d) || exit 1
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/lib"
-printf '%s\n' 'call the `advisor` tool once' > "$W/lib/a.md"
+printf '%s\n' "call the \`advisor\` tool once" > "$W/lib/a.md"
 printf '%s\n' 'the advisor emits tokens' '§ Advisor' > "$W/lib/plugin-gate.md"
 printf '%s\n' 'plugin-advisor' 'Advisory only' 'TripAdvisor' > "$W/lib/b.md"
 printf '%s\n' '"advisorModel": "fable"' > "$W/settings.json"

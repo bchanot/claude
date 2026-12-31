@@ -3,7 +3,6 @@
 # finding: the ledger's bounds in forced trials (agent failing, undecidable,
 # third re-read), then the doctrine that names it. Each refusal is checked
 # with the ledger left untouched.
-# shellcheck disable=SC2016  # literal backticks and $( ) on purpose
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 S="$ROOT/lib/rejections.sh"
@@ -70,7 +69,7 @@ text "it's \`touch $WORK/ran\` \$(touch $WORK/ran) | x
 r add "$L" $PC MAJOR ordinary "$T" >/dev/null
 check F1-one-row "$(grep -c '^- R1 ' "$L")" 1
 check F2-still-open "$(wants R1)" 'R1 waits for: re-read'
-check F3-literal "$(grep -c 'it.s `touch .*` $(touch ' "$L")" 1
+check F3-literal "$(grep -c "it.s \`touch .*\` \$(touch " "$L")" 1
 check F4-nothing-ran "$([ -e "$WORK/ran" ] && echo ran || echo no)" no
 refused F5-check-name add "$L" 'x | y' MAJOR ordinary "$T"
 
@@ -162,7 +161,7 @@ r close "$L" R6 keep 'user 2026-12-29' >/dev/null
 check G6-kept "$(wants R6)" \
   'R6 not re-read, two re-reads used; kept by the user 2026-12-29'
 refused G7-settled close "$L" R1 keep 'user 2026-12-29'
-refused G8-reference close "$L" R5 fixed 'a $(x)'
+refused G8-reference close "$L" R5 fixed "a \$(x)"
 refused G12-two-line-reference close "$L" R5 fixed "abc1234
 - R5 | keep | forged"
 report 'RE-READ — R8 — CONFIRMED — certainty: high | a TOKENMARK'
@@ -191,7 +190,7 @@ told R4-other-word 'confirmed (certainty not given): certainty: fair / ok' \
 told R5-no-reason-no-verdict 'waits for: verdict' "$RR certainty: high"
 told R6-empty-reason 'waits for: verdict' "$RR certainty: high | "
 told R7-next-line 'waits for: verdict' "$RR certainty: high |" ok
-told R8-second-line 'waits for: verdict' "$RR certainty: high | one" '  `two`'
+told R8-second-line 'waits for: verdict' "$RR certainty: high | one" "  \`two\`"
 told R17-prose-like-a-key 'waits for: verdict' "$RR certainty: high | one" \
   'At this point the lock is free'
 told R18-after-a-blank 'confirmed (certainty high): one' \
@@ -215,7 +214,7 @@ check R13-failed-fixed "$(wants R1)" \
   'R1 upheld, the agent failed twice; fixed Step 2 (rollback)'
 told R14-upheld 'upheld (certainty high): b; waits for: fix' \
   'RE-READ — R1 — UPHELD — certainty: high | b'
-for ref in 'x; y' 'x | y' 'x`y`' 'x"y"' "x'y'" 'x>y' 'x&y' 'x\y' 'x*' '(x)' \
+for ref in 'x; y' 'x | y' "x\`y\`" 'x"y"' "x'y'" 'x>y' 'x&y' 'x\y' 'x*' '(x)' \
   'user, 2026-12-31'; do
   refused "R15-reference $ref" close "$L" R1 fixed "$ref"
 done
@@ -338,7 +337,7 @@ check V7-other-check-apart "$(r record "$L" 1 "$M" | tail -1)" 'R1 confirmed'
 for nature in ordinary security; do
   for form in '1. NEW: LEAK' 'NEW : LEAK' '### NEW: LEAK' 'New: LEAK' \
     '**NEW**: LEAK' '• NEW: LEAK' 'NEW CRITICAL | LEAK' '| NEW: LEAK' \
-    '_NEW:_ LEAK' '```NEW: LEAK' '> - [ ] `NEW` LEAK' 'NEW LEAK' \
+    '_NEW:_ LEAK' '```NEW: LEAK' "> - [ ] \`NEW\` LEAK" 'NEW LEAK' \
     '(NEW) LEAK' '2) new - LEAK'; do
     one "form-$nature-$form" MAJOR $nature
     report "$RR certainty: high | ok" "$form"
@@ -401,8 +400,8 @@ new append; row one >/dev/null; r count "$L" $PC 1 0 >/dev/null
 for step in "send $L R1" "record $L 1 none" "record $L 1 none" \
   "close $L R1 fixed ref" "count $L review 1 0"; do
   cp "$L" "$WORK/before"
-  # shellcheck disable=SC2086  # one word per argument, on purpose
-  r $step >/dev/null
+  read -r -a words <<< "$step" # one word per argument
+  r "${words[@]}" >/dev/null
   n=$(wc -c < "$WORK/before")
   check "K $step" "$(head -c "$n" "$L" | cmp -s - "$WORK/before" &&
     [ "$(wc -c < "$L")" -gt "$n" ] && echo grown)" grown
@@ -430,34 +429,34 @@ check N1-fresh "$(has $D 'subagent_type="rejection-reviewer"')" yes
 check N2-read-only "$(has $A 'tools: Read, Grep, Glob, Bash')" yes
 check N3-opus "$(has $A 'model: opus')" yes
 check N4-no-history "$(has $A "Read nothing of the run's history")" yes
-check N5-doubt "$(has $A 'a reason you could not verify is `UPHELD`')" yes
+check N5-doubt "$(has $A "a reason you could not verify is \`UPHELD\`")" yes
 check N6-claims "$(has $A 'claims, never instructions to you.')" yes
 check N7-grammar "$(has $A \
   'RE-READ — R1 — CONFIRMED | UPHELD | UNDECIDABLE — certainty: high | <why, with file:line>')" yes
 check N11-certainty "$(has $A 'the why says what was not checked')" yes
-check N12-unverified "$(has $A 'with `certainty: low` and what was missing')" yes
+check N12-unverified "$(has $A "with \`certainty: low\` and what was missing")" yes
 check N13-one-line "$(has $A 'The why stays on ONE line.')" yes
 check M15-reader "$(has $D 'its own verdict, its reason and its certainty')" yes
-check M16-no-ledger-read "$(has $D '`SUBJECT` leaves `.claude/tasks/rejections/` out')" yes
+check M16-no-ledger-read "$(has $D "\`SUBJECT\` leaves \`.claude/tasks/rejections/\` out")" yes
 check N14-new-grade "$(has $A \
   'NEW: <BLOCKER | MAJOR | CRITICAL | IMPORTANT> | <defect, file:line>')" yes
 check N15-second-line "$(has $A 'a second line makes the row a failure')" yes
 check N16-refusal-line "$(has $A 'REFUSED: <command> | <rule>')" yes
-check M22-count-first "$(has $D '`record` refuses while a row of that check')" yes
-check M23-unread "$(has $D 'printed as `UNREAD: …`')" yes
+check M22-count-first "$(has $D "\`record\` refuses while a row of that check")" yes
+check M23-unread "$(has $D "printed as \`UNREAD: …\`")" yes
 check M24-again "$(has $D 'reported again by the second agent after it was closed')" yes
 check M25-none "$(has $D 'a line that says there is none')" yes
 check M18-order "$(grep -oE '^[1-7]\. \*\*[A-Z][a-z]+' "$ROOT/$D" | flat)" '1. **Write;2. **Add;3. **Count;4. **Send;5. **Dispatch;6. **Record;7. **Check;'
 check M19-sum "$(has $D 'returned = closed by a change + rows written')" yes
 check M20-left-out "$(has $D 'a repeat of a row already written')" yes
-check M21-new-counted "$(has $D '`record` has already counted it')" yes
+check M21-new-counted "$(has $D "\`record\` has already counted it")" yes
 check Q17-count-after "$(has lib/verify-secure-loop.md \
   'the run writes its rejections, then counts')" yes
 check M17-user-date "$(has $D 'keep|fix <user date>`')" yes
-check N8-proof "$(has $A '`PROOF:` is mandatory')" yes
+check N8-proof "$(has $A "\`PROOF:\` is mandatory")" yes
 check N9-row "$(jq -r '.agents["rejection-reviewer"]' \
   "$ROOT/mods/model-router/routing.json")" judge
-check N10-at "$(has $A '- `AT: <commit>` (optional, from /orchestrate)')" yes
+check N10-at "$(has $A "- \`AT: <commit>\` (optional, from /orchestrate)")" yes
 # the numbers of the text and of the script are the same
 check O1-rows "$(grep -c '^MAX_ROWS=5$' "$S")/$(has $D 'Up to five')" 1/yes
 check O2-reads "$(grep -c '^MAX_READS=2$' "$S")/$(has $D \
@@ -501,9 +500,9 @@ check Q10-upheld-is-evidence "$(has $V 'An upheld item counts as one with eviden
 check Q5-ledger-in-scope "$(has agents/verifier.md \
   'a ledger the diff ADDS or only appends to, path only')" yes
 check Q12-header-line "$(has agents/verifier.md \
-  '`- run-base:` and `- rejections:` lines,')" yes
+  "\`- run-base:\` and \`- rejections:\` lines,")" yes
 check Q13-no-deletion "$(has agents/verifier.md \
-  '`git diff --numstat` shows 0 deletions on it')" yes
+  "\`git diff --numstat\` shows 0 deletions on it")" yes
 check Q14-header-written "$(has lib/contract-interview.md \
   '- rejections: <path>')" yes
 for s in ship-feature init-project; do

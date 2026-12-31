@@ -3,7 +3,6 @@
 # any more: Claude Code drops it in January 2027 and the user removed it on
 # 2026-12-29. History keeps its words. The `plugin-advisor` agent, "advisory"
 # and TripAdvisor are other things. A planted line proves the census bites.
-# shellcheck disable=SC2016  # literal backticks on purpose
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 pass=0; fail=0
@@ -16,7 +15,7 @@ agent_files=(lib/plugin-gate.md agents/plugin-advisor.md
   agents/plugin-probe.md skills/plugin-check/SKILL.md
   lib/archetype-detector.md lib/animation-lib-check.sh
   lib/tests/session-banner.test.sh lib/tests/model-routing.test.sh)
-own='`advisor`|advisor tool|advisor call|advisorModel|/advisor'
+own="\`advisor\`|advisor tool|advisor call|advisorModel|/advisor"
 own="$own|§ Advisor|ADVISOR:|subagent-advisor|conseiller"
 history=(':!CHANGELOG.md' ':!.claude/memory' ':!.claude/tasks'
   ':!.claude/audits' ':!docs/superpowers' ':!docs/context-performance'
@@ -38,7 +37,7 @@ census() { # file:line:word of every active mention under $1
 W=$(mktemp -d) || exit 1
 trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/lib"
-printf '%s\n' 'call the `advisor` tool once' > "$W/lib/a.md"
+printf '%s\n' "call the \`advisor\` tool once" > "$W/lib/a.md"
 printf '%s\n' 'the advisor emits tokens' '§ Advisor' 'call the Advisor Tool' \
   'PLUGIN ADVISOR' > "$W/lib/plugin-gate.md"
 printf '%s\n' 'un appel au Conseiller' > "$W/lib/c.md"
