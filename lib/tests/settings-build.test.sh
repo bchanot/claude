@@ -89,8 +89,9 @@ none='[null,null,null,null,1,3,"by-link"]'
 run build; check A3-gone "$(q "$gone")" "$none"
 check A4-named "$(grep -cE \
   'not kept  (advisor|env.MINE|disableAllHooks|hooks.Stop): 1' <<<"$OUT")" 4
-check A6-saved "$(same "$(find "$S" -name '0*' | sort | tail -n 1)" \
-  "$WORK/memory")" true
+numbered() { find "$S" -name '0*' ! -name '*.ref.json' | sort; }
+refs() { find "$S" -name '0*.ref.json' | sort; }
+check A6-saved "$(same "$(numbered | tail -n 1)" "$WORK/memory")" true
 cat "$WORK/memory" > "$A"; run build
 check A7-old-session "$(q "$gone")" "$none"
 run start; check A8-silent "$RC:$OUT" 0:
@@ -131,25 +132,32 @@ MV
 chmod +x "$WORK/bin/mv"
 start() {   # link | real | built
   commit .; fresh; echo '{"theme":"copied"}' > "$P"
+  local add='.model = "m" | .permissions.allow += ["Bash(invented one)"]'
   case "$1" in
-    link) ln -s "$R/settings.json" "$A"; edit '.model = "m"' ;;
-    real) echo '{"model":"m","theme":"default","junk":1}' > "$A" ;;
-    built) run build; edit '.model = "m"'; commit "$AFTER" ;;
+    link) ln -s "$R/settings.json" "$A"; edit "$add" ;;
+    real) echo '{"model":"m","theme":"default","junk":1,"permissions":
+      {"allow":["Bash(invented one)"]}}' > "$A" ;;
+    built) run build; edit "$add"; commit "$AFTER" ;;
   esac
 }
 state() { echo "$(jq -cS . "$A") $(p)"; }
 for from in link real built; do for late in . '.theme = "late"'; do
   start $from; run build; edit "$late"; run build; want="$(state)"; seen=""
-  for at in 1 2 3 4 5 6; do
+  kept=""
+  for at in 1 2 3 4 5 6 7 8 9 10; do
     start $from; : > "$WORK/cut"
     (HOME="$H" CUT="$WORK/cut" AT=$at PATH="$WORK/bin:$PATH" bash \
       "$R/lib/settings-build.sh"; :) >/dev/null 2>&1
     seen="$seen$(jq -r '.model' "$A")"; edit "$late"; run build
     [ "$(state)" = "$want" ] || seen="$seen!"
+    kept="$kept$(jq -r 'if .permissions.allow | index(["Bash(invented one)"])
+      then "" else "lost" end' "$A")"
   done
   # Real file, cut before anything says it was read: the private file wins.
-  case "$from$late" in real.t*) want='m!m!m!m!mm' ;; *) want=mmmmmm ;; esac
+  case "$from$late" in real.t*) want='m!m!m!m!m!m!mmmm' ;;
+    *) want=mmmmmmmmmm ;; esac
   check "C1-cut $from $late" "$seen" "$want"
+  check "C4-permission-kept $from $late" "$kept" ""
 done; done
 start built; OUT="$(RACED="$A" PATH="$WORK/bin:$PATH" HOME="$H" bash \
   "$R/lib/settings-build.sh" 2>&1)"
@@ -172,9 +180,12 @@ eval "$(grep '^  cp ' <<<"$OUT")"
 check U6-the-command-said "$(q '[.model, .theme]')" '["day-one","light"]'
 commit .; fresh; echo '{"mine":1}' > "$A"; run build; cp "$S/first.json" "$H/f"
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do commit ".env.N=$i"; run build; done
-check U7-ten-backups "$(find "$S" -name '0*' | sort | sed 's/.*\/0*//' \
+check U7-ten-backups "$(numbered | sed 's/.*\/0*//' \
   | tr '\n' ' '):$(cmp "$S/first.json" "$H/f")" \
   '4.json 5.json 6.json 7.json 8.json 9.json 10.json 11.json 12.json 13.json :'
+check U7-references-rotate-too "$(refs | sed 's/\.ref\.json$/.json/')" \
+  "$(numbered)"
+check U7-first-reference "$(jq -c . "$S/first.ref.json")" '{}'
 run undo --first; check U8-first-real-file "$(real):$(q .)" 'file:{"mine":1}'
 # ── a base on, then the way the tests break things ──
 valid() { if jq -es 'length == 1 and (.[0] | type) == "object"' "$1" \
@@ -202,8 +213,10 @@ REALJQ="$(command -v jq)"; mkdir "$WORK/badgit" "$WORK/badfilter"
 printf '#!/bin/sh\necho "git: broken" >&2\nexit 1\n' > "$WORK/badgit/git"
 printf '#!/bin/sh\nfor a; do [ "$a" != -f ] || exit 3; done\nexec %q "$@"\n' \
   "$REALJQ" > "$WORK/badfilter/jq"
-chmod +x "$WORK/badgit/git" "$WORK/badfilter/jq"
+mkdir "$WORK/badln"; printf '#!/bin/sh\nexit 1\n' > "$WORK/badln/ln"
+chmod +x "$WORK/badgit/git" "$WORK/badfilter/jq" "$WORK/badln/ln"
 # ── the way back needs a backup, nothing else ──
+unchecked() { find "$S" -name 'unchecked-*' | grep -c .; }
 broken() {   # <how>: undo is run with that broken
   case "$1" in
     nojq) nojq undo ;;
@@ -242,15 +255,23 @@ nojq status; b="$RC"; nojq start
 check F5-jq-still-required "$a:$b:$RC:$(same "$A" "$NEWER")" 1:yes:1:1:true
 # ── an active file that cannot be checked ──
 ready; run build; printf '{"model":' > "$A"; run undo
-check F6-raw-kept "$(cat "$S/unreadable.txt"):$(has "$OUT" unreadable.txt)" \
-  '{"model"::yes'
+check F6-raw-kept \
+  "$(cat "$S/unchecked-1"):$(has "$OUT" "$S/unchecked-1")" '{"model"::yes'
 run undo
 check F7-twice-over-malformed "$RC:$(valid "$A"):$(allvalid):$(cat \
-  "$S/unreadable.txt")" '0:yes:yes:{"model":'
+  "$S/unchecked-1"):$(unchecked)" '0:yes:yes:{"model"::1'
 ready; run build; edit '.model = "only-here"'; cp "$A" "$H/only"
 nojq undo; nojq undo
-check F8-nojq-twice-loses-nothing \
-  "$RC:$(cmp "$S/unreadable.txt" "$H/only" && echo kept)" 0:kept
+check F8-nojq-twice-loses-nothing "$RC:$(cmp "$S/unchecked-1" "$H/only" \
+  && echo kept):$(unchecked)" 0:kept:1
+ready; run build; edit '.model = "x"'; cp "$A" "$H/x"; nojq undo
+edit '.model = "y"'; cp "$A" "$H/y"; nojq undo
+check F8-never-overwritten "$(cmp "$S/unchecked-1" "$H/x" && echo x):$(cmp \
+  "$S/unchecked-2" "$H/y" && echo y):$(has "$OUT" unchecked-2)" x:y:yes
+ready; run build; printf '{"model":' > "$A"; cp "$A" "$H/before"
+via "$WORK/badln" undo
+check F13-not-kept-not-replaced "$RC:$(cmp "$A" "$H/before" && echo same)" \
+  1:same
 # ── after undo, the reference says nothing of what a hand added ──
 commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; run build; run undo
 check F9-reference "$(jq -cS . "$C/settings.built.json")" '{"model":"m"}'
@@ -259,6 +280,25 @@ commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; run build; nojq undo
 run status
 check F11-nojq-hand-key-seen "$RC:$(has "$OUT" 'would drop: mine')" 3:yes
 run start; check F12-nojq-start-speaks "$(has "$OUT" 'mine')" yes
+# ── the reference saved with each backup ──
+for way in run nojq; do
+  ready; run build; "$way" undo; commit '.env.E = "3"'; run status
+  check "B1-$way-not-a-change" "$(has "$OUT" 'would drop')" no
+  run build
+  check "B2-$way-nothing-pinned" "$RC:$(q .env.E):$(p)" \
+    '0:"3":{"model":"mine"}'
+done
+ready; run build; edit '.mine = 1 | .env.MINE = "x"'; commit '.env.E = "3"'
+run build; run undo; run status
+check B3-hand-entries-still-seen \
+  "$(has "$OUT" 'would drop: env.MINE, mine')" yes
+# Known to the base and to the last result alike: once; changed by hand: not.
+ready; edit '.theme = "light"'; run build; run undo
+check B4-reference-is-the-file "$(same "$C/settings.built.json" "$A")" true
+commit .; fresh; echo '{"env":{"E":"hand"},"model":"m"}' > "$A"; run build
+run undo
+check B5-changed-value-left-out \
+  "$(jq -c '.env | has("E")' "$C/settings.built.json")" false
 # ── you turned it off ──
 commit '.enabledPlugins["p@m"] = false'; fresh link; run build; commit .
 run status; check T1-not-the-person "$RC:$(has "$OUT" 'you turned')" 4:no
@@ -317,7 +357,7 @@ if [ "$ME" -eq 0 ]; then skip X3-home; skip X4-backups; skip X5-unreadable; else
   ready; cp "$A" "$H/before"; chmod 000 "$A"; run build; chmod 600 "$A"
   check X5-unreadable "$RC:$(cmp "$A" "$H/before" && echo same)" 1:same
   chmod 000 "$A"; run undo
-  check X5-back "$RC:$(valid "$A"):$(cmp "$S/unreadable.txt" "$H/before" \
+  check X5-back "$RC:$(valid "$A"):$(cmp "$S/unchecked-1" "$H/before" \
     && echo kept)" 0:yes:kept
 fi
 # A write that really fails: files capped at 1024 bytes, a base larger.

@@ -3,7 +3,8 @@
 # of the interface differs from; $new "true" when there is none, then a key
 # already in the private file wins. Out: {refused}, or {private, target, rows,
 # notes, missing, broken, behind, drops, off}. Only personal values are shown.
-# $mode "reference". Out: the personal places of $a, nothing else.
+# $mode "reference". In: $a a file to keep, $b base, $r last result. Out: $a
+# minus what neither of them nor the closed list knows.
 def types: {model: "string", modelSettings: "object", effortLevel: "string",
   autoCompactWindow: "number", theme: "string", switchModelsOnFlag: "boolean",
   remoteControlAtStartup: "boolean", inputNeededNotifEnabled: "boolean",
@@ -79,9 +80,21 @@ def missing($have): . as $b
     ($have | select(.disableAllHooks == true) | "disableAllHooks: 1")];
 # Order never counts: the interface rewrites the file with its own.
 def canon: walk(if type == "array" then sort else . end);
-def reference: . as $f
-  | reduce places[] as $k ({}; setpath($k; $f | getpath($k)))
-  | if ($f | allows) == [] then . else .permissions.allow = ($f | allows) end;
+# Entry by entry: a value is known when the base or the last result has it.
+def sift($b; $r):
+  if type == "array" then [.[] | . as $x
+      | select(any($b, $r; type == "array" and index([$x]) != null))]
+  elif type == "object" then with_entries(.key as $k | .value as $v
+    | [($b, $r) | objects | select(has($k)) | .[$k]] as $old
+    | if $old == [] then empty elif any($old[]; . == $v) then .
+      elif ($v | type) == "object" or ($v | type) == "array"
+      then .value |= sift($old[0]; $old[1]) else empty end)
+  else . end;
+def closed: (types | keys | map([.]))
+  + [["enabledPlugins"], ["extraKnownMarketplaces"], ["permissions", "allow"]];
+def reference($b; $r): . as $f | reduce closed[] as $k (sift($b; $r);
+    [$f | try getpath($k) catch null][0] as $v
+    | if $v == null then . else setpath($k; $v) end);
 # A base plugin the person turned off: the active value is not the last result.
 def turned($b; $a; $r): [$b.enabledPlugins // {} | keys[]
   | ["enabledPlugins", .] as $k | ($a | maybe($k)) as $v
@@ -119,6 +132,6 @@ def build($b; $p; $a; $r; $new): ($p | misfits) as $pbad
       + personal($b; $gn; $gp) + $notes
       + ($a | lost($t) | map("not kept  \(.key): \(.n)"))
       + ($t | lost($a) | map("comes in  \(.key): \(.n)")))};
-if $mode == "reference" then $a[0] | reference
+if $mode == "reference" then $a[0] | reference($b[0] // {}; $r[0] // {})
 else ($p[0] | refused) as $no | if $no != [] then {refused: $no}
   else build($b[0]; $p[0]; $a[0]; $r[0]; $new == "true") end end

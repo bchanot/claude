@@ -70,24 +70,66 @@ put() {   # <staged file> <destination>: one rename, rights set in any case
   else { mv -f "$1" "$2" && chmod 600 "$2"; } || die "cannot replace $2"; fi
 }
 
-last_backup() { find "$SAVED" -name '[0-9]*.json' | sort | tail -n 1; }
+last_backup() {
+  find "$SAVED" -name '[0-9][0-9][0-9][0-9][0-9][0-9].json' | sort | tail -n 1
+}
+
+ref_of() { printf '%s\n' "${1%.json}.ref.json"; }
+
+twin() {   # <file>: the backup that holds the same content
+  local f
+  for f in "$SAVED"/first.json "$SAVED"/[0-9][0-9][0-9][0-9][0-9][0-9].json; do
+    if [ -f "$f" ] && cmp -s "$1" "$f"; then echo "$f"; return 0; fi
+  done
+  return 1
+}
+
+sift() {   # <file> <base> <last result>: the file minus what none of them knows
+  jq -n --arg mode reference --arg new false --slurpfile a "$1" \
+    --slurpfile b "$2" --slurpfile r "$3" --slurpfile p /dev/null \
+    -f "$LIB/settings-build.jq"
+}
+
+# <checked file> <out>: its reference, fixed now. None can be made: non-zero.
+make_ref() {
+  local base="$W/base" last="$W/ref" old
+  if cmp -s "$1" "$BUILT"; then dup "$1" "$2"; return 0; fi
+  [ -s "$base" ] || base=/dev/null
+  [ -s "$last" ] || last="$BUILT"
+  [ -s "$last" ] || last=/dev/null
+  if jq_works && sift "$1" "$base" "$last" > "$2" && is_json "$2"
+  then return 0; fi
+  old="$(twin "$1")" && [ -f "$(ref_of "$old")" ] && dup "$(ref_of "$old")" "$2"
+}
 
 tighten() {   # rights of what is kept, even where someone widened them
   local f
   [ -d "$SAVED" ] || return 0
   chmod 700 "$SAVED"
-  for f in "$SAVED"/first.json "$SAVED"/[0-9]*.json "$SAVED"/unreadable.txt; do
+  for f in "$SAVED"/*.json "$SAVED"/unchecked-*; do
     [ ! -f "$f" ] || chmod 600 "$f"
   done
 }
 
-number() {   # <a checked file>: the next numbered backup, the last ten kept
-  local last old
+keep_as() {   # <checked file> <backup>: the reference first, then the content
+  if make_ref "$1" "$W/next-ref"; then put "$W/next-ref" "$(ref_of "$2")"
+  else rm -f "$(ref_of "$2")"; fi
+  dup "$1" "$W/next"; put "$W/next" "$2"
+}
+
+rotate() {   # ten numbered backups, each with its reference
+  local old
+  find "$SAVED" -name '[0-9][0-9][0-9][0-9][0-9][0-9].json' | sort -r \
+    | tail -n +11 | while IFS= read -r old; do
+      rm -f "$old" "$(ref_of "$old")"
+    done
+}
+
+number() {   # <checked file>: the next numbered backup
+  local last
   last="$(basename "$(last_backup)" .json)"
-  dup "$1" "$W/next"
-  put "$W/next" "$SAVED/$(printf '%06d' $((10#${last:-0} + 1))).json"
-  find "$SAVED" -name '[0-9]*.json' | sort -r | tail -n +11 \
-    | while IFS= read -r old; do rm -f "$old"; done
+  keep_as "$1" "$SAVED/$(printf '%06d' $((10#${last:-0} + 1))).json"
+  rotate
 }
 
 # first.link says that the first content was read through the link.
@@ -99,7 +141,7 @@ back_up() {
     if [ -L "$ACTIVE" ] || [ ! -e "$ACTIVE" ]; then
       ln -sf "$REPO/settings.json" "$SAVED/first.link"
     fi
-    dup "$W/saved" "$W/first"; put "$W/first" "$SAVED/first.json"
+    keep_as "$W/saved" "$SAVED/first.json"
   fi
   number "$W/saved"
 }
@@ -178,49 +220,50 @@ take_in() {   # what the interface chose; a failure is said, undo goes on
   echo "settings: choices of the interface not taken in, the restore goes on"
 }
 
-in_backups() {   # <file>: the same content is already kept
-  local f
-  for f in "$SAVED"/first.json "$SAVED"/[0-9]*.json; do
-    if [ -f "$f" ] && cmp -s "$1" "$f"; then return 0; fi
-  done
-  return 1
+next_unchecked() {
+  local n=1
+  while [ -e "$SAVED/unchecked-$n" ] || [ -L "$SAVED/unchecked-$n" ]
+  do n=$((n + 1)); done
+  echo "$SAVED/unchecked-$n"
 }
 
-keep_raw() {   # an unchecked file never takes a number
-  dup "$W/kept" "$W/raw"
-  put "$W/raw" "$SAVED/unreadable.txt"
-  echo "settings: the file replaced is kept in $SAVED/unreadable.txt"
+# A second name, never a new copy: it needs no space, and overwrites nothing.
+keep_unchecked() {   # <file>
+  local to
+  to="$(next_unchecked)"
+  { ln "$1" "$to" && chmod 600 "$to"; } \
+    || die "$ACTIVE cannot be kept, nothing replaced"
+  echo "settings: the file replaced is kept in $to"
 }
 
-keep_link() {   # no copy can be made: a second name keeps the content
-  { ln -f "$ACTIVE" "$SAVED/unreadable.txt" \
-    && chmod 600 "$SAVED/unreadable.txt"; } \
-    || die "$ACTIVE cannot be kept, nothing changed"
-  echo "settings: the file replaced is kept in $SAVED/unreadable.txt"
+checked() {   # <file>: the tool wrote it, or it can be read as settings
+  cmp -s "$1" "$BUILT" || twin "$1" >/dev/null \
+    || { jq_works && is_json "$1"; }
 }
 
 keep_current() {   # what undo replaces
   [ -e "$ACTIVE" ] || return 0
   mkdir -p "$SAVED"; chmod 700 "$SAVED"
   if ! { cp "$ACTIVE" "$W/kept" && cmp -s "$ACTIVE" "$W/kept"; } 2>/dev/null
-  then rm -f "$W/kept"; keep_link
-  elif jq_works && is_json "$W/kept"; then number "$W/kept"; NUMBERED=1
-  else in_backups "$W/kept" || keep_raw; fi
+  then rm -f "$W/kept"; keep_unchecked "$ACTIVE"
+  elif checked "$W/kept"; then number "$W/kept"; NUMBERED=1
+  else keep_unchecked "$W/kept"; fi
 }
 
-# The personal places of the restored file, or no reference at all: with more,
-# a key added by hand would pass for the tool's own.
-set_reference() {
-  if jq_works && jq -n --arg mode reference --arg new false \
-    --slurpfile a "$W/back" --slurpfile b /dev/null --slurpfile p /dev/null \
-    --slurpfile r /dev/null -f "$LIB/settings-build.jq" > "$W/seen" \
-    && is_json "$W/seen"; then put "$W/seen" "$BUILT"
-  else rm -f "$BUILT"; fi
+fetch() {   # <backup>: it and its reference, checked when that can be
+  dup "$1" "$W/back"
+  [ ! -e "$(ref_of "$1")" ] || dup "$(ref_of "$1")" "$W/back-ref"
+  ! jq_works || { is_json "$W/back" \
+    && { [ ! -e "$W/back-ref" ] || is_json "$W/back-ref"; }; } \
+    || die "$1 is not valid JSON"
 }
 
 restore() {   # <the backup it comes from>
   [ ! -e "$W/kept" ] || still "$ACTIVE" "$W/kept"
-  set_reference   # first: a cut in between must not read as choices
+  # The reference first: a cut in between must not read as choices. Without
+  # one, the next build asks anew, which hides nothing.
+  if [ -e "$W/back-ref" ]; then put "$W/back-ref" "$BUILT"
+  else rm -f "$BUILT"; fi
   mv -f "$W/back" "$ACTIVE" || die "cannot replace $ACTIVE"
   echo "settings: $1 is back in $ACTIVE"
 }
@@ -247,8 +290,7 @@ cmd_undo() {
   NUMBERED=""
   [ -e "$from" ] || die "nothing to undo"
   [ "$first" = --first ] || from="$(last_backup)"
-  dup "$from" "$W/back"
-  ! jq_works || is_json "$W/back" || die "$from is not valid JSON"
+  fetch "$from"
   take_in; keep_current
   if [ "$first" = --first ] && [ -L "$SAVED/first.link" ]; then back_to_link
   else restore "$from"; fi
