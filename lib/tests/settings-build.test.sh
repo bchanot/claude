@@ -881,9 +881,13 @@ truth_ground() {
   on '.permissions.deny += ["d1"] | .permissions.ask += ["k1"]
     | .hooks.Stop += .hooks.Stop | .permissions.allow += ["a1"]'
   truth duplicated-rules
+  check T-duplicate-lines "$(grep -c -e 'a rule written more than once' \
+    -e 'a hook written more than once' "$H/t-said")" 4
   on '.permissions.deny += [5] | .permissions.allow += [7]
     | .hooks.Stop = "x"'
   truth malformed-rules
+  check T-not-a-rule-lines \
+    "$(grep -c 'cannot be a rule will be left out' "$H/t-said")" 2
   on '.hooks.PreToolUse = []'; truth an-empty-event
   check T-fallback-line \
     "$(grep -c 'rewritten: hooks.PreToolUse' "$H/t-said")" 1
