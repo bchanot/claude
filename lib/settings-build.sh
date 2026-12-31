@@ -186,7 +186,7 @@ held_back() {   # what a preview of the day read has moved: it is shown again
 }
 
 # What was said or shown before is said again after a build or an undo.
-forget_state() { forget previewed; forget said; }
+forget_state() { forget previewed; forget said; forget redo; }
 
 cmd_build() {
   local behind left odd
@@ -314,6 +314,7 @@ unlinked() {   # why undo --first gave a copy where the link was
 
 pick() {   # [--first]: the backup asked for, or why there is none
   local first="$SAVED/first.json" last
+  [ "${1:-}" = --first ] || ! returned || return 0
   last="$(last_backup)"
   [ -e "$first" ] || [ -n "$last" ] || die "nothing to undo"
   if [ "${1:-}" = --first ]; then
@@ -323,6 +324,12 @@ pick() {   # [--first]: the backup asked for, or why there is none
     [ -n "$last" ] || die "no numbered backup: undo --first puts $first back"
     echo "$last"
   fi
+}
+
+settled() {   # after a restore
+  forget_state
+  offer_back
+  say_protections
 }
 
 cmd_undo() {
@@ -335,12 +342,11 @@ cmd_undo() {
   before="$(last_backup)"; keep_current
   [ "$(last_backup)" = "$before" ] || NUMBERED=1
   if [ "$first" = --first ] && [ -L "$SAVED/first.link" ]; then
-    if linkable; then back_to_link; forget_state; say_protections; return 0; fi
+    if linkable; then back_to_link; settled; return 0; fi
     unlinked
   fi
   restore "$from"
-  forget_state
-  say_protections
+  settled
 }
 
 add_flag() {   # <--keep | --drop> <name>

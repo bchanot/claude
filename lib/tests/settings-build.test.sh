@@ -1402,7 +1402,7 @@ printf 'exec %q "$@"\n' "$REALJQ" >> "$WORK/badfilter/jq"
 mkdir "$WORK/badln"; printf '#!/bin/sh\nexit 1\n' > "$WORK/badln/ln"
 chmod +x "$WORK/badgit/git" "$WORK/badfilter/jq" "$WORK/badln/ln"
 # ── the way back needs a backup, nothing else ──
-unchecked() { find "$S" -name 'unchecked-*' | grep -c .; }
+unchecked() { find "$S" -name 'unchecked-*' ! -name '*.ref.json' | grep -c .; }
 broken() {   # <how>: undo is run with that broken
   case "$1" in
     nojq) nojq undo ;;
@@ -1445,10 +1445,26 @@ check F6-raw-kept \
 run undo
 check F7-twice-over-malformed "$RC:$(valid "$A"):$(allvalid):$(cat \
   "$S/unchecked-1"):$(unchecked)" '0:yes:yes:{"model"::1'
-ready; run build; edit '.model = "only-here"'; cp "$A" "$H/only"
-nojq undo; nojq undo
-check F8-nojq-twice-loses-nothing "$RC:$(cmp "$S/unchecked-1" "$H/only" \
-  && echo kept):$(unchecked)" 0:kept:1
+# Twice gives back what was live, byte for byte, and the last result with it.
+twice() {   # <name>
+  cp "$A" "$H/live"; cp "$C/settings.built.json" "$H/last"
+  nojq undo; a="$RC"; nojq undo
+  check "F8-nojq-twice $1" "$a:$RC:$(cmp -s "$A" "$H/live" && echo back):$(cmp \
+    -s "$C/settings.built.json" "$H/last" && echo same):$(unchecked)" \
+    0:0:back:same:1
+}
+for how in carried edited; do for held in valid refused; do
+  ready; run build
+  case "$how" in carried) edit '.mine = 1'; run build ;;
+    edited) edit '.model = "only-here"' ;; esac
+  [ "$held" = valid ] || echo '{"hooks":{}}' > "$P"
+  twice "$how-$held"
+done; done
+ready; run build; printf '{"model":' > "$A"; twice malformed
+ready; run build; printf '{"model":' > "$A"; nojq undo; run undo
+check F8-malformed-not-handed-to-jq "$RC:$(valid "$A")" 0:yes
+ready; run build; edit '.model = "only-here"'; nojq undo; run build; run undo
+check F8-a-build-forgets-it "$RC:$(q .model)" '0:"mine"'
 ready; run build; edit '.model = "x"'; cp "$A" "$H/x"; nojq undo
 edit '.model = "y"'; cp "$A" "$H/y"; nojq undo
 check F8-never-overwritten "$(cmp "$S/unchecked-1" "$H/x" && echo x):$(cmp \

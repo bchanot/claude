@@ -80,7 +80,7 @@ tighten() {   # rights of what is kept, even where someone widened them
   [ -d "$SAVED" ] || return 0
   chmod 700 "$SAVED"
   for f in "$SAVED"/*.json "$SAVED"/unchecked-* "$SAVED"/previewed \
-    "$SAVED"/said; do
+    "$SAVED"/said "$SAVED"/redo; do
     if [ -f "$f" ] && [ ! -L "$f" ]; then chmod 600 "$f"; fi
   done
 }
@@ -180,7 +180,30 @@ keep_unchecked() {   # <file>
   to="$(next_unchecked)"
   { ln "$1" "$to" && chmod 600 "$to"; } \
     || die "$ACTIVE cannot be kept, nothing replaced"
+  UNCHECKED="$to"
   echo "settings: the file replaced is kept in $to"
+}
+
+# Without jq what is replaced cannot be checked, and may get no number: the
+# last result is noted beside it, and the next undo takes both back.
+note_last() {   # <reference of the unchecked file>
+  if [ ! -e "$BUILT" ]; then rm -f "$1"; return 0; fi
+  dup "$BUILT" "$W/next-ref"; put "$W/next-ref" "$1"
+}
+
+offer_back() {   # the next undo starts from what this one put aside
+  [ -n "$UNCHECKED" ] && ! jq_works || return 0
+  # Not noted: the path was said.
+  remember "${UNCHECKED##*/}" redo || true
+}
+
+returned() {   # prints that file, when it is there and can be used
+  local name to
+  name="$(recall redo)"
+  case "$name" in */*) return 1 ;; unchecked-*) ;; *) return 1 ;; esac
+  to="$SAVED/$name"
+  [ -f "$to" ] && [ ! -L "$to" ] && [ -r "$to" ] \
+    && { ! jq_works || is_json "$to"; } && echo "$to"
 }
 
 checked() {   # <file>: the tool wrote it, or it can be read as settings
@@ -189,6 +212,7 @@ checked() {   # <file>: the tool wrote it, or it can be read as settings
 }
 
 keep_current() {   # what undo replaces
+  UNCHECKED=""
   [ -e "$ACTIVE" ] || return 0
   mkdir -p "$SAVED"; chmod 700 "$SAVED"
   if ! { cp "$ACTIVE" "$W/kept" && cmp -s "$ACTIVE" "$W/kept"; } 2>/dev/null
@@ -199,6 +223,7 @@ keep_current() {   # what undo replaces
     keep_unchecked "$ACTIVE"
   elif checked "$W/kept"; then number "$W/kept"
   else keep_unchecked "$W/kept"; fi
+  [ -z "$UNCHECKED" ] || jq_works || note_last "$(ref_of "$UNCHECKED")"
 }
 
 fetch() {   # <backup>: it and its reference, checked when that can be
