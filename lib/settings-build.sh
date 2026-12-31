@@ -25,7 +25,8 @@ SAVED="$DIR/settings-backups"
 # shellcheck source=lib/settings-files.sh
 . "$LIB/settings-files.sh"
 die() { echo "settings: ${WHY:-}$*" >&2; exit 1; }
-jq_works() { command -v jq >/dev/null 2>&1 && jq -n . >/dev/null 2>&1; }
+# By what it prints: a jq that says nothing and exits 0 does not work.
+jq_works() { [ "$(jq -n 1 2>/dev/null)" = 1 ]; }
 is_json() { jq -es 'length == 1 and (.[0] | type) == "object"' "$1" \
   >/dev/null 2>&1; }
 
@@ -100,6 +101,21 @@ past_bases() {
   git -C "$REPO" log --diff-filter=d --format='%H:settings.json' \
     -- settings.json | git -C "$REPO" cat-file --batch='"x"' \
     | jq -cs 'map(objects)' > "$1"
+}
+
+# Judged by what jq prints too: what replaces the active file is one object
+# with every refusal, question and hook event of the base.
+sound_result() {   # <staged result>
+  local said
+  said="$(jq -rs --slurpfile b "$W/base" '
+    def gap($k): ($b[0].permissions[$k] // [])
+      - (.[0].permissions[$k] // []);
+    if length == 1 and (.[0] | type) == "object"
+      and gap("deny") == [] and gap("ask") == []
+      and ($b[0].hooks // {} | keys) - (.[0].hooks // {} | keys) == []
+    then "sound" else empty end' "$1")" || said=""
+  [ "$said" = sound ] || die "the result does not hold the refusals of the" \
+    "base, nothing written"
 }
 
 # <rows | after>: what a build settles is not said once it has run.
@@ -177,6 +193,7 @@ cmd_build() {
   compute
   if stale_preview; then held_back; return 1; fi
   stage private "$W/new-private"; stage target "$W/new-active"
+  sound_result "$W/new-active"
   stage built "$W/new-built"; still "$ACTIVE" "$W/active"
   tighten
   read -r behind left odd \
@@ -344,7 +361,7 @@ usage="$usage status | start | undo [--first]"
 case "$verb:$#:${1:-}" in
   undo:0:|undo:1:--first) ;;
   build:*|preview:*|status:0:|start:0:)
-    command -v jq >/dev/null 2>&1 || die "jq is required" ;;
+    jq_works || die "jq is required, and it has to answer: nothing written" ;;
   *) die "$usage" ;;
 esac
 case "$verb" in

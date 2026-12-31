@@ -1000,10 +1000,63 @@ echo '{"hooks":{}}' > "$P"; run start; a="$(has "$OUT" 'may not')"; run start
 check N45-invalid-every-time "$a:$(has "$OUT" 'may not')" yes:yes
 }
 
+# ── a jq that exits 0 and says nothing, or not the result ──
+mute() {   # <name> <argument it answers itself> <what it then does>
+  mkdir -p "$WORK/$1"
+  { echo '#!/bin/sh'
+    printf 'for a; do case "$a" in %s) %s; exit 0 ;; esac; done\n' "$2" "$3"
+    printf 'exec %q "$@"\n' "$(command -v jq)"; } > "$WORK/$1/jq"
+  chmod +x "$WORK/$1/jq"
+}
+muted() {   # <fake> <verb>: a built HOME with a choice and a base that moved
+  built; echo '{"model":"mine"}' > "$P"; run build
+  commit "$KB | .permissions.deny += [\"d9\"]"
+  cp "$A" "$H/a"; cp "$P" "$H/p"
+  OUT="$(HOME="$H" PATH="$WORK/$1:$PATH" bash \
+    "$R/lib/settings-build.sh" "$2" 2>&1)"; RC=$?
+  got="$RC:$(cmp "$A" "$H/a" && echo same):$(cmp "$P" "$H/p" && echo same)"
+}
+silent_checks() {
+local got
+mute all-mute '*' ':'; mute no-result .target ':'
+mute hollow .target 'echo "{}"'
+muted all-mute build
+check G60-jq-says-nothing "$got:$(has "$OUT" 'jq is required')" 1:same:same:yes
+muted no-result build
+check G61-no-result "$got:$(has "$OUT" 'nothing written')" 1:same:same:yes
+muted hollow build
+check G62-result-without-refusals "$got:$(has "$OUT" \
+  'refusals of the base')" 1:same:same:yes
+built; echo '{"model":"mine"}' > "$P"; run build; cp "$P" "$H/p"
+OUT="$(HOME="$H" PATH="$WORK/all-mute:$PATH" bash \
+  "$R/lib/settings-build.sh" undo 2>&1)"; RC=$?
+check G63-undo-with-a-mute-jq "$RC:$(cmp "$P" "$H/p" && echo same):$(has \
+  "$OUT" 'not taken in')" 0:same:yes
+}
+# ── an entry of the private file deleted by hand, or the base ──
+either_checks() {
+local why='changed since the last build, in the base or in your private file'
+built; echo '{"theme":"mine","enabledPlugins":{"q@m":true}}' > "$P"
+run build; echo '{}' > "$P"; run preview
+check V60-private-entry-deleted "$(says \
+  "theme: \"mine\" now, \"dark\" after ($why)" \
+  "enabledPlugins.q@m: on now, not set after ($why: lost"):$(has "$OUT" \
+  'the base changed it'):$(has "$OUT" 'the base retired it')" 2:no:no
+built; edit '.cleanup = 7'; run build --keep cleanup; echo '{}' > "$P"
+run preview
+check V61-kept-entry-deleted "$(says \
+  "cleanup: takes the base's new value ($why)")" 1
+commit "$KB | $WITH"; fresh link; run build
+commit "$KB | $WITH | .extraKnownMarketplaces.bm.source.path = \"/moved\""
+run preview
+check V62-only-the-base-could "$(says \
+  'extraKnownMarketplaces.bm: its address will change (the base changed it)')" 1
+}
+
 # Each group in a job, its own repository and HOME, beside the cut builds.
 GROUPS_RUN='carried ground refusal secret history everything names
   keeps shapes perm old preview preview_edges preview_link start
-  preview_reason guard truth truth_more start_said'
+  preview_reason guard truth truth_more start_said silent either'
 job=30
 for g in $GROUPS_RUN; do
   job=$((job + 1))

@@ -135,7 +135,8 @@ back_up() {
 }
 
 stage() {   # <key of the result> <staged file>
-  { jq ".$1" "$W/out" > "$2" && is_json "$2"; } || die "cannot write in $DIR"
+  { jq ".$1" "$W/out" > "$2" && [ -s "$2" ] && is_json "$2"; } \
+    || die "cannot write in $DIR, or jq gave no $1: nothing written"
 }
 
 # What a killed run left: its own flat folders, an hour old. No recursion.

@@ -13,15 +13,23 @@ def rule: if secret_text then "(a rule that looks like a secret, not shown)"
   else printed end;
 def line($at; $text): {$at, line: "  \($text)"};
 def many($n; $one): "\($n) \($one)\(if $n == 1 then "" else "s" end)";
-# Why a place moves: $v there now, $w after, $was in the last result.
-def why($v; $w; $was):
+# Why a place moves: $v there now, $w after, $was in the last result. $mine:
+# the private file may have held $v and lost it by hand, which no file tells
+# apart from a change of the base.
+def why($v; $w; $was; $mine):
   if ($v | canon) != ($was | canon)
   then if $v == [] then "removed by hand, the base puts it back"
     else (if $was == [] then "added" else "changed" end)
       + " by hand, lost, the backup keeps it" end
   elif $v == [] then "comes from the base"
+  elif $mine then "changed since the last build, in the base or in your "
+    + "private file" + if $w == [] then ": \(lost)" else "" end
   elif $w == [] then "the base retired it: \(lost)"
   else "the base changed it" end;
+# No entry of the private file gives the place now ($g), and it could have
+# given $v: not what the base keeps for itself, nor a secret.
+def could_hold($k; $v; $g): $g == [] and $v != []
+  and (.b | held($k; $v) | not) and (secret_value($v[0]) | not);
 # ── protections ──
 # A rule list of the base: what a build puts in. With no file yet, a count.
 def coming($at; $will; $want; $have; $was): ($want - $have) as $come
@@ -113,7 +121,7 @@ def ground_lines: . as $c
   | select(($v | canon) != ($w | canon))
   | place_name(if $w == [] then $c.a else $c.t end; $k) as $at
   | line($at; "\($at): \(ground_words($k; $v; $w)) "
-    + "(\(why($v; $w; $c.r | at($k))))");
+    + "(\(why($v; $w; $c.r | at($k); false)))");
 def unchecked: "no longer allowed without a check";
 # What the lists, hooks and single places above do not cover.
 def other_line($have):
@@ -145,7 +153,7 @@ def moved_why($k; $v; $w):
         then "from your private file"
         elif $v == [] then "removed by hand, your private file puts it back"
         else "changed by hand, lost, the backup keeps it" end
-      else why($v; $w; .r | at($k)) end end;
+      else why($v; $w; .r | at($k); could_hold($k; $v; $g)) end end;
 def preference_lines: . as $c
   | ([.a, .t, .p, .np | places[] | select(plugin(.) | not)] | unique)[] as $k
   | ($c.a | at($k)) as $v | ($c.t | at($k)) as $w
@@ -220,13 +228,15 @@ def kept_lines($d): ((.gn | kept)[] as $k | kept_line($k)),
 # ── base update, key names only ──
 def update_what($k): . as $c | ($c.a | at($k)) as $v | ($c.t | at($k)) as $w
   | ($c.r | at($k)) as $was
+  # A kept key leaves no trace once its entry is deleted.
+  | ($c | could_hold($k; $v; [])) as $mine
   | if $c.dropped | index([$k])
     then "you drop it: " + (if $w == [] then lost
       else "the base's value comes back, yours is \(lost)" end)
-    elif $w == [] then "will be removed (the base retired it: \(lost))"
-    elif $v == [] then "will be added (\(why($v; $w; $was)))"
-    else "takes the base's new value (\(why($v; $w; $was))); the one there "
-      + "now stays in the backup" end;
+    elif $w == [] then "will be removed (\(why($v; $w; $v; $mine)))"
+    elif $v == [] then "will be added (\(why($v; $w; $was; $mine)))"
+    else "takes the base's new value (\(why($v; $w; $was; $mine))); the one "
+      + "there now stays in the backup" end;
 def update_lines($keys; $named): . as $c
   | ((([$c.a, $c.t | own] | add | unique) - $keys - [$c.gn | kept[]])[]) as $k
   | ($c.a | at($k)) as $v | ($c.t | at($k)) as $w
