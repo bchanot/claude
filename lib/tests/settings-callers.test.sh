@@ -73,6 +73,18 @@ check L3-refused "$RC:$REST:$(has "$OUT" 'holds what it may not'):$(has "$OUT" \
 fresh; echo '{"hooks":{}}' > "$P"; link
 check L4-refused-new-machine "$RC:$(kind_of):$(same "$A" "$R/settings.json")" \
   1:link:true
+# A link to elsewhere holds no refusal: a refused build does not keep it.
+elsewhere() {   # a new HOME linked to another file, its build refused
+  fresh; echo '{"model":"m"}' > "$H/other"; ln -s "$H/other" "$A"
+  echo '{"hooks":{}}' > "$P"
+}
+elsewhere; link
+check L9-refused-link-elsewhere "$RC:$REST:$(kind_of):$(same "$A" \
+  "$R/settings.json"):$(cat "$H/other"):$(has "$OUT" "$H/other")" \
+  '1:yes:link:true:{"model":"m"}:yes'
+elsewhere; rm "$A"; ln -s "$R/settings.json" "$A"; link
+check L10-refused-link-shared "$RC:$(kind_of):$(has "$OUT" 'pointed to')" \
+  1:link:no
 fresh; link "$NOJQ"
 check L5-no-jq "$RC:$REST:$(kind_of):$(has "$OUT" 'jq not found')" \
   0:yes:link:yes

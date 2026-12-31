@@ -35,8 +35,13 @@ link_settings() {
     echo "⚠️  jq not found: settings.json linked, not built: install it," \
       "then make link"
   fi
-  # A refused build on a new machine must not leave it without protections.
-  if [ ! -e "$dst" ]; then link_file "$REPO/settings.json" "$dst"; fi
+  # A refused build must not leave a machine without protections: with no
+  # file, or with a link to another file than the repository's.
+  if [ -L "$dst" ] && [ ! "$dst" -ef "$REPO/settings.json" ]; then
+    echo "⚠️  $dst pointed to $(readlink "$dst"): now a link to" \
+      "$REPO/settings.json, the other file is not touched"
+    link_file "$REPO/settings.json" "$dst"
+  elif [ ! -e "$dst" ]; then link_file "$REPO/settings.json" "$dst"; fi
 }
 link_settings
 
