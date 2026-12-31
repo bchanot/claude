@@ -430,7 +430,18 @@ while IFS= read -r _h; do   # hook set owned by lib/gitflow.sh
     pass "githooks/$_h matches lib/gitflow.sh"
   fi
 done < <(bash "$REPO/lib/gitflow.sh" hooks)
-unset _gh_cfg _h
+# which hooks run in the repository doctor is started from (read only)
+_hs_rc=0
+_hs=$(bash "$REPO/lib/gitflow.sh" hooks-status 2>/dev/null) || _hs_rc=$?
+case "$_hs_rc" in
+  0) pass "hooks of this repository: nothing to do" ;;
+  1) warn "hooks of this repository: see the next line below" ;;
+  *) info "not in a git repository: no hooks to report" ;;
+esac
+[ "$_hs_rc" -gt 1 ] || printf '%s\n' "$_hs" | sed 's/^/    /'
+# shellcheck disable=SC2088 # a command to type, the tilde stays
+info "other repositories: bash ~/.claude/lib/gitflow.sh hooks-status <repository>..."
+unset _gh_cfg _h _hs _hs_rc
 echo ""
 
 # ────────────────────────────────────────────────────────────

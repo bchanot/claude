@@ -2215,6 +2215,118 @@ else
   ok "T66h skipped (starting commit not in this clone)"
 fi
 
+echo "T67 — hooks-status: which hooks run, read only"
+# status <label> <rc> <runs> <complete> <copy> <next>: the current repository
+status() { local out rc=0 want
+  want="$(printf '%s\n  runs     : %s\n  complete : %s\n  copy     : %s\n  next     : %s' \
+    "$(git rev-parse --show-toplevel)" "$3" "$4" "$5" "$6")"
+  # shellcheck disable=SC2034 # want_rc and want are read inside the chk string
+  local want_rc="$2"
+  out="$(gitflow_hooks_status 2>&1)" || rc=$?
+  chk "$1" '[ $rc -eq $want_rc ] && [ "$out" = "$want" ]'
+  [ "$out" = "$want" ] || printf '%s\n' "$out"; }
+next_said() { gitflow_hooks_status 2>/dev/null | sed -n 's/^  next     : //p'; }
+# forecast <label>: what the status announces is what the session start does
+forecast() { local next was said now; next="$(next_said)"
+  # shellcheck disable=SC2034 # was, said and now are read inside chk strings
+  { was="$(local_value)"; said="$(gitflow_reconcile_hooks 2>/dev/null)"
+    now="$(local_value)"; }
+  case "$next" in *"copy to refresh"*) chk "$1: the copy is refreshed" \
+    'grep -q "^gitflow hooks refreshed:" <<<"$said"' ;; esac
+  case "$next" in
+    *"removes the local setting"*) chk "$1: the setting is removed" \
+      '[ -n "$was" ] && [ -z "$now" ]' ;;
+    *"run make link"*) chk "$1: the setting is kept, make link said" \
+      '[ "$now" = "$was" ] && grep -qxF "$link_said" <<<"$said"' ;;
+    *) chk "$1: the setting is kept" '[ "$now" = "$was" ]' ;;
+  esac
+  [ "$next" != nothing ] || chk "$1: silent" '[ -z "$said" ]'; }
+# untouched_by_status <label> <dir>: names, sizes and times as before
+untouched_by_status() { local before after
+  touch "$WORK/stamp"; sleep 1
+  before="$(ls -lAR "$2")"; gitflow_hooks_status >/dev/null 2>&1
+  # shellcheck disable=SC2034 # read inside the chk string
+  after="$(ls -lAR "$2")"
+  chk "$1" '[ "$before" = "$after" ] && [ -z "$(find "$2" -newer "$WORK/stamp")" ]'; }
+all_five="missing: pre-commit post-commit post-merge reference-transaction commit-msg"
+refresh="copy to refresh, then commit"
+removes="session start removes the local setting"
+own="your own setting, left alone"
+theirs="the project's .githooks, set by gitflow"
+
+machine_on
+newrepo st-machine; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+status "T67a machine-wide, nothing to do" 0 machine-wide yes "up to date" nothing
+untouched_by_status "T67a nothing changes on disk" "$PWD"
+forecast "T67a forecast"
+echo "# stale" >> .githooks/post-merge
+status "T67b a copy that lags" 1 machine-wide yes behind "$refresh"
+forecast "T67b forecast"
+
+moved_repo st-ours; git config core.hooksPath .githooks; cd "$WORK/st-ours" || exit 1
+status "T67c a value the lib set" 1 "$theirs" yes "up to date" "$removes"
+untouched_by_status "T67c nothing changes on disk" "$PWD"
+forecast "T67c forecast"
+status "T67c then machine-wide" 0 machine-wide yes "up to date" nothing
+git config core.hooksPath .githooks; cd "$WORK/st-ours wt" || exit 1
+status "T67c linked worktree" 1 "$theirs" yes "up to date" "$removes"
+git -C "$WORK/st-ours" config --unset core.hooksPath
+
+machine_off
+newrepo st-none; echo a>a; hookon; gitflow_init >/dev/null 2>&1
+status "T67d no machine-wide hooks, value set" 1 "$theirs" yes "up to date" \
+  "run make link"
+forecast "T67d forecast"
+git config --unset core.hooksPath
+status "T67e no machine-wide hooks, no value" 1 nothing "$all_five" \
+  "up to date" "run make link"
+forecast "T67e forecast"
+other_machine st-old; echo "# old" >> "$WORK/st-old/hooks/post-merge"
+status "T67f machine-wide hooks old" 1 machine-wide "old: post-merge" \
+  "up to date" "run make link"
+forecast "T67f forecast"
+
+machine_on
+own_repo st-own '# the project hook'; git config core.hooksPath .githooks
+status "T67g a project's own folder, named by the user" 1 "its own folder" \
+  "missing: post-commit post-merge reference-transaction commit-msg; old: pre-commit" \
+  "2 file(s) not ours" "$own"
+untouched_by_status "T67g nothing changes on disk" "$PWD"
+chk "T67g no hook runs, no file of the project is named" \
+    '[ ! -e "$WORK/st-own.ran" ] && ! grep -q post-checkout < <(gitflow_hooks_status 2>&1)'
+forecast "T67g forecast"
+git config --unset core.hooksPath
+status "T67h the same folder, not named" 0 machine-wide yes \
+  "2 file(s) not ours" nothing
+forecast "T67h forecast"
+
+mkdir -p "$WORK/nowhere"
+# shellcheck disable=SC2034 # read inside the chk string
+{ s_rc=0; s_out="$(bash "$HERE/gitflow.sh" hooks-status "$WORK/nowhere" \
+    "$WORK/st-machine" 2>&1)" || s_rc=$?; }
+chk "T67i not a repository → said, rc 2, the others still done" \
+    '[ $s_rc -eq 2 ] && grep -qF "not a git repository" <<<"$s_out" && grep -qxF "  next     : nothing" <<<"$s_out"'
+# the Git hooks section of doctor.sh, alone, with stand-ins for its printers
+if [ -f "$HERE/../doctor.sh" ]; then
+  { printf 'set -euo pipefail\nREPO=%q\n' "$HERE/.."
+    printf '%s() { echo "%s $1"; }\n' pass pass warn warn info info
+    sed -n '/^echo "── Git hooks ──"$/,/^echo ""$/p' "$HERE/../doctor.sh"
+  } > "$WORK/doctor-hooks.sh"
+  cd "$WORK/st-machine" || exit 1
+  # shellcheck disable=SC2034 # read inside the chk string
+  s_out="$(bash "$WORK/doctor-hooks.sh" 2>&1)"
+  chk "T67j doctor shows the current repository's status" \
+      'grep -qF "pass hooks of this repository: nothing to do" <<<"$s_out" && grep -qF "runs     : machine-wide" <<<"$s_out" && grep -qF "gitflow.sh hooks-status <repository>" <<<"$s_out"'
+  cd "$WORK/nowhere" || exit 1
+  # shellcheck disable=SC2034 # read inside the chk string
+  s_out="$(bash "$WORK/doctor-hooks.sh" 2>&1)"
+  chk "T67j outside a repository → said, doctor goes on" \
+      'grep -qF "not in a git repository" <<<"$s_out"'
+else
+  ok "T67j skipped (no doctor.sh next to the lib)"
+fi
+machine_off
+
 echo
 echo "==== RESULT: $PASS passed, $FAIL failed ===="
 [ "$FAIL" -eq 0 ]

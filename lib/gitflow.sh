@@ -2236,16 +2236,22 @@ _gitflow_note_unchecked() {
 }
 
 # <top>: the hooks of our copy that lag the lib, each after a space. Only a
-# repository whose pre-commit carries the marker has a copy to refresh.
-_gitflow_copy_stale() {
+# repository whose pre-commit carries the marker has a copy.
+_gitflow_copy_lag() {
   local hd="$1/.githooks" name
   _gitflow_copy_ours "$1" || return 0
-  ! _gitflow_copy_named "$1" || return 0
   for name in "${GITFLOW_HOOKS[@]}"; do
     _gitflow_left_alone "$hd" "$name" && continue
     diff -q <(_gitflow_emit_hook "$name") "$hd/$name" >/dev/null 2>&1 \
       || printf ' %s' "$name"
   done
+}
+
+# <top>: what a session start refreshes: the lag of the copy, unless someone
+# else's local value names it.
+_gitflow_copy_stale() {
+  ! _gitflow_copy_named "$1" || return 0
+  _gitflow_copy_lag "$1"
 }
 
 # <top>: refresh the portable copy, never the setting. Prints "gitflow hooks
@@ -2256,6 +2262,93 @@ _gitflow_refresh_hooks() {
   [ -n "$stale" ] || return 0
   _gitflow_write_copy "$1" || return 0
   echo "gitflow hooks refreshed:$stale"
+}
+
+# ── hooks-status: which hooks run, read only ─────────────────────────────────
+# <top>: the folder git takes the hooks from.
+_gitflow_hooks_dir() {
+  local dir
+  dir=$(git -C "$1" config --type=path --get core.hooksPath 2>/dev/null) \
+    || dir="$(git -C "$1" rev-parse --git-common-dir)/hooks"
+  case "$dir" in /*) echo "$dir" ;; *) echo "$1/$dir" ;; esac
+}
+
+_gitflow_has_hooks() {             # <dir>: git would run something there
+  local entry
+  for entry in "$1"/*; do
+    case "$entry" in *.sample) continue ;; esac
+    [ ! -f "$entry" ] || [ ! -x "$entry" ] || return 0
+  done
+  return 1
+}
+
+# <case> <folder git takes the hooks from>
+_gitflow_status_runs() {
+  if ! _gitflow_has_hooks "$2"; then echo nothing
+  elif [ "$1" = ours ]; then echo "the project's .githooks, set by gitflow"
+  elif [ "$1" != custom ] && [ "$2" -ef "$(_gitflow_machine_dir)" ] \
+    && _gitflow_runs_gitflow "$2"; then echo machine-wide
+  else echo "its own folder"
+  fi
+}
+
+_gitflow_status_copy() {           # <top>: the portable copy
+  local hd="$1/.githooks" others out=""
+  if [ -L "$hd" ] || [ ! -d "$hd" ]; then echo none; return 0; fi
+  others=$(_gitflow_foreign_count "$hd")
+  if _gitflow_copy_ours "$1"; then
+    out="up to date"
+    [ -z "$(_gitflow_copy_lag "$1")" ] || out=behind
+  fi
+  [ "$others" -eq 0 ] || out="${out:+$out, }$others file(s) not ours"
+  echo "${out:-none}"
+}
+
+# <top> <case>: what is left to do, from what a session start decides on.
+_gitflow_status_next() {
+  local out="" then=""
+  [ -z "$(_gitflow_copy_stale "$1")" ] || out="copy to refresh, then commit"
+  case "$2" in
+    ours) then="run make link"
+      ! _gitflow_machine_ok || then="session start removes the local setting" ;;
+    none) then="run make link" ;;
+    custom) then="your own setting, left alone" ;;
+  esac
+  [ -z "$then" ] || out="${out:+$out; }$then"
+  echo "${out:-nothing}"
+}
+
+# <path> → its report. rc 0 nothing to do, 1 otherwise, 2 no repository.
+_gitflow_status_one() {
+  local top kind dir gaps next
+  if ! top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null); then
+    printf '%s\n  not a git repository\n' "$1"
+    return 2
+  fi
+  kind=$(_gitflow_hooks_case "$top")
+  dir=$(_gitflow_hooks_dir "$top")
+  gaps=$(_gitflow_hooks_gaps "$dir")
+  next=$(_gitflow_status_next "$top" "$kind")
+  printf '%s\n  runs     : %s\n  complete : %s\n' \
+    "$top" "$(_gitflow_status_runs "$kind" "$dir")" "${gaps:-yes}"
+  printf '  copy     : %s\n  next     : %s\n' \
+    "$(_gitflow_status_copy "$top")" "$next"
+  [ "$next" = nothing ]
+}
+
+# gitflow_hooks_status [<repository>...] → which hooks run, where they come
+# from, what a session start would do. Writes nothing, not even an index
+# refresh, runs no hook, names no file of the project.
+gitflow_hooks_status() {
+  local path rc=0 one
+  local -x GIT_OPTIONAL_LOCKS=0
+  [ $# -gt 0 ] || set -- .
+  for path in "$@"; do
+    one=0
+    _gitflow_status_one "$path" || one=$?
+    [ "$one" -le "$rc" ] || rc=$one
+  done
+  return "$rc"
 }
 
 # gitflow_global_hooks <dir> [config-value] → write the hooks (GITFLOW_HOOKS) into <dir>
@@ -2297,9 +2390,10 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     purge-transient) _gitflow_purge_transient ;;
     install-hook)   gitflow_install_hook "$@" ;;
     reconcile-hooks) gitflow_reconcile_hooks ;;
+    hooks-status)   gitflow_hooks_status "$@" ;;
     global-hooks)   gitflow_global_hooks "$@" ;;
     emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start <type> <name> [--at <commit>]|finish|deliver <version>|delete <br>|worktree-remove <path>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start <type> <name> [--at <commit>]|finish|deliver <version>|delete <br>|worktree-remove <path>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|hooks-status [<repository>...]|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
   esac
 fi
