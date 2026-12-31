@@ -11,9 +11,7 @@ check() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1));
   printf 'FAIL %s: got[%s] want[%s]\n' "$1" "$2" "$3"; fi; }
 has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }
 R="$WORK/repo"; mkdir -p "$R/lib" "$WORK/bin" "$WORK/plain/lib"
-for d in "$R" "$WORK/plain"; do
-  cp "$ROOT/lib/settings-build.sh" "$ROOT/lib/settings-build.jq" "$d/lib/"
-done
+for d in "$R" "$WORK/plain"; do cp "$ROOT"/lib/settings-* "$d/lib/"; done
 BASE='{"env":{"E":"1"},"permissions":{"allow":["a1","a2"],"deny":["d1","d2"],
 "ask":["k1"],"defaultMode":"auto"},"model":"base","theme":"dark","advisor":"x",
 "hooks":{"Stop":[{"hooks":[{"type":"command","command":"stop.sh"}]}],
@@ -150,7 +148,7 @@ start() {   # link | real | built
 state() { echo "$(jq -cS . "$A") $(p)"; }
 apart() {   # <name> <offset>: in a job, its own repository and HOME numbers
   R="$WORK/repo-$1"; mkdir -p "$R/lib"; N=$((N + $2))
-  cp "$ROOT/lib/settings-build.sh" "$ROOT/lib/settings-build.jq" "$R/lib/"
+  cp "$ROOT"/lib/settings-* "$R/lib/"
   git -C "$R" init -q -b main; commit .
 }
 cut_from() {   # <link | real | built> <late edit> <file of the result>
@@ -168,6 +166,9 @@ cut_from() {   # <link | real | built> <late edit> <file of the result>
   printf '%s|%s' "$seen" "$kept" > "$3"
 }
 # ── carried until decided ──
+MK='{"source":{"source":"github","repo":"invented/place"}}'
+WITH='.extraKnownMarketplaces.bm = {"source":{"source":"directory",
+  "path":"/invented/base"}}'
 KB='.statusLine = {"type":"command","command":"sl.sh"} | .cleanup = 30'
 built() {   # the base of these groups, a HOME built from its link
   commit "$KB"; fresh link; run build
@@ -243,7 +244,7 @@ built
 GUARDED='allowThing denyList disableThing skipIt strictKnown blocked_x
   forceLogin hooksExtra permissionX sandbox credentialStore authMethod
   mcpServers apiKeyHelper policies excludes secrets tokenX commandX
-  enableMcpjsonServers defaultMode trustX bypassX outer'
+  enableMcpjsonServers defaultMode trustX bypassX outer MCPServers allTokens'
 HARMLESS='allowedThings includeCoAuthoredBy modelling tokenizer authored'
 for k in $GUARDED $HARMLESS; do
   edit ".[\"$k\"] = 1"
@@ -307,7 +308,7 @@ leaks() {   # files that hold one, the active file and the backups apart
 }
 built
 edit '.mine = "sk-ZZSECRET1abcdefghijklmnop" | .svc.password = "ZZSECRET2"
-  | .permissions.allow += ["Bash(x --token ZZSECRET3abc)"]
+  | .permissions.allow += ["Bash(x --token=ZZSECRET3abc)"]
   | .extraKnownMarketplaces.mk = {"source":{"source":"git",
     "url":"https://bob:ZZSECRET4@example.invalid/r.git"}}
   | .theme = "password=ZZSECRET5" | .env.API_TOKEN = "ZZSECRET6"
@@ -319,6 +320,8 @@ check S2-build "$RC:$(has "$all" ZZSECRET):$(leaks)" 5:no:0
 check S3-permission-left-out "$(q '.permissions.allow'):$(q '[.theme, .mine]' \
   | grep -c ZZSECRET)" '["a1","a2"]:1'
 check S4-private-holds-none "$(p)" '{}'
+check S10-references-hold-none "$(grep -l ZZSECRET "$C/settings.built.json" \
+  "$S"/*.ref.json | grep -c .)" 0
 check S5-no-command-to-keep "$(has "$OUT" '--keep'):$(has "$OUT" \
   'shell environment')" no:yes
 cp "$A" "$H/a"
@@ -350,7 +353,7 @@ fresh; jq "$KB | $old | .gone = \"new\"" <<<"$BASE" > "$A"; run build
 check H2-never-held "$RC:$(q '[.gone, .env.GONE]'):$(waits outside)" \
   '5:["new",null]:gone '
 git clone -q --depth 2 "file://$R" "$WORK/shallow"; mkdir -p "$WORK/shallow/lib"
-cp "$R"/lib/settings-build.* "$WORK/shallow/lib/"
+cp "$R"/lib/settings-* "$WORK/shallow/lib/"
 fresh; jq "$KB | $old" <<<"$BASE" > "$A"
 OUT="$(HOME="$H" bash "$WORK/shallow/lib/settings-build.sh" 2>&1)"
 check H3-shallow-asks "$?:$(q .gone)" '5:"ZZold"'
@@ -365,13 +368,6 @@ run status; check E1-status "$RC:$(waits protection):$(waits outside)" \
   "3:env.MINE permissions.deny :cleanup it's mine mine "
 run build; check E2-build "$RC:$(q '[.permissions.deny[2], .mine, .cleanup,
   .env.MINE]'):$(has "$OUT" ZZ)" '5:["d9","ZZmine",29,"ZZenv"]:no'
-obey() {   # <flag>: every printed command with it, as printed
-  local line lines; run status
-  lines="$(grep -e "^    bash .* build $1 " <<<"$OUT")"
-  while IFS= read -r line; do
-    OUT="$(HOME="$H" bash -c "$line" 2>&1)"
-  done <<<"$lines"
-}
 obey --keep; run status
 check E3-keep-as-printed "$RC:$(p '.keep | keys | length')" 4:4
 cat "$H/all" > "$A"; echo '{}' > "$P"; obey --drop; run status
@@ -384,8 +380,121 @@ check T10-env-wrong-type "$RC:$(has "$OUT" 'ignored   active file, env'):$(has \
 built; commit "$KB | .theme = \"light\""; run status
 check T11-base-moved "$RC:$(has "$OUT" 'update  theme')" 4:yes
 }
+# ── names: shared, secret-looking, with a newline ──
+obey() {   # <flag>: every printed command with it, as printed
+  local line cmd=""; run status
+  while IFS= read -r line; do
+    case "$line" in "    bash "*" build $1 "*) cmd="$line" ;;
+      *) [ -z "$cmd" ] || cmd="$cmd"$'\n'"$line" ;;
+    esac
+    case "$cmd" in *"'") OUT="$(HOME="$H" bash -c "$cmd" 2>&1)"; cmd="" ;; esac
+  done <<<"$OUT"
+}
+names_checks() {
+built; edit '.["env.MINE"] = "plain" | .env.MINE = "password=ZZSECRET1"
+  | .["extraKnownMarketplaces.mk"] = 1 | .extraKnownMarketplaces.mk =
+    {"source":{"url":"https://bob:ZZSECRET2@example.invalid/r"}}'
+cp "$A" "$H/a"
+refused Y1-shared-name-keep 'ambiguous name' --keep env.MINE
+refused Y2-shared-name-drop 'ambiguous name' --drop env.MINE
+refused Y3-shared-with-a-listed-place 'ambiguous name' \
+  --keep extraKnownMarketplaces.mk
+run status; check Y4-no-command-for-them "$(has "$OUT" "--keep 'env.MINE'"
+  ):$(has "$OUT" 'same name')" no:yes
+# a key name that looks like a secret
+built; edit '.["password=ZZNAME11111"] = 1
+  | .env["token=ZZNAME22222"] = "v"
+  | .enabledPlugins["token=ZZNAME33333"] = true
+  | .extraKnownMarketplaces["password=ZZNAME44444"] = {"source":{}}
+  | .theme = 3 | .modelSettings = {"secret=ZZNAME55555":1}'
+run status; all="$OUT"; run start; all="$all$OUT"
+run build; all="$all$OUT"; run build --drop 'password=ZZNAME66666'
+all="$all$OUT"
+check Y5-name-withheld "$(has "$all" ZZNAME):$(has "$all" \
+  'top level, key'):$(has "$all" 'env, key')" no:yes:yes
+check Y6-name-never-stored "$(grep -c ZZNAME "$P" "$C/settings.built.json" \
+  | tr '\n' ' ')" "$P:0 $C/settings.built.json:0 "
+for bad in '{"password=ZZNAME77777":1}' '{"keep":{"token=ZZNAME88888":1}}' \
+  '{"enabledPlugins":{"password=ZZNAME99999":"x"}}'; do
+  printf '%s' "$bad" > "$P"; run status
+  check "Y7-private-name $bad" "$(has "$OUT" ZZNAME):$(has "$OUT" \
+    'name withheld')" no:yes
+done
+# a name with a newline or a quote: the printed command names that key
+built; edit '.["two\nlines'"'"'"] = 1'
+obey --keep; run status
+check Y8-newline-as-printed "$RC:$(p '.keep | keys')" '0:["two\nlines'"'"'"]'
+}
+# ── what leaves keep, and how a kept key is told ──
+keeps_checks() {
+built; edit '.mine = "ZZv"'; run build; n="$(numbered | grep -c .)"
+run build --keep mine
+check V1-backup-on-a-decision "$(($(numbered | grep -c .) - n))" 1
+cp "$A" "$H/a"
+run build --drop mine
+check V2-drop-on-a-kept-key "$RC:$(has "$OUT" 'kept by your decision'):$(has \
+  "$OUT" settings.personal.json):$(cmp "$A" "$H/a" && echo same)" 1:yes:yes:same
+edit 'del(.mine)'; run build
+check V3-backup-before-it-leaves "$(has "$OUT" 'no longer kept'):$(jq -c \
+  .mine "$(numbered | tail -n 1)")" 'yes:"ZZv"'
+run undo; check V4-undo-brings-it-back "$RC:$(q .mine)" '0:"ZZv"'
+# texts after a build
+built; edit '.model = "z" | .permissions.allow += ["a1"]'; run status
+a="$(has "$OUT" 'not taken in')"; run build
+check V5-no-late-text-after-a-build "$a:$(has "$OUT" 'not taken in'):$(has \
+  "$OUT" 'not what a build gives')" yes:no:no
+}
+# ── what looks like a secret, the base's own, the way back's command ──
+shapes_checks() {
+built; edit '.modelSettings.m1.apiKey = "ZZSECRETa"
+  | .extraKnownMarketplaces.mk = {"source":{"source":"git","url":"u",
+    "headers":{"Authorization":"ZZSECRETb"}}}
+  | .a = {"SVCPassword":"ZZSECRETc"} | .b = {"dbCredentials":"ZZSECRETd"}'
+run build; all="$OUT"; run status; all="$all$OUT"
+check Z1-names-in-listed-places "$(p):$(has "$all" ZZSECRET):$(q \
+  '[.modelSettings.m1.apiKey, (.extraKnownMarketplaces | keys)]')" \
+  '{}:no:["ZZSECRETa",["mk"]]'
+check Z2-plural-and-acronym "$(has "$all" "--keep 'a'"):$(has "$all" \
+  "--keep 'b'"):$(has "$all" "--drop 'a'"):$(has "$all" "--drop 'b'")" \
+  no:no:yes:yes
+# a place the base holds follows the base, secret or not
+commit "$KB | $WITH"; fresh link; run build
+edit '.extraKnownMarketplaces.bm = {"source":{"source":"git",
+  "url":"https://bob:ZZSECRETe@example.invalid/x"}}
+  | del(.env.E, .statusLine)'
+run status
+check Z3-base-entries-removed-by-hand "$RC:$(waits protection)" \
+  '3:env.E statusLine '
+run build; check Z4-base-marketplace-wins \
+  "$RC:$(q .extraKnownMarketplaces.bm.source.path):$(has "$OUT" ZZ)" \
+  '0:"/invented/base":no'
+edit '.permissions.allow += ["Bash(gh auth token refresh)"]'; run status
+check Z5-a-command-is-no-secret "$(has "$OUT" 'looks like a secret')" no
+# the order inside a hook counts, in the base's ground and in a guarded key
+commit "$KB | .statusLine.args = [\"1\",\"2\"]
+  | .hooks.Stop[0].hooks[0] += {args:[\"a\",\"b\"],allowedEnvVars:[\"X\",\"Y\"]}"
+for turned in args allowedEnvVars; do
+  fresh link; run build
+  edit ".hooks.Stop[0].hooks[0].$turned |= reverse"
+  run status; a="$RC"; run build; run status
+  check "Z6-order-in-a-hook $turned" "$a:$RC" 3:0
+done
+edit '.statusLine.args |= reverse'; run status
+check Z7-order-in-a-guarded-key "$RC:$(waits protection)" '3:statusLine '
+# the way back never copies carried keys or a secret into the tracked file
+for held in carried secret; do
+  commit .; fresh link; edit '.model = "mine"'; run build
+  if [ "$held" = carried ]; then edit '.mine = "ZZc"'
+  else echo '{"model":"token=ZZSECRETf1"}' > "$P"; fi
+  run build; commit .; run undo --first
+  check "Z8-no-command-with-$held" "$(has "$OUT" '  cp '):$(has "$OUT" \
+    'by hand'):$(has "$OUT" 'applied: model'):$(has "$OUT" ', mine'):$(has \
+    "$OUT" ZZ)" "no:yes:yes:$([ "$held" = carried ] && echo yes || echo no):no"
+done
+}
 # Each group in a job, its own repository and HOME, beside the cut builds.
-GROUPS_RUN='carried ground refusal secret history everything'
+GROUPS_RUN='carried ground refusal secret history everything names
+  keeps shapes'
 job=30
 for g in $GROUPS_RUN; do
   job=$((job + 1))
@@ -567,9 +676,6 @@ run build; echo '{"enabledPlugins":{"p@m":false}}' > "$P"; run status
 check T2-the-private-file "$(has "$OUT" 'you turned'):$(has "$OUT" \
   'your private file turns it off')" no:yes
 # ── marketplaces: added entries are personal ──
-MK='{"source":{"source":"github","repo":"invented/place"}}'
-WITH='.extraKnownMarketplaces.bm = {"source":{"source":"directory",
-  "path":"/invented/base"}}'
 commit "$WITH"; fresh link
 edit ".extraKnownMarketplaces.mk = $MK"; run build
 check M1-added-kept "$RC:$(p .extraKnownMarketplaces.mk):$(q \
@@ -843,12 +949,14 @@ check N14-link-and-target "$a:$(cat "$H/linked-to/file")" link:there
 ready; mv "$P" "$H/p"; ln -s "$H/p" "$P"; cp "$A" "$H/a"; run build
 check N20-private-link "$RC:$([ -L "$P" ] && echo link):$(cmp "$A" "$H/a" \
   && echo same)" 1:link:same
-sed 's/carry(\$c.ga; \$keys))/& | .t |= del(.permissions.deny)/' \
-  "$ROOT/lib/settings-build.jq" > "$WORK/plain/lib/settings-build.jq"
-fresh; echo '{"model":"m"}' > "$A"
-OUT="$(HOME="$H" bash "$WORK/plain/lib/settings-build.sh" 2>&1)"
-check N21-refusal-lost "$?:$(has "$OUT" 'refusal would be lost'):$(q .)" \
-  '1:yes:{"model":"m"}'
+for lost in .permissions.deny .hooks .permissions.defaultMode .autoMode; do
+  sed "s/carry(\\\$c.ga; \\\$keys))/& | .t |= del($lost)/" \
+    "$ROOT/lib/settings-build.jq" > "$WORK/plain/lib/settings-build.jq"
+  fresh; echo '{"model":"m"}' > "$A"
+  OUT="$(HOME="$H" bash "$WORK/plain/lib/settings-build.sh" 2>&1)"
+  check "N21-lost $lost" "$?:$(has "$OUT" 'refusal would be lost'):$(q .)" \
+    '1:yes:{"model":"m"}'
+done
 cp "$ROOT/lib/settings-build.jq" "$WORK/plain/lib/"
 ready; run build; chmod 644 "$P" "$C/settings.built.json" "$A"; run build
 check N23-rights-identical "$RC:$(find "$C" -maxdepth 1 -name '*.json' \
