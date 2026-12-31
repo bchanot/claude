@@ -122,6 +122,7 @@ OFFERED = [
     (('SARL Martin', 'Martin'), []),
     ('Acme Shop', ['Acme']),
     ('Nortek Conseil', ['Nortek']),
+    ('Nortek Duval Conseil', []),  # the first of two words only
     ('Duval Frères', ['Duval']),
     ('Garage Lefèvre-Marchand', ['Lefèvre Marchand']),
     ('SARL A.B.C.', ['A.B.C.']),
