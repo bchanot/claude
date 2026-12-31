@@ -43,15 +43,6 @@ Produce a clear analysis without proposing solutions.
 - No solutions
 - Stay factual
 - Do not modify files
-- Advisor, when dispatched as a sub-agent: exactly one call when the
-  `advisor` tool is listed, after the last TASKS or PROCESS step and before
-  the OUTPUT, whatever the harness prompt schedules; tool not listed or call
-  erroring → proceed, no retry. Advice may point you back to
-  the code; every OUTPUT line rests on what you read, never on the advice
-  alone. Advice proposing a design or a fix counts only where the brief
-  asks for a fix. Dispatched, end the OUTPUT with the `ADVISOR:` line:
-  `changed:` names what the advice sent you back to read; `not called`
-  when the tool is not listed or the call errored.
 
 ---
 
@@ -80,8 +71,6 @@ RELATED MEMORY:
 - ALREADY SEEN: <BLK-id> — <title> [status]   (known cause/fix — don't re-derive)
 - NON-BINDING: <c> surfaced, none binding — <bare id refs>   (superseded / N-A — counted)
 - SELECTION: scanned <N> rows / <R> registries, last read <last ID of each> — surfaced <K> = in-force <a> + seen <b> + non-binding <c>
-
-ADVISOR: changed: <what> | no change | not called (absent | error)   (dispatched only)
 ```
 
 Surface discovered patterns and conventions in the analysis output
@@ -107,8 +96,8 @@ of `decisions.md`, `learnings.md`, `blockers.md`, `evals.md` under `.claude/memo
 no dispatch, no memory section. DEBUG MODE → no scan, inline or dispatched.
 
 A brief that starts with `MEMORY-ONLY`: skip TASKS and PROCESS, read no code. Scan from
-its PROJECT ROOT, apply its WEIGHT, then output RELATED MEMORY and the `ADVISOR:` line,
-nothing else. Always end RELATED MEMORY with the SELECTION line, `scanned 0 rows`
+its PROJECT ROOT, apply its WEIGHT, then output RELATED MEMORY, nothing else.
+Always end RELATED MEMORY with the SELECTION line, `scanned 0 rows`
 included: the dispatcher's RETURN CHECK reads it.
 
 The contract is DISPOSITION, not retrieval: every surfaced ID gets a verdict —
@@ -182,8 +171,6 @@ WHAT TO VERIFY NEXT:
 
 DO NOT TOUCH:
   - <file or logic that is NOT the cause, to avoid regression>
-
-ADVISOR: changed: <what> | no change | not called (absent | error)   (dispatched only)
 ```
 
 Rules in DEBUG MODE:

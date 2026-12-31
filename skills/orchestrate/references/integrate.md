@@ -23,9 +23,9 @@ the main checkout changes branch.
    data. Two lots that pass alone and fail together: name the pair, state
    `fixing` for the one whose contract is broken, reassemble without it.
 4. **Ask once**: the table, what the assembly ran and its result, the exact
-   list of branches to merge, each commit message, the `Advisor:` line of each
-   lot whose workflow gives one, and what `develop` is now (rollback point). The
-   go covers this list only. Each `finish` still prompts.
+   list of branches to merge, each commit message, the
+   rejected findings of each lot that has any, and what `develop` is now
+   (rollback point). The go covers this list only. Each `finish` still prompts.
 5. **Merge**, by you, one lot at a time, in the main checkout. First, in the
    state file, `next: merge series <branches>, develop was <sha>, assembled
    <sha>`: a session that dies on the way is then understood; the line goes when

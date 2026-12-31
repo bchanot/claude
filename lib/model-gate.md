@@ -31,8 +31,8 @@ site, chosen by the nature of the work, never by the session model:
 - sonnet = execution: fixes, HTML mockups, writing, plan drafting or
   prototyping from a brief whose decisions are closed, collection;
 - haiku = mechanical probes;
-- never fable (BDR-150, the advisor).
+- never fable (BDR-150: a hand pick only).
 
 One exception: the tour multi-project runner carries no model (BDR-084).
-An SDD worker follows its orchestrator's pin (`lib/effort-shift.md` § Advisor).
+An SDD worker follows its orchestrator's pin (`lib/effort-shift.md` § SDD workers).
 A built-in judgment dispatch also carries an explicit `effort=` (`lib/effort-shift.md`).

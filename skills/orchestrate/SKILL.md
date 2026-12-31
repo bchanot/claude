@@ -105,7 +105,7 @@ the main checkout), and everything that touches the whole repository, its memory
 or its releases. Those run before or after, by themselves.
 
 **Load** the workflow with the Skill tool, once per workflow, with the lot's
-request as argument. It is that lot's run: its advisor calls, caps and gates
+request as argument. It is that lot's run: its caps, gates and re-reads
 count per lot. After a compaction, or when the text of a step is no longer in
 view, Read `~/.claude/skills/<workflow>/SKILL.md` again before the step.
 

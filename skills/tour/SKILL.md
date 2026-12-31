@@ -92,7 +92,7 @@ Agent(subagent_type="general-purpose",
   prompt="Read ~/.claude/skills/tour/SKILL.md and execute STEP 1 → STEP 3
     for EXACTLY ONE project: <absolute path>. Flags: <--report-only|none>.
     Skip STEP 0/0b (routing) and the global summary — the dispatcher owns
-    them; never call the advisor. Every rule of the skill applies
+    them. Every rule of the skill applies
     unchanged: max 3 iterations,
     never merge/finish/push main|develop, scoped commits, report appended to that
     project's own .claude/audits/TOUR.md. Return EXACTLY: the project's
@@ -172,9 +172,8 @@ honestly in the summary. Never loop past 3.
 ### Phase B — CLEAN
 
 1. Dispatch a read-only cleanup audit (analyzer — opus row, BDR-076 —
-   or general-purpose with `model="opus"`, `effort="xhigh"`, its brief
-   saying never call the `advisor` tool; NOT code-cleaner, a sonnet fix
-   executor): dead code, unused imports/exports,
+   or general-purpose with `model="opus"`, `effort="xhigh"`; NOT
+   code-cleaner, a sonnet fix executor): dead code, unused imports/exports,
    commented-out blocks, stale flags, norm violations. Findings as
    `id | file:line | finding | proposed fix`.
 2. Apply **behavior-preserving** fixes only. A finding that would change

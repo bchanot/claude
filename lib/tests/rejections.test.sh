@@ -345,6 +345,10 @@ for s in feat bugfix hotfix; do
   check "Q8 $s field" "$(grep -cE \
     '^ *REJECTED *: <none [|] R1 confirmed' "$ROOT/skills/$s/SKILL.md")" 1
 done
+check Q9-global "$(has CLAUDE.global.md \
+  'rejection is written and re-read once by a fresh agent')" yes
+check Q11-lot-at "$(has skills/orchestrate/references/lot-brief.md \
+  'of a lot is dispatched the same way')" yes
 
 printf 'rejections: %d pass, %d fail\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

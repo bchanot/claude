@@ -24,7 +24,7 @@ needs a look. Its ledger line is `done` or `skipped`.
 | feat/2 BRANCH | adapted | the executor starts the branch in its worktree (`lot-brief.md`) |
 | feat/3 DISPATCH EXECUTOR | adapted | contract dry run first, in the START worktree; prompt of the step plus the lot block |
 | feat/4 VERIFY + SECURE (fresh gates, bounded loops) | adapted | the commit exists already: gates on that commit (`lot-brief.md` § Gates) |
-| feat/5 COMMIT | adapted | committed by the executor with your message; diff stat, advisor call and summary as written |
+| feat/5 COMMIT | adapted | committed by the executor with your message; diff stat and summary as written |
 | feat/6 DOC SYNC (automatic) | central | one doc sync for the merged series |
 | feat/7 CAPITALIZE (memory registries) | central | scan, proposal and approval in the lot; written after the merge |
 | bugfix/2 INVESTIGATE | adapted | tests and reproductions run in the START worktree |
@@ -49,7 +49,7 @@ needs a look. Its ledger line is `done` or `skipped`.
 | ship-feature/6 CODE REVIEW | adapted | the reviewer gets `AT:` and its own worktree |
 | ship-feature/7 CAPITALIZE (memory registries) | central | as feat CAPITALIZE |
 | ship-feature/8 DOC SYNC | central | as feat DOC SYNC |
-| ship-feature/9 FINISH | central | diff stat and advisor call as written; the merge follows `integrate.md` |
+| ship-feature/9 FINISH | central | diff stat as written; the merge follows `integrate.md` |
 | init-project/8 IMPLEMENT | adapted | only shared out (SKILL.md § Parts), after its own gate #2 |
 | init-project/9 VERIFY + SECURE (fresh gates, bounded loops) | adapted | as feat VERIFY |
 | init-project/10 CODE REVIEW | adapted | as ship-feature CODE REVIEW |

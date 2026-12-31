@@ -98,104 +98,14 @@ back; the window guard needs a `windows` entry (none shipped). A typed
 Measure the split any time: `python3 ~/.claude/lib/effort-audit.py`
 (thinking/output/cache tokens per scope, model and effort).
 
-## Advisor
+## SDD workers
 
-Fable runs as the advisor (settings `advisorModel`), never a route or pin
-target (BDR-150). It is a server tool: the router cannot see or refuse it.
-
-Main loop, a call at each of these points when the tool is listed (for
-work outside them, see the triggers in CLAUDE.global.md § Workflow):
-1. Before settling an approach: on the written plan, when the run has
-   made no main-loop advisor call yet, before the
-   challengers see it, and on the plan after the first synthesis
-   when a lens returned a BLOCKER or a MAJOR, whatever earlier call the
-   run made (`lib/challenge-plan.md`);
-   none after the confirmation pass; both
-   skipped with the challenge for a placed decision (`lib/challenge-plan.md` § SKIP).
-2. When stuck: once per verify-secure run, at the first gate loop to fail
-   twice (floor, conformity, security, or a second structural failure),
-   before re-dispatching or escalating. At a cap the STOP diagnosis
-   reuses that advice and says whether it predates the last iteration. The
-   advice stays in the main loop: it feeds the main loop's own decision
-   (a contract micro-gate, an early escalation, the STOP diagnosis) and
-   never enters an executor brief.
-3. Before proposing a merge (`gitflow finish`) or calling a long task
-   done. Wired at the commit step of feat and bugfix, at the end step
-   of ship-feature, init-project, a11y, guardrails, audit-delta and
-   tour, and at the release gate of release-candidate: one end-of-run
-   call per skill run, never skipped for an earlier plan or stuck call.
-   Two skips only: audit-delta and tour when the run applied no fix;
-   feat and bugfix when GATE 0 said MET, the verifier CONFORME and
-   security PASS (not DEGRADED), each on its first attempt (any other
-   verdict, a retry, a loop iteration or a verdict no longer in view
-   runs the call), their summary then reading
-   `skipped (gates clean on first pass)`; DEGRADED shows on the
-   auditor's `TOOL:` line. A skipped call discharges
-   its point and the trigger it covers. In the six flows that run the
-   gates (feat, bugfix, ship-feature, init-project, a11y, guardrails),
-   the main loop first prints the run's diff stat, a fix the answer
-   drives goes back through the gates, and a later merge proposal
-   reuses the last run's answer, or its skip, and names any code commit
-   made after it (doc and memory commits excepted). Elsewhere the
-   answer is reported only and a fix it calls for is a new run.
-4. **Per run.** A main-loop run of a skill whose model-router row is
-   `plan` or `reflect` (the rows that put main on Fable before BDR-150)
-   makes one call on its settled plan, diagnosis or fix, before it
-   executes or reports (at load when it starts from a settled plan). A
-   call this run made at point 1, 2 or 3 counts as this one. Only the
-   placed-decision skip (`lib/challenge-plan.md` § SKIP) and point 3's
-   skips waive it; any other skipped challenge step (hotfix's cosmetic
-   guard, an audit-only or conservative mode, a clean stop) gets the
-   call where that step would have run. A skill loaded inside a
-   plan/reflect skill's run makes none; under another row or none, it
-   calls. The model-router mod prepends this rule to the skill body on a
-   main-loop load, never on a sub-agent's.
-
-Inside a skill run, the points above also cover the triggers of
-CLAUDE.global.md § Workflow; no second call for the same recommendation.
-
-Sub-agents, when dispatched: plan-challenger, verifier,
-`analyzer` and an opus code review (ship-feature STEP 6, init-project
-STEP 10, a standalone subagent-driven-development final review) make
-exactly one call per dispatch when the tool is listed, before their
-verdict or report, and put an `ADVISOR:` effect line in that report;
-executors and every other sub-agent never call it, even when the tool is
-listed. The rule rides each sub-agent's own text: the allowed agents'
-prompts, a `never call` line in the other opus-served agents and the
-opus briefs we write (a brief sending a general-purpose agent to opus
-says which rule applies; a code review's asks for the one call and the
-line), and, for every spawn including built-ins such as `Plan`, the
-SubagentStart hook
-hooks/subagent-advisor.sh. A skill run by a sub-agent reads
-`not called (sub-agent)` in its `Advisor:` row.
 subagent-driven-development, whoever runs it, dispatches every worker
 (implementers, task reviewers, re-reviews, fix rounds) on sonnet
 (BDR-066), as ship-feature and init-project pin it;
 under ship-feature and init-project the final whole-branch review is one
 of those sonnet workers (their own opus code review follows); run
 standalone, its final whole-branch review runs on opus as a code review.
-The analyzer file loaded inline by the main loop follows the main-loop points.
-
-Effect line. An advisor trace says what the call changed, in one
-grammar: `changed: <what>` | `no change` | `not called (<reason>)`.
-A sub-agent's report carries
-`ADVISOR: changed: <what> | no change | not called (absent | error)`;
-the line is a trace for the transcript tally, never a gate: a report
-without it stands. A plan-challenger also reads `not called (budget)`: past
-its tool-call budget it makes no call (`lib/challenge-plan.md` § BUDGET).
-The main loop's `ADVISOR` fields and end-of-run
-`Advisor:` lines use the same grammar, plus their `skipped (<reason>)`
-values; the CHALLENGE SUMMARY row keeps its own (`lib/challenge-plan.md`).
-
-Advisor absent or erroring (Fable out of credits, for example) → proceed
-as written. Advice is input, never consent: it waives no gate, cap or
-guard; at a loop cap it feeds the STOP diagnosis.
-
-A session opened before the `advisorModel` setting may never call the
-Fable advisor: in the one case observed (2026-11-26) such a session made
-no call in 4,390 requests. Advisor tool not listed while settings set
-`advisorModel` → the main loop tells the user to type `/advisor` in that
-session, or to relaunch it.
 
 ## Never
 

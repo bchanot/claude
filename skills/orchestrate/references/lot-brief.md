@@ -48,7 +48,7 @@ Rules:
 - A command that is refused is reported with the rule that stopped it. Never
   run it in another form, through a script, another shell or another tool.
 - Edit nothing under .claude/, no TODO, no CHANGELOG: return those lines.
-- Spawn no agent. Never call the advisor tool. You cannot ask the user.
+- Spawn no agent. You cannot ask the user.
 
 Add these lines to your report:
 COMMIT: <full commit id>, git status --short is empty: yes|no
@@ -132,9 +132,9 @@ Dependencies are not installed here: GATE 0 ran the suites, read its EVIDENCE.
 ```
 
   `DIFF` is `SCOPE` for the security-auditor. No `TEST:`. A report that does not
-  name the commit it judged is not a verdict. `AT:` is known to `verifier` and
-  `security-auditor` only; for any other reviewer (code review, whole-branch
-  review) add:
+  name the commit it judged is not a verdict. `AT:` is known to `verifier`,
+  `security-auditor` and `rejection-reviewer` only; for any other reviewer
+  (code review, whole-branch review) add:
 
 ```
 Your worktree is disposable and stands on another commit. First `git rev-parse
@@ -143,6 +143,9 @@ switch -q --detach <commit>`: the only state change you may make. It replaces
 any `git worktree add` your instructions suggest, which is refused here.
 Start your report with `AT: <commit>`.
 ```
+
+  A re-read (lib/rejected-findings.md) of a lot is dispatched the same way:
+  isolation, AT:, no DIFF.
 
 - Record each verdict in `checks` as `<name>:ok@<commit>`: `gate0`, `verifier`,
   `security`, `review`, `smoke`, and `gate<n>` for any other numbered gate. A

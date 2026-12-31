@@ -79,15 +79,11 @@ code" wins. Repo-specific instructions override both.
   file or other shell. Hermetic tests run through `make test [suite=…]` only.
 - Untyped dispatch (general-purpose, bar /tour's runner): explicit `model`:
   judgment opus; fixes, mockups, writing, collection sonnet; probes haiku
-- Stronger model needed (an approach to settle before building, a stuck
-  problem, a long task before calling it done, before recommending a change
-  to the doctrine, the architecture or a public interface, before handing
-  the user a root-cause diagnosis or commands to run on their machine) →
-  the main loop calls the advisor tool when it is listed, at every point of
-  `~/.claude/lib/effort-shift.md` § Advisor; dispatched plan-challenger,
-  verifier, `analyzer` and an opus code review exactly
-  once, before their verdict or report; other sub-agents never (each opus
-  brief you write states its rule). Fable is never routed or pinned.
+- A major finding (BLOCKER, MAJOR, CRITICAL, Important) is fixed, or its
+  rejection is written and re-read once by a fresh agent, whatever its name
+  (refused, deferred, out of scope, downgraded, parked):
+  `~/.claude/lib/rejected-findings.md`; the main loop never sets one aside
+  alone. Fable is never routed or pinned.
 - Ask rather than guess. A choice visible in the result (placement,
   wording, order, behavior), a name that becomes public (command, flag,
   endpoint, file), or a scope the request leaves open → ask, even mid-task;
@@ -293,7 +289,7 @@ cryptic names.
   systematic-debugging → bugfix
   verification-before-completion → the verifier gates
 - subagent-driven-development standalone: workers sonnet (task reviews, fix
-  rounds); final review opus, brief asks one `advisor` call + `ADVISOR:` line
+  rounds); final review opus
 - SEO+GEO → seo (GEO only → geo); W3C + WCAG → web-validate. Pack off →
   propose `profile.sh enable seo` (seo, geo) or `enable web-validate`, the
   user runs `/reload-plugins`; else say so. Security audit (secrets, CVE,

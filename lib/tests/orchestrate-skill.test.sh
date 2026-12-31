@@ -139,7 +139,7 @@ has failed-back-on-branch "$R/integrate.md" \
 has overlap-assembly "$R/integrate.md" 'or says `BASE_MOVED` alone'
 has series-line-goes "$R/integrate.md" \
   'or at once when the series stops before any merge'
-has merge-advisor-line "$R/integrate.md" 'lot whose workflow gives one'
+has merge-rejected-line "$R/integrate.md" 'rejected findings of each lot that has any'
 has off-branch-keeps "$R/resume.md" \
   'write its full commit id in the state file first'
 has resume-series "$R/resume.md" 'then `integrate.md` from step 6 for those'
