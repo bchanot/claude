@@ -2825,11 +2825,22 @@ test('IR11: an injection leaves one log record; 205 keep 200', async (
     { at: 1000, session: 's1', agent: 'main', channel: 'prompt',
       ids: ['BLK-001'], trigger: 'fresh', outcome: 'injected', engine: 'find' },
   ])
-  for (let i = 0; i < 204; i++) {
-    await start($, 'clear')
-    await say($, GO)
+  // records 2 to 204 go through the module's own appendLog, which the flow
+  // calls too: replaying 203 session starts proves nothing more
+  const st = newState()
+  for (let at = 1; at <= 203; at++) {
+    await appendLog(storeApi(w), st, ROOT, REC(at))
   }
-  expect(await loadLog(storeApi(w), ROOT)).toHaveLength(200)
+  await w.clock.advance(5000)
+  await start($, 'clear')
+  await say($, GO) // record 205, through the real flow again
+  const log = await loadLog(storeApi(w), ROOT)
+  expect(log).toHaveLength(200)
+  expect(log[199]).toMatchObject(
+    { at: 6000, session: 's1', agent: 'main', channel: 'prompt',
+      ids: ['BLK-001'], outcome: 'injected', engine: 'find' })
+  expect(log.some(r => r.at === 1000)).toBe(false) // the first one is gone
+  expect(log[0]?.at).toBe(5)
 })
 
 /** The key set of a log record is pinned: a text field must fail. */
