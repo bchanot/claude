@@ -316,25 +316,41 @@ const reference = () => {
   for (let i = 0; i < REF_TEXT.length; i++) size += REF_TEXT.charCodeAt(i) & 1
   return size
 }
-const slowdown = () => {
+const timed = (work: () => void) => {
   const t0 = now()
-  const size = reference()
-  const taken = now() - t0
-  expect(size).toBeGreaterThan(0) // the result is used: the work is done
-  return Math.max(1, taken / REF_AT_REST_MS)
+  work()
+  return now() - t0
 }
-// The best of several tries, each brought back to a machine at rest: a pause
-// spoils one try, a busy machine slows the reference too, a slow rule all.
+const referenceTime = () => {
+  let size = 0
+  const taken = timed(() => { size = reference() })
+  expect(size).toBeGreaterThan(0) // the result is used: the work is done
+  return taken
+}
 const TRIES = 5
+const MAX_SLOWDOWN = 8 // never allow for more, however slow the reference
+const UNSCALED_MS = 500 // limits from here up are wide enough as they are
+// A time under the limit passes. Else the least time of the work is judged
+// against the least time of the reference: a pause spoils some readings,
+// never the least of either. Returns the work's time brought back to rest.
 const quickest = (work: () => void, limit: number) => {
-  let best = Infinity
-  for (let i = 0; i < TRIES && best >= limit; i++) {
-    const t0 = now()
-    work()
-    const taken = now() - t0
-    best = Math.min(best, taken / slowdown())
+  let least = timed(work)
+  if (least < limit) return least
+  const scaled = limit < UNSCALED_MS
+  let ref = scaled ? referenceTime() : REF_AT_REST_MS
+  for (let i = 1; i < TRIES; i++) {
+    least = Math.min(least, timed(work))
+    if (least < limit) return least
+    if (scaled) ref = Math.min(ref, referenceTime())
   }
-  return best
+  const slow = Math.max(1, ref / REF_AT_REST_MS)
+  const factor = Math.min(MAX_SLOWDOWN, slow)
+  if (least / factor >= limit) {
+    console.log(`slow: least work ${least.toFixed(1)} ms, least reference ` +
+      `${scaled ? ref.toFixed(1) + ' ms' : 'not read'}, factor ` +
+      factor.toFixed(2))
+  }
+  return least / factor
 }
 const PEM = '-----'
 
