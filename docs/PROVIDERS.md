@@ -104,10 +104,37 @@ il reste deux vrais mots dont un n'est pas d'usage courant. Rien d'autre n'est d
 de technologie (`web`, `wordpress`) n'est pas un nom protégé. `public_names` libère les noms d'un projet dans ses
 propres questions, jamais ceux d'un autre, ni un secret ni un modèle. `"generic_folder": true` retire les noms de
 dossiers et tu gardes ceux que tu écris.
-Trois exceptions. Un nom fait d'initiales n'est trouvé que tel quel, à la casse près (`H&M`, pas `HM`). Un « et » collé
-à une partie d'une ou deux lettres n'est pas vu (`Jo et Fils`, `joetfils.fr`). Le nom du dossier d'un client est trouvé
-avec `-`, `_` ou `.` entre ses mots, ni avec une espace ni collé (`dupont-renov`, pas « dupont renov ») : déclare-le
-dans `names` pour davantage. Et la lecture d'une page libère, dans son adresse, les noms que porte le nom du site.
+Ce que tu écris dans `names` est toujours trouvé tel quel, à la casse près. Les sigles ont leur règle. Un nom fait
+seulement de trois initiales ou plus, déclarées avec leurs points (`A.B.C.` ou `A.B.C`), est aussi trouvé dans ces
+écritures :
+
+- avec un point, un tiret ou une espace entre les lettres, ou deux de ces signes, les mêmes tout du long (`A-B-C`,
+  `A. B. C.`), dans toute casse ;
+- collé en capitales seulement (`ABC`, pas `abc` ni `Abc`), accents facultatifs.
+
+Limites des sigles :
+
+- Ces écritures-là ne sont pas cherchées dans une suite plus longue de lettres isolées écrite de la même façon
+  (`A.B.C.D.`, `x.a.b.c`). `A.B.C` déclaré sans point final reste vu tel quel dans `A.B.C.D.`.
+- Avec des espaces, une lettre seule voisine suffit à écarter : « envoyé à A B C » passe. Après « . », seule une
+  capitale isolée qui suit écarte : « A. B. C. À bientôt » passe aussi.
+- Des signes mêlés (`A.B-C`) ne sont pas cherchés.
+- Le contrôle avant commit lit aussi les mots d'un `camelCase` (`parseABCFile`), pas les questions. Il coupe un mot en
+  capitales après une lettre accentuée (`COMPLÉTER` devient `COMPLÉ TER`) et peut y voir des initiales à tort.
+- Des initiales égales à un sigle courant le bloqueront partout. Déclare-les alors avec des tirets (`A-B-C`), une
+  écriture qui n'est cherchée que telle quelle.
+- Avec la forme juridique (`SARL A.B.C.`), le sigle seul n'est pas protégé : ajoute `A.B.C.`.
+- Deux initiales (`J.P.`), des initiales liées par `&` (`H&M`, pas `HM`) ou déclarées avec des espaces ou des tirets
+  ne sont trouvées que telles quelles.
+
+Un nom déclaré avec « et » ou « and » est aussi trouvé collé en un mot (`joetfils.fr` pour `Jo et Fils`) si chaque
+partie a au moins deux caractères et l'une au moins trois : ni `A et Bertrand` ni `Li et Wu`. `check --names` propose en
+plus, sans rien ajouter, le premier mot d'un nom de deux mots s'il peut désigner quelqu'un, et le nom sans sa forme
+juridique quand ce sont des initiales ou qu'il tient un « et » entre de telles parties, pas toutes d'usage courant.
+
+Le nom du dossier d'un client est trouvé avec `-`, `_` ou `.` entre ses mots, ni avec une espace ni collé
+(`dupont-renov`, pas « dupont renov ») : déclare-le dans `names` pour davantage. La lecture d'une page libère, dans son
+adresse, les noms que porte le nom du site, sigles compris.
 
 La liste privée se modifie à la main : une commande autre qu'une lecture qui la nomme est refusée, et la ligne
 `permissions.deny` du raccordement, une fois acceptée, fermera Edit et Write.
@@ -207,8 +234,9 @@ Le hook n'est pas branché, et il ne le sera pas avant que le contrôle soit ref
   tabulation, `cross-env` devant `npx`, un programme passé à python par un tube).
 - Moyen : `provider.sh run` laisse des clés d'autres fournisseurs (`GH_TOKEN`), et pour un connecteur ou une question ne
   compte pas les fichiers nommés dans un texte passé à un enveloppeur.
-- Moyen : un nom collé échappe (`A.B.C.` écrit `ABC`, à déclarer dans `names`) ; sur un texte très long, le contrôle
-  peut dépasser ses 10 s, et sans `"onFailure": "block"` l'appel partirait.
+- Moyen : des noms collés échappent encore (`J.P.` écrit `JP`, trop court pour être déclaré ; `A et Bertrand` écrit
+  `aetbertrand`, à déclarer) ; sur un texte très long, le contrôle peut dépasser ses 10 s, et sans
+  `"onFailure": "block"` l'appel partirait.
 - Faible : `rg --pre` sur la liste privée ; des sous-commandes, hôtes et formes de chemin ignorés (`api.cohere.ai`).
 
 Travail ordinaire refusé à tort, ou mauvaise raison donnée :

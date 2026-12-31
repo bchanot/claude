@@ -29,9 +29,12 @@ une liste absente ou mal formée donne ce traitement à tous. `project-policy.sh
 ### Les noms protégés
 Déclare dans `names` chaque nom et chaque alias (trois caractères au moins), y compris pour un projet `personal`. Sans
 que tu les déclares, sont aussi trouvés : majuscules, accents, signes entre les mots, « et », `and` ou `&`, et le nom
-sans sa forme juridique quand il reste deux vrais mots, dont un qui n'est pas de tous les jours. Un nom fait de seules
-initiales n'est trouvé que tel quel. Rien d'autre n'est deviné : `check` compte, par entrée client, les variantes que
-rien ne protège, `check --names` les liste, et tu ajoutes à `names` celles que les gens écrivent.
+sans sa forme juridique quand il reste deux vrais mots, dont un qui n'est pas de tous les jours. Trois initiales ou plus
+déclarées avec leurs points (`A.B.C.`) sont aussi trouvées avec des points, des tirets ou des espaces, et collées en
+capitales ; deux initiales, et celles liées par `&`, ne le sont que telles quelles. Un « et » ou un « and » collé est vu
+quand chaque partie a deux caractères et l'une trois. Les limites sont dans [PROVIDERS.md](PROVIDERS.md). Rien d'autre
+n'est deviné : `check` compte, par entrée client, les variantes que rien ne protège, `check --names` les liste, et tu
+ajoutes à `names` celles que les gens écrivent.
 Avec `"names": ["SARL Boulangerie Marchetti", "Marchetti"]`, « Boulangerie Marchetti » est trouvé (forme juridique
 retirée) et « Marchetti » parce qu'il est déclaré. Avec `"names": ["Cabinet Verdier & Associés"]`, `check --names`
 propose `Verdier Associés`, `Cabinet Verdier` et `Verdier`, non protégés avant leur ajout. Ces noms sont inventés.
