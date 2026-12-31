@@ -146,7 +146,6 @@ def protection_lines($d):
 # Why a personal place moves: the run's own flag, the private file, or why.
 def moved_why($k; $v; $w):
   if .dropped | index([$k]) then "you drop it, \(lost)"
-  elif .retired | index([$k]) then "the base retired it: \(lost)"
   else (.gn | maybe($k)) as $g
     | if $g != [] and ($g == $w or ($g == [null] and $w == []))
         and (.b | held($k; $g) | not)

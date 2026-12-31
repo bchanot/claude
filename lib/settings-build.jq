@@ -135,19 +135,15 @@ def strange($c): [$c.ga | places[] | . as $k | select(plugin($k))
 def loose($c): [$c.ga | places[] | . as $k | select(plugin($k)
   and ($c.b | at($k)) == [] and ($c.gp | at($k)) == [])];
 # Of those, one the base gave once and retired, or one switched off, waits for
-# a decision. At the first build a retired one with a value the base held goes.
-# A history that was not read may have retired any of the loose ones.
+# a decision. A history that was not read may have retired any loose one.
 def unlisted($c; $past): strange($c) as $new
   | (if $c.unread then loose($c) - $new else [] end) as $unseen
-  | reduce ($new + $unseen)[] as $k ({wait: [], gone: []};
-    ($c.ga | getpath($k)) as $v | (($c.gp | at($k)) == []) as $unheld
+  | [($new + $unseen)[] as $k
+    | ($c.ga | getpath($k)) as $v | (($c.gp | at($k)) == []) as $unheld
     | ($unheld and ($c.unread or any($past[]; at($k) != []))) as $old
     | ($k[0] == "enabledPlugins" and $v == false
         and ($unheld or ($c.new | not))) as $off
-    | if (($old or $off) | not) or (storable($k; [$v]) | not) then .
-      elif $old and ($c.new or $linked == "shared")
-        and any($past[]; (at($k) | canon) == ([$v] | canon))
-      then .gone += [$k] else .wait += [$k] end);
+    | select(($old or $off) and storable($k; [$v])) | $k];
 # The private file keeps what it had at these places: nothing is taken in.
 def as_before($p; $keys): reduce $keys[] as $k (.; ($p | maybe($k)) as $old
     | if $old != [] then setpath($k; $old[0])
@@ -282,12 +278,12 @@ def settle($all): . as $c
     history: wants_history,
     broken: (. as $now | .b | missing($now.t))} + report($keys; $self);
 # The files read, without their wrong types, and the private file to be.
-def taken($past): . as $c | unlisted($c; $past) as $u
+def taken($past): . as $c | unlisted($c; $past) as $wait
   | .np = (.p | capture($c.b; $c.gp; $c.ga; $c.r; $c.new)
-    | as_before($c.gp; $u.wait + $u.gone)
+    | as_before($c.gp; $wait)
     | follow($c.ga; $c.r; $c.b | give($c.gp); $c.new))
   | .gn = (.np | without(misfits; {})) | .t = (.gn as $gn | .b | give($gn))
-  | .retired = $u.gone | .back = again($c) | .wait = $u.wait;
+  | .back = again($c) | .wait = $wait;
 def build($b; $p; $a; $r; $new): ($p | without($p | misfits; {})) as $gp
   | ($a | without($a | misfits; $r)) as $ga
   | ($h[0] // []) as $past

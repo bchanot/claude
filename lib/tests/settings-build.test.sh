@@ -1011,6 +1011,9 @@ truth_decide() {
     --drop 'enabledPlugins.was@m'
   commit "$TB | $ONCE"; commit "$TB"; fresh
   jq "$TB | $ONCE" <<<"$BASE" > "$A"; truth retired-at-the-first-build
+  fresh; jq "$TB | $ONCE" <<<"$BASE" > "$A"
+  truth retired-at-the-first-build-decided --keep 'enabledPlugins.old@m' \
+    --drop 'enabledPlugins.was@m' --drop extraKnownMarketplaces.gone
   on '.enabledPlugins["z@m"] = false'; truth plugin-switched-off
   on '.enabledPlugins["z@m"] = false'
   truth plugin-switched-off-kept --keep 'enabledPlugins.z@m'
@@ -1175,11 +1178,16 @@ commit "$KB | $ONCE"; fresh link
 echo '{"enabledPlugins":{"old@m":true}}' > "$P"; run build; commit "$KB"
 run build; check R27-the-persons-own-stays "$RC:$(q \
   '.enabledPlugins["old@m"]')" 0:true
-# the first build: gone when the base held that value, asked otherwise
+# the first build: asked too, whatever value the base held
 fresh; jq "$KB | $ONCE" <<<"$BASE" > "$A"; run preview
-check R28-first-build-preview "$(says \
-  'enabledPlugins.old@m: on now, not set after (the base retired it')" 1
-run build; check R29-first-build "$RC:$(gone):$(p)" '0:[null,null,null]:{}'
+check R28-first-build-preview "$RC:$(says "--keep 'enabledPlugins.old@m'" \
+  "--drop 'extraKnownMarketplaces.gone'"):$(has "$OUT" 'lost')" 5:2:no
+run build; check R29-first-build "$RC:$(waits outside):$(gone):$(p)" \
+  "5:$NAMES:[true,false,\"u\"]:{}"
+run build --keep 'enabledPlugins.old@m' --drop 'enabledPlugins.was@m' \
+  --drop extraKnownMarketplaces.gone
+check R31-first-build-decided "$RC:$(gone):$(p .enabledPlugins)" \
+  '0:[true,null,null]:{"old@m":true}'
 fresh; jq "$KB | .enabledPlugins[\"old@m\"] = [\"2\"]" <<<"$BASE" > "$A"
 run build; check R30-first-build-other-value "$RC:$(waits outside):$(p)" \
   '5:enabledPlugins.old@m :{}'
