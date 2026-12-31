@@ -1256,10 +1256,25 @@ class Questions(Case):
 
     def test_a_site_frees_the_initials_its_address_carries(self):
         self.policy(work={'names': ['A.B.C.']})
-        site = {'url': 'https://www.abc.example/?q=ABC'}
-        self.assertEqual(self.ask('WebFetch', site), '')
+        for url in ('https://www.abc.example/?q=ABC',
+                    'https://www.abc.fr/?q=ABC',
+                    'https://shop.abc.co.uk/?q=ABC'):
+            with self.subTest(url):
+                self.assertEqual(self.ask('WebFetch', {'url': url}), '')
         spy = {'url': 'https://find.example/?q=ABC'}
         self.assertIn('a client project', self.ask('WebFetch', spy))
+
+    def test_a_label_no_site_owns_frees_no_initials(self):
+        self.policy(work={'names': ['C.O.M.', 'N.E.T.', 'A.P.I.', 'W.W.W.']})
+        for url in ('https://www.google.com/search?q=C.O.M.+facture',
+                    'https://example.net/?q=N.E.T.',
+                    'https://api.example.org/?q=A.P.I.',
+                    'https://www.example.org/?q=W.W.W.',
+                    'https://example.com.au/?q=C.O.M.',
+                    'https://example.com./?q=C.O.M.'):
+            with self.subTest(url):
+                self.assertIn('a client project',
+                              self.ask('WebFetch', {'url': url}))
 
     def test_without_a_list_questions_stay_open(self):
         os.unlink(self.home + '/.claude/project-policy.json')

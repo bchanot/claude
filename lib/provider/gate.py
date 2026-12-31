@@ -59,6 +59,10 @@ dirname du echo false file gh git grep hash head jq kill less ls make man
 md5sum mkdir mv pgrep pip pip3 pkill printf pytest read readlink realpath
 rg rm sed sha256sum shellcheck sort stat tail tee test touch true type uv wc
 which'''.split())
+# labels of a host that any site carries: no name is read there in capitals
+SHARED = project_policy.GENERIC | {'cdn', 'dev', 'mail'}
+# second level of a country's suffix, as in `example.co.uk`
+SECOND = set('ac asso co com edu gob gouv gov mil ne net nom or org tm'.split())
 # the private list, its name whole or cut by a brace or a glob after the dot
 LIST = re.compile(r'project-policy\.(json|[\w.-]*[{*?\[])')
 LAUNCHERS = {'deepseek-delegate.sh': 'deepseek', 'provider.sh': ''}
@@ -638,6 +642,15 @@ def host_of(url):
         return ''
 
 
+def own_labels(host):
+    """Labels of a host that may be the site's own name, in capitals: not its
+    suffix, not a label any site carries."""
+    *labels, last = host.rstrip('.').split('.')
+    if labels and len(last) == 2 and labels[-1] in SECOND:
+        labels.pop()
+    return [name.upper() for name in labels if name not in SHARED]
+
+
 def models(cat):
     """Every model or generator the catalogue can name."""
     names = {r.get('provider') for r in cat['programs'].values()}
@@ -764,10 +777,11 @@ class Policy:
         said = {n for e in self.entries for n in e.get('names', [])}
         known = [*project_policy.private_names(self.entries),
                  *map(os.path.basename, self.roots)]
-        # a host comes in small letters, glued initials are read in capitals
+        # glued initials are read in capitals, in the site's own labels only
+        seen = (host, *own_labels(host))
         return {n for n in known if n and any(map(re.compile(
             project_policy.whole(project_policy.word(n, n in said))).search,
-            (host, host.upper())))}
+            seen))}
 
     def question(self, call):
         if self.broken:  # its client names and its "deny" are lost

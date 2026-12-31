@@ -134,7 +134,10 @@ juridique quand ce sont des initiales ou qu'il tient un « et » entre de telles
 
 Le nom du dossier d'un client est trouvé avec `-`, `_` ou `.` entre ses mots, ni avec une espace ni collé
 (`dupont-renov`, pas « dupont renov ») : déclare-le dans `names` pour davantage. La lecture d'une page libère, dans son
-adresse, les noms que porte le nom du site, sigles compris.
+adresse, les noms que porte le nom du site. Des initiales collées ne sont lues en capitales que dans les étiquettes
+propres au site : jamais dans le suffixe (`.com`, `.net`), ni dans le second niveau d'un pays (`co.uk`, `asso.fr`), ni
+dans une étiquette que tout site porte (`www`, `api`, `app`, `cdn`, `dev`, `mail`, `static`, `web`, `blog`, `shop` et
+les autres noms de dossier courants).
 
 La liste privée se modifie à la main : une commande autre qu'une lecture qui la nomme est refusée, et la ligne
 `permissions.deny` du raccordement, une fois acceptée, fermera Edit et Write.
