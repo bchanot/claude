@@ -51,7 +51,7 @@ git init -q -b main "$R"; commit .
 NOJQ="$WORK/nojq"; mkdir "$NOJQ"
 for t in bash sh cat head tail sed grep awk tr cut git mktemp rm ln mkdir \
   readlink dirname basename timeout ls find wc sort date uname perl cksum cmp \
-  cp mv chmod stat iconv env; do
+  cp mv chmod stat iconv env rmdir; do
   p="$(command -v "$t")" && ln -s "$p" "$NOJQ/$t"
 done
 
@@ -292,6 +292,47 @@ check R13-relative-chain "$(kind_of):$([ -L "$H/hop" ] && echo link):$([ \
   "$(inode "$H/real/settings.json")" = "$before" ] || echo renamed):$(got)" \
   'link:link:renamed:[{"p@m":true},null,"now"]'
 
+# Every copy sits in one private folder, nothing at a name another can guess.
+mkdir "$WORK/shared" "$WORK/spy"
+cat > "$WORK/spy/jq" <<'SPY'
+#!/bin/sh
+for a; do case "$a" in *reduce*)
+  { find "$TMPDIR" -mindepth 1 -maxdepth 1 ! -name '*.seen' | grep -c .
+    find "$TMPDIR" -mindepth 1 -maxdepth 1 -type d -perm 700 | grep -c .
+    find "$TMPDIR" -mindepth 2 -type f ! -perm 600 | grep -c .
+    find "$TMPDIR" -mindepth 2 -type f | grep -c .; } > "$HOME/spied" ;;
+esac; done
+exec "$REAL" "$@"
+SPY
+chmod +x "$WORK/spy/jq"
+planted() {   # <file | link>: something already at the old name of a copy
+  OUT="$(HOME="$H" TMPDIR="$WORK/shared" REAL="$(command -v jq)" \
+    PATH="$WORK/spy:$PATH" bash -c "set -euo pipefail
+    . '$ROOT/lib/settings-drift.sh'; drift_save; $moving
+    at=\"\$TMPDIR/\$(basename \"\$DRIFT\").seen\"
+    echo theirs > \"\$HOME/theirs\"
+    if [ $1 = link ]; then ln -s \"\$HOME/theirs\" \"\$at\"
+    else echo theirs > \"\$at\"; fi
+    drift_restore; echo \"left=\$(cat \"\$at\")\"" 2>&1)"
+}
+for how in file link; do
+  fresh built; chmod 644 "$A"; planted "$how"
+  check "R15-old-name-$how" "$(has "$OUT" left=theirs):$(cat "$H/theirs"):$(jq \
+    -c .enabledPlugins "$A")" 'yes:theirs:{"p@m":true}'
+  check "R16-one-private-folder-$how" "$(tr '\n' ' ' \
+    < "$H/spied")" '1 1 0 2 '
+  # Only what was planted is left, and that is not ours to remove.
+  check "R17-removed-by-name-$how" "$(find "$WORK/shared" -mindepth 1 \
+    ! -name '*.seen' | grep -c .)" 0
+  rm -f "$WORK"/shared/*.seen
+done
+# A restore that fails removes its copies all the same.
+fresh built; OUT="$(HOME="$H" TMPDIR="$WORK/shared" bash -c "
+  . '$ROOT/lib/settings-drift.sh'; drift_save; $moving
+  PATH='$NOJQ'; drift_restore" 2>&1)"
+check R18-removed-after-a-failure "$(find "$WORK/shared" -mindepth 1 \
+  | grep -c .)" 0
+
 # ── doctor.sh: its settings part, extracted ──
 verbs() {   # doctor.sh's four verdicts, each saying its name
   cat <<'VERBS'
@@ -363,6 +404,21 @@ commit '.permissions.allow += ["Bash(old one)"]'; fresh built; commit .; doctor
 check D20-retired-permission-text "$(has "$OUT" \
   'info added permission: Bash(old one): added without your decision, left '\
 'out, removed from the base')" yes
+fresh built; edit '.enabledPlugins["z@m"] = false'; doctor
+check D21-switched-off-waits "$(verdicts):$(has "$OUT" enabledPlugins.z@m)" \
+  'warn outside change;:yes'
+build --keep 'enabledPlugins.z@m'; doctor
+check D22-kept-off-listed "$(has "$OUT" 'info added plugin: z@m: false')" yes
+commit '.enabledPlugins["old@m"] = true'; fresh built; cp "$A" "$H/memory"
+commit .; build; cat "$H/memory" > "$A"; doctor
+check D23-retired-written-back "$(verdicts):$(has "$OUT" \
+  enabledPlugins.old@m)" 'warn outside change;:yes'
+fresh built; edit '.env.INVENTED = "one"'; build --keep env.INVENTED
+edit '.env.INVENTED = "two"'; doctor
+check D24-kept-guard-changed "$(verdicts):$(has "$OUT" env.INVENTED)" \
+  'fail protection missing or out of date;:yes'
+fresh built; echo '{"autoCompactWindow":030}' > "$P"; doctor
+check D25-not-strict-json "$RC:$(verdicts)" '1:fail invalid configuration;'
 fresh built
 printf 'echo "settings: something odd"; exit 4\n' > "$R/lib/settings-build.sh"
 doctor; check D19-unrecognised "$RC:$(verdicts):$(has "$OUT" 'something odd')" \

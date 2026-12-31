@@ -2,12 +2,26 @@
 # lib/settings-drift.sh: `claude plugin` changes plugins and marketplaces in the
 # active settings.json. An installer sources this file, calls drift_save before
 # and drift_restore before link.sh, or the build would read that as a choice.
-DRIFT=""
+#
+# Its copies hold the settings, so they sit in one folder of mktemp -d (700):
+# at a guessable name in the shared temporary folder, another account could
+# create the file first, then read it or change it.
+DRIFT=""; DRIFT_DIR=""
+
+drift_drop() {   # by name, then the empty folder: never a recursive delete
+  [ -n "$DRIFT_DIR" ] || return 0
+  rm -f "$DRIFT_DIR/saved" "$DRIFT_DIR/seen"
+  rmdir "$DRIFT_DIR" 2>/dev/null || true
+  DRIFT=""; DRIFT_DIR=""
+}
+
 drift_save() {   # no file yet: what gets created holds neither
-  DRIFT="$(mktemp)" || return 1
-  if [ -e "$HOME/.claude/settings.json" ]
-  then cp "$HOME/.claude/settings.json" "$DRIFT"
-  else echo '{}' > "$DRIFT"; fi
+  local now="$HOME/.claude/settings.json"
+  DRIFT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/settings-drift.XXXXXX")" || return 1
+  DRIFT="$DRIFT_DIR/saved"
+  (umask 077
+    if [ -e "$now" ]; then cp "$now" "$DRIFT"
+    else echo '{}' > "$DRIFT"; fi) || { drift_drop; return 1; }
 }
 
 # Nothing moved: the file, maybe the tracked one through a link, is not touched.
@@ -41,10 +55,10 @@ drift_target() {   # <path>: the file a chain of links leads to, or non-zero
 # reader sees the file half written. The content is read once and compared
 # just before the rename: a write made meanwhile is not overwritten.
 drift_apply() {   # <settings file>
-  local to stage seen="$DRIFT.seen" rc=0
+  local to stage seen="$DRIFT_DIR/seen" rc=0
   to="$(drift_target "$1")" || return 1
-  stage="$to.restore"
-  rm -f "$stage"
+  # Beside its target, for one rename; a name nobody can take beforehand.
+  stage="$(mktemp "$to.restore.XXXXXX")" || return 1
   # A linked file keeps its rights; the active real file is written private.
   if (umask 077; cp "$to" "$seen") \
     && { [ "$to" = "$1" ] || cp -p "$to" "$stage"; } \
@@ -64,6 +78,6 @@ drift_restore() {
   elif drift_moved "$dst"; then drift_apply "$dst" || rc=1
   fi
   [ "$rc" = 0 ] || echo "settings: plugin changes not put back in $dst" >&2
-  rm -f "$DRIFT"; DRIFT=""
+  drift_drop
   return "$rc"
 }
