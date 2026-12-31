@@ -5,6 +5,24 @@
 # A copy that was cut short may still report success.
 dup() { { cp "$1" "$2" && cmp -s "$1" "$2"; } || die "cannot read or copy $1"; }
 
+# jq reads numbers and words that strict JSON refuses (030, .5, nan), and
+# Claude Code would drop the whole file for one. Cut at each quote: outside a
+# string only punctuation, true, false, null and strict numbers may stand.
+# One pass, for a file that jq has read.
+strict_json() {   # <file>
+  LC_ALL=C awk 'BEGIN { RS = "\""
+      num = "^-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][+-]?[0-9]+)?$" }
+    inside { size = length($0); n = 0
+      while (n < size && substr($0, size - n, 1) == "\\") n++
+      if (n % 2 == 0) inside = 0
+      next }
+    { words = split($0, word, "[][{}:, \t\r\n]+")
+      for (i = 1; i <= words; i++)
+        if (word[i] != "" && word[i] !~ /^(true|false|null)$/ \
+            && word[i] !~ num) exit 1
+      inside = 1 }' "$1" 2>/dev/null
+}
+
 read_file() {   # <file> <copy>: a missing file reads as {}
   if [ -e "$1" ]; then dup "$1" "$2"
   else echo '{}' > "$2"; fi
@@ -77,9 +95,9 @@ digest() {
 }
 
 # A folder made read-only stays so: nothing is kept, and that is said. Nothing
-# is written nor removed through a linked folder.
+# is written nor removed through a linked folder, nor through a linked file.
 remember() {   # <digest> <name>
-  [ ! -L "$SAVED" ] \
+  [ ! -L "$SAVED" ] && [ ! -L "$SAVED/$2" ] \
     && { [ -d "$SAVED" ] || mkdir -p "$SAVED"; } 2>/dev/null \
     && { printf '%s\n' "$1" > "$SAVED/$2"; } 2>/dev/null \
     && chmod 600 "$SAVED/$2"

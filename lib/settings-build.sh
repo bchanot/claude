@@ -28,7 +28,7 @@ die() { echo "settings: ${WHY:-}$*" >&2; exit 1; }
 # By what it prints: a jq that says nothing and exits 0 does not work.
 jq_works() { [ "$(jq -n 1 2>/dev/null)" = 1 ]; }
 is_json() { jq -es 'length == 1 and (.[0] | type) == "object"' "$1" \
-  >/dev/null 2>&1; }
+  >/dev/null 2>&1 && strict_json "$1"; }
 
 read_base() {   # a repository answers with its last commit, or nothing does
   if [ -e "$REPO/.git" ]; then
@@ -229,8 +229,10 @@ said() { echo "settings: $(jq -r .said "$W/out")"; }
 
 cmd_start() {
   local out code=0
-  # Nothing built and no link: a machine the tool has not touched.
-  [ -L "$ACTIVE" ] || [ -e "$BUILT" ] || [ -e "$SAVED/first.json" ] || return 0
+  # No link, no private file, no backups folder, no last result: a machine
+  # the tool has not touched.
+  [ -L "$ACTIVE" ] || [ -e "$BUILT" ] || [ -e "$PRIVATE" ] \
+    || [ -e "$SAVED" ] || return 0
   out="$( (cmd_status) 2>&1)" || code=$?
   out="${out%%$'\n'*}"
   case "$code" in

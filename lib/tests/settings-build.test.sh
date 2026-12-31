@@ -1149,7 +1149,8 @@ run preview
 check R21-preview "$(says "--keep 'enabledPlugins.old@m'" \
   "--drop 'extraKnownMarketplaces.gone'"):$(has "$OUT" 'added by you')" 2:no
 run start; check R22-start "$(has "$OUT" enabledPlugins.old@m)" yes
-run build; check R23-carried-not-stored "$RC:$(p):$(gone)" '5:{}:[true,false,"u"]'
+run build; check R23-carried-not-stored "$RC:$(p):$(gone)" \
+  '5:{}:[true,false,"u"]'
 run build; check R24-asked-again "$RC:$(waits outside)" "5:$NAMES"
 run build --keep 'enabledPlugins.old@m' --drop 'enabledPlugins.was@m' \
   --keep extraKnownMarketplaces.gone

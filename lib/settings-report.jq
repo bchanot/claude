@@ -97,6 +97,7 @@ def turned($b; $a; $r): [$b.enabledPlugins // {} | keys[]
 # Shapes of lib/provider/questions.py (SECRET, IN_PLACE, ASSIGNED), same
 # thresholds: a word that names a secret, then "=" or ":" and 8 characters. A
 # space only after bearer and authorization: "gh auth token …" is a command.
+# After "authorization", a "basic" or "token" scheme takes 24 characters.
 def token_shapes: "\\b(sk-[A-Za-z0-9_-]{20,}|[rs]k_live_\\w{16,}|"
   + "gh[oprsu]_\\w{30,}|sb_secret_\\w{20,}|SG\\.[\\w-]{16,}\\.[\\w-]{16,}|"
   + "github_pat_\\w{30,}|glpat-[\\w-]{18,}|AKIA[0-9A-Z]{16}|"
@@ -106,7 +107,12 @@ def secret_text: test(token_shapes)
   or test("[a-z][a-z0-9+.-]*://[^\\s/:@\"']*:[^\\s/@?#\"']{3,}@"; "i")
   or test("((token|secret|password|passwd|api[ _-]?key)[\"']?\\s*[=:]\\s*"
     + "|(bearer|authorization)[\"']?(\\s*[=:]\\s*|\\s+))"
-    + "[\"']?(?!\\$)[^\\s\"']{8,}"; "i");
+    + "[\"']?(?!\\$)[^\\s\"']{8,}"; "i")
+  # a value in quotes may hold the other quote
+  or test("(token|secret|password|passwd|api[ _-]?key)[\"']?\\s*[=:]\\s*"
+    + "(\"(?!\\$)[^\\s\"]{8,}\"|'(?!\\$)[^\\s']{8,}')"; "i")
+  or test("authorization[\"']?(\\s*[=:]\\s*|\\s+)[\"']?(basic|token)\\s+"
+    + "[\\w.~+/=-]{24,}"; "i");
 def secret($v): any($v | .. | strings; secret_text);
 # No plural of "token": MAX_OUTPUT_TOKENS counts, it opens nothing.
 def secret_name: (words) as $w
@@ -119,17 +125,23 @@ def secret_value($v): secret($v) or any($v | key_names[]; secret_name);
 # A value that would be stored under keep: the names of its place count too.
 def secret_kept($k; $v): secret_value($v) or any($k[]; secret_name);
 # ── added permissions ──
-# A code point nobody sees: control, direction or zero-width mark.
+# A code point nobody sees: control, direction or zero-width mark, Hangul
+# filler, variation selector, Unicode tag.
 def unseen: . < 32 or (. >= 127 and . <= 159) or . == 173 or . == 1564
-  or . == 6158 or (. >= 8203 and . <= 8207) or (. >= 8232 and . <= 8238)
-  or (. >= 8288 and . <= 8303) or . == 65279;
+  or . == 4447 or . == 4448 or (. >= 6155 and . <= 6159)
+  or (. >= 8203 and . <= 8207) or (. >= 8232 and . <= 8238)
+  or (. >= 8288 and . <= 8303) or . == 12644 or . == 65279 or . == 65440
+  or (. >= 65024 and . <= 65039) or (. >= 917504 and . <= 917999);
 def controls: any(explode[]; unseen);
 def hex2: "0123456789abcdef" as $h | (. / 16 | floor) as $a | (. % 16) as $b
   | $h[$a:$a + 1] + $h[$b:$b + 1];
+def u4: "\\u" + (((. / 256) | floor | hex2) + ((. % 256) | hex2));
+# Past U+FFFF, JSON text takes a surrogate pair.
+def escaped: if . < 65536 then u4 else (. - 65536) as $c
+  | ((55296 + ($c / 1024 | floor)) | u4) + ((56320 + $c % 1024) | u4) end;
 # jq leaves most unseen marks as they are: escaped here, in JSON text.
-def visible: if controls | not then . else explode | map(if unseen
-    then "\\u" + (((. / 256) | floor | hex2) + ((. % 256) | hex2))
-    else [.] | implode end) | add end;
+def visible: if controls | not then . else explode
+  | map(if unseen then escaped else [.] | implode end) | add end;
 def shown($v): if secret_value($v) then "(looks like a secret, not shown)"
   else $v | tojson | visible end;
 # "Tool" or "Tool(spec)", a final ":*" read as " *"; anything else is null.
@@ -191,8 +203,10 @@ def place_name($doc; $k):
       | "\($in), key \($n + 1) (name withheld)" end;
 def utf8: if . < 128 then [.]
   elif . < 2048 then [192 + (. / 64 | floor), 128 + . % 64]
-  else [224 + (. / 4096 | floor), 128 + ((. / 64 | floor) % 64), 128 + . % 64]
-  end;
+  elif . < 65536
+  then [224 + (. / 4096 | floor), 128 + ((. / 64 | floor) % 64), 128 + . % 64]
+  else [240 + (. / 262144 | floor), 128 + ((. / 4096 | floor) % 64),
+    128 + ((. / 64 | floor) % 64), 128 + . % 64] end;
 # One shell word that names the same text; $'…' keeps it on one line, its
 # bytes spelled out for bash 3.2.
 def quoted: if controls then "$'" + ([explode[]
