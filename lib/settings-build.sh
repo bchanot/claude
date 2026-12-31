@@ -70,7 +70,15 @@ put() {   # <staged file> <destination>: one rename, rights set in any case
   else { mv -f "$1" "$2" && chmod 600 "$2"; } || die "cannot replace $2"; fi
 }
 
+# Through a link the backups would not be found again, and other files of the
+# folder it points at would have their rights changed.
+plain_saved() {
+  [ ! -L "$SAVED" ] \
+    || die "$SAVED is a link: backups need a plain folder, nothing written"
+}
+
 last_backup() {
+  [ -d "$SAVED" ] || return 0
   find "$SAVED" -name '[0-9][0-9][0-9][0-9][0-9][0-9].json' | sort | tail -n 1
 }
 
@@ -93,7 +101,9 @@ sift() {   # <file> <base> <last result>: the file minus what none of them knows
 # <checked file> <out>: its reference, fixed now. None can be made: non-zero.
 make_ref() {
   local base="$W/base" last="$W/ref" old
-  if cmp -s "$1" "$BUILT"; then dup "$1" "$2"; return 0; fi
+  # With jq the filter judges: a last result written by a cut build may hold
+  # what nothing else knows.
+  if ! jq_works && cmp -s "$1" "$BUILT"; then dup "$1" "$2"; return 0; fi
   [ -s "$base" ] || base=/dev/null
   [ -s "$last" ] || last="$BUILT"
   [ -s "$last" ] || last=/dev/null
@@ -107,7 +117,7 @@ tighten() {   # rights of what is kept, even where someone widened them
   [ -d "$SAVED" ] || return 0
   chmod 700 "$SAVED"
   for f in "$SAVED"/*.json "$SAVED"/unchecked-*; do
-    [ ! -f "$f" ] || chmod 600 "$f"
+    if [ -f "$f" ] && [ ! -L "$f" ]; then chmod 600 "$f"; fi
   done
 }
 
@@ -138,8 +148,10 @@ back_up() {
   if [ -e "$ACTIVE" ]; then dup "$W/active" "$W/saved"
   else dup "$W/base" "$W/saved"; fi
   if [ ! -e "$SAVED/first.json" ]; then
-    if [ -L "$ACTIVE" ] || [ ! -e "$ACTIVE" ]; then
-      ln -sf "$REPO/settings.json" "$SAVED/first.link"
+    rm -f "$SAVED/first.link"
+    if [ "$ACTIVE" -ef "$REPO/settings.json" ] \
+      || { [ ! -e "$ACTIVE" ] && [ ! -L "$ACTIVE" ]; }; then
+      ln -s "$REPO/settings.json" "$SAVED/first.link"
     fi
     keep_as "$W/saved" "$SAVED/first.json"
   fi
@@ -155,11 +167,18 @@ take_private() {
   still "$PRIVATE" "$W/private"; put "$W/new-private" "$PRIVATE"
 }
 
+write_seen() {   # the reference of the backup just made, else the content
+  local ref
+  ref="$(ref_of "$(last_backup)")"
+  [ -e "$ref" ] || ref="$W/active"
+  dup "$ref" "$W/seen"; put "$W/seen" "$BUILT"
+}
+
 rebuild() {
   back_up
   take_private
   # Without a last result, a choice made after a cut would not be seen.
-  [ -e "$BUILT" ] || { dup "$W/active" "$W/seen"; put "$W/seen" "$BUILT"; }
+  [ -e "$BUILT" ] || write_seen
   still "$ACTIVE" "$W/active"
   mv -f "$W/new-active" "$ACTIVE" || die "cannot replace $ACTIVE"
   put "$W/new-built" "$BUILT"
@@ -173,7 +192,18 @@ keep_active() {   # nothing to rebuild: only the choices are recorded
   put "$W/new-built" "$BUILT"
 }
 
+# What a killed run left: its own flat folders, an hour old. No recursion.
+sweep() {
+  local d
+  for d in "$DIR"/.settings-build.??????; do
+    [ -d "$d" ] && [ ! -L "$d" ] && [ -O "$d" ] || continue
+    [ -n "$(find "$d" -prune -mmin +60)" ] || continue
+    { rm -f "$d"/* && rmdir "$d"; } 2>/dev/null || true
+  done
+}
+
 cmd_build() {
+  plain_saved; sweep
   compute
   stage private "$W/new-private"; stage target "$W/new-active"
   dup "$W/new-active" "$W/new-built"; still "$ACTIVE" "$W/active"
@@ -245,21 +275,33 @@ keep_current() {   # what undo replaces
   [ -e "$ACTIVE" ] || return 0
   mkdir -p "$SAVED"; chmod 700 "$SAVED"
   if ! { cp "$ACTIVE" "$W/kept" && cmp -s "$ACTIVE" "$W/kept"; } 2>/dev/null
-  then rm -f "$W/kept"; keep_unchecked "$ACTIVE"
+  then
+    rm -f "$W/kept"
+    [ ! -L "$ACTIVE" ] \
+      || die "$ACTIVE is a link that cannot be copied, nothing replaced"
+    keep_unchecked "$ACTIVE"
   elif checked "$W/kept"; then number "$W/kept"; NUMBERED=1
   else keep_unchecked "$W/kept"; fi
 }
 
 fetch() {   # <backup>: it and its reference, checked when that can be
+  local ref
+  ref="$(ref_of "$1")"
   dup "$1" "$W/back"
-  [ ! -e "$(ref_of "$1")" ] || dup "$(ref_of "$1")" "$W/back-ref"
-  ! jq_works || { is_json "$W/back" \
-    && { [ ! -e "$W/back-ref" ] || is_json "$W/back-ref"; }; } \
-    || die "$1 is not valid JSON"
+  ! jq_works || is_json "$W/back" || die "$1 is not valid JSON"
+  [ -e "$ref" ] || return 0
+  if { cp "$ref" "$W/back-ref" && cmp -s "$ref" "$W/back-ref"; } 2>/dev/null \
+    && { ! jq_works || is_json "$W/back-ref"; }; then return 0; fi
+  rm -f "$W/back-ref"
+  echo "settings: $ref cannot be read, left out: the next build asks anew"
+}
+
+unmoved() {   # the file about to be replaced is the one that was kept
+  [ ! -e "$W/kept" ] || still "$ACTIVE" "$W/kept"
 }
 
 restore() {   # <the backup it comes from>
-  [ ! -e "$W/kept" ] || still "$ACTIVE" "$W/kept"
+  unmoved
   # The reference first: a cut in between must not read as choices. Without
   # one, the next build asks anew, which hides nothing.
   if [ -e "$W/back-ref" ]; then put "$W/back-ref" "$BUILT"
@@ -274,34 +316,63 @@ say_link() {
     .target as $t | [.private | keys[] | select($t[.] != $l[0][.])]
     | join(", ")' "$W/out")" || keys=""
   echo "settings: $ACTIVE is the link again"
-  [ -z "$keys" ] || [ -z "$NUMBERED" ] || printf '%s\n' \
-    "  no longer applied: $keys. To put back:" \
-    "  cp '$(last_backup)' '$REPO/settings.json'"
+  [ -n "$keys" ] || return 0
+  # Without a copy of what was there, there is no command to give.
+  [ -n "$NUMBERED" ] \
+    || { echo "  no longer applied: $keys."; return 0; }
+  printf '  no longer applied: %s. To put back:\n' "$keys"
+  printf '  cp %q %q\n' "$(last_backup)" "$REPO/settings.json"
+}
+
+linkable() {   # the repository's file can be read as settings
+  local to="$REPO/settings.json"
+  [ -f "$to" ] || return 1
+  if jq_works; then is_json "$to"
+  else cmp -s "$to" "$BUILT" || twin "$to" >/dev/null; fi
 }
 
 back_to_link() {
+  unmoved
   { ln -s "$REPO/settings.json" "$W/link" && mv -f "$W/link" "$ACTIVE"; } \
     || die "cannot replace $ACTIVE"
   say_link
 }
 
+pick() {   # [--first]: the backup asked for, or why there is none
+  local first="$SAVED/first.json" last
+  last="$(last_backup)"
+  [ -e "$first" ] || [ -n "$last" ] || die "nothing to undo"
+  if [ "${1:-}" = --first ]; then
+    [ -e "$first" ] || die "$first is missing; numbered backups are in $SAVED"
+    echo "$first"
+  else
+    [ -n "$last" ] || die "no numbered backup: undo --first puts $first back"
+    echo "$last"
+  fi
+}
+
 cmd_undo() {
-  local from="$SAVED/first.json" first="${1:-}"
+  local from first="${1:-}"
   NUMBERED=""
-  [ -e "$from" ] || die "nothing to undo"
-  [ "$first" = --first ] || from="$(last_backup)"
+  plain_saved
+  from="$(pick "$first")"
   fetch "$from"
   take_in; keep_current
-  if [ "$first" = --first ] && [ -L "$SAVED/first.link" ]; then back_to_link
-  else restore "$from"; fi
+  if [ "$first" = --first ] && [ -L "$SAVED/first.link" ]; then
+    if linkable; then back_to_link; return 0; fi
+    echo "settings: no link to $REPO/settings.json, not readable as settings"
+  fi
+  restore "$from"
 }
 
 verb="${1:-build}"
+usage="usage: settings-build.sh build | status | start | undo [--first]"
+[ "$#" -le 2 ] || die "$usage"
 case "$verb:${2:-}" in
   undo:|undo:--first) ;;
-  build:*|status:*|start:*)
+  build:|status:|start:)
     command -v jq >/dev/null 2>&1 || die "jq is required" ;;
-  *) die "usage: settings-build.sh build | status | start | undo [--first]" ;;
+  *) die "$usage" ;;
 esac
 case "$verb" in
   build|undo) W="$(mktemp -d "$DIR/.settings-build.XXXXXX")" ;;

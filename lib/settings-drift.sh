@@ -10,9 +10,11 @@ drift_save() {
 drift_restore() {   # only the plugins: the rest may be the person's, meanwhile
   local dst="$HOME/.claude/settings.json" tmp="$HOME/.claude/settings.restore"
   [ -s "$DRIFT" ] && command -v jq >/dev/null 2>&1 || return 0
+  # The result is checked: cut short, it would drop every refusal and hook.
   if ! (umask 077; jq --slurpfile s "$DRIFT" '
     if $s[0] | has("enabledPlugins") then .enabledPlugins
-      = $s[0].enabledPlugins else del(.enabledPlugins) end' "$dst" > "$tmp")
+      = $s[0].enabledPlugins else del(.enabledPlugins) end' "$dst" > "$tmp" \
+    && jq -es 'length == 1 and (.[0] | type) == "object"' "$tmp" >/dev/null)
   then echo "settings: plugin changes not put back in $dst" >&2
   elif [ -L "$dst" ]; then cat "$tmp" > "$dst"
   else mv -f "$tmp" "$dst"; fi

@@ -2,7 +2,7 @@
 # $mode "build". In: $b base, $p private, $a active, $r the reference a choice
 # of the interface differs from; $new "true" when there is none, then a key
 # already in the private file wins. Out: {refused}, or {private, target, rows,
-# notes, missing, broken, behind, drops, off}. Only personal values are shown.
+# notes, missing, broken, behind, drops}. Only personal values are shown.
 # $mode "reference". In: $a a file to keep, $b base, $r last result. Out: $a
 # minus what neither of them nor the closed list knows.
 def types: {model: "string", modelSettings: "object", effortLevel: "string",
@@ -46,8 +46,7 @@ def give($p): . as $b | reduce ($p | places)[] as $k (.;
   | if $more == [] then . else .permissions.allow += $more end;
 # A place set as in the base needs no entry; a null key means "removed".
 def store($k; $v; $b): if ($k | length) == 1 then setpath($k; $v[0])
-  else (if $k[0] != "enabledPlugins" or (.enabledPlugins | type) == "object"
-      then . else .enabledPlugins = {} end)
+  else (if (.[$k[0]] | type) == "object" then . else .[$k[0]] = {} end)
     | if $v == [] or $v == ($b | maybe($k)) or ($b | held($k; $v))
       then delpaths([$k]) else setpath($k; $v[0]) end end;
 def capture($b; $p; $a; $r; $new): ($b | give($p)) as $now
@@ -125,7 +124,7 @@ def build($b; $p; $a; $r; $new): ($p | misfits) as $pbad
   | [$a | lost($t)[].key] as $gone | [$a | lost($r)[].key] as $mine
   | {private: $np, target: $t, behind: (($t | canon) != ($a | canon)),
     drops: ($gone - ($gone - $mine) - ($off | map("enabledPlugins." + .))),
-    off: $off, notes: $notes,
+    notes: $notes,
     missing: ($b | missing($a)), broken: ($b | missing($t)),
     rows: ([($abad[] | "ignored   active file, \(join(".")): wrong type"),
       ($pbad[] | "ignored   private file, \(join(".")): wrong type")]

@@ -126,7 +126,9 @@ cat > "$WORK/bin/mv" <<'MV'
 #!/bin/sh
 if [ -z "${RACED:-}" ]; then echo x >> "$CUT"
   [ "$(grep -c . "$CUT")" -ne "$AT" ] || { kill -9 "$PPID"; exit 1; }
-else jq '.model = "raced"' "$RACED" > "$RACED.t"; cat "$RACED.t" > "$RACED"; fi
+else case "$*" in *"${ON:-}"*)
+  jq '.model = "raced"' "$RACED" > "$RACED.t"; cat "$RACED.t" > "$RACED" ;;
+esac; fi
 exec /bin/mv "$@"
 MV
 chmod +x "$WORK/bin/mv"
@@ -141,23 +143,39 @@ start() {   # link | real | built
   esac
 }
 state() { echo "$(jq -cS . "$A") $(p)"; }
-for from in link real built; do for late in . '.theme = "late"'; do
-  start $from; run build; edit "$late"; run build; want="$(state)"; seen=""
-  kept=""
-  for at in 1 2 3 4 5 6 7 8 9 10; do
-    start $from; : > "$WORK/cut"
-    (HOME="$H" CUT="$WORK/cut" AT=$at PATH="$WORK/bin:$PATH" bash \
+apart() {   # <name> <offset>: in a job, its own repository and HOME numbers
+  R="$WORK/repo-$1"; mkdir -p "$R/lib"; N=$((N + $2))
+  cp "$ROOT/lib/settings-build.sh" "$ROOT/lib/settings-build.jq" "$R/lib/"
+  git -C "$R" init -q -b main; commit .
+}
+cut_from() {   # <link | real | built> <late edit> <file of the result>
+  local at want seen="" kept=""
+  start "$1"; run build; edit "$2"; run build; want="$(state)"
+  for at in 1 2 3 4 5 6 7 8; do
+    start "$1"; : > "$H/cut"
+    (HOME="$H" CUT="$H/cut" AT=$at PATH="$WORK/bin:$PATH" bash \
       "$R/lib/settings-build.sh"; :) >/dev/null 2>&1
-    seen="$seen$(jq -r '.model' "$A")"; edit "$late"; run build
+    seen="$seen$(jq -r '.model' "$A")"; edit "$2"; run build
     [ "$(state)" = "$want" ] || seen="$seen!"
     kept="$kept$(jq -r 'if .permissions.allow | index(["Bash(invented one)"])
       then "" else "lost" end' "$A")"
   done
+  printf '%s|%s' "$seen" "$kept" > "$3"
+}
+job=6
+for from in link real built; do for late in . '.theme = "late"'; do
+  job=$((job + 1))
+  (apart "c$job" $((job * 1000)); cut_from "$from" "$late" "$WORK/c1-$job") &
+done; done
+wait
+job=6
+for from in link real built; do for late in . '.theme = "late"'; do
+  job=$((job + 1)); got="$(cat "$WORK/c1-$job" || echo missing)"
   # Real file, cut before anything says it was read: the private file wins.
-  case "$from$late" in real.t*) want='m!m!m!m!m!m!mmmm' ;;
-    *) want=mmmmmmmmmm ;; esac
-  check "C1-cut $from $late" "$seen" "$want"
-  check "C4-permission-kept $from $late" "$kept" ""
+  case "$from$late" in real.t*) want='m!m!m!m!m!m!mm' ;;
+    *) want=mmmmmmmm ;; esac
+  check "C1-cut $from $late" "${got%|*}" "$want"
+  check "C4-permission-kept $from $late" "${got#*|}" ""
 done; done
 start built; OUT="$(RACED="$A" PATH="$WORK/bin:$PATH" HOME="$H" bash \
   "$R/lib/settings-build.sh" 2>&1)"
@@ -244,7 +262,8 @@ for how in nojq git filter refused malformed; do
     refused) echo '{"hooks":{}}' > "$P"; run undo --first ;;
     malformed) printf '{"model":' > "$P"; run undo --first ;;
   esac
-  check "F2-first-$how" "$RC:$(real)" 0:link
+  case "$how" in nojq) want=0:file ;; *) want=0:link ;; esac
+  check "F2-first-$how" "$RC:$(real)" "$want"
 done
 ready; run build; printf '{"model":' > "$P"; run undo
 check F3-said "$(has "$OUT" 'not taken in')" yes
@@ -401,8 +420,8 @@ exit "$CODE"
 CUT
 chmod +x "$WORK/cutcp/cp" "$WORK/cutjq/jq"
 cut_build() {   # <tool> <call number> <exit code>
-  : > "$WORK/count"
-  COUNT="$WORK/count" AT="$2" CODE="$3" REAL="$(command -v "$1")" \
+  : > "$H/count"
+  COUNT="$H/count" AT="$2" CODE="$3" REAL="$(command -v "$1")" \
     via "$WORK/cut$1" build
 }
 after_cut() {   # says nothing when all is well
@@ -412,15 +431,31 @@ after_cut() {   # says nothing when all is well
   [ "$RC:$(same "$A" "$NEWER")" = 0:true ] || { echo rebuild; return; }
   run undo; [ "$RC:$(valid "$A"):$(allvalid)" = 0:yes:yes ] || echo back
 }
+cut_all() {   # <tool> <code> <calls> <first>: every other call, cut short
+  local at got bad=""
+  for ((at = $4; at <= $3; at += 2)); do
+    ready; cp "$A" "$H/before"; cut_build "$1" "$at" "$2"
+    got="$(after_cut)"; [ -z "$got" ] || bad="$bad $at/$2:$got"
+  done
+  printf '%s' "$bad" > "$WORK/bad-$1$2$4"
+}
+job=0
 for tool in cp jq; do
   ready; cp "$A" "$H/before"; cut_build "$tool" 0 0
-  calls="$(grep -c . "$WORK/count")"; bad=""
+  calls="$(grep -c . "$H/count")"
   check "X8-$tool-counted" "$([ "$calls" -gt 3 ] && echo yes)" yes
-  for code in 0 1; do for ((at = 1; at <= calls; at++)); do
-    ready; cp "$A" "$H/before"; cut_build "$tool" "$at" "$code"
-    got="$(after_cut)"; [ -z "$got" ] || bad="$bad $at/$code:$got"
+  for code in 0 1; do for part in 1 2; do
+    job=$((job + 1))
+    (apart "$tool$code$part" $((job * 1000 + 20000))
+      cut_all "$tool" "$code" "$calls" "$part") &
   done; done
-  check "X8-cut-short-$tool" "$bad" ""
+done
+wait
+for tool in cp jq; do
+  check "X8-cut-short-$tool" "$(cat "$WORK/bad-${tool}"[01][12] \
+    || echo missing)" ""
+  check "X8-$tool-all-jobs" "$(find "$WORK" -name "bad-${tool}[01][12]" \
+    | grep -c .)" 4
 done
 # ── private rights, even where they were wider ──
 loose() { find "$S" -type f ! -perm 600; find "$S" -prune ! -perm 700; }
@@ -445,6 +480,156 @@ check L9-drift-link "$(real):$(q '[.enabledPlugins, .model]')" \
   'link:[{"p@m":true,"o@m":false},"now"]'
 commit .; run build; drift; run build
 check L10-drift-file "$(real):$(p)" 'file:{"model":"now"}'
+# ── the way back to the link: only to a file that can be read as settings ──
+lf() { echo "$(real) $(valid "$A")"; }                   # what is there now
+linked() { commit .; fresh link; edit '.model = "mine"'; run build; }
+linked; printf '<<<<<<< HEAD\n' > "$R/settings.json"; run undo --first
+check N1-broken-target "$RC:$(lf):$(has "$OUT" 'no link')" '0:file yes:yes'
+linked; rm "$R/settings.json"; run undo --first
+check N2-absent-target "$RC:$(lf)" '0:file yes'
+linked; nojq undo --first
+check N3-nojq-known-target "$RC:$(real)" 0:link
+# ── a backups folder that is a link ──
+commit .; fresh link; mkdir "$H/elsewhere"; ln -s "$H/elsewhere" "$S"
+run build; a="$RC:$(real):$(has "$OUT" 'is a link')"; run undo
+check N4-backups-link "$a:$RC:$(has "$OUT" 'is a link'):$(ls -A \
+  "$H/elsewhere")" 1:link:yes:1:yes:
+# ── the link was to another file ──
+commit .; fresh; jq '.model = "theirs"' <<<"$BASE" > "$H/other"
+ln -s "$H/other" "$A"; run build; run undo --first
+check N5-another-link "$RC:$(real):$(q .model):$([ -L "$S/first.link" ] \
+  && echo linked)" '0:file:"theirs":'
+# ── writes while something runs ──
+mkdir "$WORK/racejq"
+cat > "$WORK/racejq/jq" <<'RACE'
+#!/bin/sh
+"$REAL" "$@"; rc=$?
+for a; do [ "$a" != -f ] || {
+  "$REAL" '.model = "raced"' "$RACED" > "$RACED.t"; cat "$RACED.t" > "$RACED"
+}; done
+exit $rc
+RACE
+chmod +x "$WORK/racejq/jq"
+racing() {   # <rename target that triggers the write> <verb…>
+  local on="$1"; shift
+  RACED="$A" ON="$on" via "$WORK/bin" "$@"
+}
+linked; racing settings-backups undo --first
+check N6-write-before-the-link "$RC:$(real):$(has "$OUT" 'run it again'):$(q \
+  .model)" '1:file:yes:"raced"'
+ready; run build; racing settings-backups undo
+check N17-write-before-restore "$RC:$(has "$OUT" 'run it again'):$(q .model)" \
+  '1:yes:"raced"'
+ready; run build; RACED="$A" REAL="$REALJQ" via "$WORK/racejq" undo
+check N18-write-during-take-in "$RC:$(has "$OUT" 'not taken in'):$(cat \
+  "$S"/0*[0-9].json | grep -c raced)" 0:yes:1
+ready; run build; RACED="$A" REAL="$REALJQ" via "$WORK/racejq" build
+check N19-write-nothing-to-build "$RC:$(has "$OUT" 'run it again')" 1:yes
+# ── a build cut before the replace, then an undo ──
+commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; : > "$WORK/cut"
+(CUT="$WORK/cut" AT=7 via "$WORK/bin" build; :) >/dev/null 2>&1
+check N7-cut-reference "$(jq -c 'has("mine")' "$C/settings.built.json"):$(q \
+  .mine)" false:1
+run build; run undo; run status
+check N7-still-seen "$(has "$OUT" 'would drop: mine')" yes
+# ── what is read back ──
+ready; run build; last="$(numbered | tail -n 1)"
+printf '{"cut' > "${last%.json}.ref.json"; run undo
+check N8-damaged-reference "$RC:$(same "$A" "$H/previous"):$(has "$OUT" \
+  .ref.json):$([ -e "$C/settings.built.json" ] || echo none)" 0:true:yes:none
+ready; run build; printf '{"cut' > "$(numbered | tail -n 1)"; cp "$A" "$H/a"
+run undo; check N22-damaged-backup "$RC:$(has "$OUT" 'not valid'):$(cmp "$A" \
+  "$H/a" && echo same)" 1:yes:same
+ready; cp "$A" "$H/a"; run build --dry-run
+a="$RC:$(has "$OUT" usage):$(cmp "$A" "$H/a" && echo same)"
+run undo --first now
+check N9-arguments "$a:$RC:$(has "$OUT" usage)" 1:yes:same:1:yes
+ready; run build; rm "$S/first.json"; run undo --first
+a="$RC:$(has "$OUT" 'first.json is missing')"; run undo
+check N10-no-first "$a:$RC:$(same "$A" "$H/previous")" 1:yes:0:true
+ready; rm "$S"/0*; run undo
+check N11-only-first "$RC:$(has "$OUT" 'undo --first')" 1:yes
+# ── an active file that is a link and cannot be copied ──
+mkdir "$WORK/nocp"
+printf '#!/bin/sh\n[ "$1" != "$DENY" ] || exit 1\nexec %q "$@"\n' \
+  "$(command -v cp)" > "$WORK/nocp/cp"; chmod +x "$WORK/nocp/cp"
+ready; mv "$A" "$H/other"; ln -s "$H/other" "$A"; chmod 644 "$H/other"
+DENY="$A" via "$WORK/nocp" undo
+check N12-link-not-named "$RC:$(real):$(find "$H/other" -perm 644 \
+  | grep -c .):$(unchecked)" 1:link:1:0
+# ── the printed command, with a path that needs quoting ──
+commit .; fresh; H="$WORK/q'h"; C="$H/.claude"; mkdir -p "$C"
+A="$C/settings.json"; P="$C/settings.personal.json"; S="$C/settings-backups"
+ln -s "$R/settings.json" "$A"; edit '.model = "mine"'; run build; commit .
+run undo --first; eval "$(grep '^  cp ' <<<"$OUT")"
+check N13-quoted-command "$(q .model)" '"mine"'
+commit .
+# ── no active file: keys named, no command to run ──
+linked; commit .; rm "$A"; run undo --first
+check N25-no-command "$(has "$OUT" 'no longer applied: model'):$(has "$OUT" \
+  '  cp ')" yes:no
+# ── folders a killed run left ──
+ready; for d in old123 new123; do mkdir "$C/.settings-build.$d"
+  : > "$C/.settings-build.$d/active"; done
+mkdir "$C/.settings-build.kept-by-name"
+touch -t 200001010000 "$C/.settings-build.old123" \
+  "$C/.settings-build.kept-by-name"; run build
+check N14-leftovers "$(cd "$C" && echo .settings-build.*)" \
+  '.settings-build.kept-by-name .settings-build.new123'
+# ── guards on their own ──
+ready; mv "$P" "$H/p"; ln -s "$H/p" "$P"; cp "$A" "$H/a"; run build
+check N20-private-link "$RC:$([ -L "$P" ] && echo link):$(cmp "$A" "$H/a" \
+  && echo same)" 1:link:same
+sed 's/give(\$gn)) as \$t/give($gn) | del(.permissions.deny)) as $t/' \
+  "$ROOT/lib/settings-build.jq" > "$WORK/plain/lib/settings-build.jq"
+fresh; echo '{"model":"m"}' > "$A"
+OUT="$(HOME="$H" bash "$WORK/plain/lib/settings-build.sh" 2>&1)"
+check N21-refusal-lost "$?:$(has "$OUT" 'refusal would be lost'):$(q .)" \
+  '1:yes:{"model":"m"}'
+cp "$ROOT/lib/settings-build.jq" "$WORK/plain/lib/"
+ready; run build; chmod 644 "$P" "$C/settings.built.json" "$A"; run build
+check N23-rights-identical "$RC:$(find "$C" -maxdepth 1 -name '*.json' \
+  -type f ! -perm 600)" 0:
+ready; run build; edit '.model = "new"'; : > "$S/000003.ref.json"
+via "$WORK/badfilter" undo
+check N24-stale-reference "$(numbered | grep -c 000003):$([ -e \
+  "$S/000003.ref.json" ] || echo gone)" 1:gone
+ready; run build; edit '.permissions.ask = []'; run status
+check N26-ask-missing "$RC:$(has "$OUT" 'permissions.ask: 1')" 3:yes
+ready; echo '{"extraKnownMarketplaces":"x"}' > "$P"
+edit ".extraKnownMarketplaces.mk = $MK"; run build
+check M9-container-wrong-type "$RC:$(has "$OUT" \
+  'ignored   private file, extraKnownMarketplaces'):$(p \
+  '.extraKnownMarketplaces | keys')" '0:yes:["mk"]'
+# ── an undo cut before each of its renames, then a build ──
+# The base moved theme: whatever the cut, no old value gets pinned.
+pinned() {   # <file of the result> <verb…>
+  local at bad="" to="$1"; shift
+  for at in 1 2 3 4 5 6 7; do
+    case "$*" in *--first) linked; commit '.theme = "light"' ;; *) ready ;; esac
+    run build; : > "$H/cut"
+    (CUT="$H/cut" AT=$at via "$WORK/bin" "$@"; :) >/dev/null 2>&1
+    run build
+    [ "$RC:$(q .theme):$(p .theme)" = '0:"light":null' ] || bad="$bad $at"
+  done
+  printf '%s' "$bad" > "$to"
+}
+(apart undo 5000; pinned "$WORK/pin-undo" undo) &
+(apart first 6000; pinned "$WORK/pin-first" undo --first) &
+wait
+check N16-undo-cut "$(cat "$WORK/pin-undo" || echo missing)" ""
+check N16-first-cut "$(cat "$WORK/pin-first" || echo missing)" ""
+# A result cut short never replaces the active file, linked or not.
+for kind in link file; do
+  commit .; fresh link; [ "$kind" = link ] || run build
+  cp "$A" "$H/a"; : > "$WORK/count"
+  HOME="$H" CUT="$WORK/cutjq" REAL="$REALJQ" bash -c ". \
+    '$ROOT/lib/settings-drift.sh'
+    drift_save; COUNT='$WORK/count' AT=1 CODE=0 PATH=\"\$CUT:\$PATH\" \
+    drift_restore" >/dev/null 2>&1
+  check "N15-cut-drift-$kind" "$(real):$(cmp "$A" "$H/a" && echo same)" \
+    "$kind:same"
+done
 # ── the real base, key for key ──
 BASE="$(cat "$ROOT/settings.json")"; commit .; fresh link; run build
 check R1-real-base "$RC:$(same "$A" "$R/settings.json"):$(p)" 0:true:{}
