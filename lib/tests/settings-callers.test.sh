@@ -206,6 +206,9 @@ check D10-added-permission "$(has "$OUT" \
 check D11-added-plugin "$(has "$OUT" 'info added plugin: mine@x: true')" yes
 check D12-kept-key "$(has "$OUT" \
   'info env.INVENTED: kept by your decision')" yes
+fresh built; edit '.permissions.allow += ["Bash(written back)"]'; doctor
+check D15-left-out-permission-text "$(has "$OUT" \
+  'info added permission: Bash(written back): added without')" yes
 fresh built; echo 'exit 9' > "$R/lib/settings-build.sh"; doctor
 check D13-no-answer "$RC:$(verdicts)" '1:fail not checked;'
 cp "$ROOT/lib/settings-build.sh" "$R/lib/"; doctor "$NOJQ"
