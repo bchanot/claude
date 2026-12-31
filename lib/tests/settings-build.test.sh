@@ -964,6 +964,36 @@ truth_odd() {
   on; rm "$C/settings.built.json"
   edit '.model = "z" | del(.permissions.deny[0])'; truth no-last-result
 }
+truth_versions() {   # a list of versions as a plugin's value
+  on '.enabledPlugins["p@m"] = []'; truth base-plugin-emptied
+  on '.enabledPlugins["p@m"] = ["9.9.9"]'; truth base-plugin-versions
+  on '.enabledPlugins["o@m"] = ["1"] | .enabledPlugins["q@m"] = ["2"]'
+  truth plugins-added-with-versions
+  on; echo '{"enabledPlugins":{"p@m":["9"],"q@m":["1"]}}' > "$P"
+  truth versions-in-the-private-file
+}
+truth_meets() {   # where the base, the file and the private file meet
+  commit "$TB"; fresh
+  jq '.model = "theirs" | .theme = "light"' "$R/settings.json" > "$A"
+  echo '{"model":"mine","theme":null,"enabledPlugins":{"r@m":true}}' > "$P"
+  truth real-file-private-conflict-no-last-result
+  on '.env.E = "mine" | .env.MINE = "x" | .statusLine.command = "mine.sh"'
+  run build --keep env.E --keep env.MINE --keep statusLine
+  commit "$TB | .env.E = \"3\" | .env.MINE = \"b\"
+    | .statusLine.command = \"b.sh\""
+  truth kept-env-and-status-line-base-moves
+  commit "$TB | .gone = \"old\" | .env.GONE = \"old\""; fresh link; run build
+  commit "$TB"; truth base-key-retired-through-history
+  on '.autoCompactWindow = 5 | .theme = "light"
+    | .enabledPlugins["q@m"] = true'
+  run build
+  commit "$TB | .autoCompactWindow = 9 | .theme = \"blue\"
+    | .enabledPlugins[\"q@m\"] = false"
+  truth base-starts-setting-a-private-place
+  on; echo '{"model":"base","theme":"dark","enabledPlugins":{"p@m":true},
+    "permissions":{"allow":["a1"]}}' > "$P"
+  truth private-entry-equal-to-the-base
+}
 truth_checks() {
   local cases=0
   truth_base; truth_ground
@@ -972,6 +1002,7 @@ truth_checks() {
 truth_more_checks() {
   local cases=0
   truth_keys; truth_permissions; truth_personal; truth_odd
+  truth_versions; truth_meets
   echo "$cases" > "$WORK/cases-truth_more"
 }
 # ── the session start says an ordinary thing once ──
