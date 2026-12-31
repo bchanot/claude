@@ -589,7 +589,7 @@ echo "── Updating marketplace plugins..."
 # shellcheck source=lib/settings-drift.sh disable=SC1091
 source "$REPO/lib/settings-drift.sh"
 drift_save
-trap drift_restore EXIT
+trap 'rc=$?; drift_restore || rc=1; exit "$rc"' EXIT
 if command -v claude &>/dev/null; then
   # sed -n: BSD grep has no PCRE mode (rc 2 emptied the list)
   _plugins=$(claude plugin list 2>/dev/null \
@@ -655,9 +655,10 @@ fi
 # ── 10. Refresh symlinks ──
 echo ""
 echo "── Refreshing symlinks..."
-drift_restore   # before the build, or a plugin change reads as a choice
 FAILED=""
-bash "$REPO/link.sh" || FAILED="link.sh"
+# Before the build, or a plugin change reads as a choice.
+drift_restore || FAILED="plugin changes not put back"
+bash "$REPO/link.sh" || FAILED="${FAILED:+$FAILED, }link.sh"
 
 # ── 11. Run doctor ──
 echo ""

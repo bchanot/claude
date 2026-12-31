@@ -93,7 +93,8 @@ flow() {   # <script> <first line of its end>
   { printf 'set -euo pipefail; REPO=%q; HOME=%q\n' "$F" "$WORK/home"
     echo 'info() { :; }; ok() { echo "$1"; }; warn() { echo "$1"; }'
     grep '^err()' "$ROOT/$1" | sed 's/\${RED}//;s/\${NC}//'
-    echo '. "$REPO/lib/settings-drift.sh"'; sed -n "/^$2/,\$p" "$ROOT/$1"
+    echo '. "$REPO/lib/settings-drift.sh"'; printf '%s\n' "${PRE:-}"
+    sed -n "/^$2/,\$p" "$ROOT/$1"
   } > "$F/run.sh"; OUT="$(bash "$F/run.sh" 2>&1)"; RC=$?
   LAST="$(tail -n 1 <<<"$OUT")"; }
 stub link 1; stub doctor 0; flow update-all.sh '# ── 10'
@@ -117,13 +118,50 @@ check I2-plugins-named "$RC:$(has "$LAST" install-plugins.sh):$(has "$LAST" \
   ' link.sh')" 1:yes:no
 stub install-plugins 0; flow install.sh '# ── 5\. '
 check I3-install-well "$RC:$(has "$OUT" 'Bootstrap complete')" 0:yes
+# The plugins step installs jq: the link.sh that failed before it now passes.
+once_bad() {   # link.sh fails the first time only
+  echo "if [ -e '$F/seen' ]; then exit 0; else : > '$F/seen'; exit 1; fi" \
+    > "$F/link.sh"
+}
+once_bad; flow install.sh '# ── 5\. '
+check I4-later-success-clears "$RC:$(has "$OUT" 'Bootstrap complete')" 0:yes
+rm -f "$F/seen"; once_bad; stub install-plugins 1; flow install.sh '# ── 5\. '
+check I5-only-the-one-still-failing "$RC:$(has "$LAST" \
+  install-plugins.sh):$(has "$LAST" ' link.sh')" 1:yes:no
+rm -f "$F/seen"
+
+# A restore that fails stops nothing, is named and ends non-zero.
+PRE='drift_restore() { echo restore-tried; return 1; }'
+stub link 0; stub doctor 0; flow update-all.sh '# ── 10'
+check U4-update-restore-fails "$RC:$(has "$OUT" link-ran):$(has "$OUT" \
+  doctor-ran):$(has "$LAST" 'not put back')" 1:yes:yes:yes
+flow install-plugins.sh '# STEP 10'
+check P3-plugins-restore-fails "$RC:$(has "$OUT" link-ran):$(has "$OUT" \
+  'Install Summary'):$(has "$LAST" 'not put back')" 1:yes:yes:yes
+PRE=""
+trapped() {   # <script> <last command of the body> <restore status>: its trap
+  { echo 'set -euo pipefail'
+    echo "drift_restore() { echo restored; return $3; }"
+    echo 'restore_curated_configs() { echo curated; }'
+    grep -E '^ *trap .*drift_restore.* EXIT' "$ROOT/$1.sh"
+    echo "$2"; } > "$F/trap.sh"; OUT="$(bash "$F/trap.sh" 2>&1)"; RC=$?
+}
+traps() { echo "$RC:$(has "$OUT" restored):$(has "$OUT" curated)"; }
+trapped install-plugins 'exit 0' 1
+check T1-trap-restore-fails "$(traps)" 1:yes:yes
+trapped install-plugins 'false' 0; check T2-trap-early-end "$(traps)" 1:yes:yes
+trapped install-plugins 'exit 3' 0; check T3-trap-keeps-code "$(traps)" \
+  3:yes:yes
+trapped install-plugins 'exit 0' 0; check T4-trap-well "$(traps)" 0:yes:yes
+trapped update-all 'exit 0' 1; check T5-update-trap-fails "$(traps)" 1:yes:no
+trapped update-all 'exit 3' 0; check T6-update-trap-keeps "$(traps)" 3:yes:no
 
 # The plugin changes are put back before the build, and by an early exit too.
 line() { grep -nE "$2" "$ROOT/$1.sh" | head -n 1 | cut -d: -f1; }
 order() {   # <script>: saved before claude plugin, restored before link.sh
   local save change back run
   save="$(line "$1" '^ *drift_save$')"
-  back="$(line "$1" '^ *drift_restore( +#.*)?$')"
+  back="$(line "$1" '^ *drift_restore( +\|\|[^#]*)?( +#.*)?$')"
   change="$(line "$1" 'claude plugin (marketplace add|install|enable|update) ')"
   run="$(line "$1" '^ *bash "\$REPO/link\.sh"')"
   [ "${save:-9999}" -lt "${change:-0}" ] && [ "${back:-9999}" -lt \
@@ -133,7 +171,7 @@ order() {   # <script>: saved before claude plugin, restored before link.sh
 check W1-install-plugins-order "$(order install-plugins)" ok
 check W2-update-order "$(order update-all)" ok
 check W3-curated-still-guarded "$(grep -cE \
-  '^ *trap .*drift_restore; restore_curated_configs.* EXIT' \
+  '^ *trap .*drift_restore.*; restore_curated_configs.* EXIT' \
   "$ROOT/install-plugins.sh")" 1
 
 # ── settings-drift.sh: plugins and marketplaces come back ──

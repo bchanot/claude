@@ -104,8 +104,8 @@ fi
 # ── 5. Symlink config into ~/.claude/ ──
 echo ""
 echo "── Setting up symlinks..."
-FAILED=""
-bash "$REPO/link.sh" || FAILED="link.sh"
+LINK_FIRST=0
+bash "$REPO/link.sh" || LINK_FIRST=1
 
 # ── 5b. Optional: connect a Google account for /seo FULL ──
 echo ""
@@ -120,8 +120,13 @@ fi
 # ── 6. Install plugins ──
 echo ""
 echo "── Installing plugins..."
-bash "$REPO/install-plugins.sh" \
-  || FAILED="${FAILED:+$FAILED, }install-plugins.sh"
+PLUGINS=""
+bash "$REPO/install-plugins.sh" || PLUGINS="install-plugins.sh"
+
+# The plugins step may bring what the first link.sh lacked (jq): once more.
+FAILED=""
+[ "$LINK_FIRST" = 0 ] || bash "$REPO/link.sh" || FAILED="link.sh"
+FAILED="${FAILED:+$FAILED${PLUGINS:+, }}$PLUGINS"
 
 # ── Done ──
 echo ""

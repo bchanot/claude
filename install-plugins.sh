@@ -76,7 +76,7 @@ if [ -n "$CFG_SNAPSHOT" ]; then
   # shellcheck source=lib/settings-drift.sh disable=SC1091
   source "$REPO/lib/settings-drift.sh"
   drift_save
-  trap 'drift_restore; restore_curated_configs' EXIT
+  trap 'rc=$?; drift_restore || rc=1; restore_curated_configs; exit "$rc"' EXIT
 else
   err "Config guard could not be created (mktemp failed) — refusing to run" \
     "unguarded: CLAUDE.md/CLAUDE.global.md/.claude/settings.json/settings.json" \
@@ -1251,7 +1251,8 @@ echo ""
 # `make plugin` (and `make install`) finish complete — nothing left to do.
 echo "── Step 10: Refreshing symlinks (link.sh) ─────────────────"
 echo ""
-drift_restore   # before the build, or a plugin change reads as a choice
+DRIFT_FAILED=0
+drift_restore || DRIFT_FAILED=1   # before the build, or it reads as a choice
 LINK_FAILED=0
 if [ -f "$REPO/link.sh" ]; then
   bash "$REPO/link.sh" || LINK_FAILED=1
@@ -1305,5 +1306,8 @@ echo "  → Restart Claude Code — plugins load automatically"
 echo ""
 if [ "$LINK_FAILED" -ne 0 ]; then
   err "link.sh failed or left something waiting, see Step 10 above"
-  exit 1
 fi
+if [ "$DRIFT_FAILED" -ne 0 ]; then
+  err "plugin changes not put back in the settings, see Step 10 above"
+fi
+[ "$LINK_FAILED$DRIFT_FAILED" = 00 ] || exit 1
