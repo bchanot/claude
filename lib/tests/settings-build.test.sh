@@ -286,7 +286,8 @@ refusal_checks() {
 built; edit '.mine = 1 | .env.MINE = "1" | .["Bash(two)"] = 1
   | .permissions.allow += ["Bash(two)"]'; cp "$A" "$H/a"
 refused D20-key-and-permission 'ambiguous name' --keep 'Bash(two)'
-refused D21-control-character 'cannot keep' --keep $'Bash(a\nb)'
+# an escape: a newline would be refused by the shape of the rule anyway
+refused D21-control-character 'cannot keep' --keep $'Bash(a\x1bb)'
 refused D22-invisible 'cannot keep Bash(a\u200bb)' \
   --keep $'Bash(a\xe2\x80\x8bb)'
 refused D10-unknown-name 'unknown name' --keep nothing
