@@ -352,8 +352,7 @@ Preferences:
   model: stays "sonnet"; your private file records it from this build on
   theme: stays "light"; your private file records it from this build on
 Plugins and marketplaces:
-  enabledPlugins.notes@example: on, added by you: a plugin may carry hooks, not read here
-  enabledPlugins.notes@example: stays on; your private file records it from this build on
+  enabledPlugins.notes@example: on, added by you: a plugin may carry hooks, not read here; your private file records it from this build on
 Base update:
   settings.json: a link to the shared file today, a real file after
 To decide:
@@ -378,7 +377,7 @@ bash ~/.claude/lib/settings-build.sh build --keep 'env.EDITOR_HINT' \
   --keep 'Bash(make test *)' --drop spinnerTipsEnabled
 ```
 
-It applies at once; the flags repeat, and `preview` accepts them too. `make link` alone decides nothing. A key nobody decided stays exactly as it is in the active file and is asked again. `--keep` of a key or of `env.NAME` records it in the private file, over whatever the base says; to stop keeping it, delete it there, then build. `--drop` acts once. A permission added by hand waits for `--keep`, and a refusal or a question of the base always wins: a permission that covers one, or is covered by one, including overlapping patterns, cannot be kept, nor can a whole tool, a text that starts with a wildcard or a value that looks like a secret. Other spellings of a refused act are not recognised: that decision is yours.
+It applies at once; the flags repeat, and `preview` accepts them too. Do not run two builds at once: a decision given to one of them may be lost, and is then asked again. `make link` alone decides nothing. A key nobody decided stays exactly as it is in the active file and is asked again. `--keep` of a key or of `env.NAME` records it in the private file, over whatever the base says; to stop keeping it, delete it there, then build. `--drop` acts once. A permission added by hand waits for `--keep`, and a refusal or a question of the base always wins: a permission that covers one, or is covered by one, including overlapping patterns, cannot be kept, nor can a whole tool, a text that starts with a wildcard or a value that looks like a secret. Other spellings of a refused act are not recognised: that decision is yours.
 
 `make link` ends with 1 when the build leaves something waiting or is refused, after doing everything else. If it is refused and the active file was a link to some other file, that link now points at the clone's `settings.json`, the other file untouched and named in the output.
 
