@@ -354,13 +354,47 @@ def after_substituted(words):
     return words
 
 
+class Rest:
+    """The words from a position on: cutting the head copies nothing, so that
+    a very long run of keywords or wrappers is read once. The readers of
+    leading words (here and in runs.py) get it in place of a list: length,
+    iteration, [k], [k:] (a Rest) and [j:k] (a plain list), forwards only.
+    Compare a bounded slice: a Rest itself compares to nothing."""
+
+    def __init__(self, words, at=0):
+        self.words, self.at = words, at
+
+    def __len__(self):
+        return max(0, len(self.words) - self.at)
+
+    def __iter__(self):
+        return iter(self.words[self.at:])
+
+    def __eq__(self, other):
+        raise TypeError('compare a bounded slice of Rest')
+
+    def __getitem__(self, k):
+        first = k if not isinstance(k, slice) else k.start or 0
+        if first < 0 or isinstance(k, slice) and (k.step or (k.stop or 0) < 0):
+            raise IndexError('Rest is read forwards')
+        if not isinstance(k, slice):
+            return self.words[self.at + k]
+        if k.stop is None:
+            return Rest(self.words, self.at + first)
+        return self.words[self.at + first:self.at + k.stop]
+
+
 def bare(words):
     """Words from the program on: keywords, assignments and wrappers off."""
-    words = list(words)
+    left = from_program(Rest(list(words)))
+    return left[0:len(left)]
+
+
+def from_program(words):
     while words:
         w = words[0].rsplit('/', 1)[-1]
         if w in KEYWORDS or ASSIGN.match(words[0]):
-            words.pop(0)
+            words = words[1:]
         elif w == 'command' and words[1:2] and words[1] in ('-v', '-V'):
             return []
         elif w == 'uvx':
