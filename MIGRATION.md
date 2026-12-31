@@ -377,7 +377,15 @@ bash ~/.claude/lib/settings-build.sh build --keep 'env.EDITOR_HINT' \
   --keep 'Bash(make test *)' --drop spinnerTipsEnabled
 ```
 
-It applies at once; the flags repeat, and `preview` accepts them too. Do not run two builds at once: a decision given to one of them may be lost, and is then asked again. `make link` alone decides nothing. A key nobody decided stays exactly as it is in the active file and is asked again. `--keep` of a key or of `env.NAME` records it in the private file, over whatever the base says; to stop keeping it, delete it there, then build. `--drop` acts once. A permission added by hand waits for `--keep`, and a refusal or a question of the base always wins: a permission that covers one, or is covered by one, including overlapping patterns, cannot be kept, nor can a whole tool, a text that starts with a wildcard or a value that looks like a secret. Other spellings of a refused act are not recognised: that decision is yours.
+It applies at once; the flags repeat, and `preview` accepts them too. Do not run two builds at once: a decision given to one of them may be lost, and is then asked again. `make link` alone decides nothing. A key nobody decided stays exactly as it is in the active file and is asked again. `--keep` of a key or of `env.NAME` records it in the private file, over whatever the base says; to stop keeping it, delete it there, then build. `--drop` acts once.
+
+A kept key follows the changes made in the interface, and each one is named. A kept key that may touch a protection (`sandbox`, `statusLine`, any `env.NAME`) does not: a new value, or its removal, is reported as `protection`, and the next build puts your kept value back. To take the new value, run `build --keep NAME` before that build; after it, the new value is only in the backup.
+
+Two plugin cases wait for the same decision: `false` for a plugin the base does not list (a mod included), and a plugin or a marketplace the base once listed, written back after it was retired. `--keep 'enabledPlugins.NAME'` records it in the private file. At the first build of a machine, a retired one whose value the base held goes without a question. A shallow clone has no history to read, so a retired one is then taken for your choice.
+
+A permission added by hand waits for `--keep`, and a refusal or a question of the base always wins: a permission whose text covers a rule of the base, or is covered by one, cannot be kept, nor can a whole tool, a text that starts with a wildcard or a value that looks like a secret. Two patterns that merely cross can be kept, and the refusal of the base still wins on what it names. Other spellings of a refused act are not recognised: that decision is yours.
+
+The three files (private, active and base) must be strict JSON: `030`, `.5`, `+1` or `nan` make a file invalid, even though `jq` reads them.
 
 `make link` ends with 1 when the build leaves something waiting or is refused, after doing everything else. If it is refused and the active file was a link to some other file, that link now points at the clone's `settings.json`, the other file untouched and named in the output.
 
@@ -417,5 +425,6 @@ The private file, `~/.claude/settings.built.json` (the last result) and `~/.clau
 ### Several versions open at once
 
 - All open sessions share one active file. A session reads refusals and hooks again at once but keeps its model.
-- A session can write its whole memory of the file back. A retired permission or a protection that returns is reported and removed by the next build; a model or a theme cannot be told apart from a choice.
+- A session can write its whole memory of the file back. A retired permission or a protection that returns is reported and removed by the next build, and a retired plugin or marketplace waits for your decision. No preference of the private file's own list (model, model settings, effort, compaction window, theme and the interface switches) can be told apart from a choice: it is taken in.
+- With one active file per session, several would each hold choices: which one is right needs a question, not a rule.
 - The backups and `undo` serve that one file.
