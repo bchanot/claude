@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # lib/tests/settings-build.test.sh: lib/settings-build.sh and its callers on a
 # throwaway HOME and a throwaway repository. Every value here is invented.
-# shellcheck disable=SC2016  # snippets are written for the shells they feed
-# shellcheck disable=SC2030,SC2031  # a job counts on its own, then says it
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 WORK="$(mktemp -d)" || exit 1; trap 'rm -rf "$WORK"' EXIT
@@ -258,23 +256,21 @@ run build; check G11-ground-is-the-base "$RC:$(jq -c "$ground" "$A")" \
   "0:$(jq -c "$ground" "$H/base")"
 # ── names that may touch a protection ──
 built
-GUARDED='allowThing denyList disableThing skipIt strictKnown blocked_x
+GUARDED=(allowThing denyList disableThing skipIt strictKnown blocked_x
   forceLogin hooksExtra permissionX sandbox credentialStore authMethod
   mcpServers apiKeyHelper policies excludes secrets tokenX commandX
-  enableMcpjsonServers defaultMode trustX bypassX outer MCPServers allTokens'
-HARMLESS='allowedThings includeCoAuthoredBy modelling tokenizer authored'
-for k in $GUARDED $HARMLESS; do
+  enableMcpjsonServers defaultMode trustX bypassX outer MCPServers allTokens)
+HARMLESS=(allowedThings includeCoAuthoredBy modelling tokenizer authored)
+for k in "${GUARDED[@]}" "${HARMLESS[@]}"; do
   edit ".[\"$k\"] = 1"
 done
 # statusLine is guarded by its name, even with no word of the list in it.
 edit '.outer = {"a":[{"enableSandbox":1}]} | .env.MINE = "1"
   | .statusLine = {"type":"other"}'
 sorted() { printf '%s\n' "$@" | LC_ALL=C sort | tr '\n' ' '; }
-# shellcheck disable=SC2086  # one name a word
-want="$(sorted $GUARDED env.MINE statusLine)"
+want="$(sorted "${GUARDED[@]}" env.MINE statusLine)"
 run status; check W1-guarded-names "$RC:$(waits protection)" "3:$want"
-# shellcheck disable=SC2086
-check W2-harmless-names "$(waits outside)" "$(sorted $HARMLESS)"
+check W2-harmless-names "$(waits outside)" "$(sorted "${HARMLESS[@]}")"
 run build; check W3-carried "$RC:$(q '[.sandbox, .env.MINE, .statusLine.type,
   .includeCoAuthoredBy]')" '5:[1,"1","other",1]'
 built; edit '.env.MINE = "ZZ_env" | .statusLine.command = "ZZ_line"'
@@ -1055,9 +1051,12 @@ check N45-invalid-every-time "$a:$(has "$OUT" 'may not')" yes:yes
 # ── a jq that exits 0 and says nothing, or not the result ──
 mute() {   # <name> <argument it answers itself> <what it then does>
   mkdir -p "$WORK/$1"
-  { echo '#!/bin/sh'
-    printf 'for a; do case "$a" in %s) %s; exit 0 ;; esac; done\n' "$2" "$3"
-    printf 'exec %q "$@"\n' "$(command -v jq)"; } > "$WORK/$1/jq"
+  cat > "$WORK/$1/jq" <<'HEAD'
+#!/bin/sh
+for a; do case "$a" in
+HEAD
+  { printf '%s) %s; exit 0 ;; esac; done\n' "$2" "$3"
+    printf 'exec %q "$@"\n' "$(command -v jq)"; } >> "$WORK/$1/jq"
   chmod +x "$WORK/$1/jq"
 }
 muted() {   # <fake> <verb>: a built HOME with a choice and a base that moved
@@ -1109,11 +1108,14 @@ check V62-only-the-base-could "$(says \
 GROUPS_RUN='carried ground refusal secret history everything names
   keeps shapes perm old preview preview_edges preview_link start
   preview_reason guard truth truth_more start_said silent either'
+group_job() {   # <name> <offset>: one group, counted from zero into its file
+  apart "$1" "$2"; pass=0; fail=0; "${1}_checks"
+  echo "$pass $fail" > "$WORK/count-$1"
+}
 job=30
 for g in $GROUPS_RUN; do
   job=$((job + 1))
-  (apart "$g" $((job * 1000)); pass=0; fail=0; "${g}_checks"
-    echo "$pass $fail" > "$WORK/count-$g") > "$WORK/said-$g" 2>&1 &
+  group_job "$g" $((job * 1000)) > "$WORK/said-$g" 2>&1 &
 done
 job=6
 for from in link real built; do for late in . '.theme = "late"'; do
@@ -1183,8 +1185,11 @@ nojq() { OUT="$(HOME="$H" PATH="$NOJQ" "$BASH" "$R/lib/settings-build.sh" \
   "$@" 2>&1)"; RC=$?; }
 REALJQ="$(command -v jq)"; mkdir "$WORK/badgit" "$WORK/badfilter"
 printf '#!/bin/sh\necho "git: broken" >&2\nexit 1\n' > "$WORK/badgit/git"
-printf '#!/bin/sh\nfor a; do [ "$a" != -f ] || exit 3; done\nexec %q "$@"\n' \
-  "$REALJQ" > "$WORK/badfilter/jq"
+cat > "$WORK/badfilter/jq" <<'BAD'
+#!/bin/sh
+for a; do [ "$a" != -f ] || exit 3; done
+BAD
+printf 'exec %q "$@"\n' "$REALJQ" >> "$WORK/badfilter/jq"
 mkdir "$WORK/badln"; printf '#!/bin/sh\nexit 1\n' > "$WORK/badln/ln"
 chmod +x "$WORK/badgit/git" "$WORK/badfilter/jq" "$WORK/badln/ln"
 # ── the way back needs a backup, nothing else ──
@@ -1533,8 +1538,12 @@ ready; rm "$S"/0*; run undo
 check N11-only-first "$RC:$(has "$OUT" 'undo --first')" 1:yes
 # ── an active file that is a link and cannot be copied ──
 mkdir "$WORK/nocp"
-printf '#!/bin/sh\n[ "$1" != "$DENY" ] || exit 1\nexec %q "$@"\n' \
-  "$(command -v cp)" > "$WORK/nocp/cp"; chmod +x "$WORK/nocp/cp"
+cat > "$WORK/nocp/cp" <<'NOCP'
+#!/bin/sh
+[ "$1" != "$DENY" ] || exit 1
+NOCP
+printf 'exec %q "$@"\n' "$(command -v cp)" >> "$WORK/nocp/cp"
+chmod +x "$WORK/nocp/cp"
 ready; mv "$A" "$H/other"; ln -s "$H/other" "$A"; chmod 644 "$H/other"
 DENY="$A" via "$WORK/nocp" undo
 check N12-link-not-named "$RC:$(real):$(find "$H/other" -perm 644 \

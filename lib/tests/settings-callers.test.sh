@@ -3,7 +3,6 @@
 # reads the active file, on a throwaway HOME and repository. link.sh and
 # session-start.sh run whole; the installers and doctor.sh by their extracted
 # parts. Every value here is invented.
-# shellcheck disable=SC2016  # snippets are written for the shells they feed
 set -u
 unset SESSION_START_RUNNING CLAUDE_PROFILE CLAUDE_PROFILE_SETTINGS
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -103,9 +102,14 @@ cp "$ROOT/lib/settings-drift.sh" "$F/lib/"
 stub() { printf 'echo %s-ran; exit %s\n' "$1" "$2" > "$F/$1.sh"; }
 flow() {   # <script> <first line of its end>
   { printf 'set -euo pipefail; REPO=%q; HOME=%q\n' "$F" "$WORK/home"
-    echo 'info() { :; }; ok() { echo "$1"; }; warn() { echo "$1"; }'
-    grep '^err()' "$ROOT/$1" | sed 's/\${RED}//;s/\${NC}//'
-    echo '. "$REPO/lib/settings-drift.sh"'; printf '%s\n' "${PRE:-}"
+    cat <<'SAY'
+info() { :; }; ok() { echo "$1"; }; warn() { echo "$1"; }
+SAY
+    grep '^err()' "$ROOT/$1" | sed 's/[$]{RED}//;s/[$]{NC}//'
+    cat <<'DRIFT'
+. "$REPO/lib/settings-drift.sh"
+DRIFT
+    printf '%s\n' "${PRE:-}"
     sed -n "/^$2/,\$p" "$ROOT/$1"
   } > "$F/run.sh"; OUT="$(bash "$F/run.sh" 2>&1)"; RC=$?
   LAST="$(tail -n 1 <<<"$OUT")"; }
@@ -175,7 +179,7 @@ order() {   # <script>: saved before claude plugin, restored before link.sh
   save="$(line "$1" '^ *drift_save$')"
   back="$(line "$1" '^ *drift_restore( +\|\|[^#]*)?( +#.*)?$')"
   change="$(line "$1" 'claude plugin (marketplace add|install|enable|update) ')"
-  run="$(line "$1" '^ *bash "\$REPO/link\.sh"')"
+  run="$(line "$1" '^ *bash "[$]REPO/link\.sh"')"
   [ "${save:-9999}" -lt "${change:-0}" ] && [ "${back:-9999}" -lt \
     "${run:-0}" ] && grep -qE "^ *trap .*drift_restore.* EXIT" "$ROOT/$1.sh" \
     && echo ok || echo "save=$save change=$change back=$back run=$run"
@@ -223,12 +227,17 @@ said_told() { echo "$(has "$OUT" 'plugin changes not put back'):$(has "$OUT" \
   told)"; }
 moving="jq '.enabledPlugins = {}' \"\$HOME/.claude/settings.json\" \
   > \"\$HOME/t\"; cat \"\$HOME/t\" > \"\$HOME/.claude/settings.json\""
-keeping='cp "$HOME/.claude/settings.json" "$HOME/before"'
+read -r keeping <<'KEEP'
+cp "$HOME/.claude/settings.json" "$HOME/before"
+KEEP
 # A jq that writes a cut file and says it went well.
 mkdir "$WORK/cutjq"
-printf '#!/bin/sh\nfor a; do case "$a" in *reduce*) printf %s; exit 0 ;; %s
-exec %q "$@"\n' "'{\"model\":'" 'esac; done' "$(command -v jq)" \
-  > "$WORK/cutjq/jq"; chmod +x "$WORK/cutjq/jq"
+cat > "$WORK/cutjq/jq" <<'CUT'
+#!/bin/sh
+for a; do case "$a" in *reduce*) printf '{"model":'; exit 0 ;; esac; done
+CUT
+printf 'exec %q "$@"\n' "$(command -v jq)" >> "$WORK/cutjq/jq"
+chmod +x "$WORK/cutjq/jq"
 left() { find "$R" "$C" -name '*.restore*' | grep -c .; }
 fresh built; undone "$moving; $keeping" "$WORK/cutjq:$PATH"
 check R7-cut-file-not-taken "$(cmp "$A" "$H/before" && echo same):$(said_told
@@ -284,9 +293,16 @@ check R13-relative-chain "$(kind_of):$([ -L "$H/hop" ] && echo link):$([ \
   'link:link:renamed:[{"p@m":true},null,"now"]'
 
 # ── doctor.sh: its settings part, extracted ──
+verbs() {   # doctor.sh's four verdicts, each saying its name
+  cat <<'VERBS'
+pass() { printf "pass %s\n" "$1"; }
+fail() { printf "fail %s\n" "$1"; }
+warn() { printf "warn %s\n" "$1"; }
+info() { printf "info %s\n" "$1"; }
+VERBS
+}
 { echo 'set -euo pipefail'; printf 'REPO=%q\n' "$R"
-  for f in pass fail warn info; do
-    printf '%s() { printf "%s %%s\\n" "$1"; }\n' "$f" "$f"; done
+  verbs
   sed -n '/^settings_label() {/,/^echo "── Permissions ──"$/p' \
     "$ROOT/doctor.sh" | sed '$d'
   echo 'check_settings; echo end'
@@ -359,12 +375,11 @@ check D14-no-jq "$RC:$(of fail):$(has "$OUT" 'jq is missing')" 1:1:yes
 # ── doctor.sh: the old checks, and the active file elsewhere ──
 check O1-no-link-check "$(grep -c '^check_symlink "settings.json"' \
   "$ROOT/doctor.sh"):$(grep -c '^_EXPECTED_LINKS=7$' "$ROOT/doctor.sh")" 0:1
-check O2-tracked-file-not-read "$(grep -c '\$REPO/settings\.json' \
+check O2-tracked-file-not-read "$(grep -c '[$]REPO/settings\.json' \
   "$ROOT/doctor.sh")" 0
 section() {   # <first line> <line after the last>
   { echo 'set -euo pipefail'; printf 'REPO=%q\n' "$R"
-    for f in pass fail warn info; do
-      printf '%s() { printf "%s %%s\\n" "$1"; }\n' "$f" "$f"; done
+    verbs
     echo 'check_settings() { echo settings-checked; }; check_automode() { :; }'
     echo 'automem_leftover_dirs() { echo 0; }'
     sed -n "/^$1\$/,/^$2/p" "$ROOT/doctor.sh" | sed '$d'
