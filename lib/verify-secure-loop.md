@@ -207,8 +207,9 @@ would reopen it.
 A gap of GATE 1 or a BLOCKING item of GATE 2
 is never set aside by the main loop: it is fixed, or the user decides.
 
-When a check returned a major finding, the run counts its findings
-(`rejections.sh count`), and it is not done until
+When a check returned a major finding,
+the run writes its rejections, then counts (`rejections.sh count`: returned =
+closed by a change + rejected), and it is not done until
 `rejections.sh check <ledger>` says CLEAR. A later merge proposal
 names any code commit made after the last gates (doc and memory
 commits excepted).

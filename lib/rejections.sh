@@ -3,11 +3,12 @@
 # finding (lib/rejected-findings.md). One writer, the main loop. The ledger
 # is append-only: the state of a row is its last line, no line is edited.
 #
-#   count  <ledger> <check> <returned> <changed>
 #   add    <ledger> <check> <grade> security|ordinary <text file>
+#   count  <ledger> <check> <returned> <changed> [<left out>]     adds up
 #   send   <ledger> <Rn>...          one re-read, 1 to 5 rows of one check
-#   record <ledger> <n> <report file | none>        none = the agent died
-#   close  <ledger> <Rn> fixed|keep|fix <reference>    keep, fix = the user
+#   record <ledger> <n> <report file | none>        none = the agent died;
+#                                    counts and prints the NEW: findings
+#   close <ledger> <Rn> fixed|keep|fix <reference>    keep, fix = the user
 #   check  <ledger>
 #
 # A captured text comes from a file, never from an argument: an argument goes
@@ -87,15 +88,33 @@ name() { # a check or a reference: one short plain line, or refused
     refuse "not a plain name or reference: $1"
 }
 
-cmd_count() {
-  local n
+room() { # room <ledger> <check>: returned so far, nor changed nor left out
+  [ -f "$1" ] || { echo 0; return; }
+  awk -F' [|] ' -v c="${2%%/*}" '
+    $1 ~ /^- check / && $2 == "returned" {
+      k = substr($1, length("- check ") + 1); sub(/\/.*/, "", k)
+      if (k == c) n += $3 - $5 - $7 }
+    END { print n + 0 }' "$1"
+}
+
+tally() { # tally <ledger> <check> <returned> <changed> <left out>
+  local out=''
+  [ "$5" -eq 0 ] || out=" | left out | $5"
+  put "$1" "check $2" returned "$3 | changed | $4$out"
+}
+
+cmd_count() { # over the whole run, no more closed than returned
+  local n back changed out
   name "${2:-}"
-  for n in "${3:-}" "${4:-}"; do
-    [[ "$n" =~ ^[0-9]{1,3}$ ]] || refuse 'count: check, returned, changed'
+  for n in "${3:-}" "${4:-}" "${5:-0}"; do
+    [[ "$n" =~ ^[0-9]{1,3}$ ]] ||
+      refuse 'count: check, returned, changed, then left out if any'
   done
-  [ "$((10#$4))" -le "$((10#$3))" ] || refuse 'more changed than returned'
+  back=$((10#$3)); changed=$((10#$4)); out=$((10#${5:-0}))
+  [ $((changed + out)) -le $(($(room "$1" "$2") + back)) ] ||
+    refuse 'more changed or left out than returned'
   ledger "$1"
-  put "$1" "check $2" returned "$((10#$3)) | changed | $((10#$4))"
+  tally "$1" "$2" "$back" "$changed" "$out"
 }
 
 complete() { # complete <text file>: one of each key, none empty
@@ -208,6 +227,19 @@ take() { # writes the verdict the report gives to one row, if any
   echo "$2 $verdict"
 }
 
+news() { # news <ledger> <Rn> <report>: its NEW: lines, counted then printed
+  local found check
+  [ "$3" != none ] || return 0
+  found=$(entries "$3" | awk 'sub(/^NEW:[ \t]*/, "") {
+    known = toupper($0) ~ /^(BLOCKER|MAJOR|CRITICAL|IMPORTANT) *[|]/
+    print "NEW: " (known ? "" : "grade not given | ") $0 }')
+  [ -n "$found" ] || return 0
+  check=$(field "$1" "$2" 5)
+  # no text of it in the ledger: it may be a security finding
+  tally "$1" "${check%%/*}" "$(grep -c . <<<"$found")" 0 0
+  printf '%s\n' "$found"
+}
+
 awaited() { # awaited <ledger> <n>: the rows re-read <n> has not answered
   local r
   for r in $(rows "$1"); do
@@ -221,6 +253,8 @@ cmd_record() { # rows left: a fresh agent once, then the findings stand
   [ "${3:-}" = none ] || [ -f "${3:-}" ] || refuse 'no report file'
   waiting=$(awaited "$f" "$k")
   [ -n "$waiting" ] || refuse "re-read $k waits for no verdict"
+  # NEW: first, so that a write that fails after it loses no finding
+  news "$f" "${waiting%%[[:space:]]*}" "$3"
   for r in $waiting; do take "$f" "$r" "$3" || left="$left $r"; done
   [ -n "$left" ] || return 0
   if ! grep -qE "^- re-read $k [|] failed" "$f"; then
@@ -265,14 +299,15 @@ account() { # per check, a lens with its agent; then where it is not 0
     $2 == "open" { c = see($5); rows[c]++ }
     $1 ~ /^- check / && $2 == "returned" {
       c = see(substr($1, length("- check ") + 1))
-      back[c] += $3; changed[c] += $5 }
+      back[c] += $3; changed[c] += $5; out[c] += $7 }
     END { for (i = 1; i <= last; i++) { c = order[i]
         if (c in back) printf "counted: %s %d returned, %d changed, " \
-          "%d rejected\n", c, back[c], changed[c], rows[c]
-        n = back[c] - changed[c] - rows[c]
+          "%d rejected%s\n", c, back[c], changed[c], rows[c],
+          (out[c] ? ", " out[c] " left out" : "")
+        n = back[c] - changed[c] - rows[c] - out[c]
         if (n != 0) { gap = gap sep c " = " n; sep = ", " } }
-      if (gap != "")
-        print "count: returned - changed - rejected is not 0: " gap }' "$1"
+      if (gap != "") print "count: returned - changed - rejected - left " \
+        "out is not 0: " gap }' "$1"
 }
 
 cmd_check() {

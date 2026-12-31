@@ -277,6 +277,41 @@ row a >/dev/null; r send "$L" R1 >/dev/null
 report 'RE-READ — R1 — CONFIRMED — ok'; r record "$L" 1 "$M" >/dev/null
 r check "$L" >/dev/null; check I3-lens-with-agent "$?" 0
 
+# A NEW finding is printed, counted, and holds the run until it is closed
+verdict() { r check "$L" | tail -1 | sed 's/.*VERDICT: //'; }
+counted() { r check "$L" | grep '^counted:'; }
+new news; row a >/dev/null; r count "$L" $PC 1 0 >/dev/null
+r send "$L" R1 >/dev/null
+report "$RR certainty: high | ok" 'NEW: MAJOR | no lock' 'NEWMARK y.sh:3' \
+  '- NEW: some defect' 'NEW: MINOR | small'
+check S1-printed "$(r record "$L" 1 "$M" | flat)" 'NEW: MAJOR | no lock NEWMARK y.sh:3;NEW: grade not given | some defect;NEW: grade not given | MINOR | small;R1 confirmed;'
+check S2-no-text "$(grep -cE 'NEWMARK|defect|small' "$L")" 0
+check S3-counted "$(counted)" \
+  'counted: plan-challenger 4 returned, 0 changed, 1 rejected'
+check S4-open "$(verdict)" 'OPEN(1)'
+refused S5-more-than-returned count "$L" $PC 0 5
+refused S6-other-check count "$L" code-review 0 1
+r count "$L" $PC 0 1 >/dev/null; check S7-one-left "$(verdict)" 'OPEN(1)'
+row 'a new one' >/dev/null; r send "$L" R2 >/dev/null
+report 'RE-READ — R2 — CONFIRMED — certainty: high | ok'
+r record "$L" 2 "$M" >/dev/null; check S8-one-left "$(verdict)" 'OPEN(1)'
+refused S9-left-out-too-many count "$L" $PC 0 1 3
+r count "$L" $PC 0 0 1 >/dev/null; check S10-clear "$(verdict)" CLEAR
+check S11-left-out-shown "$(counted)" 'counted: plan-challenger 4 returned, 1 changed, 2 rejected, 1 left out'
+new other; refused_new() { r count "$L" "$@" >/dev/null; echo "$?/$([ -e "$L" ] && echo made)"; }
+check S12-nothing-returned "$(refused_new code-review 0 1)" 2/
+check S13-left-not-a-number "$(refused_new code-review 1 0 x)" 2/
+new newfail; row a >/dev/null; r count "$L" $PC 1 0 >/dev/null
+r send "$L" R1 >/dev/null
+printf '%s\n' "$RR certainty: high | ok" 'NEW: BLOCKER | b' > "$M"
+check S14-failed-report-kept "$(r record "$L" 1 "$M" | flat)" \
+  'NEW: BLOCKER | b;RETRY 1: R1;'
+check S15-in-count "$(counted)" \
+  'counted: plan-challenger 2 returned, 0 changed, 1 rejected'
+new surplus; r count "$L" $PC 1 1 >/dev/null; row late >/dev/null
+r count "$L" $PC 1 0 >/dev/null
+check S16-late-row "$(r check "$L" | grep -c '^count:')" 0
+
 # A failed write is a refusal: no id, no verdict
 # mute <label> <verb and args>: refused, and nothing on stdout
 mute() {
@@ -296,6 +331,8 @@ else
   mute J2-count count "$L" $PC 1 0
   mute J3-send send "$L" R1
   mute J4-record record "$L" 1 "$M"
+  report 'RE-READ — R2 — CONFIRMED — a' 'NEW: MAJOR | b'
+  mute J9-record-new record "$L" 1 "$M"
   mute J5-record-dead record "$L" 1 none
   mute J6-close close "$L" R3 fixed ref
   mkdir "$WORK/shut"; chmod a-w "$WORK/shut"
@@ -348,6 +385,14 @@ check N12-unverified "$(has $A 'with `certainty: low` and what was missing')" ye
 check N13-one-line "$(has $A 'The why stays on ONE line.')" yes
 check M15-reader "$(has $D 'its own verdict, its reason and its certainty')" yes
 check M16-no-ledger-read "$(has $D '`SUBJECT` leaves `.claude/tasks/rejections/` out')" yes
+check N14-new-grade "$(has $A \
+  'NEW: <BLOCKER | MAJOR | CRITICAL | IMPORTANT> | <defect, file:line>')" yes
+check M18-order "$(grep -oE '^[1-7]\. \*\*[A-Z][a-z]+' "$ROOT/$D" | flat)" '1. **Write;2. **Add;3. **Count;4. **Send;5. **Dispatch;6. **Record;7. **Check;'
+check M19-sum "$(has $D 'returned = closed by a change + rows written')" yes
+check M20-left-out "$(has $D 'a repeat of a row already written')" yes
+check M21-new-counted "$(has $D '`record` has already counted it')" yes
+check Q17-count-after "$(has lib/verify-secure-loop.md \
+  'the run writes its rejections, then counts')" yes
 check M17-user-date "$(has $D 'keep|fix <user date>`')" yes
 check N8-proof "$(has $A '`PROOF:` is mandatory')" yes
 check N9-row "$(jq -r '.agents["rejection-reviewer"]' \

@@ -145,7 +145,7 @@ Feed the orchestrator's gate:
   each one → the named change that closed it, or its line under
   `Rejected (re-read)` (`lib/rejected-findings.md` § WHAT THE USER READS); anything
   `[deferred]`; any lens that failed to return. When a BLOCKER or a MAJOR was
-  returned, `rejections.sh check <ledger>`
+  returned, the count is written after the rejections, and `rejections.sh check <ledger>`
   says CLEAR before the caller's next step (after the deferred stop below).
 
 The human remains the decider.

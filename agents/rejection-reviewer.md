@@ -62,14 +62,16 @@ Effort, delay and size of the fix are never a reason to confirm.
 ```
 RE-READ — R1 — CONFIRMED | UPHELD | UNDECIDABLE — certainty: high | <why, with file:line>
 RE-READ — R2 — ...
-NEW: <a major defect seen on the way, file:line>
+NEW: <BLOCKER | MAJOR | CRITICAL | IMPORTANT> | <defect, file:line>
 PROOF: read <n> files, ran <cmd → result | nothing>, answered <n>/<n> rows
 ```
 
 Certainty: `high`, `medium` or `low`, for each row on its own. Under `medium`
 or `low` the why says what was not checked. The why stays on ONE line.
 
-One `RE-READ` line per row, always. `NEW:` only when there is one. A row you
+One `RE-READ` line per row, always. `NEW:` is a major defect seen on the way
+that no row holds, one line each, and it keeps the run open until it is
+closed: none seen, no line (never `NEW: none`). A row you
 cannot read: `RE-READ — R1 — ERROR(<reason>)`. `PROOF:` is mandatory: without
 it the whole report counts as a failure.
 

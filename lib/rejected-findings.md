@@ -30,20 +30,25 @@ the open rows. It is committed like the plan file of the same step. The text
 of a security finding never reaches the ledger. The script keeps nothing of
 it, so it cannot see the same one recorded twice.
 
-1. **Count**, for each check that returned at least one major finding:
-   `bash ~/.claude/lib/rejections.sh count <ledger> <check> <returned>
-   <changed>`. Check: the agent, then its lens (`plan-challenger/robustness`),
-   or `plan-challenger` for the three together. Changed: closed by a change.
-2. **Write** each rejection to its own file in the session's temporary
+1. **Write** each rejection to its own file in the session's temporary
    directory, with the Write tool, never through the shell: `FINDING:` in the
    agent's own words, `REASON:`, `PROOF:` (a file and line, a command and its
-   output, or the user's words). No proof → it is not rejected, fix it. Then
-   `rejections.sh add <ledger> <check> <grade> security|ordinary <file>`.
-3. **Send**: `rejections.sh send <ledger> <Rn>...`. Up to five independent
+   output, or the user's words). No proof → it is not rejected, fix it.
+2. **Add** each one: `bash ~/.claude/lib/rejections.sh add <ledger> <check>
+   <grade> security|ordinary <file>`. Check: the agent, then its lens
+   (`plan-challenger/robustness`), or `plan-challenger` for the three together.
+3. **Count**, once the rejections are written, for each check that returned at
+   least one major finding, those without a rejection too:
+   `rejections.sh count <ledger> <check> <returned> <changed>`, where
+   returned = closed by a change + rows written. A finding fixed for want of a
+   proof is changed. Not counted: a finding handed to the user as it stands
+   (§ WHAT COUNTS), a repeat of a row already written. Counts add up: a later
+   pass of the same check gives its own figures, not the total.
+4. **Send**: `rejections.sh send <ledger> <Rn>...`. Up to five independent
    findings of one check go together. A security finding goes alone, and so
    do findings that depend on each other. rc 3 = two re-reads were used: these
    rows go to the user.
-4. **Dispatch** one fresh agent, nothing else in its brief. Never the ledger:
+5. **Dispatch** one fresh agent, nothing else in its brief. Never the ledger:
    it holds the other rows and their verdicts. Neither a re-read nor a code
    review reads one: `SUBJECT` leaves `.claude/tasks/rejections/` out, and so
    does the range given to a code review.
@@ -56,7 +61,7 @@ it, so it cannot see the same one recorded twice.
      SUBJECT: <plan path | git range | file list>
    """)
    ```
-5. **Record**: write its report to a file as it came, then `rejections.sh
+6. **Record**: write its report to a file as it came, then `rejections.sh
    record <ledger> <n> <file>` (`none` when the agent died). It keeps, row by
    row, the verdict, its reason and its certainty (`high`, `medium`, `low`,
    else `not given`); of a security finding, the verdict and the certainty.
@@ -70,9 +75,19 @@ it, so it cannot see the same one recorded twice.
    The user's answer: `rejections.sh close <ledger> <Rn> keep|fix <user date>`
    (`user 2027-01-05`), their words in the contract. `fix` leaves the row open
    until fixed. A reference is one plain line, without comma, quote or `$`.
-6. **Check**: `rejections.sh check <ledger>` says CLEAR before the caller's
+   A `NEW:` line it prints is a major finding of that check, its grade the
+   agent's (`grade not given` → major). `record` has already counted it as
+   returned, and nothing keeps its text: note it at once. It is closed by
+   - a change: `count <ledger> <check> 0 1`;
+   - a rejection: steps 1, 2 and 4, no count;
+   - the user or an earlier row, when it goes to the user as it stands or
+     repeats one: `count <ledger> <check> 0 0 1`, one left out, which `check`
+     shows. A count typed too high is taken back the same way. Never used for
+     another reason.
+7. **Check**: `rejections.sh check <ledger>` says CLEAR before the caller's
    next step. OPEN(n) names what each row waits for, and a `count:` line each
-   check whose count is off; MISSING, no ledger at that path.
+   check whose count is off (above 0, findings not closed yet; below 0, rows
+   never counted as returned); MISSING, no ledger at that path.
    No major finding was returned → no ledger, nothing to check. Rows that wait
    for the user are asked together at the run's next stop, never past DONE.
 
@@ -82,10 +97,10 @@ One re-read per finding, never two. Two re-reads per run (one lot of
 /orchestrate is one run), then the user decides. A report without its `PROOF:`
 line, or a row without one clear verdict and its reason, is a failure: `record`
 prints RETRY, one fresh agent takes the rows left; at the second failure they
-are upheld. A certainty left out is no failure. A
-`NEW:` line joins the findings of the check under way and follows its rule.
-Grouping is provisional (user, 2026-12-28): it stays only if the quality bench
-gives the same verdicts one by one.
+are upheld. A certainty left out is no failure. A `NEW:` line follows the same
+rule as any finding of the check it came with. Grouping is provisional
+(user, 2026-12-28): it stays only if the quality bench gives the same verdicts
+one by one.
 
 No user to ask (a run inside a sub-agent, headless): hand the open rows back
 to the dispatcher in the report. A run with an open row is not complete.
@@ -95,6 +110,6 @@ to the dispatcher in the report. A run with an open row is not complete.
 What `check` prints, pasted as it is where the caller's summary says
 `Rejected (re-read)`: one line per row, each with
 its own verdict, its reason and its certainty, then how it ended or what it
-waits for. No major finding set aside → `none`. Rows are never merged, and a verdict is never replaced by the ending. Then one
-`counted:` line per check: a check that returned a major finding and has none
-was never counted.
+waits for. No major finding set aside → `none`. Rows are never merged, and a
+verdict is never replaced by the ending. Then one `counted:` line per check: a
+check that returned a major finding and has none was never counted.
