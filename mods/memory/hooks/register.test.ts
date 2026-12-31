@@ -346,9 +346,10 @@ const quickest = (work: () => void, limit: number) => {
   const slow = Math.max(1, ref / REF_AT_REST_MS)
   const factor = Math.min(MAX_SLOWDOWN, slow)
   if (least / factor >= limit) {
-    console.log(`slow: least work ${least.toFixed(1)} ms, least reference ` +
-      `${scaled ? ref.toFixed(1) + ' ms' : 'not read'}, factor ` +
-      factor.toFixed(2))
+    // thrown, not logged: the tests' types have no console
+    throw new Error(`slow: least work ${least.toFixed(1)} ms, least ` +
+      `reference ${scaled ? ref.toFixed(1) + ' ms' : 'not read'}, factor ` +
+      `${factor.toFixed(2)}, limit ${limit} ms`)
   }
   return least / factor
 }
