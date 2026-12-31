@@ -217,7 +217,7 @@ CHALLENGE SUMMARY (STEP 6b — 3 lenses):
   Deferred (human-ack): <list | none>
   Lenses returned    : correctness / robustness / simplicity (NAME any that failed to return)
   MAJORs addressed   : <n> of <n returned> — <finding → the named change that closes it>
-  Rejected (re-read) : <none | R1 confirmed, (certainty) <why> · R2 upheld, fixed>
+  Rejected (re-read) : <none | the lines rejections.sh check prints, as they are>
 Approve and start? (yes / request changes)
 ```
 Changes → back to STEP 6. Approved → continue.

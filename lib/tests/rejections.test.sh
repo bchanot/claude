@@ -20,6 +20,10 @@ text() { printf 'FINDING: %s\nREASON: %s\nPROOF: %s\n' "$1" \
 row() { # row <finding> [check] [grade] [nature]
   text "$1"; r add "$L" "${2:-$PC}" "${3:-MAJOR}" "${4:-ordinary}" "$T"
 }
+one() { # one <ledger> [grade] [nature]: a row written, counted, sent
+  new "$1"; row a "$PC" "${2:-MAJOR}" "${3:-ordinary}" >/dev/null
+  r count "$L" $PC 1 0 >/dev/null; r send "$L" R1 >/dev/null
+}
 report() { printf '%s\n' "$@" 'PROOF: read 2 files' > "$M"; }
 wants() { r check "$L" | grep "^$1 "; } # wants <Rn>: the line of that row
 flat() { tr '\n' ';'; }
@@ -92,6 +96,7 @@ new batch
 for i in 1 2 3 4 5 6; do row "finding $i" >/dev/null; done
 row 'from the review' code-review CRITICAL >/dev/null
 row 'token TOKENMARK in a log' $PC MAJOR security >/dev/null
+r count "$L" $PC 7 0 >/dev/null
 check B0-no-security-text "$(grep -c TOKENMARK "$L")" 0
 refused B1-six send "$L" R1 R2 R3 R4 R5 R6
 refused B2-unknown send "$L" R9
@@ -131,11 +136,11 @@ report 'RE-READ — R4 — CONFIRMED — a' 'RE-READ — R5 — CONFIRMED — a'
 check E1-contradiction-stands "$(r record "$L" 1 "$M" | tr '\n' ';')" \
   'R4 confirmed;UPHELD: R5;'
 refused E2-no-third record "$L" 1 "$M"
-new dead; row a >/dev/null; r send "$L" R1 >/dev/null
+one dead
 printf 'RE-READ — R1 — CONFIRMED — a\n' > "$M"
 check E3-no-proof-line "$(r record "$L" 1 "$M")" 'RETRY 1: R1'
 check E4-dead-twice "$(r record "$L" 1 none)" 'UPHELD: R1'
-new indented; row a >/dev/null; r send "$L" R1 >/dev/null
+one indented
 printf '  ```\n  RE-READ — R1 — CONFIRMED — a\n  PROOF: read 1 file\n' > "$M"
 check E5-indented-report "$(r record "$L" 1 "$M")" 'R1 confirmed'
 
@@ -160,12 +165,11 @@ refused G7-settled close "$L" R1 keep 'user 2026-12-29'
 refused G8-reference close "$L" R5 fixed 'a $(x)'
 refused G12-two-line-reference close "$L" R5 fixed "abc1234
 - R5 | keep | forged"
-report 'RE-READ — R8 — CONFIRMED — certainty: high | a placeholder' \
-  'of the tests: TOKENMARK'
+report 'RE-READ — R8 — CONFIRMED — certainty: high | a TOKENMARK'
 r record "$L" 2 "$M" >/dev/null
 check G9-security-user "$(wants R8)" 'R8 confirmed (certainty high): reason kept out of Git; waits for: user'
 check G10-no-security-reason "$(grep -c TOKENMARK "$L")" 0
-new blocker; row b $PC BLOCKER >/dev/null; r send "$L" R1 >/dev/null
+one blocker BLOCKER
 report 'RE-READ — R1 — CONFIRMED — ok'; r record "$L" 1 "$M" >/dev/null
 check G11-blocker-user "$(wants R1)" \
   'R1 confirmed (certainty not given): ok; waits for: user'
@@ -174,7 +178,7 @@ check G11-blocker-user "$(wants R1)" \
 # told <label> <want> <report line>...: a one-row re-read, then its line
 told() {
   local label="$1" want="$2"; shift 2
-  new "told-$label"; row a >/dev/null; r send "$L" R1 >/dev/null
+  one "told-$label"
   report "$@"; r record "$L" 1 "$M" >/dev/null
   check "$label" "$(wants R1)" "R1 $want"
 }
@@ -186,18 +190,23 @@ told R4-other-word 'confirmed (certainty not given): certainty: fair / ok' \
   "$RR certainty: fair | ok"
 told R5-no-reason-no-verdict 'waits for: verdict' "$RR certainty: high"
 told R6-empty-reason 'waits for: verdict' "$RR certainty: high | "
-told R7-next-line 'confirmed (certainty high): ok' "$RR certainty: high |" ok
-told R8-joined 'confirmed (certainty high): one `two` three' \
-  "$RR certainty: high | one" '  `two`' '> three' '' 'four'
+told R7-next-line 'waits for: verdict' "$RR certainty: high |" ok
+told R8-second-line 'waits for: verdict' "$RR certainty: high | one" '  `two`'
+told R17-prose-like-a-key 'waits for: verdict' "$RR certainty: high | one" \
+  'At this point the lock is free'
+told R18-after-a-blank 'confirmed (certainty high): one' \
+  "$RR certainty: high | one" '' 'a last word'
+told R19-any-case 'confirmed (certainty high): one' \
+  '**Re-read** — r1 — Confirmed — certainty: high | one'
 for stop in 'RE-READ — R2 — UPHELD — b' 'NEW: MAJOR | b' 'AT: abc1234' \
-  'PROOF: again' '```' '~~~'; do
+  'PROOF: again' '```' '~~~' 'REFUSED: ls | a rule' '---'; do
   told "R9-stops-at $stop" 'confirmed (certainty high): one' \
     "$RR certainty: high | one" "$stop"
 done
 told R10-bullet 'confirmed (certainty high): ok' "- $RR certainty: high | ok"
 check R11-own-field "$(grep '^- R1 | confirmed' "$L")" \
   '- R1 | confirmed | certainty high | ok'
-new failed; row a >/dev/null; r send "$L" R1 >/dev/null
+one failed
 r record "$L" 1 none >/dev/null; r record "$L" 1 none >/dev/null
 check R12-failed "$(wants R1)" \
   'R1 upheld, the agent failed twice; waits for: fix'
@@ -262,11 +271,10 @@ refused H18-count-in-rule count "$L" $PC 1 0
 new percheck
 r count "$L" plan-challenger 1 1 >/dev/null
 r count "$L" code-review 1 0 >/dev/null
-row a >/dev/null; r send "$L" R1 >/dev/null
-report 'RE-READ — R1 — CONFIRMED — ok'; r record "$L" 1 "$M" >/dev/null
+row a >/dev/null # open for itself, then the count
 out=$(r check "$L"); rc=$?
 check I1-gap-not-offset "$rc/$(printf '%s\n' "$out" | tail -1)" \
-  '2/REJECTIONS — VERDICT: OPEN(1)'
+  '2/REJECTIONS — VERDICT: OPEN(2)'
 for c in plan-challenger code-review; do
   check "I2-named $c" "$(printf '%s\n' "$out" | grep '^count:' |
     grep -c -- "$c")" 1
@@ -280,11 +288,10 @@ r check "$L" >/dev/null; check I3-lens-with-agent "$?" 0
 # A NEW finding is printed, counted, and holds the run until it is closed
 verdict() { r check "$L" | tail -1 | sed 's/.*VERDICT: //'; }
 counted() { r check "$L" | grep '^counted:'; }
-new news; row a >/dev/null; r count "$L" $PC 1 0 >/dev/null
-r send "$L" R1 >/dev/null
+one news
 report "$RR certainty: high | ok" 'NEW: MAJOR | no lock' 'NEWMARK y.sh:3' \
   '- NEW: some defect' 'NEW: MINOR | small'
-check S1-printed "$(r record "$L" 1 "$M" | flat)" 'NEW: MAJOR | no lock NEWMARK y.sh:3;NEW: grade not given | some defect;NEW: grade not given | MINOR | small;R1 confirmed;'
+check S1-printed "$(r record "$L" 1 "$M" | flat)" 'NEW: MAJOR | no lock;UNREAD: NEWMARK y.sh:3;NEW: grade not given | some defect;NEW: grade not given | MINOR | small;R1 confirmed;'
 check S2-no-text "$(grep -cE 'NEWMARK|defect|small' "$L")" 0
 check S3-counted "$(counted)" \
   'counted: plan-challenger 4 returned, 0 changed, 1 rejected'
@@ -301,8 +308,7 @@ check S11-left-out-shown "$(counted)" 'counted: plan-challenger 4 returned, 1 ch
 new other; refused_new() { r count "$L" "$@" >/dev/null; echo "$?/$([ -e "$L" ] && echo made)"; }
 check S12-nothing-returned "$(refused_new code-review 0 1)" 2/
 check S13-left-not-a-number "$(refused_new code-review 1 0 x)" 2/
-new newfail; row a >/dev/null; r count "$L" $PC 1 0 >/dev/null
-r send "$L" R1 >/dev/null
+one newfail
 printf '%s\n' "$RR certainty: high | ok" 'NEW: BLOCKER | b' > "$M"
 check S14-failed-report-kept "$(r record "$L" 1 "$M" | flat)" \
   'NEW: BLOCKER | b;RETRY 1: R1;'
@@ -312,6 +318,53 @@ new surplus; r count "$L" $PC 1 1 >/dev/null; row late >/dev/null
 r count "$L" $PC 1 0 >/dev/null
 check S16-late-row "$(r check "$L" | grep -c '^count:')" 0
 
+# A verdict comes after the count: else a NEW finding fills the gap of a row
+report "$RR certainty: high | ok" 'NEW: BLOCKER | b'
+new uncounted-row; row a >/dev/null; r send "$L" R1 >/dev/null
+refused V1-no-count record "$L" 1 "$M"
+refused V2-no-count-dead record "$L" 1 none
+check V3-said "$(r record "$L" 1 "$M" | grep -c 'count first')" 1
+r count "$L" $PC 1 0 >/dev/null; r record "$L" 1 "$M" >/dev/null
+check V4-new-holds "$(verdict)" 'OPEN(1)'
+one second-row; row b >/dev/null
+refused V5-second-row record "$L" 1 "$M"
+r count "$L" $PC 1 0 >/dev/null; r record "$L" 1 "$M" >/dev/null
+check V6-new-holds "$(counted)" \
+  'counted: plan-challenger 3 returned, 0 changed, 2 rejected'
+one other-check; row b code-review >/dev/null
+check V7-other-check-apart "$(r record "$L" 1 "$M" | tail -1)" 'R1 confirmed'
+
+# A NEW line is one however it is written, and no text of it is committed
+for nature in ordinary security; do
+  for form in '1. NEW: LEAK' 'NEW : LEAK' '### NEW: LEAK' 'New: LEAK' \
+    '**NEW**: LEAK' '• NEW: LEAK' 'NEW CRITICAL | LEAK' '| NEW: LEAK' \
+    '_NEW:_ LEAK' '```NEW: LEAK' '> - [ ] `NEW` LEAK' 'NEW LEAK' \
+    '(NEW) LEAK' '2) new - LEAK'; do
+    one "form-$nature-$form" MAJOR $nature
+    report "$RR certainty: high | ok" "$form"
+    out=$(r record "$L" 1 "$M" | flat)
+    check "W1 $nature $form" "$(printf '%s' "$out" |
+      grep -cE '^NEW: .*LEAK.*;R1 confirmed;$')" 1
+    check "W2 $nature $form" "$(counted)" \
+      'counted: plan-challenger 2 returned, 0 changed, 1 rejected'
+    check "W3 $nature $form" "$(grep -c LEAK "$L")" 0
+  done
+  one "cut-$nature" MAJOR $nature
+  report 'A word first: LEAK' "$RR certainty: high | one" 'and LEAK two'
+  check "W4 $nature cut" "$(r record "$L" 1 "$M" | flat)" \
+    'UNREAD: A word first: LEAK;UNREAD: and LEAK two;RETRY 1: R1;'
+  report 'A word first: LEAK' 'Newer lines: LEAK' "$RR certainty: high | one"
+  check "W5 $nature before" "$(r record "$L" 1 "$M" | flat)" \
+    'UNREAD: A word first: LEAK;UNREAD: Newer lines: LEAK;R1 confirmed;'
+  check "W6 $nature unwritten" "$(grep -c LEAK "$L")" 0
+done
+check W7-grade-read "$(one grade-read; report "$RR a" 'NEW CRITICAL | b'
+  r record "$L" 1 "$M" | head -1)" 'NEW: CRITICAL | b'
+new numbered; row a >/dev/null; row b >/dev/null; r count "$L" $PC 2 0 >/dev/null
+r send "$L" R1 R2 >/dev/null
+report "1. $RR certainty: high | ok" '2. RE-READ — R2 — UPHELD — certainty: low | b'
+check W8-numbered "$(r record "$L" 1 "$M" | flat)" 'R1 confirmed;R2 upheld;'
+
 # A failed write is a refusal: no id, no verdict
 # mute <label> <verb and args>: refused, and nothing on stdout
 mute() {
@@ -320,6 +373,7 @@ mute() {
   refused "$label" "$@"
 }
 new ro; row a >/dev/null; row b >/dev/null; row c >/dev/null
+r count "$L" $PC 3 0 >/dev/null
 r send "$L" R2 >/dev/null; report 'RE-READ — R3 — UPHELD — a'
 r send "$L" R3 >/dev/null; r record "$L" 2 "$M" >/dev/null
 chmod a-w "$L"
@@ -343,7 +397,7 @@ else
 fi
 
 # Append-only: every state of the ledger is a prefix of the next one
-new append; row one >/dev/null
+new append; row one >/dev/null; r count "$L" $PC 1 0 >/dev/null
 for step in "send $L R1" "record $L 1 none" "record $L 1 none" \
   "close $L R1 fixed ref" "count $L review 1 0"; do
   cp "$L" "$WORK/before"
@@ -387,6 +441,12 @@ check M15-reader "$(has $D 'its own verdict, its reason and its certainty')" yes
 check M16-no-ledger-read "$(has $D '`SUBJECT` leaves `.claude/tasks/rejections/` out')" yes
 check N14-new-grade "$(has $A \
   'NEW: <BLOCKER | MAJOR | CRITICAL | IMPORTANT> | <defect, file:line>')" yes
+check N15-second-line "$(has $A 'a second line makes the row a failure')" yes
+check N16-refusal-line "$(has $A 'REFUSED: <command> | <rule>')" yes
+check M22-count-first "$(has $D '`record` refuses while a row of that check')" yes
+check M23-unread "$(has $D 'printed as `UNREAD: …`')" yes
+check M24-again "$(has $D 'reported again by the second agent after it was closed')" yes
+check M25-none "$(has $D 'a line that says there is none')" yes
 check M18-order "$(grep -oE '^[1-7]\. \*\*[A-Z][a-z]+' "$ROOT/$D" | flat)" '1. **Write;2. **Add;3. **Count;4. **Send;5. **Dispatch;6. **Record;7. **Check;'
 check M19-sum "$(has $D 'returned = closed by a change + rows written')" yes
 check M20-left-out "$(has $D 'a repeat of a row already written')" yes
@@ -456,13 +516,13 @@ for s in ship-feature init-project; do
 done
 for s in feat bugfix hotfix; do
   check "Q8 $s field" "$(grep -cE \
-    '^ *REJECTED *: <none [|] R1 confirmed' "$ROOT/skills/$s/SKILL.md")" 1
+    '^ *REJECTED *: <none [|] the lines' "$ROOT/skills/$s/SKILL.md")" 1
 done
 for s in ship-feature init-project onboard audit-delta code-clean harden \
   pack-seo/skills/seo pack-seo/skills/geo feat bugfix hotfix \
   pack-web-validate/skills/web-validate; do
   check "Q16 $s certainty" "$(has "skills/$s/SKILL.md" \
-    '<none | R1 confirmed, (certainty) <why> ·')" yes
+    '<none | the lines rejections.sh check prints, as they are>')" yes
 done
 check Q9-global "$(has CLAUDE.global.md \
   'rejection is written and re-read once by a fresh agent')" yes

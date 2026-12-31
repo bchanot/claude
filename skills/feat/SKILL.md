@@ -223,7 +223,7 @@ FEATURE  : <name>
 FILE(S)  : <created/modified files>
 TEST(S)  : <added tests>
 VERIFIED : <what was checked>
-REJECTED : <none | R1 confirmed, (certainty) <why> · R2 upheld, fixed>
+REJECTED : <none | the lines rejections.sh check prints, as they are>
 ```
 
 ## STEP 6 — DOC SYNC (automatic)

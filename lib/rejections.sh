@@ -7,7 +7,8 @@
 #   count  <ledger> <check> <returned> <changed> [<left out>]     adds up
 #   send   <ledger> <Rn>...          one re-read, 1 to 5 rows of one check
 #   record <ledger> <n> <report file | none>        none = the agent died;
-#                                    counts and prints the NEW: findings
+#            refused while a row is not counted; counts the NEW: findings,
+#            prints them and each line it could not read (UNREAD:)
 #   close <ledger> <Rn> fixed|keep|fix <reference>    keep, fix = the user
 #   check  <ledger>
 #
@@ -88,9 +89,10 @@ name() { # a check or a reference: one short plain line, or refused
     refuse "not a plain name or reference: $1"
 }
 
-room() { # room <ledger> <check>: returned so far, nor changed nor left out
-  [ -f "$1" ] || { echo 0; return; }
-  awk -F' [|] ' -v c="${2%%/*}" '
+room() { # room <ledger> <check> [rows]: returned, less changed and left out
+  [ -f "$1" ] || { echo 0; return; } # with "rows", less the rejected too
+  awk -F' [|] ' -v c="${2%%/*}" -v less="${3:-}" '
+    less != "" && $2 == "open" { k = $5; sub(/\/.*/, "", k); if (k == c) n-- }
     $1 ~ /^- check / && $2 == "returned" {
       k = substr($1, length("- check ") + 1); sub(/\/.*/, "", k)
       if (k == c) n += $3 - $5 - $7 }
@@ -190,23 +192,32 @@ cmd_send() {
   echo "RE-READ $k: $*"
 }
 
-entries() { # the report's keyed lines, each with the lines it goes on over
+entries() { # the report line by line: RE-READ, NEW, PROOF, else UNREAD
   awk '
-    function flush() { if (e != "") print e; e = "" }
-    /^[ \t>]*(```|~~~)/ { flush(); next }
-    { sub(/^[ \t>]+/, ""); key = $0
-      sub(/^[ \t>`*-]+/, "", key) } # a report comes back indented or listed
-    key ~ /^(RE-READ|NEW:|PROOF:|AT:)/ { flush(); e = key; next }
-    /^[ \t\r]*$/ { flush(); next }
-    e != "" { e = e " " $0 }
+    function flush() { if (row != "") print row; row = "" }
+    { sub(/[ \t\r]+$/, "") }
+    /^[ \t>*_#|=-]*$/ || /^[ \t>]*(```|~~~)[A-Za-z0-9]*$/ { flush(); next }
+    { line = $0 # less its list, heading, quote and emphasis marks
+      sub(/^([^A-Za-z0-9]|[0-9]+[.)]|[A-Za-z][.)])+/, "", line)
+      key = toupper(line) }
+    key ~ /^RE-READ[*_`]* — R[0-9]+ — / { flush(); row = substr(line, 8)
+      sub(/^[*_`]+/, "", row); row = "RE-READ" row; next }
+    key ~ /^NEW([^A-Z0-9]|$)/ { flush(); print "NEW" substr(line, 4); next }
+    key ~ /^(PROOF|AT|REFUSED)[*_` ]*:/ { flush()
+      sub(/^[^:]*:[*_` \t]*/, "", line)
+      if (key ~ /^PROOF/) print "PROOF: " line
+      next }
+    row != "" { split(row, word, " — ") # its reason may be cut here
+      row = word[1] " — " word[2] " — CUT" }
+    { flush(); print "UNREAD: " $0 }
     END { flush() }' "$1"
 }
 
 answer() { # answer <report> <Rn>: "verdict certainty why", none or one
   entries "$1" | awk -v r="RE-READ — $2 — " '
     /^PROOF: ./ { proof = 1 }
-    index($0, r) == 1 { n++; $0 = substr($0, length(r) + 1)
-      if (!match($0, /^(CONFIRMED|UPHELD|UNDECIDABLE) —/)) next
+    index(toupper($0), r) == 1 { n++; $0 = substr($0, length(r) + 1)
+      if (!match(toupper($0), /^(CONFIRMED|UPHELD|UNDECIDABLE) —/)) next
       out = tolower(substr($0, 1, index($0, " ") - 1))
       $0 = substr($0, RLENGTH + 1); sure = "none"
       if (match(tolower($0), /^ *certainty: *(high|medium|low) *([|]|—|$)/)) {
@@ -227,17 +238,25 @@ take() { # writes the verdict the report gives to one row, if any
   echo "$2 $verdict"
 }
 
-news() { # news <ledger> <Rn> <report>: its NEW: lines, counted then printed
-  local found check
+news() { # news <ledger> <Rn> <report>: NEW counted; NEW, UNREAD printed
+  local found check n
   [ "$3" != none ] || return 0
-  found=$(entries "$3" | awk 'sub(/^NEW:[ \t]*/, "") {
-    known = toupper($0) ~ /^(BLOCKER|MAJOR|CRITICAL|IMPORTANT) *[|]/
-    print "NEW: " (known ? "" : "grade not given | ") $0 }')
+  found=$(entries "$3" | awk '/^UNREAD: /
+    sub(/^NEW[*_`: \t|)-]*/, "") {
+      known = toupper($0) ~ /^(BLOCKER|MAJOR|CRITICAL|IMPORTANT) *[|]/
+      print "NEW: " (known ? "" : "grade not given | ") $0 }')
   [ -n "$found" ] || return 0
-  check=$(field "$1" "$2" 5)
-  # no text of it in the ledger: it may be a security finding
-  tally "$1" "${check%%/*}" "$(grep -c . <<<"$found")" 0 0
+  n=$(grep -c '^NEW: ' <<<"$found"); check=$(field "$1" "$2" 5)
+  # no text of either in the ledger: it may be a security finding
+  [ "$n" -eq 0 ] || tally "$1" "${check%%/*}" "$n" 0 0
   printf '%s\n' "$found"
+}
+
+accounted() { # accounted <ledger> <Rn>: no row of its check left uncounted
+  local check
+  check=$(field "$1" "$2" 5); check=${check%%/*}
+  [ "$(room "$1" "$check" rows)" -ge 0 ] ||
+    refuse "count first: $check has more rows than findings returned"
 }
 
 awaited() { # awaited <ledger> <n>: the rows re-read <n> has not answered
@@ -253,6 +272,7 @@ cmd_record() { # rows left: a fresh agent once, then the findings stand
   [ "${3:-}" = none ] || [ -f "${3:-}" ] || refuse 'no report file'
   waiting=$(awaited "$f" "$k")
   [ -n "$waiting" ] || refuse "re-read $k waits for no verdict"
+  accounted "$f" "${waiting%%[[:space:]]*}" # else a NEW fills the gap of a row
   # NEW: first, so that a write that fails after it loses no finding
   news "$f" "${waiting%%[[:space:]]*}" "$3"
   for r in $waiting; do take "$f" "$r" "$3" || left="$left $r"; done

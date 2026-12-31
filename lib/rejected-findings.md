@@ -65,6 +65,10 @@ it, so it cannot see the same one recorded twice.
    record <ledger> <n> <file>` (`none` when the agent died). It keeps, row by
    row, the verdict, its reason and its certainty (`high`, `medium`, `low`,
    else `not given`); of a security finding, the verdict and the certainty.
+   `record` refuses while a row of that check is not counted ("count first"):
+   a `NEW:` finding would fill its place and nothing would show.
+   A line of the report it cannot read is printed as `UNREAD: …` and kept
+   nowhere: read it, a major finding in it follows this whole procedure.
 
    | Verdict | What follows |
    |---|---|
@@ -82,8 +86,10 @@ it, so it cannot see the same one recorded twice.
    - a rejection: steps 1, 2 and 4, no count;
    - the user or an earlier row, when it goes to the user as it stands or
      repeats one: `count <ledger> <check> 0 0 1`, one left out, which `check`
-     shows. A count typed too high is taken back the same way. Never used for
-     another reason.
+     shows. Same for a `NEW:` line
+     reported again by the second agent after it was closed, for
+     a line that says there is none, and for a count typed too high. Never
+     used for another reason.
 7. **Check**: `rejections.sh check <ledger>` says CLEAR before the caller's
    next step. OPEN(n) names what each row waits for, and a `count:` line each
    check whose count is off (above 0, findings not closed yet; below 0, rows
@@ -97,10 +103,10 @@ One re-read per finding, never two. Two re-reads per run (one lot of
 /orchestrate is one run), then the user decides. A report without its `PROOF:`
 line, or a row without one clear verdict and its reason, is a failure: `record`
 prints RETRY, one fresh agent takes the rows left; at the second failure they
-are upheld. A certainty left out is no failure. A `NEW:` line follows the same
-rule as any finding of the check it came with. Grouping is provisional
-(user, 2026-12-28): it stays only if the quality bench gives the same verdicts
-one by one.
+are upheld. A reason that goes on over a second line is a failure too: it may be
+cut. A certainty left out is none. A `NEW:` line follows the same rule as any
+finding of the check it came with. Grouping is provisional (user, 2026-12-28):
+it stays only if the quality bench gives the same verdicts one by one.
 
 No user to ask (a run inside a sub-agent, headless): hand the open rows back
 to the dispatcher in the report. A run with an open row is not complete.

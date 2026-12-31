@@ -248,7 +248,7 @@ Parse the `BUGFIX-EXEC REPORT`:
    FILE(S)    : <changed files>
    TEST(S)    : <added/updated tests, or "none — verified manually">
    REGRESSION : <checked areas>
-   REJECTED   : <none | R1 confirmed, (certainty) <why> · R2 upheld, fixed>
+   REJECTED   : <none | the lines rejections.sh check prints, as they are>
    ```
 
 ## STEP 7 — DOC SYNC (automatic)

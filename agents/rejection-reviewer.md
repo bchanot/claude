@@ -68,6 +68,9 @@ PROOF: read <n> files, ran <cmd → result | nothing>, answered <n>/<n> rows
 
 Certainty: `high`, `medium` or `low`, for each row on its own. Under `medium`
 or `low` the why says what was not checked. The why stays on ONE line.
+Nothing is joined to it: a second line makes the row a failure.
+Write no other line than these, `AT:` and, for a command a permission rule
+refused, `REFUSED: <command> | <rule>`.
 
 One `RE-READ` line per row, always. `NEW:` is a major defect seen on the way
 that no row holds, one line each, and it keeps the run open until it is
