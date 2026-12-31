@@ -7,11 +7,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, LIB)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import commit_shapes
 import project_policy as pp
 from private_names_table import CASES, OFFERED, declared
 
@@ -264,6 +266,30 @@ class Lookup(Case):
             self.assertEqual(pp.offered(e[0]), wanted, names)
             for variant in wanted:
                 self.assertNotRegex(variant, pp.names_pattern(e))
+
+    def test_glued_initials_are_read_in_a_camel_case_word(self):
+        e = self.client('A.B.C.')
+        found = re.compile(pp.names_pattern(e))
+        self.assertIsNone(found.search('parseABCFile'))
+        self.assertTrue(commit_shapes.named('parseABCFile', found))
+        self.assertFalse(commit_shapes.named('parseAbcFile', found))
+
+    def test_a_folder_in_capitals_counts_as_named_by_initials(self):
+        for r in ('clients/ABC', 'clients/xyz'):
+            os.makedirs(f'{self.d}/{r}')
+        e = self.projects({'path': self.d + '/clients', 'class': 'client',
+                           'names': ['A.B.C.', 'X.Y.Z.']})
+        self.assertEqual(pp.lacking(e[0], set()), ['xyz'])
+
+    def test_a_long_text_is_searched_in_linear_time(self):
+        found = re.compile(pp.names_pattern(
+            self.client(['A.B.C.', 'Jo et Fils'])))
+        for unit in ('a ', 'a.', 'a. b. ', 'jo et ', 'joet', 'A', 'x '):
+            text = unit * (65536 // len(unit))
+            begin = time.monotonic()
+            self.assertIsNone(found.search(text), unit)
+            # one pass takes milliseconds, a square one many minutes
+            self.assertLess(time.monotonic() - begin, 2, unit)
 
     def test_public_names_free_the_name_without_its_legal_form(self):
         e = self.client('SCI Les Trois Chênes', public_names=True)

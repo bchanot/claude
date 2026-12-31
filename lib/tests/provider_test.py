@@ -1254,6 +1254,13 @@ class Questions(Case):
         self.assertEqual(self.ask('WebSearch', q, self.work), '')
         self.assertIn('client', self.ask('WebSearch', q, self.mine))
 
+    def test_a_site_frees_the_initials_its_address_carries(self):
+        self.policy(work={'names': ['A.B.C.']})
+        site = {'url': 'https://www.abc.example/?q=ABC'}
+        self.assertEqual(self.ask('WebFetch', site), '')
+        spy = {'url': 'https://find.example/?q=ABC'}
+        self.assertIn('a client project', self.ask('WebFetch', spy))
+
     def test_without_a_list_questions_stay_open(self):
         os.unlink(self.home + '/.claude/project-policy.json')
         self.assertEqual(self.ask('WebSearch', {'query': 'x'}), '')

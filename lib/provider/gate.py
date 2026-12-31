@@ -764,9 +764,10 @@ class Policy:
         said = {n for e in self.entries for n in e.get('names', [])}
         known = [*project_policy.private_names(self.entries),
                  *map(os.path.basename, self.roots)]
-        return {n for n in known if n and re.search(
-            rf'(?i)(?<![a-z0-9])({project_policy.word(n, n in said)})'
-            r'(?![a-z0-9])', host)}
+        # a host comes in small letters, glued initials are read in capitals
+        return {n for n in known if n and any(map(re.compile(
+            project_policy.whole(project_policy.word(n, n in said))).search,
+            (host, host.upper())))}
 
     def question(self, call):
         if self.broken:  # its client names and its "deny" are lost

@@ -43,6 +43,10 @@ patisserie pharmacie plomberie restaurant salon service societe solutions
 sons source studio traiteur transport transports
 d de des du l la le les the'''.split())
 JOINERS = {'and', 'et'}
+# initials with their dots, `J.P.` or `A.B.C`
+DOTTED = r'(?<!\w)[^\W\d_](?:\.[^\W\d_](?!\w))+\.?'
+# what may stand between spread initials: a sign or a pair, the same all along
+SIGNS = ('.', '-', ' ', *(a + b for a in '.- ' for b in '.- '))
 FLAGS = ('public_names', 'generic_folder')
 KEYS = {'path', 'class', *FLAGS, *LISTS}
 
@@ -139,8 +143,7 @@ def legal_or_initials(dotted):
 
 def words(name):
     """Words of a name, `S.A.R.L.` read as one; "&" stays, it joins two."""
-    dotted = re.sub(r'(?<!\w)[^\W\d_](?:\.[^\W\d_](?!\w))+\.?',
-                    lambda m: legal_or_initials(m[0]), name)
+    dotted = re.sub(DOTTED, lambda m: legal_or_initials(m[0]), name)
     return re.findall(r'[^\W_]+|&', dotted)
 
 
@@ -184,14 +187,47 @@ def variants(name):
         yield said
 
 
+def initials(name):
+    """Letters of a name that is three initials or more with their dots and
+    nothing else, '' for any other."""
+    name = unicodedata.normalize('NFC', name)
+    letters = name.replace('.', '')
+    return letters if len(letters) > 2 and re.fullmatch(DOTTED, name) else ''
+
+
+def joined(said):
+    """Whether an "et" or "and" stands between these words and they are more
+    than initials: two characters or more each, three for one of them."""
+    sizes = [len(w) for w in said if bare(w) not in JOINERS and w != '&']
+    return any(bare(w) in JOINERS for w in said[1:-1]) \
+        and min(sizes, default=0) > 1 and max(sizes) > 2
+
+
+def unsaid(name):
+    """What `check --names` offers beside the variants: the first of two
+    words, and the name without its legal form when it is initials or holds
+    a joiner."""
+    said = without_legal(name)
+    if len(said) == 2 and telling(said[:1]):
+        yield said[:1]
+    if joined(said) and any(bare(w) not in EVERYDAY | GENERIC | TOOLS
+                            for w in said if w != '&'):
+        yield said
+    for dotted in re.findall(DOTTED, name):
+        if list(initials(dotted)) == said:
+            yield [dotted]
+
+
 def offered(e):
-    """Variants of the names of an entry that nothing protects yet: `check
-    --names` lists them, the user adds to "names" those people write."""
+    """Shorter forms of the names of an entry that nothing protects yet:
+    `check --names` lists them, the user adds to "names" those people
+    write."""
     known = [re.compile(whole(word(n, True))) for n in e['names']]
     out = {}
-    for said in (v for n in e['names'] for v in variants(n)):
+    for said in (v for n in e['names']
+                 for v in (*filter(telling, variants(n)), *unsaid(n))):
         text = ' '.join(w for w in said if w != '&')
-        if telling(said) and not any(k.fullmatch(text) for k in known):
+        if not any(k.fullmatch(text) for k in known):
             out[text] = None
     return list(out)
 
@@ -388,19 +424,58 @@ BETWEEN = (r'(?:[\W_]|(?<=[\W_])(?:amp|and|et)(?=[\W_])'
            r'|(?<=[^\W_]{3})(?:and|et)(?=[^\W_]{3}))*')
 
 
+def capital(c):
+    """A capital letter, with any of its usual accents or none."""
+    base = unicodedata.normalize('NFD', c.upper())[0]
+    forms = {base, c.upper(), *ACCENTS.get(base.lower(), '').upper()}
+    return f'[{"".join(sorted(forms))}]' + MARK
+
+
+def spread(letters, sign):
+    """These letters with this sign between them, never a part of a longer
+    run of single letters written the same way."""
+    single = r'[^\W\d_]'
+    # after ". " a small letter is a word of the sentence
+    then = r'(?-i:[A-ZÀ-ÖØ-Þ])' if sign == '. ' else single
+    mark = re.escape(sign)
+    body = mark.join(spelled(bare(c)) for c in letters)
+    return (rf'(?<!(?<![^\W_]){single}{mark}){body}'
+            rf'(?!{mark}{then}(?![^\W_]))')
+
+
+def writings(letters):
+    """The usual writings of initials: glued in capitals only, or spread out
+    in any case."""
+    glued = ''.join(map(capital, letters))
+    # the first letter is looked at once, not once for each sign
+    first = spelled(bare(letters[0]))
+    apart = '|'.join(spread(letters, s) for s in SIGNS)
+    return rf'(?<![^\W_])(?-i:{glued})(?![^\W_])|(?={first})(?:{apart})'
+
+
+def loose(said, declared):
+    """The parts of a name with what may stand between them."""
+    inner = [w for w in said[1:-1] if not declared or w not in JOINERS]
+    parts = map(spelled, [*said[:1], *inner, *said[1:][-1:]])
+    return (BETWEEN if declared else r'[-_.]').join(parts)
+
+
 def word(name, declared):
     """A declared name is found whatever separates its parts ("Acme Shop",
     acme-shop, acmeshop, "Acme & Shop"). A folder name keeps a sign between
-    them: with a space, `easy-read` would forbid two ordinary words."""
+    them: with a space, `easy-read` would forbid two ordinary words. What is
+    written as the name is always found."""
     plain = ''.join(c for c in unicodedata.normalize('NFC', name.lower())
                     if not unicodedata.combining(c))
     said = [w for w in re.split(r'[\W_]+', plain) if w]
     if declared and not any(len(w) > 1 for w in said):
-        return re.escape(name)   # initials: as written, no other way
-    inner = [w for w in said[1:-1] if not declared or w not in JOINERS]
-    parts = map(spelled, [*said[:1], *inner, *said[1:][-1:]])
-    loose = (BETWEEN if declared else r'[-_.]').join(parts)
-    return f'{re.escape(name)}|{loose}' if loose else re.escape(name)
+        # initials: no other writing below three, or without dots
+        more = [writings(initials(name))] if initials(name) else []
+    else:
+        more = [loose(said, declared)]
+        if declared and joined(said):  # `joetfils`, the "et" glued
+            more.append(spelled(''.join(said)))
+    return '|'.join([re.escape(name), *filter(None, more)])
 
 
 def whole(body):
