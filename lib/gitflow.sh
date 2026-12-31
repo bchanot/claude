@@ -1528,7 +1528,9 @@ _gitflow_init_existing() {         # has commits → ensure main (rename master)
   # main is refused even during init, while a merge commit is hook-exempt.
   # Any failure aborts BEFORE develop/hook activation so a partial run can't
   # activate the hook and self-block every re-run.
-  git add -- .gitignore :/.githooks 2>/dev/null || true
+  # one at a time: a path that matches nothing fails the whole add
+  git add -- .gitignore 2>/dev/null || true
+  git add -- :/.githooks 2>/dev/null || true
   if ! git diff --cached --quiet -- .gitignore :/.githooks 2>/dev/null; then
     _gitflow_adopt_socle || return 1
   fi
@@ -1598,6 +1600,8 @@ gitflow_init() {
   # guard in _gitflow_init_existing). Fail loud up front instead of half-applying.
   { [ -n "$(git config user.name)" ] && [ -n "$(git config user.email)" ]; } \
     || { echo "gitflow_init: git identity unset (user.name/user.email) — set it first" >&2; return 1; }
+  [ ! -L .gitignore ] \
+    || { echo "gitflow_init: .gitignore is a link, refused: nothing written" >&2; return 1; }
   gitflow_reconcile_gitignore || return $?   # socle into .gitignore BEFORE any commit
   # .githooks/ at the top of the repository, inactive
   _gitflow_write_copy "$(git rev-parse --show-toplevel)" || return $?
@@ -1953,9 +1957,23 @@ _gitflow_write_hook() {
   [ "$left" -eq 0 ] || echo "$left"
 }
 
+# <top>: the local value is someone else's and names the portable copy, in
+# whatever form. Nothing is written there then.
+_gitflow_copy_named() {
+  local value hd="$1/.githooks"
+  value=$(git -C "$1" config --local --type=path --get core.hooksPath \
+    2>/dev/null) || return 1
+  value=${value#./}
+  value=${value%/}
+  case "$value" in /*) ;; *) value="$1/$value" ;; esac
+  [ "$value" = "$hd" ] || [ "$value" -ef "$hd" ] || return 1
+  [ "$(_gitflow_hooks_case "$1")" = custom ]
+}
+
 # <top>: write the repository's portable copy and say what was left.
 _gitflow_write_copy() {
   local hd="$1/.githooks" left
+  ! _gitflow_copy_named "$1" || return 0
   if [ -L "$hd" ]; then
     echo "git hooks: .githooks is a link, not used"
     return 0
@@ -2119,9 +2137,50 @@ _gitflow_session_value() {
   esac
 }
 
+# <dir>: the files git could run there that the lib did not write.
+_gitflow_strangers() {
+  local entry n=0
+  for entry in "$1"/* "$1"/.[!.]*; do
+    [ -f "$entry" ] && [ -x "$entry" ] || continue
+    case " ${GITFLOW_HOOKS[*]} " in
+      *" ${entry##*/} "*) ! _gitflow_ours "$entry" || continue ;;
+    esac
+    n=$((n+1))
+  done
+  echo "$n"
+}
+
+# <top>: the same over .githooks of every worktree, which the relative value
+# serves.
+_gitflow_copy_strangers() {
+  local wt n=0
+  while IFS= read -r wt; do
+    n=$((n + $(_gitflow_strangers "$wt/.githooks")))
+  done < <(_gitflow_worktrees "$1")
+  echo "$n"
+}
+
+# <top>: without machine-wide hooks, point git at .githooks only when its five
+# hooks are as the lib emits them and nothing else there would run.
+_gitflow_fallback() {
+  local others why=""
+  others=$(_gitflow_copy_strangers "$1")
+  if [ "$others" -gt 0 ]; then
+    why="$others file(s) of .githooks/ are not ours"
+  elif [ -L "$1/.githooks" ] \
+    || [ -n "$(_gitflow_hooks_gaps "$1/.githooks")" ]; then
+    why=".githooks/ is not a whole copy of ours"
+  else
+    git -C "$1" config --local core.hooksPath .githooks || return 1
+  fi
+  [ -z "$why" ] || echo "git hooks: $why, core.hooksPath not set"
+  echo "$GITFLOW_NO_MACHINE_HOOKS"
+  [ -z "$why" ]
+}
+
 # Run LAST in init so the bootstrap commits (socle / adoption / root) are never
 # blocked by the hook they install. A local value is set only where the
-# machine-wide hooks are missing, and only for a copy of ours.
+# machine-wide hooks are missing.
 gitflow_activate_hook() {
   local top
   top=$(git rev-parse --show-toplevel) || return 1
@@ -2132,10 +2191,7 @@ gitflow_activate_hook() {
             _gitflow_release_value "$top"; return
           fi ;;
   esac
-  if _gitflow_copy_ours "$top"; then
-    git -C "$top" config --local core.hooksPath .githooks || return 1
-  fi
-  echo "$GITFLOW_NO_MACHINE_HOOKS"
+  _gitflow_fallback "$top"
 }
 
 # convenience: write + activate in one call (re-install / CLI 'install-hook').
@@ -2184,6 +2240,7 @@ _gitflow_note_unchecked() {
 _gitflow_copy_stale() {
   local hd="$1/.githooks" name
   _gitflow_copy_ours "$1" || return 0
+  ! _gitflow_copy_named "$1" || return 0
   for name in "${GITFLOW_HOOKS[@]}"; do
     _gitflow_left_alone "$hd" "$name" && continue
     diff -q <(_gitflow_emit_hook "$name") "$hd/$name" >/dev/null 2>&1 \

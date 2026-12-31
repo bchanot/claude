@@ -1377,7 +1377,8 @@ class Hook(Case):
         self.sh('git', 'add', 'a.md', cwd=other)
         self.without_gitleaks()
         r = self.sh('sh', other + '/.githooks/pre-commit', cwd=other)
-        self.assertNotIn('commit', r.stderr)
+        self.assertNotIn('commit check', r.stderr)
+        self.assertNotIn('BLOCKED', r.stderr)
 
     def test_installing_and_refreshing_write_the_block(self):
         self.machine_hooks()
