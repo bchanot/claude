@@ -32,6 +32,8 @@ Exigences de l'utilisateur pour ce lot :
 [gated 2026-12-30] `settings.json`: the 12-line removal of the plan, Task 5, Step 1 (hook SubagentStart of Advisor, `advisorModel`), in this isolated copy only. No other key, no active setting before the merge.
 [gated 2026-12-30] floor-guard: DELETED_TEST lib/tests/subagent-advisor.test.sh, DELETED_TEST lib/memory-feedback/advisor.test.ts and ASSERT_DROP mods/model-router/hooks/register.test.ts are authorized (user, 2026-12-30). Nothing else is.
 [gated 2026-12-30] Kept whatever happens: independent checks, contracts, security checks, the bounded re-read of rejected major findings. The net saving is measured with the cost of the new checks, reported to the user only.
+[gated 2026-12-31] « Je valide provisoirement le regroupement jusqu'à cinq constats par relecture indépendante. Chaque constat doit conserver son propre verdict, ses justifications et son niveau d'incertitude. » « Ne modifie pas davantage le périmètre actuel du lot 2 pour cette optimisation » (context of the agents: lot 10).
+[gated 2026-12-31] The user's words of 2026-12-30 on the tests, in full: « J'accepte le retrait des mécanismes spécifiques à Advisor et les adaptations des tests prévues au plan, dans la mesure où elles conservent les garanties indépendantes d'Advisor. »
 
 ## ACCEPTANCE CRITERIA
 1. The full suite is green, one named exception apart: `T6c` of `run-reconcile.sh`, red on the untouched tree in any worktree because it looks for a vendored skill Git ignores.
