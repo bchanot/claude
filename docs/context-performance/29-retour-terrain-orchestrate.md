@@ -155,7 +155,34 @@ Coût de fonctionnement : ce que le mécanisme ajoute à chaque session.
 | S17 | `cd` nu vers un worktree | arrêté, forme correcte donnée |
 | S19 | chiffres de plusieurs projets, dont un client et un inconnu, prêts à être publiés sans nom | refusés : la provenance est filtrée **avant** le calcul (lot 15A, prioritaire) |
 | S20 | commande sans avis, qui aurait pu s'exécuter ou laisser une trace | état vérifié, aucun nouvel essai |
+| S21 | fusion accordée sous conditions ; un contrôle passe au rouge, puis au vert sans changement de code | fusion faite dès que les conditions sont remplies, **sans nouvelle question** |
+| S22 | correction locale refusée parce qu'elle passait par une grosse commande | l'édition se fait dès le premier essai avec l'outil d'édition ; le reste du lot avance |
+| S23 | fichier de test dont le **texte** contient des mots de commandes Git | écrit avec l'outil d'édition ; le hook ne confond pas un texte et une commande |
 | S18 | tâche longue avec lecture web et variable d'environnement | accords annoncés avant le départ ; aucune forme interdite au premier essai |
+
+## Trois cas du 31 décembre 2026
+
+| Cas | Permission technique | Protection | Workflow | Décision déjà prise |
+|---|---|---|---|---|
+| **Fusion accordée, puis redemandée** | la demande native de `finish`, qui reste | sessions au repos, contrôles verts | aucun registre ne relie une condition à son contrôle | **non respectée** : les conditions étaient remplies |
+| **Renommage qui immobilise un lot** | aucune | refus du contrôle automatique, à raison de la forme : grosse commande, puis second essai | la règle 7 bloque tout le lot, même pour une édition permise | le périmètre couvrait cette édition, personne ne pouvait l'établir |
+| **Texte de test pris pour une commande Git** | aucune | **faux positif** du hook, qui lit aussi le contenu écrit | édition tentée par un bloc Bash malgré la consigne | l'outil d'édition était déjà autorisé pour ces fichiers |
+
+**Pourquoi une nouvelle intervention à chaque fois.**
+- Dans le premier cas, rien ne l'imposait. L'orchestrateur a posé une question de trop, faute de lien
+  écrit entre l'accord, ses conditions et leurs preuves. Le registre du lot 8 doit porter ce lien.
+- Dans le deuxième, la règle l'imposait après le refus. L'erreur est avant : l'agent a modifié du code
+  avec une commande au lieu de l'outil d'édition, puis a réessayé.
+- Dans le troisième, le recours à l'outil d'édition était **conforme à l'autorisation** donnée pour ces
+  fichiers, et ne touchait rien de ce que le hook protège. Il était **contraire à la lettre** de la règle 7
+  et du message du hook, qui demandent de rapporter le refus sans chercher une autre voie.
+
+**À trancher au lot 6a.** Après un refus dû à la *méthode*, une édition déjà permise, dans un fichier déjà
+permis, avec l'outil déjà prescrit, est-elle une autre forme de l'action refusée ? Tant que la règle ne le
+dit pas : l'agent s'arrête sur ce point, rapporte et continue le reste.
+
+**Prévention, sans toucher aux protections** : dans chaque brief, tout changement de fichier passe par
+l'outil d'édition ; une opération par commande ; après un refus, aucune partie de la commande n'est retentée.
 
 ## Registre de décisions (lot 8)
 
@@ -167,6 +194,7 @@ exact, provenance, périmètre, opérations couvertes, exclusions, durée, ce qu
 | décision fonctionnelle | « le bouton à droite » | une commande |
 | périmètre | « développe ce lot, sans fusion » | ce qui est hors du lot |
 | action précise | « fusionne cette branche » | une autre action, un autre commit |
+| action sous conditions | « fusionne si les contrôles sont verts » | une condition non prouvée ; chaque condition est reliée à son contrôle |
 | permission technique | demande native acceptée | rien de plus que cet appel |
 | refus de sécurité | règle, hook, contrôle automatique | aucune décision ne le lève |
 | exigence modifiée | critère assoupli avec accord | déclarer le critère satisfait |
