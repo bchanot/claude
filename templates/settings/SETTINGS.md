@@ -184,10 +184,11 @@ runs in every repo is the machine-wide folder: `make link` generates
 `~/.claude/githooks`. A repo's `.githooks/` is the portable copy, written by
 `init` and `install-hook` and refreshed by `hooks/session-start.sh` when it
 lags the lib; an entry there that the lib did not write is never overwritten.
-The lib sets a local `core.hooksPath` only when `init` or `install-hook` runs
-on a machine without those hooks, and removes the one it set once they are
-there (a session start never sets one). A local value set by someone else
-wins, by git's rules, and is left alone. Per-repo opt-outs, set
+The lib never sets a local `core.hooksPath`. It removes one it set earlier once
+the machine-wide hooks are whole and git would use them without it, else it
+says the setting is kept. Any other value (the repository's own, or one from a
+worktree, included, system or command-line setting) wins by git's rules, is
+left alone and is said. Per-repo opt-outs, set
 by a human: `git config gitflow.protect false` (branch model, foreign clone)
 and `git config gitflow.autopush false` (manual-push mode: the hooks,
 `start` and `finish` push nothing, and `delete` leaves the `origin/` copy in
