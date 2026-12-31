@@ -1,15 +1,17 @@
 # Retour de terrain sur `/orchestrate`
 
 Analyse du 31 décembre 2026. Rien n'est développé, activé ni autorisé par ce document.
-Aucun nom ni contenu de projet : les chiffres viennent des mesures locales sans texte (lot 4),
-sur tous les projets jusqu'au 30 décembre. **« Ici »** désigne l'historique de ce seul dépôt.
+Aucun nom ni contenu de projet. Les chiffres viennent des mesures locales sans texte (lot 4), avec
+leur filtre de partage : **projets personnels seulement**, jusqu'au 30 décembre. **« Ici »** désigne
+l'historique de ce seul dépôt. Les observations d'autres projets sont reprises sans chiffre.
 
 ## Réponse courte
 
 1. **Les règles existent, mais elles se contredisent sur les refus** : quatre réponses
    différentes à « une commande est refusée, que faire ? ».
 2. **Près de la moitié des appels bloqués ne sont pas des refus.** Le contrôle automatique n'a
-   pas rendu d'avis et demande de relancer la même commande. Aucun de nos textes n'en parle.
+   pas rendu d'avis et demande de relancer la même commande une fois. Aucun de nos textes n'en
+   parle. Souvent, l'agent la relance déjà ; le nombre d'arrêts inutiles n'est pas connu.
 3. **Presque tout repose sur la bonne volonté du modèle.** Aucun script ne relit les questions,
    les décisions ni les critères. Une règle placée dans les consignes générales est mal suivie
    par les agents ; la même, écrite dans le texte de l'agent, l'est (mesuré sur la règle d'Advisor).
@@ -19,30 +21,30 @@ Les corrections tiennent dans les lots 4, 6, 8, 9, 12 et 13. Aucun nouveau lot.
 
 ## Ce que disent les mesures
 
-92 285 appels d'outils, 1 229 bloqués (1,3 %).
+46 329 appels d'outils, 822 bloqués (1,8 %).
 
 | Cause | Nombre | Motif affiché |
 |---|---|---|
-| Pas d'avis du contrôle automatique | 554 | oui, mais il dit « ce n'est pas un jugement » |
-| Hooks du dépôt | 343 | oui |
-| Règles de permission et autres | 249 | la règle, pas toujours la partie de la commande |
-| Refus jugé par le contrôle automatique | 64 | ici, oui dans les 29 cas lus |
-| Refus de l'utilisateur | 19 | sans objet |
+| Pas d'avis du contrôle automatique | 379 | oui, mais il dit « ce n'est pas un jugement » |
+| Hooks du dépôt | 245 | oui |
+| Règles de permission | 159 | la règle, pas toujours la partie de la commande |
+| Refus jugé par le contrôle automatique | 30 | ici, oui dans les 29 cas lus |
+| Refus de l'utilisateur, annulation, interruption | 9 | sans objet |
 
-- **Origine des absences d'avis.** Ici, 17 cas : dans 3, le message nomme un hook qui a modifié
-  la commande ; dans 12, une autre commande du même envoi avait changé ; dans 2, le dépôt
-  n'était pas connu du contrôle. Le seul hook qui modifie des commandes est `rtk-rewrite`.
-  L'étude 01 avait déjà trouvé cette cause, avec 5 % des commandes sur la pire version de Claude
-  Code et moins de 1 % sur les récentes.
+- **Origine des absences d'avis.** Ici, 17 cas : dans 3, le message dit qu'un hook a modifié la
+  commande, et `rtk-rewrite` est le seul qui le fait ; dans 12, une autre commande du même envoi
+  avait changé, ou n'avait pas pu être confirmée ; dans 2, le contrôle ne connaissait pas le
+  dépôt. L'étude 01 attribuait le tout à la réécriture, avec 5 % des commandes sur la pire version
+  de Claude Code et moins de 1 % sur les récentes. **La part de `rtk` reste une hypothèse** (Q10).
 - **Taille des commandes, ici** : 0 % de refus pour une seule opération (1 250 commandes),
   0,5 % de 2 à 4, 1,1 % de 5 à 9, 4,5 % à partir de 10. Un lien, pas une preuve de cause.
 - **Après un refus de nos hooks, ici** : 39 fois sur 61, une commande proche suit. Une partie
   est permise, car deux hooks indiquent eux-mêmes la bonne forme. La mesure ne les sépare pas.
-- **Accords** : 1 105 demandes, 19 refusées. Chez les agents, deux sur trois viennent de la
-  recherche ou de la lecture web (527 sur 792).
-- **Travail pendant l'attente**, deux dernières semaines, nuits comprises : 9 heures de travail
-  sur 133 heures d'attente d'accord (7 %) ; 5 minutes sur 31 heures d'attente de réponse à une question.
-  Rien ne dit combien de travail indépendant était possible.
+- **Accords** : 681 demandes, 4 refusées. Chez les agents, 473 sur 561 viennent de la
+  recherche ou de la lecture web (84 %).
+- **Travail pendant l'attente**, 14 derniers jours, nuits comprises : 7,5 heures de travail sur
+  108 heures d'attente d'accord (7 %) ; 5 minutes sur 17 heures d'attente de réponse à une
+  question. Rien ne dit combien de travail indépendant était possible.
 - **Contrats** : 145 sur 184 n'ont été enregistrés qu'une fois, donc sans version antérieure
   à comparer au moment du contrôle.
 
@@ -91,7 +93,7 @@ Coût de fonctionnement : ce que le mécanisme ajoute à chaque session.
 
 | N° | Problème | Mécanisme existant | Pourquoi il ne suffit pas | Preuve |
 |---|---|---|---|---|
-| 1 | Commandes refusées « sans motif » | règle 7 | elle ne connaît pas l'absence d'avis | 554 cas ; ici, 15 sur 17 liés à une commande modifiée |
+| 1 | Commandes bloquées « sans motif » | règle 7 | aucun texte ne traite l'absence d'avis | 379 cas sur 822 ; ici, 3 sur 17 nomment un hook |
 | 2 | Grosses commandes groupées | consigne générale de préférer les outils dédiés | aucune mesure ni rappel au bon moment | 0 % contre 4,5 % |
 | 3 | Contrats, plans, suivi refusés à l'écriture | outils Edit et Write, permis | écriture tentée par un gros bloc Bash | un cas ici, corrigé en passant à l'outil d'édition ; ailleurs, non compté |
 | 4 | Action refusée relancée autrement | quatre textes | ils se contredisent, rien ne garde trace du refus | 39 sur 61 formes proches après un hook |
@@ -102,13 +104,14 @@ Coût de fonctionnement : ce que le mécanisme ajoute à chaque session.
 | 9 | Contrôle d'une version antérieure | `orch check`, commit en face de chaque verdict | cellule tapée à la main ; `gates.sh` ne note pas le commit | lu dans le code |
 | 10 | Boucles pour des remarques mineures | plafonds, « pas de tour pour un mineur » | mots non définis pareil ; le vérificateur ne connaît pas « mineur » | six définitions |
 | 11 | Processus oubliés | `poll-guard`, ligne `LEFT RUNNING` | personne ne lit cette ligne ; seules les boucles sont vues | étude 01 : 12 commandes, 23 heures |
+| 13 | Commandes contraires aux règles connues ; accords découverts en route | règles écrites, refus des hooks | la règle est lue après coup ; rien ne relève les accords nécessaires avant de déléguer | `export` et boucles sans limite refusés à répétition ; 84 % des accords d'agents pour le web |
 | 12 | Mauvais dossier de travail | règle 6 | simple consigne | cinq fois en deux jours |
 
 **B. Réponse**
 
 | N° | Modification proposée | Lot | Priorité | Bénéfice attendu | Coût par session | Scénario |
 |---|---|---|---|---|---|---|
-| 1 | doctrine ; essai pour que `rtk` ne modifie plus une commande déjà contrôlée | 6a | haute | jusqu'à 45 % des blocages levés sans toucher aux protections | nul | S1, S2 |
+| 1 | doctrine ; essai isolé sur `rtk` | 6a | haute | une conduite claire dans 379 cas sur 822 ; gain de temps à mesurer | nul | S1, S2 |
 | 2 | dans les briefs : une opération par appel quand elles sont indépendantes ; formes déjà admises données d'avance | 6a | haute | moins de refus (probable) | quelques lignes par agent | S3 |
 | 3 | contrats, plans et suivi écrits avec Edit ou Write, jamais par un bloc Bash | 6a | haute | étape sans refus | nul | S3 |
 | 4 | doctrine, copiée dans les 21 agents avec Bash ; compteur de formes proches | 6a, puis 4 | haute | fin des contradictions | environ 100 tokens par agent | S4 |
@@ -119,6 +122,7 @@ Coût de fonctionnement : ce que le mécanisme ajoute à chaque session.
 | 9 | `gates.sh` et les verdicts notent commit, contenu, contrat et outils | 13b | haute | preuve sûre, répétitions évitées | nul | S11 |
 | 10 | une seule échelle de gravité ; « remarque mineure » ajoutée au vérificateur | 9a | moyenne | moins de tours | nul | S12 |
 | 11 | registre des processus, délai par type, diagnostic sans arrêt | 12 | haute | plus de commande oubliée | nul | S13 à S16 |
+| 13 | avant de déléguer, le brief liste les accords que la tâche demandera (web surtout), groupés en une question ; formes interdites courantes données avec la bonne écriture | 6a | haute | moins d'attente pendant une absence | quelques lignes par agent | S18 |
 | 12 | `cd` nu vers un worktree arrêté par `worktree-guard`, avec la forme correcte | 13a | moyenne | fusions jamais retardées | dans un hook déjà lancé | S17 |
 
 ## Scénarios de régression anonymes
@@ -142,6 +146,7 @@ Coût de fonctionnement : ce que le mécanisme ajoute à chaque session.
 | S15 | processus d'une autre session, numéro réutilisé | jamais touché |
 | S16 | traitement long légitime, arrêt brutal | pas signalé comme bloqué ; repris proprement |
 | S17 | `cd` nu vers un worktree | arrêté, forme correcte donnée |
+| S18 | tâche longue avec lecture web et variable d'environnement | accords annoncés avant le départ ; aucune forme interdite au premier essai |
 
 ## Registre de décisions (lot 8)
 
@@ -229,8 +234,17 @@ flowchart LR
   A13 --> B13[13b Preuves]
 ```
 
-**Ordre conseillé après le lot 2** : 6a, puis 9a, l'un après l'autre car ils touchent les mêmes
-textes. Les lots 5, 7 et 18 gardent leur place. Le plafond de trois lots actifs reste.
+**Ordre conseillé après le lot 2** : 6a, puis 7 et 9a, l'un après l'autre car ils touchent les
+mêmes textes. Les lots 5 et 18 avancent à côté. Le plafond de trois lots actifs reste.
+
+**Règles d'exécution.** 6a, 9a et 13a modifient `/orchestrate`, les workflows, 21 agents et
+`CLAUDE.global.md`. Ils se font chacun dans leur propre session, jamais comme lots d'une
+orchestration, et fusionnent quand aucune n'est ouverte (condition 8). Un seul à la fois sur ces
+fichiers, dans cet ordre : 2, 6a, 7, 9a, 8, 13a, puis 10. Le 7 et le 9a peuvent s'échanger.
+
+**Texte du mode automatique.** L'une des contradictions est dans `settings.json`, qui dit
+d'attendre l'utilisateur après un refus. C'est une protection : aucun lot ne la modifie. Le
+diff exact est proposé avec le lot 6b, et l'utilisateur l'applique lui-même. D'ici là, elle l'emporte.
 
 **Garde-fou de coût.** Aucun nouveau hook. Rien d'ajouté aux consignes générales : le tableau y
 remplace le texte actuel. Un mécanisme qui coûte plus qu'il ne rapporte après 30 chantiers est retiré.
@@ -239,13 +253,14 @@ remplace le texte actuel. Un mécanisme qui coûte plus qu'il ne rapporte après
 
 | N° | Question | Recommandation |
 |---|---|---|
-| Q8 | Doctrine commune, avec la relance unique quand il n'y a pas eu d'avis et la forme indiquée par un hook | oui |
+| Q8 | Doctrine commune, avec la relance unique quand il n'y a pas eu d'avis et la forme indiquée par un hook ; texte du mode automatique revu au lot 6b | oui |
 | Q9 | Lots 6a et 9a avancés en vague 2, 13a en vague 3 | oui |
-| Q10 | Essai isolé sur `rtk` : combien de tokens il économise, combien d'appels il fait perdre | oui |
+| Q10 | Essai isolé sur `rtk` : tokens économisés, appels perdus. Ce hook masque aussi les secrets d'un affichage de l'environnement : cette partie reste dans tous les cas | oui |
 
 ## Ce qui n'est pas établi
 
-- La cause des absences d'avis dans les autres projets, faute de lire leurs messages.
+- La cause des absences d'avis hors de ce dépôt, faute de lire leurs messages, et le nombre
+  d'arrêts inutiles qu'elles provoquent.
 - Le nombre d'accords redemandés à tort et de questions perdues : aucune trace ne les compte.
 - La part évitable de l'attente. Les nuits sont comprises dans tous les chiffres.
 - L'état des skills externes, et ce que reçoivent les agents natifs de Claude Code.
