@@ -2431,6 +2431,192 @@ is "T68n in a worktree: setting kept, its file said" \
     "$m_rc $(local_value) $(truth grep -qxF "$kept_said" <<<"$m_out")" \
     "1 .githooks y"
 
+echo "T70 — the setting git really uses decides"
+machine_on
+# planted <dir>: files of a project beside our pre-commit, each leaving a mark
+planted() { local h; for h in post-checkout post-index-change \
+    reference-transaction; do
+    printf '#!/bin/sh\ntouch "%s"\n' "$WORK/planted.ran" > "$1/.githooks/$h"
+    chmod +x "$1/.githooks/$h"
+  done; rm -f "$WORK/planted.ran"; }
+# released <label>: no file of the folder ran, the old setting is gone
+released() { is "$1" "$(truth [ -e "$WORK/planted.ran" ])$(truth local_value)" \
+    nn; }
+newrepo pl-init; git symbolic-ref HEAD refs/heads/master
+echo a>a; git add a; git commit -q -m a
+_gitflow_write_hook .githooks >/dev/null; set_before; planted .
+gitflow_init >/dev/null 2>&1
+released "T70a init releases the old setting before it runs anything"
+moved_repo pl-start; planted .
+gitflow_start feature a >/dev/null 2>&1
+released "T70b start releases it first"
+moved_repo pl-fin; git config --unset core.hooksPath
+gitflow_start feature b >/dev/null 2>&1; echo b>b; git add b
+git commit -q -m b; set_before; planted .
+gitflow_finish >/dev/null 2>&1
+released "T70c finish releases it first"
+moved_repo pl-del; git config --unset core.hooksPath
+git branch -q feature/gone develop; set_before; planted .
+gitflow_delete feature/gone >/dev/null 2>&1
+released "T70d delete releases it first"
+moved_repo pl-wtr; planted .
+gitflow_worktree_remove "$WORK/pl-wtr wt" >/dev/null 2>&1
+released "T70e worktree-remove releases it first"
+moved_repo pl-dlv; planted .
+gitflow_deliver 1.0 >/dev/null 2>&1
+released "T70f deliver releases it first"
+moved_repo pl-vnd; planted .
+gitflow_init --vendor >/dev/null 2>&1
+released "T70g init --vendor releases it first"
+moved_repo pl-prg; planted .
+_gitflow_purge_transient >/dev/null 2>&1
+released "T70h purge-transient releases it first"
+moved_repo pl-asm; git config --unset core.hooksPath
+gitflow_start feature c >/dev/null 2>&1; echo c>c; git add c
+git commit -q -m c; git checkout -q develop; set_before; planted .
+GITFLOW_PURGE_TRANSIENT=1 gitflow_assemble feature/c >/dev/null 2>&1
+released "T70y assemble releases it first"
+moved_repo pl-inst; planted .
+gitflow_install_hook >/dev/null 2>&1
+released "T70i install-hook run first runs nothing of the folder"
+moved_repo pl-rec; planted .
+gitflow_reconcile_hooks >/dev/null 2>&1
+released "T70j a session start run first runs nothing of the folder"
+
+# a core.hooksPath from somewhere else than the repository's own file and the
+# global file's own value
+other="$WORK/other-hooks"; mkdir -p "$other"
+held="git hooks: setting kept, the machine-wide folder is not proven to take"
+held="$held over without it"
+from() { echo "git hooks: core.hooksPath comes from another source ($1), left\
+ alone"; }
+# source_set <kind> <value> <gitdir prefix>: for the current checkout
+source_set() { printf '[core]\n\thooksPath = %s\n' "$2" > "$WORK/src.cfg"
+  case "$1" in
+    includeif)
+      printf '[core]\n\thooksPath = %s\n[includeIf "gitdir:%s/"]\n\tpath = %s\n' \
+        "$MH" "$3" "$WORK/src.cfg" > "$WORK/src.global"
+      export GIT_CONFIG_GLOBAL="$WORK/src.global" ;;
+    include) git config include.path "$WORK/src.cfg" ;;
+    worktree) git config extensions.worktreeConfig true
+      git config --worktree core.hooksPath "$2" ;;
+    system) machine_off; export GIT_CONFIG_SYSTEM="$WORK/src.cfg" ;;
+  esac; }
+source_off() { export GIT_CONFIG_SYSTEM=/dev/null; machine_on; }
+source_name() { case "$1" in include*) echo "included file" ;;
+  *) echo "$1" ;; esac; }
+# same <listing>: y when .githooks/ is as <listing> says
+same() { truth [ "$(cksum .githooks/*)" = "$1" ]; }
+n=0
+for kind in includeif include worktree system; do
+  for at in main linked; do
+    n=$((n+1)); moved_repo "src$n"
+    [ "$at" = main ] || cd "$WORK/src$n wt" || exit 1
+    git config --unset core.hooksPath; echo "# stale" >> .githooks/post-merge
+    source_set "$kind" .githooks "$WORK/src$n"
+    before="$(cksum .githooks/*)"
+    s_out="$(gitflow_reconcile_hooks 2>/dev/null)"
+    is "T70k ($kind, $at) session start names the source, writes nothing" \
+      "$(truth grep -qxF "$(from "$(source_name "$kind")")" <<<"$s_out"
+        )$(same "$before")" yy
+    w_rc=0; gitflow_install_hook >/dev/null 2>&1 || w_rc=$?
+    is "T70l ($kind, $at) install-hook rc 1, writes nothing" \
+      "$w_rc $(same "$before")" "1 y"
+    w_rc=0; s_out="$(gitflow_hooks_status 2>&1)" || w_rc=$?
+    is "T70m ($kind, $at) hooks-status has something to say" \
+      "$w_rc $(truth grep -qxF "  next     : nothing" <<<"$s_out")" "1 n"
+    source_off
+    n=$((n+1)); moved_repo "src$n"
+    [ "$at" = main ] || cd "$WORK/src$n wt" || exit 1
+    source_set "$kind" "$other" "$WORK/src$n"
+    gitflow_reconcile_hooks >/dev/null 2>&1
+    is "T70n ($kind, $at) the old setting stays" "$(local_value)" .githooks
+    source_off
+  done
+done
+# the other source serves the linked worktree only, asked from the main one
+for kind in includeif worktree; do
+  moved_repo "far-$kind"; cd "$WORK/far-$kind wt" || exit 1
+  source_set "$kind" "$other" "$WORK/far-$kind/.git/worktrees"
+  cd "$WORK/far-$kind" || exit 1
+  kept "T70o ($kind) linked worktree only: kept, said" "$held"
+  source_off
+done
+moved_repo src-if; source_set includeif "$other" "$WORK/src-if"
+kept "T70p an included folder would take over: kept, said" "$held"
+status "T70p hooks-status says the same" 1 "$theirs" yes "up to date" \
+  "setting kept, the machine-wide folder would not take over"
+forecast "T70p forecast"
+source_off
+moved_repo src-cmd
+s_out="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
+  GIT_CONFIG_VALUE_0="$other" gitflow_reconcile_hooks 2>/dev/null)"
+is "T70q a value from the environment: named, the old setting stays" \
+  "$(truth grep -qxF "$(from command)" <<<"$s_out") $(local_value)" \
+  "y .githooks"
+moved_repo src-oldgit; mkdir -p "$WORK/old-git"
+printf '#!/bin/sh\ncase "$*" in *--show-scope*) exit 129 ;; esac\nexec "%s" "$@"\n' \
+  "$(command -v git)" > "$WORK/old-git/git"
+chmod +x "$WORK/old-git/git"
+s_out="$(PATH="$WORK/old-git:$PATH" gitflow_reconcile_hooks 2>/dev/null)"
+is "T70r a git that cannot tell the source: kept, said" \
+  "$s_out $(local_value)" "$held .githooks"
+
+moved_repo src-nolist
+is "T70s without a worktree listing the value does not read as ours" \
+  "$(PATH="$WORK/no-list:$PATH" _gitflow_hooks_case "$PWD")" custom
+PATH="$WORK/no-list:$PATH" gitflow_reconcile_hooks >/dev/null 2>&1
+is "T70s a failed worktree listing: not ours, kept" "$(local_value)" .githooks
+git config core.hooksPath "$WORK/elsewhere/src-nolist/.githooks"
+is "T70s the same for a folder that is gone" \
+  "$(PATH="$WORK/no-list:$PATH" _gitflow_hooks_case "$PWD")" custom
+PATH="$WORK/no-list:$PATH" gitflow_reconcile_hooks >/dev/null 2>&1
+is "T70s the same with a folder that is gone" "$(local_value)" \
+  "$WORK/elsewhere/src-nolist/.githooks"
+
+moved_repo src-lock; : > .git/config.lock
+s_out="$(gitflow_reconcile_hooks 2>/dev/null)"
+stuck="git hooks: the local setting could not be removed"
+is "T70t a removal that fails is said" \
+  "$(truth grep -qxF "$stuck" <<<"$s_out") $(local_value)" "y .githooks"
+w_rc=0; gitflow_start feature t >/dev/null 2>&1 || w_rc=$?
+is "T70t start stops there" \
+  "$w_rc $(truth git rev-parse -q --verify refs/heads/feature/t)" "1 n"
+rm -f .git/config.lock
+
+newrepo src-rel; echo a>a; _gitflow_write_hook .githooks >/dev/null
+git config --unset core.hooksPath
+printf '[core]\n\thooksPath = .githooks\n' > "$WORK/rel.global"
+export GIT_CONFIG_GLOBAL="$WORK/rel.global"
+s_out="$(gitflow_hooks_status 2>&1)"
+is "T70u a relative global value is never called machine-wide" \
+  "$(truth grep -qF "runs     : machine-wide" <<<"$s_out")" n
+machine_on
+
+newrepo src-doc; git config --unset core.hooksPath
+source_set worktree "$other"
+s_out="$(bash "$WORK/doctor-hooks.sh" 2>&1)"
+is "T70v doctor gives no pass to a folder from another source" \
+  "$(truth grep -qF "pass hooks of this repository" <<<"$s_out")" n
+
+# nowhere to write: refused before anything is written
+git init -q --bare "$WORK/init-bare.git"
+newrepo init-dotgit
+for d in "$WORK/init-bare.git" "$WORK/init-dotgit/.git"; do
+  cd "$d" || exit 1
+  git config user.email t@t; git config user.name t
+  w_rc=0; w_out="$(gitflow_init 2>&1)" || w_rc=$?
+  is "T70w init in ${d##*/}: refused, nothing written" \
+    "$w_rc $(truth grep -qF "no work tree here" <<<"$w_out"
+      )$(truth [ -e .gitignore ])" "1 yn"
+done
+newrepo ignore-rec; echo keep > "$WORK/linked-rec"
+ln -s "$WORK/linked-rec" .gitignore
+w_rc=0; gitflow_reconcile_gitignore >/dev/null 2>&1 || w_rc=$?
+is "T70x reconcile refuses a linked .gitignore" \
+  "$w_rc $(cat "$WORK/linked-rec")" "1 keep"
+machine_off
+
 echo "T69 — provider keys refused at commit, the value never shown"
 _gitflow_emit_hook pre-commit > "$WORK/key-hook"
 # key-shaped values are built here, none is written in this file

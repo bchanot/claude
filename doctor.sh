@@ -417,7 +417,7 @@ _gh_cfg=$(git config --global core.hooksPath 2>/dev/null || true)
 # literal tilde accepted: git expands it itself (see link.sh)
 # shellcheck disable=SC2088
 if [ "$_gh_cfg" = '~/.claude/githooks' ] || [ "$_gh_cfg" = "$HOME/.claude/githooks" ]; then
-  pass "global core.hooksPath → $_gh_cfg (every repo protected + auto-pushed)"
+  pass "global core.hooksPath → $_gh_cfg (machine-wide; a repository's own setting wins)"
 else
   warn "global core.hooksPath is '${_gh_cfg:-unset}' — expected ~/.claude/githooks (run: make link); until then not covered machine-wide: commit on main or develop, content check before a commit, automatic push, veto on the deletion of main and develop"
 fi

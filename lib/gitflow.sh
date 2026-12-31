@@ -273,6 +273,7 @@ _gitflow_sync_base() {
 # rc 2 refused, nothing created · rc 3 base missing · rc 1 git failure.
 gitflow_start() {
   local type="${1:-}" name="${2:-}" base br model rt LC_ALL=C
+  _gitflow_release_first || return 1
   model="$(gitflow_model)"
   base="$(gitflow_base_for "$type")" || return 2
   [ -n "$name" ] || { echo "gitflow_start: missing <name>" >&2; return 2; }
@@ -481,6 +482,7 @@ _gitflow_checkout_containing_base() {
 # patch branch (permanent).
 gitflow_delete() {
   local br="${1:-}"
+  _gitflow_release_first || return 1
   if [ -z "$br" ] || ! git rev-parse --verify -q "refs/heads/$br" >/dev/null; then
     echo "gitflow_delete: no local branch '${br:-<missing>}'" >&2; return 2
   fi
@@ -523,6 +525,7 @@ gitflow_delete() {
 # is never swept in. Opt out with GITFLOW_PURGE_TRANSIENT=0.
 _gitflow_purge_transient() {
   [ "${GITFLOW_PURGE_TRANSIENT:-1}" = 1 ] || return 0
+  _gitflow_release_first || return 1
   local p; local -a tracked=()
   for p in "${GITFLOW_TRANSIENT_PATHS[@]}"; do
     [ -n "$(git ls-files -- "$p")" ] && tracked+=("$p")
@@ -621,6 +624,7 @@ _gitflow_finish_vendor() {
 # branch — args were silently ignored. See BLK-015 / LRN-089.) No args = unchanged.
 gitflow_finish() {
   local br type model req_type="${1:-}" req_name="${2:-}"
+  _gitflow_release_first || return 1
   br="$(git symbolic-ref --short -q HEAD)" || { echo "gitflow_finish: detached HEAD" >&2; return 3; }
   model="$(gitflow_model)"
   if [ -n "$req_type" ] || [ -n "$req_name" ]; then
@@ -1250,6 +1254,7 @@ _gitflow_wt_release() {
 # argument · rc 1 git refused.
 gitflow_worktree_remove() {
   local top reasons line
+  _gitflow_release_first || return 1
   top="$(_gitflow_wt_resolve "${1:-}")" || return 2
   reasons="$(_gitflow_wt_lock_reason "$top"; _gitflow_wt_operation "$top"
              _gitflow_wt_unsaved "$top"; _gitflow_wt_readonly "$top"
@@ -1393,6 +1398,7 @@ _gitflow_assemble_note_origin() {
 # rc 1 git failure or too old · rc 4 conflict; nothing on stdout on any of them.
 gitflow_assemble() {
   local tip br
+  _gitflow_release_first || return 1          # its temporary index runs a hook
   _gitflow_assemble_check "$@" || return $?
   tip="$(git rev-parse "refs/heads/$GITFLOW_DEVELOP")" || return 1
   _gitflow_assemble_note_origin
@@ -1457,6 +1463,7 @@ _gitflow_lags_upstream() {
 # stdout: the tag. rc 2 refused · rc 1 git failure.
 gitflow_deliver() {
   local ver="${1:-}" v="$GITFLOW_VENDOR" latest="$GITFLOW_VENDOR_LATEST" tagv out rc old first clver LC_ALL=C
+  _gitflow_release_first || return 1
   [ "$(gitflow_model)" = vendor ] || { echo "gitflow_deliver: not a vendor fork (no $latest) — a standard repo releases with /release-candidate" >&2; return 2; }
   case "$ver" in [0-9]*) ;; *) echo "gitflow_deliver: version '$ver' must start with a digit" >&2; return 2 ;; esac
   case "$ver" in *[!A-Za-z0-9.+~:-]*) echo "gitflow_deliver: version '$ver' — Debian version characters only (A-Z a-z 0-9 . + ~ : -)" >&2; return 2 ;; esac
@@ -1570,6 +1577,7 @@ _gitflow_adopt_socle() {
 # rc 2 refused (nothing changed) · rc 1 transaction failed.
 _gitflow_init_vendor() {
   local head url latest="$GITFLOW_VENDOR_LATEST" ubase="$GITFLOW_VENDOR_UPSTREAM"
+  _gitflow_release_first || return 1
   head="$(git rev-parse -q --verify HEAD)" || { echo "gitflow_init --vendor: no commit yet" >&2; return 2; }
   if [ "$(gitflow_model)" = vendor ] || git rev-parse -q --verify "refs/heads/$ubase" >/dev/null 2>&1; then
     echo "gitflow_init --vendor: already a vendor fork ($latest or $ubase exists) — nothing done" >&2; return 2
@@ -1601,11 +1609,13 @@ gitflow_init() {
   # guard in _gitflow_init_existing). Fail loud up front instead of half-applying.
   { [ -n "$(git config user.name)" ] && [ -n "$(git config user.email)" ]; } \
     || { echo "gitflow_init: git identity unset (user.name/user.email) — set it first" >&2; return 1; }
-  [ ! -L .gitignore ] \
-    || { echo "gitflow_init: .gitignore is a link, refused: nothing written" >&2; return 1; }
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
+    || { echo "gitflow_init: no work tree here, nothing written" >&2; return 1; }
   gitflow_reconcile_gitignore || return $?   # socle into .gitignore BEFORE any commit
+  _gitflow_release_first || return 1         # BEFORE any command that runs a hook
   # .githooks/ at the top of the repository: a copy, git is never pointed at it
-  _gitflow_write_copy "$(git rev-parse --show-toplevel)" || return $?
+  _gitflow_write_copy "$top" || return $?
   if ! git rev-parse --verify -q HEAD >/dev/null 2>&1; then
     _gitflow_init_fresh "$@" || return $?     # root commit embeds scaffold + socle + hook
   else
@@ -1619,6 +1629,8 @@ gitflow_init() {
 gitflow_reconcile_gitignore() {
   local tmpl="$GITFLOW_GITIGNORE_TEMPLATE" gi=".gitignore" line
   local -a missing=()
+  [ ! -L "$gi" ] \
+    || { echo "gitflow: .gitignore is a link, refused: nothing written" >&2; return 1; }
   [ -f "$tmpl" ] || { echo "gitflow: gitignore template missing: $tmpl" >&2; return 1; }
   [ -e "$gi" ] || : > "$gi"
   while IFS= read -r line; do
@@ -1988,11 +2000,11 @@ _gitflow_write_hook() {
   [ "$left" -eq 0 ] || echo "$left"
 }
 
-# <top>: the local value is someone else's and names the portable copy, in
-# whatever form. Nothing is written there then.
+# <top>: the value git uses is someone else's and names the portable copy, in
+# whatever form and from whatever source. Nothing is written there then.
 _gitflow_copy_named() {
   local value hd="$1/.githooks"
-  value=$(git -C "$1" config --local --type=path --get core.hooksPath \
+  value=$(git -C "$1" config --type=path --get core.hooksPath \
     2>/dev/null) || return 1
   value=${value#./}
   value=${value%/}
@@ -2059,17 +2071,19 @@ _gitflow_worktrees() {
 }
 
 # <top> <value>: the folder a local value names, when it has a form the lib
-# sets: .githooks, a worktree's, or one that no longer exists.
+# sets: .githooks, a worktree's, or one that no longer exists. None of the two
+# last when git cannot list the worktrees.
 _gitflow_value_folder() {
-  local wt
+  local wt list
   case "$2" in
     .githooks) echo "$1/.githooks"; return 0 ;;
     /*/.githooks) ;;
     *) return 1 ;;
   esac
+  list=$(_gitflow_worktrees "$1") || return 1
   while IFS= read -r wt; do
     [ "$2" != "$wt/.githooks" ] || { echo "$2"; return 0; }
-  done < <(_gitflow_worktrees "$1")
+  done <<<"$list"
   [ ! -e "$2" ] && [ ! -L "$2" ] && echo "$2"
 }
 
@@ -2101,21 +2115,109 @@ _gitflow_proven() {
 # <top>: the relative value serves every worktree, so one pre-commit that is
 # not ours in any of them and it is not proven.
 _gitflow_worktrees_ours() {
-  local wt hook
+  local wt hook list
+  list=$(_gitflow_worktrees "$1") || return 1
   while IFS= read -r wt; do
     hook="$wt/.githooks/pre-commit"
     [ -e "$hook" ] || [ -L "$hook" ] || continue
     _gitflow_copy_ours "$wt" || return 1
-  done < <(_gitflow_worktrees "$1")
+  done <<<"$list"
+}
+
+# ── the setting git really uses ──────────────────────────────────────────────
+# <config options>...: every core.hooksPath they reach, three lines each
+# (scope, origin, value), in git's order: the last one wins. rc 1 none, another
+# status: this git cannot say.
+_gitflow_settings() {
+  git "$@" -z --show-scope --show-origin --type=path \
+    --get-all core.hooksPath 2>/dev/null | tr '\0' '\n'
+  return "${PIPESTATUS[0]}"
+}
+
+# <top> <origin>: that origin is the repository's own config file.
+_gitflow_own_file() {
+  local file=${2#file:} common
+  [ "$file" != "$2" ] || return 1
+  case "$file" in /*) ;; *) file="$1/$file" ;; esac
+  common=$(git -C "$1" rev-parse --git-common-dir) || return 1
+  case "$common" in /*) ;; *) common="$1/$common" ;; esac
+  [ "$file" -ef "$common/config" ]
+}
+
+# <top> <scope> <origin> <global origin>: local (the repository's own file),
+# global (the global file's own value), else the name of the other source.
+_gitflow_source() {
+  if _gitflow_own_file "$1" "$3"; then echo local; return 0; fi
+  case "$2" in
+    global) if [ "$3" = "$4" ]; then echo global; else echo included file; fi ;;
+    local) echo included file ;;
+    *) echo "$2" ;;
+  esac
+}
+
+# <top> [without-local] → "<source><TAB><value>" of the setting git uses there,
+# or would use without the repository's own file. "none" when unset, "unknown"
+# when git cannot say.
+_gitflow_effective() {
+  local out rc=0 scope origin value global found="none" used=""
+  out=$(_gitflow_settings -C "$1" config) || rc=$?
+  if [ "$rc" -gt 1 ]; then printf 'unknown\t\n'; return 0; fi
+  global=$(_gitflow_settings config --global | sed -n 2p)
+  while [ "$rc" -eq 0 ] && IFS= read -r scope; do
+    IFS= read -r origin; IFS= read -r value
+    [ -z "${2:-}" ] || ! _gitflow_own_file "$1" "$origin" || continue
+    found=$(_gitflow_source "$1" "$scope" "$origin" "$global"); used=$value
+  done <<<"$out"
+  printf '%s\t%s\n' "$found" "$used"
+}
+
+# <top>: the source of the setting git uses. Where git cannot say, the
+# repository's own value or else the global one, as before.
+_gitflow_used_source() {
+  local source
+  IFS=$'\t' read -r source _ <<<"$(_gitflow_effective "$1")"
+  if [ "$source" = unknown ]; then
+    source=global
+    ! git -C "$1" config --local --get core.hooksPath >/dev/null 2>&1 \
+      || source=local
+  fi
+  echo "$source"
+}
+
+# <worktree> <machine-wide folder>: without the repository's own setting, git
+# takes the hooks from that folder there.
+_gitflow_takes_over() {
+  local source value
+  IFS=$'\t' read -r source value <<<"$(_gitflow_effective "$1" without-local)"
+  [ "$source" != none ] && [ "$source" != unknown ] && [ "$value" -ef "$2" ]
+}
+
+# <top>: removing the repository's own setting takes no protection away, in any
+# worktree: the machine-wide hooks are whole and git would use them.
+_gitflow_releasable() {
+  local wt dir list
+  _gitflow_machine_ok || return 1
+  dir=$(_gitflow_machine_dir)
+  list=$(_gitflow_worktrees "$1") || return 1
+  while IFS= read -r wt; do
+    [ ! -d "$wt" ] || _gitflow_takes_over "$wt" "$dir" || return 1
+  done <<<"$list"
 }
 
 # <top>: machine | ours | custom | none. Every command reads this one answer.
 _gitflow_hooks_case() {
+  case "$(_gitflow_used_source "$1")" in
+    none|global)
+      if _gitflow_machine_ok; then echo machine; else echo none; fi ;;
+    local) _gitflow_local_case "$1" ;;
+    *) echo custom ;;
+  esac
+}
+
+# <top>: ours | custom, for the value of the repository's own file.
+_gitflow_local_case() {
   local value folder
-  if ! value=$(git -C "$1" config --local --get core.hooksPath 2>/dev/null); then
-    if _gitflow_machine_ok; then echo machine; else echo none; fi
-    return 0
-  fi
+  value=$(git -C "$1" config --local --get core.hooksPath 2>/dev/null)
   if folder=$(_gitflow_value_folder "$1" "$value") \
     && [ "$(git -C "$1" config --local --get-all core.hooksPath | wc -l)" -eq 1 ] \
     && _gitflow_proven "$1" "$folder" \
@@ -2147,7 +2249,10 @@ _gitflow_release_value() {
   value=$(git -C "$1" config --local --get core.hooksPath) || return 1
   folder=$(_gitflow_value_folder "$1" "$value") || return 1
   [ ! -d "$folder" ] || others=$(_gitflow_foreign_count "$folder")
-  git -C "$1" config --local --unset core.hooksPath || return 1
+  if ! git -C "$1" config --local --unset core.hooksPath 2>/dev/null; then
+    echo "git hooks: the local setting could not be removed"
+    return 1
+  fi
   [ "$others" -eq 0 ] \
     || said="$said, $others other file(s) of .githooks/ no longer run"
   echo "$said"
@@ -2186,14 +2291,53 @@ _gitflow_note_idle_value() {
   _gitflow_runs_gitflow "$folder" || echo "$GITFLOW_OWN_HOOKS"
 }
 
+# <top>: why the value the lib set stays.
+_gitflow_say_held() {
+  if _gitflow_machine_ok; then
+    echo "git hooks: setting kept, the machine-wide folder is not proven to" \
+      "take over without it"
+  else
+    echo "$GITFLOW_NO_MACHINE_HOOKS"
+  fi
+}
+
+# <top> <source>: a setting from neither the repository's file nor the global
+# one's own value: named, with what it leaves out.
+_gitflow_say_source() {
+  local off
+  echo "git hooks: core.hooksPath comes from another source ($2), left alone"
+  off=$(_gitflow_unavailable "$(_gitflow_hooks_dir "$1")")
+  [ -z "$off" ] || echo "git hooks: protections that do not run here: $off"
+}
+
+# <top>: someone else's setting, where there is something to say about it.
+_gitflow_note_custom() {
+  local source
+  source=$(_gitflow_used_source "$1")
+  case "$source" in
+    none|global|local) _gitflow_note_idle_value "$1" ;;
+    *) _gitflow_say_source "$1" "$source" ;;
+  esac
+}
+
 # <top>: what a session start does with the setting. It never sets a value.
 _gitflow_session_value() {
   case "$(_gitflow_hooks_case "$1")" in
-    ours) if _gitflow_machine_ok; then _gitflow_release_value "$1"
-          else echo "$GITFLOW_NO_MACHINE_HOOKS"; fi ;;
+    ours) if _gitflow_releasable "$1"; then _gitflow_release_value "$1"
+          else _gitflow_say_held; fi ;;
     none) echo "$GITFLOW_NO_MACHINE_HOOKS" ;;
-    custom) _gitflow_note_idle_value "$1" ;;
+    custom) _gitflow_note_custom "$1" ;;
   esac
+}
+
+# Before any git command that could run a hook: release the value the lib set,
+# where that is safe. rc 1 (said) when the removal fails: the caller stops.
+_gitflow_release_first() {
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] || return 0
+  [ "$(_gitflow_hooks_case "$top")" = ours ] && _gitflow_releasable "$top" \
+    || return 0
+  _gitflow_release_value "$top" >&2
 }
 
 # <folder>: the value an earlier lib set stays: it is all the protection there.
@@ -2218,19 +2362,30 @@ _gitflow_say_incomplete() {
   echo "$GITFLOW_NO_MACHINE_HOOKS"
 }
 
+# <top>: what init and install-hook say of a setting that is not theirs.
+_gitflow_say_custom() {
+  local source
+  source=$(_gitflow_used_source "$1")
+  case "$source" in
+    none|global|local) echo "$GITFLOW_OWN_HOOKS" ;;
+    *) _gitflow_say_source "$1" "$source" ;;
+  esac
+}
+
 # Run LAST in init and install-hook. Never sets a value: releases the one the
-# lib set, when the machine-wide hooks can take over. rc 0 done, 1 the
-# repository uses its own hooks, 3 the machine-wide hooks are not whole (said).
+# lib set, where that is safe. rc 0 done, 1 another setting is in use or the
+# removal failed, 3 the lib's value or missing machine-wide hooks stay (said).
 gitflow_activate_hook() {
   local top kind
   top=$(git rev-parse --show-toplevel) || return 1
   kind=$(_gitflow_hooks_case "$top")
   case "$kind" in
     machine) return 0 ;;
-    custom) echo "$GITFLOW_OWN_HOOKS"; return 1 ;;
-    ours) if _gitflow_machine_ok; then
+    custom) _gitflow_say_custom "$top"; return 1 ;;
+    ours) if _gitflow_releasable "$top"; then
             _gitflow_release_value "$top"; return
-          fi ;;
+          fi
+          ! _gitflow_machine_ok || { _gitflow_say_held; return 3; } ;;
   esac
   _gitflow_say_incomplete "$top" "$kind"
   return 3
@@ -2327,13 +2482,20 @@ _gitflow_has_hooks() {             # <dir>: git would run something there
   return 1
 }
 
-# <case> <folder git takes the hooks from>
+# <case> <folder git takes the hooks from> <source of the setting>
 _gitflow_status_runs() {
+  local wide source=$3
+  wide=$(_gitflow_machine_dir)
+  case "$wide" in /*) ;; *) wide="" ;; esac
   if ! _gitflow_has_hooks "$2"; then echo nothing
   elif [ "$1" = ours ]; then echo "the project's .githooks, set by gitflow"
-  elif [ "$1" != custom ] && [ "$2" -ef "$(_gitflow_machine_dir)" ] \
+  elif [ "$1" != custom ] && [ "$2" -ef "$wide" ] \
     && _gitflow_runs_gitflow "$2"; then echo machine-wide
-  else echo "its own folder"
+  else
+    case "$source" in
+      none|global|local) echo "its own folder" ;;
+      *) echo "another source's folder ($source)" ;;
+    esac
   fi
 }
 
@@ -2354,8 +2516,12 @@ _gitflow_status_next() {
   local out="" step=""
   [ -z "$(_gitflow_copy_stale "$1")" ] || out="copy to refresh, then commit"
   case "$2" in
-    ours) step="setting kept, run $GITFLOW_INSTALL"
-      ! _gitflow_machine_ok || step="session start removes the local setting" ;;
+    ours)
+      if ! _gitflow_machine_ok; then step="setting kept, run $GITFLOW_INSTALL"
+      elif _gitflow_releasable "$1"; then
+        step="session start removes the local setting"
+      else step="setting kept, the machine-wide folder would not take over"
+      fi ;;
     none) step="run $GITFLOW_INSTALL" ;;
     custom) step="your own setting, left alone" ;;
   esac
@@ -2372,7 +2538,8 @@ _gitflow_status_one() {
   fi
   kind=$(_gitflow_hooks_case "$top")
   dir=$(_gitflow_hooks_dir "$top")
-  _gitflow_status_print "$top" "$(_gitflow_status_runs "$kind" "$dir")" \
+  _gitflow_status_print "$top" \
+    "$(_gitflow_status_runs "$kind" "$dir" "$(_gitflow_used_source "$top")")" \
     "$dir" "$(_gitflow_status_next "$top" "$kind")"
 }
 
