@@ -186,6 +186,42 @@ dit pas : l'agent s'arrête sur ce point, rapporte et continue le reste.
 **Prévention, sans toucher aux protections** : dans chaque brief, tout changement de fichier passe par
 l'outil d'édition ; une opération par commande ; après un refus, aucune partie de la commande n'est retentée.
 
+## Le dossier de travail qui se déplace
+
+Essai du 31 décembre 2026 avec Claude Code 2.1.358, dans une boîte isolée, sans réseau ni modèle.
+Un `cd` vers un worktree, puis `pwd` dans la commande suivante :
+
+| Réglage | Commande suivante |
+|---|---|
+| actuel | **reste dans le worktree** ; un `cd` hors du projet, lui, est annulé |
+| `( cd … && … )` | dossier principal |
+| variable native `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1`, dans l'environnement ou dans `env` des réglages | **toujours le dossier principal** |
+
+- **Pourquoi cela arrive.** Le dossier est conservé d'une commande à l'autre s'il est dans le projet, et
+  nos worktrees y sont. L'outil n'a pas de champ « dossier de travail ».
+- **Pourquoi l'utilisateur doit intervenir.** Une fois dans un worktree, Claude Code demande au modèle
+  de ne pas revenir à la racine. Ce n'est pas une permission, mais la consigne est suivie.
+- **Effet en chaîne.** Les agents repris héritent du dossier déplacé : un hook a refusé un commit pour
+  cette seule raison.
+- **Proposé au lot 13a** : la variable native, une ligne dans les réglages, sans hook ni consigne de
+  plus. Elle remplace le contrôle prévu pour S17.
+- **À vérifier avant** : les commandes de nos skills qui comptent sur un `cd` précédent. Celles-là
+  échoueraient ou agiraient dans le mauvais dossier.
+
+## Tous les lots arrêtés en même temps
+
+Le 31 décembre, cinq lots attendaient une réponse et aucun agent ne travaillait. Quatre causes distinctes :
+
+| Attente | Nature | Évitable |
+|---|---|---|
+| critère de test changé après un échec | exigence modifiée | non, mais posable dès le changement |
+| deux précisions d'un plan | décision fonctionnelle | en partie : la recommandation gardait la règle actuelle |
+| commit refusé à cause du dossier déplacé | conséquence d'une erreur de l'orchestrateur | **oui** |
+| test refusé pour une suppression interdite | refus justifié | **oui**, en l'évitant à l'écriture |
+
+Le travail indépendant existait : contrôles d'un lot déjà prêt, préparation d'un autre. Il n'a pas été
+lancé. Le lot 13a doit rendre cela visible, et le lot 8 relier chaque attente à sa nature.
+
 ## Registre de décisions (lot 8)
 
 Une ligne par décision, dans la fiche d'orchestration ou le contrat, avec : numéro, nature, texte
