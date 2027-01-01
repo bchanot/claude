@@ -61,7 +61,8 @@ compute() {
   judge /dev/null
   # The history is read only when something is unknown, and before a flag is
   # refused: it may be what makes the name one that waits. Not read: false.
-  if [ "$(jq -r '.history == true' "$W/out")" = true ]; then
+  # Only a clear "false" skips it.
+  if [ "$(jq -r '.history == true' "$W/out")" != false ]; then
     past_bases "$W/history" || echo false > "$W/history"
     judge "$W/history"
   fi
@@ -99,16 +100,17 @@ judge() {   # <past bases>: the comparison, in $W/out
 }
 
 # Every settings.json the history of the base holds, one that is no JSON left
-# out; without a repository there is no history. Non-zero: it was not read, and
-# a cut one is not.
+# out. Non-zero: it was not read. A cut one is not read, nor one with a version
+# git cannot give, and without a repository there is none to read.
+# --full-history: a side branch whose change a merge left out counts too.
 past_bases() {
-  [ -e "$REPO/.git" ] || { echo '[]' > "$1"; return 0; }
+  [ -e "$REPO/.git" ] || return 1
   [ "$(git -C "$REPO" rev-parse --is-shallow-repository)" = false ] || return 1
-  git -C "$REPO" log --diff-filter=d --format='%H:settings.json' \
-    -- settings.json | git -C "$REPO" cat-file --batch=$'\001' \
-    | jq -Rs '[split("\u0001\n")[] | split("\n")
-        | map(select(endswith(":settings.json missing") | not)) | join("\n")
-        | fromjson? | objects]' > "$1" \
+  git -C "$REPO" log --full-history --diff-filter=d \
+    --format='%H:settings.json' -- settings.json \
+    | git -C "$REPO" cat-file --batch=$'\001' \
+    | jq -Rs 'if any(split("\n")[]; endswith(":settings.json missing")) then []
+        else [split("\u0001\n")[] | fromjson? | objects] end' > "$1" \
     && [ "$(jq 'length > 0' "$1")" = true ]
 }
 

@@ -1406,12 +1406,45 @@ check N71-untouched-machine "$OUT" ""
 echo '{}' > "$P"; run start
 check N72-private-file-there "$(has "$OUT" protection)" yes
 }
+# ── when the history counts as read ──
+past_checks() {
+local side='.enabledPlugins["side@m"]' new='enabledPlugins.q@m '
+cut_history; failing mute jq "'.history == true'"
+# a version git cannot give: the history is not read
+mkdir "$WORK/lost"
+{ printf '#!/bin/sh\ncase "$*" in *cat-file*)\n'
+  printf '  { cat; echo %040d:settings.json; } | exec %q "$@" ;;\nesac\n' 0 \
+    "$(command -v git)"
+  printf 'exec %q "$@"\n' "$(command -v git)"; } > "$WORK/lost/git"
+chmod +x "$WORK/lost/git"
+written_back "$KB"; edit '.enabledPlugins["q@m"] = true'
+with lost status
+check G72-missing-version "$RC:$(waits outside):$(lines)" "5:$ALL:1"
+# skipped only on a clear false: an answer that does not come is not one
+written_back "$KB"; with mute status
+check G73-no-clear-false "$RC:$(waits outside)" "5:$NAMES"
+# a side branch whose change a merge threw away is history too
+commit "$KB"; git -C "$R" checkout -q -b side; commit "$KB | $side = true"
+git -C "$R" checkout -q main; commit "$KB | .env.E = \"main\""
+git -C "$R" -c user.name=t -c user.email=t@t.invalid \
+  merge -q -s ours side -m m
+fresh link; run build; edit "$side = true"; run status
+check G74-full-history "$RC:$(waits outside)" '5:enabledPlugins.side@m '
+# a copy of the tree without .git has no history to read, not an empty one
+mkdir -p "$R.bare/lib"; cp "$R"/lib/settings-* "$R.bare/lib/"
+commit "$KB"; cp "$R/settings.json" "$R.bare/"
+fresh; jq '.enabledPlugins["q@m"] = true' "$R/settings.json" > "$A"
+OUT="$(HOME="$H" bash "$R.bare/lib/settings-build.sh" status 2>&1)"
+check G75-no-git-not-read "$?:$(waits outside):$(lines)" "5:$new:1"
+fresh; OUT="$(HOME="$H" bash "$R.bare/lib/settings-build.sh" build 2>&1)"
+check G76-no-git-new-machine "$?:$(lines):$(real)" 0:0:file
+}
 
 # Each group in a job, its own repository and HOME, beside the cut builds.
 GROUPS_RUN='carried ground refusal secret history everything names
   keeps shapes perm old preview preview_edges preview_link start
   preview_reason guard truth truth_more start_said silent either
-  retired unread off again odd shape strict state'
+  retired unread off again odd shape strict state past'
 group_job() {   # <name> <offset>: one group, counted from zero into its file
   apart "$1" "$2"; pass=0; fail=0; "${1}_checks"
   echo "$pass $fail" > "$WORK/count-$1"
