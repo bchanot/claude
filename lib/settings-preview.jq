@@ -6,6 +6,8 @@
 include "settings-report";
 def word($v): if $v == [] then "not set" else shown($v[0]) end;
 def switch($v): if $v == [] then "not set" elif $v[0] == false then "off"
+  elif $v[0] != null and ($v[0] | type | IN("boolean", "array") | not)
+  then "a value of a wrong type"
   else "on" end;
 def lost: "lost from your settings, the backup keeps it";
 def title($t): if . == [] then empty else "\($t):", .[].line end;
@@ -154,12 +156,16 @@ def moved_why($k; $v; $w):
         elif $v == [] then "removed by hand, your private file puts it back"
         else "changed by hand, lost, the backup keeps it" end
       else why($v; $w; .r | at($k); could_hold($k; $v; $g)) end end;
-def preference_lines: . as $c
+# A value of a wrong type is not shown, nor a place that holds one.
+def worded($k; $v; $bad):
+  if any($bad[]; .[:($k | length)] == $k) then "a value of a wrong type"
+  else word($v) end;
+def preference_lines: . as $c | (.a | misfits) as $bad
   | ([.a, .t, .p, .np | places[] | select(plugin(.) | not)] | unique)[] as $k
   | ($c.a | at($k)) as $v | ($c.t | at($k)) as $w
   | select(($v | canon) != ($w | canon))
   | place_name(if $w == [] then $c.a else $c.t end; $k) as $at
-  | line($at; "\($at): \(word($v)) now, \(word($w)) after "
+  | line($at; "\($at): \(worded($k; $v; $bad)) now, \(word($w)) after "
     + "(\($c | moved_why($k; $v; $w)))");
 def added_plugin($k): $k[0] == "enabledPlugins"
   # One that waits is not added: "To decide" names it.

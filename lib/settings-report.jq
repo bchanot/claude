@@ -78,17 +78,61 @@ def missing($have): . as $b
     (select(.permissions.defaultMode != $have.permissions.defaultMode)
       | "permissions.defaultMode"),
     (select(.autoMode != $have.autoMode) | "autoMode")];
-def fits($k): type as $t | if ($k | length) == 1 then types[$k[0]] == $t
-  elif market($k) then $t == "object"
-  else $t == "boolean" or $t == "array" end;
-def misfits: . as $f | def wrong($k; $t): [$f | try getpath($k) catch null
-    | select(. != null and type != $t) | $k];
-  wrong(["enabledPlugins"]; "object") + wrong(["permissions"]; "object")
-  + wrong(["env"]; "object")
-  + wrong(["permissions", "allow"]; "array")
-  + wrong(["extraKnownMarketplaces"]; "object")
-  + [places[] as $k | select(getpath($k) | . != null and (fits($k) | not))
-    | $k];
+# ── types ──
+# The documented top-level keys, their JSON type only: a word a later version
+# adds is not refused, and a key that is not here is not judged.
+def known_types: {"string": "advisorModel apiKeyHelper agent
+    attributionProject autoMemoryDirectory autoUpdatesChannel awsAuthRefresh
+    awsCredentialExport crossSessionInbound defaultShell editorMode
+    effortLevel feedbackDrafts forceLoginMethod language maxEffortLevel
+    minimumVersion model otelHeadersHelper outputStyle plansDirectory
+    preferredNotifChannel promptCacheTtl teammateMode theme timeFormat
+    timeZone tui viewMode",
+  "number": "autoCompactWindow bashOutputMaxChars cleanupPeriodDays
+    maxProseWidth skillListingMaxDescChars",
+  "boolean": "alwaysThinkingEnabled autoCompactEnabled autoMemoryEnabled
+    disableAllHooks enableAllProjectMcpServers fastMode
+    fileCheckpointingEnabled includeCoAuthoredBy includeGitInstructions
+    inputNeededNotifEnabled remoteControlAtStartup respectGitignore
+    showThinkingSummaries skipAutoPermissionPrompt spinnerTipsEnabled
+    switchModelsOnFlag verbose",
+  "object": "autoMode env hooks modelOverrides permissions sandbox
+    skillOverrides statusLine worktree enabledPlugins extraKnownMarketplaces
+    modelSettings",
+  "array": "availableModels claudeMdExcludes companyAnnouncements
+    disabledMcpjsonServers enabledMcpjsonServers fallbackModel",
+  "object or false": "attribution"}
+  | [to_entries[] | .key as $t | .value | splits("[ \n]+") | {(.): $t}] | add;
+def strings_list($k): ($k | length) == 2 and $k[0] == "permissions"
+  and ($k[1] | IN("allow", "ask", "deny", "additionalDirectories"));
+# The type expected at a place; null: not judged, as what sits inside env.
+def expected($k): if ($k | length) == 1 then known_types[$k[0]]
+  elif strings_list($k) then "array of strings"
+  elif $k == ["permissions", "defaultMode"] then "string"
+  elif $k[0] == "hooks" then "array"
+  elif $k[0] == "enabledPlugins" then "boolean or array"
+  elif $k[0] == "extraKnownMarketplaces" or $k[0] == "modelSettings"
+  then "object"
+  elif $k[0] == "keep" then known_types[$k[1]]
+  else null end;
+def fits_type($t): type as $y
+  | if $t == null then true
+    elif $t == "array of strings"
+    then $y == "array" and all(.[]; type == "string")
+    elif $t == "boolean or array" then $y == "boolean" or $y == "array"
+    elif $t == "object or false" then $y == "object" or . == false
+    else $y == $t end;
+def judged: [keys_unsorted[] | [.]]
+  + [("permissions", "hooks", "enabledPlugins", "extraKnownMarketplaces",
+      "modelSettings", "keep") as $n
+    | .[$n] | objects | keys_unsorted[] | [$n, .]];
+# Every place that holds a wrong type, a null included.
+def wrong_places: . as $f | [judged[] as $k
+  | select($f | getpath($k) | fits_type(expected($k)) | not) | $k];
+# But a personal place set to null says "removed": no wrong type.
+def misfits: . as $f | places as $listed | wrong_places
+  | map(select(. as $k
+    | ($f | getpath($k)) != null or ($listed | index([$k])) == null));
 # A base plugin the person turned off: the active value is not the last result.
 def turned($b; $a; $r): [$b.enabledPlugins // {} | keys[]
   | ["enabledPlugins", .] as $k | ($a | maybe($k)) as $v
@@ -354,9 +398,13 @@ def back_note($c; $k): ($c.ga | at($k)) as $v
     + (if $v == [] then "" else ", the new one is in the backup" end)
   | if $v == [] or secret_kept($k; $v[0]) or unsayable($k) then .
     else .arg = ($k | name) | .choices = ["keep"] end;
-def wrong_type($where; $doc; $bad): $bad[]
-  | div("preference"; place_name($doc; .); "wrong type")
-  | .row = "ignored   \($where) file, \(.place): wrong type";
+# The place and the type expected, never the value.
+def mistyped($doc; $k): "\(place_name($doc; $k)): wrong type, "
+  + "\(expected($k)) expected";
+def wrong_type($where; $doc; $bad): $bad[] as $k
+  | div("preference"; place_name($doc; $k);
+      "wrong type, \(expected($k)) expected")
+  | .row = "ignored   \($where) file, \(mistyped($doc; $k))";
 def plugin_notes($b; $gn; $off): ($off[] | . as $p | div("preference";
       place_name($b; ["enabledPlugins", $p]);
       "the base enables \($p | told), you turned it off: say so in the "

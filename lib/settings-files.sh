@@ -215,6 +215,8 @@ back_up() {
     fi
     keep_as "$W/saved" "$SAVED/first.json"
   fi
+  # First, so that it is never the last one: it holds a wrong type.
+  [ ! -e "$W/ignored" ] || number "$W/ignored"
   # A kept value about to leave the private file goes in the numbered one.
   [ ! -e "$W/odd" ] || number "$W/saved"
   [ ! -e "$W/left" ] || dup "$W/left" "$W/saved"

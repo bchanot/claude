@@ -12,9 +12,17 @@
 # minus what neither of them nor the closed list knows.
 include "settings-report";
 include "settings-preview";
+# A list of rules keeps its strings; anything else takes the value of $ref, or
+# leaves.
 def without($bad; $ref): reduce $bad[] as $k (.;
-  ($ref | try getpath($k) catch null) as $v
-  | if $v == null then delpaths([$k]) else setpath($k; $v) end);
+    if strings_list($k) and (getpath($k) | type) == "array"
+    then setpath($k; getpath($k) | map(strings))
+    else ($ref | try getpath($k) catch null) as $v
+      | if $v == null then delpaths([$k]) else setpath($k; $v) end
+    end)
+  # Settings of no model left: not a choice of {}.
+  | if any($bad[]; .[0] == "modelSettings" and length == 2)
+      and .modelSettings == {} then del(.modelSettings) else . end;
 # ── the private file ──
 def may_keep($k; $v): $k != ["env"]
   and (treatment($k; $v) | IN("guarded", "ordinary"))
@@ -175,6 +183,9 @@ def bad_other($op; $n; $c): [$c.a | entries(.; "allow")[]] as $seen
       and (any($c.gn | kept | .[]; name == $n)
         or ($c.gn | allows | index([$n])) != null)
     then stop_keeping($called)
+    elif $op == "keep" and any($c.a | misfits[]; name == $n)
+    then "cannot keep \($called): wrong type, "
+      + "\(expected($n / ".")) expected; nothing written"
     elif ($n | is_permission | not)
     then "unknown name: \($called), nothing written"
     elif $op == "keep" then ($n | refusal($c.b | guards)) as $why
@@ -226,6 +237,17 @@ def left: ((.gp | kept) - (.np | kept)) as $gone
     else reduce $gone[] as $k ($c.a;
         . as $now | try setpath($k; $c.gp.keep | getpath($k)) catch $now)
       | if $c | odd then . else allow_more($lost) end end;
+# What a build takes out of the private file where a wrong type stood: the
+# active file, as it was, with it. It is numbered before the sound backups, so
+# that undo does not take it.
+def ignored: . as $c
+  | [.p | misfits[] as $k
+    | select(($c.np | try getpath($k) catch null) != ($c.p | getpath($k)))
+    | $k]
+  | if . == [] then null
+    else reduce .[] as $k ($c.a; . as $now
+      | try setpath(if $k[0] == "keep" then $k[1:] else $k end;
+          $c.p | getpath($k)) catch $now) end;
 # What the session start speaks of, for its digest: never printed.
 def spoken($keys): . as $c
   | {moved: [(([$c.a, $c.t | atoms] | add | unique)[]) as $k
@@ -274,6 +296,7 @@ def settle($all): . as $c
   | .back -= $yes | .keys = $keys
   | .t = (.gn as $gn | .b | give($gn) | carry($c.ga; $keys))
   | {private: .np, target: .t, $left, odd: ($left != null and ($c | odd)),
+    ignored: ignored,
     built: (.b as $b | .t | without_carried($b; $keys)),
     history: wants_history,
     broken: (. as $now | .b | missing($now.t))} + report($keys; $self);
@@ -284,7 +307,8 @@ def taken($past): . as $c | unlisted($c; $past) as $wait
     | follow($c.ga; $c.r; $c.b | give($c.gp); $c.new))
   | .gn = (.np | without(misfits; {})) | .t = (.gn as $gn | .b | give($gn))
   | .back = again($c) | .wait = $wait;
-def build($b; $p; $a; $r; $new): ($p | without($p | misfits; {})) as $gp
+def build($b; $p; $a; $last; $new): ($p | without($p | misfits; {})) as $gp
+  | ($last | without(misfits; {})) as $r
   | ($a | without($a | misfits; $r)) as $ga
   | ($h[0] // []) as $past
   | {$b, $p, $a, $ga, $r, $gp, $new, unread: ($h[0] == false)} | taken($past)
@@ -293,6 +317,13 @@ def build($b; $p; $a; $r; $new): ($p | without($p | misfits; {})) as $gp
   | ($f | bad_flag($c; $all)) as $bad
   | if $bad then {$bad, history: ($c | wants_history)}
     else $c | settle($all) end;
+# A base with a wrong type builds nothing, whatever would hide it.
+def base_wrong($b): [$b | wrong_places[] as $k
+    | "\(place_name($b; $k)) (\(expected($k)) expected)"]
+  | if . == [] then null
+    else "the base holds a wrong type: \(join(", ")), nothing written" end;
 if $mode == "reference" then $a[0] | reference($b[0] // {}; $r[0] // {})
-else ($p[0] | refused) as $no | if $no != [] then {refused: $no}
-  else build($b[0]; $p[0]; $a[0]; $r[0]; $new == "true") end end
+else ($p[0] | refused) as $no | base_wrong($b[0]) as $bad
+  | if $no != [] then {refused: $no}
+    elif $bad then {$bad, history: false}
+    else build($b[0]; $p[0]; $a[0]; $r[0]; $new == "true") end end

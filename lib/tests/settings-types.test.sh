@@ -1,0 +1,333 @@
+#!/usr/bin/env bash
+# lib/tests/settings-types.test.sh: no wrong type for a documented key reaches
+# the active file. A throwaway HOME and repository; every value is invented.
+# Independent groups run at the same time, six at most.
+set -u
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+WORK="$(mktemp -d)" || exit 1; trap 'rm -rf "$WORK"' EXIT
+pass=0; fail=0
+check() { if [ "$2" = "$3" ]; then pass=$((pass+1)); else fail=$((fail+1));
+  printf 'FAIL %s: got[%s] want[%s]\n' "$1" "$2" "$3"; fi; }
+has() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }
+BASE='{"env":{"E":"1"},"permissions":{"allow":["a1"],"deny":["d1","d2"],
+"ask":["k1"],"defaultMode":"auto"},"model":"base","theme":"dark",
+"hooks":{"Stop":[{"hooks":[{"type":"command","command":"stop.sh"}]}]},
+"enabledPlugins":{"p@m":true},"autoMode":{"hard_deny":["h1"]}}'
+commit() {   # <jq program>: a new base, committed
+  jq "$1" <<<"$BASE" > "$R/settings.json"
+  git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t.invalid \
+    commit -qm t --allow-empty
+}
+repo() {   # <folder>: a repository of its own; R
+  R="$1"; mkdir -p "$R/lib"; cp "$ROOT"/lib/settings-* "$R/lib/"
+  git init -q -b main "$R"; commit .
+}
+use() { H="$1"; C="$H/.claude"; A="$C/settings.json"
+  P="$C/settings.personal.json"; S="$C/settings-backups"; }
+# A machine already migrated, as every build below finds it.
+migrated() { (umask 077; mkdir -p "$S" && : > "$S/migrated"); }
+fresh() { N=$((N+1)); use "$G/h$N"; mkdir -p "$C"; }
+built() { fresh; cp -pR "$G/ready/." "$C/"; }
+run() { OUT="$(HOME="$H" bash "$R/lib/settings-build.sh" "$@" 2>&1)"; RC=$?; }
+q() { jq -c "$1" "$A"; }
+edit() { jq "$1" "$A" > "$H/t" && cat "$H/t" > "$A"; }
+backups() {   # <jq program>, over all the numbered backups at once
+  jq -s "$@" "$S"/[0-9][0-9][0-9][0-9][0-9][0-9].json
+}
+# No invented wrong value is ever printed.
+shows() { has "$1" ZZWRONG; has "$1" 4242424; }
+quiet() { shows "$OUT" | tr '\n' ' '; }
+
+# ── the table, written again from the documentation ──
+STRINGS='advisorModel apiKeyHelper agent attributionProject autoMemoryDirectory
+autoUpdatesChannel awsAuthRefresh awsCredentialExport crossSessionInbound
+defaultShell editorMode effortLevel feedbackDrafts forceLoginMethod language
+maxEffortLevel minimumVersion model otelHeadersHelper outputStyle
+plansDirectory preferredNotifChannel promptCacheTtl teammateMode theme
+timeFormat timeZone tui viewMode'
+NUMBERS='autoCompactWindow bashOutputMaxChars cleanupPeriodDays maxProseWidth
+skillListingMaxDescChars'
+BOOLEANS='alwaysThinkingEnabled autoCompactEnabled autoMemoryEnabled
+disableAllHooks enableAllProjectMcpServers fastMode fileCheckpointingEnabled
+includeCoAuthoredBy includeGitInstructions inputNeededNotifEnabled
+remoteControlAtStartup respectGitignore showThinkingSummaries
+skipAutoPermissionPrompt spinnerTipsEnabled switchModelsOnFlag verbose'
+OBJECTS='autoMode env hooks modelOverrides permissions sandbox skillOverrides
+statusLine worktree enabledPlugins extraKnownMarketplaces modelSettings'
+ARRAYS='availableModels claudeMdExcludes companyAnnouncements
+disabledMcpjsonServers enabledMcpjsonServers fallbackModel'
+# "<key> <type expected>", one a line.
+table() {
+  local k
+  for k in $STRINGS; do echo "$k string"; done
+  for k in $NUMBERS; do echo "$k number"; done
+  for k in $BOOLEANS; do echo "$k boolean"; done
+  for k in $OBJECTS; do echo "$k object"; done
+  for k in $ARRAYS; do echo "$k array"; done
+  echo 'attribution object or false'
+}
+# {key: a value of another type}
+wrong_of() {   # < lines of the table
+  jq -Rn '[inputs | capture("^(?<k>[^ ]+) (?<t>.*)$")
+    | {(.k): (if .t == "string" then 4242424 else "ZZWRONG" end)}] | add'
+}
+named() {   # <file> < lines of the table: those the output does not name
+  local k t missed=""
+  while read -r k t; do
+    case "$OUT" in *"ignored   $1 file, $2$k: wrong type, $t expected"*) ;;
+      *) missed="$missed $k" ;;
+    esac
+  done
+  echo "$missed"
+}
+
+# ── the active file: every key of the table once ──
+active_top() {
+  local all; all="$(table | wrong_of)"
+  built; edit ". + $all"; cp "$A" "$H/a"
+  run status; check A1-named "$(table | named active '')" ''
+  check A2-never-the-value "$(quiet)" 'no no '
+  run preview; check A3-preview-says-no-value "$(quiet)" 'no no '
+  run build
+  check A4-built "$RC:$(quiet)" '0:no no '
+  check A5-none-left "$(q "[.. | select(. == \"ZZWRONG\" or . == 4242424)]
+    | length")" 0
+  check A6-the-base-again "$(q '[.model, .theme, (.hooks.Stop | length)]')" \
+    '["base","dark",1]'
+  check A7-backup-holds-it "$(backups --slurpfile a "$H/a" \
+    "any(.[]; . == \$a[0])")" true
+}
+# What sits inside a key of the table.
+INNER='permissions.allow array of strings
+permissions.ask array of strings
+permissions.deny array of strings
+permissions.additionalDirectories array of strings
+permissions.defaultMode string
+hooks.Stop array
+enabledPlugins.p@m boolean or array
+extraKnownMarketplaces.mk object
+modelSettings.m1 object'
+BAD_INNER='.permissions.allow = [4242424] | .permissions.ask = "ZZWRONG"
+  | .permissions.deny = [4242424] | .permissions.additionalDirectories = {}
+  | .permissions.defaultMode = 4242424 | .hooks.Stop = "ZZWRONG"
+  | .enabledPlugins["p@m"] = "ZZWRONG" | .extraKnownMarketplaces.mk = "ZZWRONG"
+  | .modelSettings.m1 = "ZZWRONG"'
+active_inner() {
+  built; edit "$BAD_INNER"
+  run status; check A8-inner-named "$(named active '' <<<"$INNER")" ''
+  run build; check A9-inner-built "$RC:$(quiet)" '0:no no '
+  check A10-inner-gone "$(q '[.permissions.allow, .permissions.deny,
+    .permissions.ask, .permissions.defaultMode, (.hooks.Stop | length),
+    .enabledPlugins, .extraKnownMarketplaces, .modelSettings,
+    .permissions.additionalDirectories]')" \
+    '[["a1"],["d1","d2"],["k1"],"auto",1,{"p@m":true},null,null,null]'
+}
+
+# ── the private file: its own places ──
+LISTED=(model theme effortLevel autoCompactWindow modelSettings
+  switchModelsOnFlag remoteControlAtStartup inputNeededNotifEnabled
+  skipAutoPermissionPrompt)
+listed_table() {
+  local k
+  for k in "${LISTED[@]}"; do table | grep "^$k "; done
+}
+private_places() {
+  local all
+  all="$(listed_table | wrong_of)"
+  built
+  jq -n --argjson w "$all" '$w + {enabledPlugins: {"q@m": "ZZWRONG"},
+    extraKnownMarketplaces: {mk: 4242424}, permissions: {allow: [4242424]}}' \
+    > "$P"
+  cp "$P" "$H/p"; cp "$A" "$H/a"
+  run status; check P1-named "$(listed_table | named private '')" ''
+  check P2-inner-named "$(named private '' <<'INNER'
+enabledPlugins.q@m boolean or array
+extraKnownMarketplaces.mk object
+permissions.allow array of strings
+INNER
+)" ''
+  run preview; check P3-preview-says-no-value "$(quiet)" 'no no '
+  run build; check P4-built "$RC:$(quiet)" '0:no no '
+  check P4-named-by-the-build "$(named private '' <<<'theme string')" ''
+  check P5-untouched "$(cmp "$P" "$H/p" && echo same)" same
+  check P6-the-base-stays "$(q '[.model, .theme, .modelSettings,
+    .enabledPlugins, .extraKnownMarketplaces, .permissions.allow]')" \
+    '["base","dark",null,{"p@m":true},null,["a1"]]'
+  run status; check P7-said-each-time "$RC:$(has "$OUT" \
+    'private file, theme: wrong type, string expected')" 4:yes
+}
+private_containers() {
+  built
+  echo '{"enabledPlugins":"ZZWRONG","extraKnownMarketplaces":4242424,
+    "permissions":"ZZWRONG"}' > "$P"
+  run build; check P8-containers "$RC:$(quiet):$(q .enabledPlugins)" \
+    '0:no no :{"p@m":true}'
+}
+# A choice of the interface takes a wrong value's place: a backup holds it,
+# and the one undo takes holds no wrong type.
+private_replaced() {
+  built; echo '{"theme":4242424}' > "$P"; edit '.theme = "light"'
+  run build
+  check P9-replaced "$RC:$(jq -c .theme "$P")" '0:"light"'
+  check P10-backup-holds-it "$(backups 'any(.[]; .theme == 4242424)')" true
+  run undo; check P11-undo-takes-a-sound-one "$RC:$(q .theme)" '0:"light"'
+  built; echo '{"keep":{"cleanupPeriodDays":"ZZWRONG"}}' > "$P"
+  edit '.cleanupPeriodDays = 5'; run build
+  check P12-kept-replaced "$(jq -c .keep "$P"):$(backups \
+    'any(.[]; .cleanupPeriodDays == "ZZWRONG")')" \
+    '{"cleanupPeriodDays":5}:true'
+}
+
+# ── keep: every key of the table that may be kept ──
+keepable() {   # not a personal place, not the base's ground, no secret name
+  local out=("${LISTED[@]}" enabledPlugins extraKnownMarketplaces hooks
+    autoMode disableAllHooks permissions env apiKeyHelper awsCredentialExport)
+  table | grep -vE "^($(IFS='|'; echo "${out[*]}")) "
+}
+kept_places() {
+  built; jq -n --argjson w "$(keepable | wrong_of)" '{keep: $w}' > "$P"
+  cp "$P" "$H/p"
+  run status; check Y1-named "$(keepable | named private keep.)" ''
+  run preview; check Y2-preview-says-no-value "$(quiet)" 'no no '
+  run build; check Y3-built "$RC:$(quiet)" '0:no no '
+  check Y4-untouched "$(cmp "$P" "$H/p" && echo same)" same
+  check Y5-none-lands "$(q '[.. | select(. == "ZZWRONG" or . == 4242424)]
+    | length')" 0
+  built; echo '{"keep":{"cleanupPeriodDays":null}}' > "$P"; run build
+  check Y6-null-kept "$RC:$(has "$OUT" \
+    'keep.cleanupPeriodDays: wrong type, number expected'):$(q \
+    'has("cleanupPeriodDays")')" 0:yes:false
+}
+keep_refused() {
+  built; edit '.cleanupPeriodDays = "ZZWRONG"'; cp "$A" "$H/a"
+  run build --keep cleanupPeriodDays
+  check F1-keep-refused "$RC:$(has "$OUT" 'cannot keep cleanupPeriodDays: '\
+'wrong type, number expected; nothing written'):$(quiet):$(cmp "$A" "$H/a" \
+    && echo same)" '1:yes:no no :same'
+  edit 'del(.cleanupPeriodDays) | .enabledPlugins["q@m"] = "ZZWRONG"'
+  run preview --keep 'enabledPlugins.q@m'
+  check F2-keep-plugin-refused "$RC:$(has "$OUT" \
+    'cannot keep enabledPlugins.q@m: wrong type')" 1:yes
+}
+
+# ── what is not judged ──
+not_judged() {
+  local odd='{"anUnknownKey":4242424,"otherKey":null,"env":{"E":"1",
+    "N":5,"O":{"a":[1]}}}'
+  built; edit ". + $odd"
+  run status; check N1-no-wrong-type "$(has "$OUT" 'wrong type')" no
+  run build
+  check N2-untouched "$RC:$(q '[.anUnknownKey, .otherKey, has("otherKey"),
+    .env]')" '5:[4242424,null,true,{"E":"1","N":5,"O":{"a":[1]}}]'
+}
+
+# ── no protection is lost ──
+GROUND='[.permissions.deny, .permissions.ask, .permissions.defaultMode,
+  .hooks, .autoMode, .disableAllHooks]'
+protections() {
+  built
+  edit '.permissions = "ZZWRONG" | .hooks = 4242424 | .autoMode = "ZZWRONG"
+    | .disableAllHooks = "ZZWRONG"'
+  echo '{"theme":4242424,"permissions":{"allow":"ZZWRONG"},
+    "keep":{"cleanupPeriodDays":"ZZWRONG"}}' > "$P"
+  run build
+  check G1-ground-of-the-base "$RC:$(q "$GROUND")" \
+    "0:$(jq -c "$GROUND" "$R/settings.json")"
+}
+
+# ── the base itself ──
+refused_base() {   # <name> <jq program> <place> <type>
+  local before
+  repo "$G/repo-$1"; built; commit "$2"; cp "$A" "$H/a"; run build
+  before="$RC:$(cmp "$A" "$H/a" && echo same)"
+  check "B1-$1" "$before:$(has "$OUT" "the base holds a wrong type: $3 ($4 \
+expected), nothing written"):$(quiet)" '1:same:yes:no no '
+  run status; check "B2-$1-status" "$RC:$(has "$OUT" "$3")" 1:yes
+  fresh; run build; check "B3-$1-new-machine" "$RC:$([ -e "$A" ] \
+    || echo none)" 1:none
+}
+base_cases_a() {
+  refused_base top '.cleanupPeriodDays = "ZZWRONG"' cleanupPeriodDays number
+  refused_base null '.model = null' model string
+  refused_base mode '.permissions.defaultMode = 4242424' \
+    permissions.defaultMode string
+}
+base_cases_b() {
+  refused_base rule '.permissions.deny += [4242424]' permissions.deny \
+    'array of strings'
+  refused_base hook '.hooks.Stop = "ZZWRONG"' hooks.Stop array
+  refused_base plugin '.enabledPlugins["p@m"] = "ZZWRONG"' \
+    enabledPlugins.p@m 'boolean or array'
+}
+base_cases_c() {
+  refused_base attribution '.attribution = true' attribution 'object or false'
+  # a private value that would hide it changes nothing
+  repo "$G/repo-hidden"; built; commit '.model = 4242424'
+  echo '{"model":"mine"}' > "$P"; cp "$A" "$H/a"; run build
+  check B4-hidden-by-the-private-file "$RC:$(cmp "$A" "$H/a" && echo same)" \
+    1:same
+}
+real_base() {
+  repo "$G/repo-real"; cp "$ROOT/settings.json" "$R/settings.json"
+  git -C "$R" -c user.name=t -c user.email=t@t.invalid commit -qam real
+  fresh; run build; check B5-real-base "$RC" 0
+  run status; check B6-real-base-status "$RC:$OUT" '0:settings: up to date'
+}
+
+# ── the last check, and a jq that answers what it should not ──
+fake_jq() {   # <folder> <shell pattern of the arguments>, the body on stdin
+  mkdir -p "$1"
+  { printf '#!/bin/sh\nreal=%q\ncase "$*" in %s)\n' "$(command -v jq)" "$2"
+    cat; cat <<'TAIL'
+;;
+esac
+exec "$real" "$@"
+TAIL
+  } > "$1/jq"
+  chmod +x "$1/jq"
+}
+staged() {   # <name> <fake folder>
+  built; cp "$A" "$H/a"; edit '.theme = "light"'; cp "$A" "$H/a"
+  OUT="$(HOME="$H" PATH="$2:$PATH" bash "$R/lib/settings-build.sh" 2>&1)"
+  RC=$?
+  check "$1" "$RC:$(has "$OUT" 'nothing written'):$(cmp "$A" "$H/a" \
+    && echo same)" 1:yes:same
+}
+last_check() {
+  fake_jq "$G/bad" '".target "*' <<'FAKE'
+"$real" '.target | .cleanupPeriodDays = "ZZWRONG"' "$2"; exit
+FAKE
+  staged L1-wrong-staged-result "$G/bad"
+  fake_jq "$G/mute" '*misfits*' <<<'exit 0'
+  staged L2-no-answer "$G/mute"
+  fake_jq "$G/odd" '*misfits*' <<<'echo "[]"; exit 0'
+  staged L3-another-answer "$G/odd"
+}
+
+in_group() {   # <number> <function>: its own repository and machines
+  G="$WORK/g$1"; N=0; pass=0; fail=0; mkdir -p "$G"; repo "$G/repo"
+  use "$G/seed"; mkdir -p "$C"; run build; cp -pR "$C" "$G/ready"
+  use "$G/ready"; migrated; "$2"
+  echo "$pass $fail" > "$G/count"
+}
+group() { in_group "$@" > "$WORK/out$1" 2>&1 & }
+total() {   # the groups of one wave, waited for and counted
+  local n a b
+  wait
+  for n in "$@"; do
+    cat "$WORK/out$n"
+    if read -r a b < "$WORK/g$n/count"; then
+      pass=$((pass+a)); fail=$((fail+b))
+    else fail=$((fail+1)); echo "FAIL group $n did not end"; fi
+  done
+}
+group 1 active_top; group 2 active_inner; group 3 private_places
+group 4 private_containers; group 5 private_replaced; group 6 kept_places
+total 1 2 3 4 5 6
+group 7 keep_refused; group 8 not_judged; group 9 protections
+group 10 base_cases_a; group 11 base_cases_b; group 12 base_cases_c
+total 7 8 9 10 11 12
+group 13 real_base; group 14 last_check
+total 13 14
+
+printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

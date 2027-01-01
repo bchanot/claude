@@ -338,7 +338,8 @@ Get the code with `git pull`, not `make update`, which builds without a preview.
 2. Decide what it asks (next heading), then `make link`.
 3. `make doctor`. Compare if you like: `diff <(jq -S . settings.json) <(jq -S . ~/.claude/settings.json)`.
 4. Only once the active file is a file of its own: `[ ! -L ~/.claude/settings.json ] && git restore settings.json`.
-5. Restart the sessions.
+5. `claude doctor`, which starts no session and calls no model, says whether Claude Code accepts the whole file. The build does not call it: it ends with 0 even on a refused value, its text may change and it uses the network.
+6. Restart the sessions.
 
 On a machine where the interface had changed the model and theme, added a plugin and a permission, an unknown key and a variable, and where a refusal had gone, the preview reads (invented values):
 
@@ -385,6 +386,8 @@ Two plugin cases wait for the same decision: `false` for a plugin the base does 
 
 A permission added by hand waits for `--keep`, and a refusal or a question of the base always wins: a permission whose text covers a rule of the base, or is covered by one, cannot be kept, nor can a whole tool, a text that starts with a wildcard or a value that looks like a secret. Two patterns that merely cross can be kept, and the refusal of the base still wins on what it names. Other spellings of a refused act are not recognised: that decision is yours.
 
+Claude Code loads nothing of a settings file that holds a value its schema rejects, refusals and hooks included, so the documented keys are checked for their JSON type: text, number, boolean, object or list. In the active or private file a value of the wrong type is left out, the base's value or none takes its place, and `preview`, `status` and the build name the place and the type expected, never the value. A backup keeps it. The private file is not rewritten for it, so it is said each time; `--keep` of such a value is refused. A `null` counts as wrong, except on a preference of the private file's own list, where it means "removed". A wrong type in the base stops the build with nothing written: fix it by a commit. Not checked: the accepted words (a `permissions.defaultMode` that Claude Code does not know still disables the file), what is inside `env` or inside a hook, and a key added by a later version.
+
 The three files (private, active and base) must be strict JSON: `030`, `.5`, `+1` or `nan` make a file invalid, even though `jq` reads them.
 
 `make link` ends with 1 when the build leaves something waiting or is refused, after doing everything else. If it is refused and the active file was a link to some other file, that link now points at the clone's `settings.json`, the other file untouched and named in the output.
@@ -399,7 +402,7 @@ The three files (private, active and base) must be strict JSON: `030`, `.5`, `+1
 | `outside change` | warn | `--keep`, `--drop`, or a commit in the base |
 | `personal preference that cannot apply` | warn | the line says which: wrong type, a base plugin turned off, a marketplace or a kept key the base also sets; fix the private file or the base |
 | `ordinary update available` | warn | `make link` |
-| `invalid configuration` | fail | the line names the cause (unreadable JSON, a key the private file may not hold, Git failing); fix it, then `make link` |
+| `invalid configuration` | fail | the line names the cause (unreadable JSON, a key the private file may not hold, a wrong type in the base, Git failing); fix it, then `make link` |
 
 The session start says the same in one line: at every opening for protection and invalid, once per content for the others. It is a hook of the file it judges, so a malformed file, `disableAllHooks` or a lost `SessionStart` entry silence it: only `make doctor` reports those. Nothing is rebuilt silently: only a command you run builds.
 

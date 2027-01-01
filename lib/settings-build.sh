@@ -122,18 +122,19 @@ say_unread() {   # after a compute: the history was asked for and not read
 }
 
 # Judged by what jq prints too: what replaces the active file is one object
-# with every refusal, question and hook event of the base.
+# with every refusal, question and hook event of the base, and no wrong type.
 sound_result() {   # <staged result>
   local said
-  said="$(jq -rs --slurpfile b "$W/base" '
+  said="$(jq -rs -L "$LIB" --slurpfile b "$W/base" '
+    include "settings-report";
     def gap($k): ($b[0].permissions[$k] // [])
       - (.[0].permissions[$k] // []);
     if length == 1 and (.[0] | type) == "object"
-      and gap("deny") == [] and gap("ask") == []
+      and (.[0] | misfits) == [] and gap("deny") == [] and gap("ask") == []
       and ($b[0].hooks // {} | keys) - (.[0].hooks // {} | keys) == []
     then "sound" else empty end' "$1")" || said=""
   [ "$said" = sound ] || die "the result does not hold the refusals of the" \
-    "base, nothing written"
+    "base, or holds a wrong type, nothing written"
 }
 
 # <rows | after>: what a build settles is not said once it has run.
@@ -163,23 +164,27 @@ rebuild() {
 
 keep_active() {   # nothing to rebuild: only the choices are recorded
   # A decision, or an entry that leaves the private file: backed up first.
-  if [ -s "$FLAGS" ] || [ -e "$W/left" ]; then back_up; fi
+  if [ -s "$FLAGS" ] || [ -e "$W/left" ] || [ -e "$W/ignored" ]
+  then back_up; fi
   if [ "$(jq . "$W/private")" != "$(jq . "$W/new-private")" ]; then
     echo "settings: choices of the interface taken in"; rows after
   elif waiting; then
     echo "settings: waiting for your decision"; rows after
   elif [ "$(jq -r .code "$W/out")" = 3 ]; then
     echo "settings: not applied"; rows after
+  else jq -r '.after[] | select(startswith("  ignored   "))' "$W/out"
   fi
   take_private; chmod 600 "$ACTIVE"
   put "$W/new-built" "$BUILT"
 }
 
 # <whether the private file is about to lose an entry> <whether the active file
-# has no room for it>: then the file is backed up as it is, too.
+# has no room for it>: then the file is backed up as it is, too. <whether a
+# wrong value leaves the private file>
 stage_left() {
   [ "$1" != true ] || stage left "$W/left"
   [ "$2" != true ] || : > "$W/odd"
+  [ "$3" != true ] || stage ignored "$W/ignored"
 }
 
 show_preview() {   # printed, then what it read is remembered
@@ -207,7 +212,7 @@ held_back() {   # what a preview of the day read has moved: it is shown again
 forget_state() { forget previewed; forget said; forget redo; }
 
 cmd_build() {
-  local behind left odd
+  local behind left odd ignored
   take_lock; plain_saved; sweep
   compute
   if stale_preview; then held_back; return 1; fi
@@ -215,9 +220,9 @@ cmd_build() {
   sound_result "$W/new-active"
   stage built "$W/new-built"; still "$ACTIVE" "$W/active"
   tighten
-  read -r behind left odd \
-    <<<"$(jq -r '"\(.behind) \(.left != null) \(.odd)"' "$W/out")"
-  stage_left "$left" "$odd"
+  read -r behind left odd ignored <<<"$(jq -r \
+    '"\(.behind) \(.left != null) \(.odd) \(.ignored != null)"' "$W/out")"
+  stage_left "$left" "$odd" "$ignored"
   # Anything but a clear "false" rebuilds: the staged file is checked.
   if [ -L "$ACTIVE" ] || [ "$behind" != false ]; then rebuild
   else keep_active; fi
@@ -266,12 +271,14 @@ cmd_start() {
 
 # ── undo: nothing below needs more than a backup ──
 choose() {
+  local part
   compute; still "$ACTIVE" "$W/active"
   stage private "$W/new-private"
-  if jq -e .left "$W/out" >/dev/null; then
-    stage left "$W/left"
-    mkdir -p "$SAVED"; chmod 700 "$SAVED"; number "$W/left"
-  fi
+  for part in ignored left; do
+    jq -e ".$part" "$W/out" >/dev/null || continue
+    stage "$part" "$W/$part"
+    mkdir -p "$SAVED"; chmod 700 "$SAVED"; number "$W/$part"
+  done
   take_private
 }
 

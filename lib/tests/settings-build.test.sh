@@ -264,6 +264,8 @@ HARMLESS=(allowedThings includeCoAuthoredBy modelling tokenizer authored)
 for k in "${GUARDED[@]}" "${HARMLESS[@]}"; do
   edit ".[\"$k\"] = 1"
 done
+# The documented ones of these names take a value of their type.
+edit '.sandbox = {"a":1} | .apiKeyHelper = "1" | .includeCoAuthoredBy = true'
 # statusLine is guarded by its name, even with no word of the list in it.
 edit '.outer = {"a":[{"enableSandbox":1}]} | .env.MINE = "1"
   | .statusLine = {"type":"other"}'
@@ -272,7 +274,7 @@ want="$(sorted "${GUARDED[@]}" env.MINE statusLine)"
 run status; check W1-guarded-names "$RC:$(waits protection)" "3:$want"
 check W2-harmless-names "$(waits outside)" "$(sorted "${HARMLESS[@]}")"
 run build; check W3-carried "$RC:$(q '[.sandbox, .env.MINE, .statusLine.type,
-  .includeCoAuthoredBy]')" '5:[1,"1","other",1]'
+  .includeCoAuthoredBy]')" '5:[{"a":1},"1","other",true]'
 built; edit '.env.MINE = "ZZ_env" | .statusLine.command = "ZZ_line"'
 run build --keep env.MINE --keep statusLine
 check W4-kept "$RC:$(p .keep)" '0:{"env":{"MINE":"ZZ_env"},'\
