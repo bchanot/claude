@@ -410,7 +410,7 @@ bash ~/.claude/lib/settings-build.sh undo          # the last backup
 bash ~/.claude/lib/settings-build.sh undo --first  # the very first state
 ```
 
-Both need neither `jq` nor Git, and leave the private file as it is (choices made in the interface are taken into it first, when that can be done). A second `undo` brings back what the first replaced. `undo --first` gives the link to the clone again where the machine started from it or from no file; after `git restore`, that link reads the committed file, so the output lists what no longer applies, with a `cp` command to put it back when the backup holds nothing that must stay out of the repository.
+Both need neither `jq` nor Git, and leave the private file as it is (choices made in the interface are taken into it first, when that can be done). A second `undo` brings back what the first replaced. Without `jq`, a replaced file that the tool did not write is not put back, since nothing can check it: that second `undo` changes nothing, names the file and ends with 1. Install `jq` and run `undo` again. `undo --first` gives the link to the clone again where the machine started from it or from no file; after `git restore`, that link reads the committed file, so the output lists what no longer applies, with a `cp` command to put it back when the backup holds nothing that must stay out of the repository.
 
 An undo does not last past the next `make link`, `make update` or `make plugin` (or `make install`): each rebuilds from the base and the private file, and turns a link back into a real file. To stay on the old state, run none of them, or correct the private file first. Before going back to an older version of this repository, run `undo --first`: its `link.sh` replaces the real file with a link.
 

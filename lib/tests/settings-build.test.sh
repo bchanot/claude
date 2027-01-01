@@ -1540,13 +1540,18 @@ check F6-raw-kept \
 run undo
 check F7-twice-over-malformed "$RC:$(valid "$A"):$(allvalid):$(cat \
   "$S/unchecked-1"):$(unchecked)" '0:yes:yes:{"model"::1'
-# Twice gives back what was live, byte for byte, and the last result with it.
+# Without jq the second undo refuses: nobody could check what was put aside.
+# With jq it gives back what was live, byte for byte, and the last result.
 twice() {   # <name>
   cp "$A" "$H/live"; cp "$C/settings.built.json" "$H/last"
-  nojq undo; a="$RC"; nojq undo
-  check "F8-nojq-twice $1" "$a:$RC:$(cmp -s "$A" "$H/live" && echo back):$(cmp \
-    -s "$C/settings.built.json" "$H/last" && echo same):$(unchecked)" \
-    0:0:back:same:1
+  nojq undo; a="$RC"; cp "$A" "$H/put"; nojq undo
+  check "F8-nojq-twice $1" "$a:$RC:$(cmp -s "$A" "$H/put" && echo \
+    untouched):$(has "$OUT" "$S/unchecked-1"):$(unchecked)" 0:1:untouched:yes:1
+  [ "$1" != malformed ] || return 0
+  run undo
+  check "F8-jq-gives-it-back $1" "$RC:$(cmp -s "$A" "$H/live" && echo \
+    back):$(cmp -s "$C/settings.built.json" "$H/last" && echo \
+    same):$(unchecked)" 0:back:same:1
 }
 for how in carried edited; do for held in valid refused; do
   ready; run build
@@ -1561,7 +1566,7 @@ check F8-malformed-not-handed-to-jq "$RC:$(valid "$A")" 0:yes
 ready; run build; edit '.model = "only-here"'; nojq undo; run build; run undo
 check F8-a-build-forgets-it "$RC:$(q .model)" '0:"mine"'
 ready; run build; edit '.model = "x"'; cp "$A" "$H/x"; nojq undo
-edit '.model = "y"'; cp "$A" "$H/y"; nojq undo
+edit '.model = "y"'; cp "$A" "$H/y"; nojq undo --first
 check F8-never-overwritten "$(cmp "$S/unchecked-1" "$H/x" && echo x):$(cmp \
   "$S/unchecked-2" "$H/y" && echo y):$(has "$OUT" unchecked-2)" x:y:yes
 ready; run build; printf '{"model":' > "$A"; cp "$A" "$H/before"
@@ -1868,6 +1873,33 @@ ready; mv "$A" "$H/other"; ln -s "$H/other" "$A"; chmod 644 "$H/other"
 DENY="$A" via "$WORK/nocp" undo
 check N12-link-not-named "$RC:$(real):$(find "$H/other" -perm 644 \
   | grep -c .):$(unchecked)" 1:link:1:0
+# ── without jq, what nobody checked is not put back ──
+ready; run build; edit '.model = "only-here"'; nojq undo; cp "$A" "$H/put"
+nojq undo
+check Q26-refused "$RC:$(cmp "$A" "$H/put" && echo same):$(has "$OUT" \
+  "$S/unchecked-1 was put aside unchecked and jq is missing")" 1:same:yes
+check Q26-the-way-back "$(has "$OUT" 'Install jq, then run the same undo'):$(has \
+  "$OUT" 'undo --first'):$(has "$OUT" "numbered backups are in $S")" yes:yes:yes
+nojq undo --first; a="$RC:$(q .model)"; nojq undo
+check Q26-backups-stay "$a:$RC:$(q .model)" '0:"mine":0:"mine"'
+ready; run build; cp "$C/settings.built.json" "$S/unchecked-1"
+echo unchecked-1 > "$S/redo"; nojq undo
+check Q26-the-tools-own "$RC:$(cmp "$A" "$NEWER" && echo back)" 0:back
+# ── the note of what was put aside: unchecked- and digits, nothing else ──
+for name in unchecked-1.ref.json unchecked-x unchecked-; do
+  ready; run build; echo '{"planted":1}' > "$S/$name"; echo "$name" > "$S/redo"
+  run undo
+  check "G70-redo $name" "$RC:$(same "$A" "$H/previous"):$(q .planted)" \
+    0:true:null
+done
+# ── a last result that cannot be copied does not stop an undo ──
+ready; run build; edit '.model = "only-here"'; : > "$S/unchecked-1.ref.json"
+OUT="$(HOME="$H" DENY="$C/settings.built.json" PATH="$WORK/nocp:$NOJQ" \
+  "$BASH" "$R/lib/settings-build.sh" undo 2>&1)"; RC=$?
+check G71-undo-goes-on "$RC:$(same "$A" "$H/previous"):$(has "$OUT" \
+  'no reference is kept'):$(unchecked)" 0:true:yes:1
+check G71-no-stale-reference "$([ -e "$S/unchecked-1.ref.json" ] \
+  || echo gone)" gone
 # ── the printed command, with a path that needs quoting ──
 commit .; fresh; H="$WORK/q'h"; C="$H/.claude"; mkdir -p "$C"
 A="$C/settings.json"; P="$C/settings.personal.json"; S="$C/settings-backups"

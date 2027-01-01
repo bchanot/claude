@@ -247,7 +247,12 @@ keep_unchecked() {   # <file>
 # last result is noted beside it, and the next undo takes both back.
 note_last() {   # <reference of the unchecked file>
   if [ ! -e "$BUILT" ]; then rm -f "$1"; return 0; fi
-  dup "$BUILT" "$W/next-ref"; put "$W/next-ref" "$1"
+  # Not dup: an undo goes on without this copy. An older reference must go.
+  if { cp "$BUILT" "$W/next-ref" && cmp -s "$BUILT" "$W/next-ref"; } 2>/dev/null
+  then put "$W/next-ref" "$1"; return 0; fi
+  rm -f "$1"
+  echo "settings: $BUILT cannot be copied, no reference is kept beside the" \
+    "file replaced"
 }
 
 offer_back() {   # the next undo starts from what this one put aside
@@ -256,13 +261,23 @@ offer_back() {   # the next undo starts from what this one put aside
   remember "${UNCHECKED##*/}" redo || true
 }
 
+unverifiable() {   # <file put aside>
+  die "$1 was put aside unchecked and jq is missing to check it: nothing" \
+    "replaced. Install jq, then run the same undo: it checks that file and" \
+    "puts it back if it reads as settings. Without jq: undo --first, and the" \
+    "numbered backups are in $SAVED"
+}
+
 returned() {   # prints that file, when it is there and can be used
   local name to
   name="$(recall redo)"
-  case "$name" in */*) return 1 ;; unchecked-*) ;; *) return 1 ;; esac
+  case "$name" in unchecked-*) ;; *) return 1 ;; esac
+  case "${name#unchecked-}" in ''|*[!0-9]*) return 1 ;; esac
   to="$SAVED/$name"
-  [ -f "$to" ] && [ ! -L "$to" ] && [ -r "$to" ] \
-    && { ! jq_works || is_json "$to"; } && echo "$to"
+  [ -f "$to" ] && [ ! -L "$to" ] && [ -r "$to" ] || return 1
+  if jq_works; then is_json "$to" || return 1
+  else checked "$to" || unverifiable "$to"; fi
+  echo "$to"
 }
 
 checked() {   # <file>: the tool wrote it, or it can be read as settings
