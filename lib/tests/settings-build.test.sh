@@ -1036,7 +1036,6 @@ truth_decide() {
   on '.hooks.New = 0 | .hooks.Stop += [0]'; truth malformed-hooks-added
 }
 truth_history() {
-  cut_history
   written_back "$TB"; edit '.enabledPlugins["q@m"] = true'
   PATH="$WORK/nolog:$PATH" truth history-not-read
   check T-history-line "$(grep -c "$UNREAD" "$H/t-said")" 1
@@ -1236,7 +1235,6 @@ ALL='enabledPlugins.old@m enabledPlugins.q@m enabledPlugins.was@m '
 ALL="${ALL}extraKnownMarketplaces.gone "
 unread_checks() {
 local how
-cut_history
 written_back "$KB"; edit '.enabledPlugins["q@m"] = true'; cp "$A" "$H/a"
 for how in nolog nocat noread; do
   with "$how" status
@@ -1409,7 +1407,7 @@ check N72-private-file-there "$(has "$OUT" protection)" yes
 # ── when the history counts as read ──
 past_checks() {
 local side='.enabledPlugins["side@m"]' new='enabledPlugins.q@m '
-cut_history; failing mute jq "'.history == true'"
+failing mute jq "'.history == true'"
 # a version git cannot give: the history is not read
 mkdir "$WORK/lost"
 { printf '#!/bin/sh\ncase "$*" in *cat-file*)\n'
@@ -1430,6 +1428,22 @@ git -C "$R" -c user.name=t -c user.email=t@t.invalid \
   merge -q -s ours side -m m
 fresh link; run build; edit "$side = true"; run status
 check G74-full-history "$RC:$(waits outside)" '5:enabledPlugins.side@m '
+# so is what only the resolution of a merge held
+local evil='.enabledPlugins["evil@m"]'
+commit "$KB"; git -C "$R" checkout -q -b merged; commit "$KB | .env.E = \"m1\""
+git -C "$R" checkout -q main; commit "$KB | .env.E = \"m2\""
+git -C "$R" -c user.name=t -c user.email=t@t.invalid \
+  merge -q --no-commit -s ours merged >/dev/null
+commit "$KB | $evil = true"; commit "$KB"
+fresh link; run build; edit "$evil = true"; run status
+check G77-merge-result "$RC:$(waits outside)" '5:enabledPlugins.evil@m '
+# and what only the first commit held, whatever the person's log.showRoot says
+R="$R.root"; mkdir -p "$R/lib"; cp "$ROOT"/lib/settings-* "$R/lib/"
+git -C "$R" init -q -b main; commit "$KB | $evil = true"; commit "$KB"
+git -C "$R" config log.showRoot false
+fresh link; run build; edit "$evil = true"; run status
+check G78-first-commit "$RC:$(waits outside)" '5:enabledPlugins.evil@m '
+R="${R%.root}"
 # a copy of the tree without .git has no history to read, not an empty one
 mkdir -p "$R.bare/lib"; cp "$R"/lib/settings-* "$R.bare/lib/"
 commit "$KB"; cp "$R/settings.json" "$R.bare/"
@@ -1440,6 +1454,9 @@ fresh; OUT="$(HOME="$H" bash "$R.bare/lib/settings-build.sh" build 2>&1)"
 check G76-no-git-new-machine "$?:$(lines):$(real)" 0:0:file
 }
 
+# Fakes that several groups run are written once, before the jobs: one job
+# rewriting what another is running makes both fail now and then.
+cut_history
 # Each group in a job, its own repository and HOME, beside the cut builds.
 GROUPS_RUN='carried ground refusal secret history everything names
   keeps shapes perm old preview preview_edges preview_link start
@@ -1596,6 +1613,13 @@ done; done
 ready; run build; printf '{"model":' > "$A"; twice malformed
 ready; run build; printf '{"model":' > "$A"; nojq undo; run undo
 check F8-malformed-not-handed-to-jq "$RC:$(valid "$A")" 0:yes
+skipped_one="$S/unchecked-1 cannot be read as settings, the last numbered"
+check F8-malformed-said "$(has "$OUT" "$skipped_one backup is taken instead")" \
+  yes
+ready; run build; printf '{"model":' > "$A"; nojq undo
+OUT="$(HOME="$H" bash "$R/lib/settings-build.sh" undo 2>&1 >/dev/null)"; RC=$?
+check F8-malformed-said-on-stderr "$RC:$(has "$OUT" \
+  'cannot be read as settings')" 0:yes
 ready; run build; edit '.model = "only-here"'; nojq undo; run build; run undo
 check F8-a-build-forgets-it "$RC:$(q .model)" '0:"mine"'
 ready; run build; edit '.model = "x"'; cp "$A" "$H/x"; nojq undo

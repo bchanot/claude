@@ -17,12 +17,23 @@ alive() { kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1; }
 
 busy() {   # <holder>
   die "another build or undo is running (process $1), nothing written:" \
-    "run it again when it has ended"
+    "run it again when it has ended. If process $1 is no build or undo," \
+    "remove $LOCK"
 }
 
 stuck() {   # <what is in the way…>
   die "nothing written: $* cannot be taken over. Run it again; if that" \
     "stays, see that no build or undo runs, then remove what is named"
+}
+
+moved() {
+  die "the lock changed while it was taken, nothing written: run it again"
+}
+
+# No holder to read after every try: released each time, or no write at all.
+no_holder() {
+  ! ln -s "$$" "$W/probe" 2>/dev/null || moved
+  die "cannot write in $DIR, nothing written"
 }
 
 # A try that meets a lock just released is made again.
@@ -34,7 +45,7 @@ take_lock() {
     [ -z "$held" ] || break
     [ ! -e "$LOCK" ] || [ -L "$LOCK" ] || stuck "$LOCK"
   done
-  [ -n "$held" ] || die "cannot write in $DIR, nothing written"
+  [ -n "$held" ] || no_holder
   case "$held" in 0*|*[!0-9]*) stuck "$LOCK" ;; esac
   [ ! -d "$LOCK" ] || stuck "$LOCK"
   ! alive "$held" || busy "$held"
@@ -50,8 +61,7 @@ take_over() {   # <dead holder>
     && mv -f "$W/lock" "$LOCK" && locked_by "$LOCK" "$$"
   then mine=true; fi
   rm -f "$claim"
-  [ "$mine" = true ] \
-    || die "the lock changed while it was taken, nothing written: run it again"
+  [ "$mine" = true ] || moved
 }
 
 release() {   # only what holds this run's number
@@ -275,7 +285,9 @@ returned() {   # prints that file, when it is there and can be used
   case "${name#unchecked-}" in ''|*[!0-9]*) return 1 ;; esac
   to="$SAVED/$name"
   [ -f "$to" ] && [ ! -L "$to" ] && [ -r "$to" ] || return 1
-  if jq_works; then is_json "$to" || return 1
+  # Said on stderr: what this prints is its result.
+  if jq_works; then is_json "$to" || { echo "settings: $to cannot be read as" \
+    "settings, the last numbered backup is taken instead" >&2; return 1; }
   else checked "$to" || unverifiable "$to"; fi
   echo "$to"
 }

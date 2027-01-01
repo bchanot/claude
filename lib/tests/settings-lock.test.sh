@@ -64,7 +64,8 @@ ends() {   # <fake> <number>: released, waited for; its end in RC and OUT
   : > "$H/release.$1"; wait "$2"; RC=$?; OUT="$(cat "$H/said.$1")"
 }
 busy() { has "$OUT" "another build or undo is running (process $1), nothing \
-written: run it again when it has ended"; }
+written: run it again when it has ended. If process $1 is no build or undo, \
+remove $L"; }
 
 # ── a holder that lives ──
 for pair in 'build undo' 'undo build' 'build build'; do
@@ -134,6 +135,15 @@ mkdir "$WORK/noln"; printf '#!/bin/sh\nexit 1\n' > "$WORK/noln/ln"
 chmod +x "$WORK/noln/ln"
 ready; OUT="$(HOME="$H" PATH="$WORK/noln:$PATH" bash "$TOOL" build 2>&1)"
 check L15-cannot-write "$?:$(has "$OUT" "cannot write in $C"):$(locks)" 1:yes:0
+# each try meets a lock that is gone again: the folder takes a link all right
+mkdir "$WORK/flit"
+{ printf '#!/bin/sh\ncase "$*" in */settings-build.lock) exit 1 ;; esac\n'
+  printf 'exec %q "$@"\n' "$(command -v ln)"; } > "$WORK/flit/ln"
+chmod +x "$WORK/flit/ln"
+ready; OUT="$(HOME="$H" PATH="$WORK/flit:$PATH" bash "$TOOL" build 2>&1)"
+check L20-released-each-time "$?:$(has "$OUT" 'the lock changed while it was '\
+'taken, nothing written: run it again'):$(has "$OUT" 'cannot write'):$(locks)" \
+  1:yes:no:0
 
 # ── released whatever ends the run ──
 ready; echo '{"hooks":{}}' > "$P"; run build

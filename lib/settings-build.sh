@@ -103,12 +103,14 @@ judge() {   # <past bases>: the comparison, in $W/out
 # out. Non-zero: it was not read. A cut one is not read, nor one with a version
 # git cannot give, and without a repository there is none to read.
 # --full-history: a side branch whose change a merge left out counts too.
+# -m, each merge against each parent: what only its resolution held counts.
+# --root: the first commit counts whatever log.showRoot says.
 past_bases() {
   [ -e "$REPO/.git" ] || return 1
   [ "$(git -C "$REPO" rev-parse --is-shallow-repository)" = false ] || return 1
-  git -C "$REPO" log --full-history --diff-filter=d \
-    --format='%H:settings.json' -- settings.json \
-    | git -C "$REPO" cat-file --batch=$'\001' \
+  git -C "$REPO" -c log.diffMerges=separate log -m --root --full-history \
+    --diff-filter=d --format='%H:settings.json' -- settings.json \
+    | awk '!seen[$0]++' | git -C "$REPO" cat-file --batch=$'\001' \
     | jq -Rs 'if any(split("\n")[]; endswith(":settings.json missing")) then []
         else [split("\u0001\n")[] | fromjson? | objects] end' > "$1" \
     && [ "$(jq 'length > 0' "$1")" = true ]
