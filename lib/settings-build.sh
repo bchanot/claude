@@ -12,8 +12,9 @@
 #            backup only: a choice that cannot be taken in is said and passed
 # Exit: 0 up to date · 1 refused · 3 protection · 5 a key waits · 4 other.
 # build, preview: 0, 1 (nothing written), 5 (something still waits).
-# shortcut: no lock, the files are compared again just before each replace
-# (a write in that instant is lost). Upgrade: Claude Code's own lock, if any.
+# build, undo: one at a time, behind a lock (lib/settings-files.sh).
+# shortcut: Claude Code takes no lock, the files are compared again just before
+# each replace (a write in that instant is lost). Upgrade: its lock, if any.
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE
 umask 077
@@ -21,7 +22,7 @@ LIB="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(dirname "$LIB")"
 DIR="$HOME/.claude"; ACTIVE="$DIR/settings.json"
 PRIVATE="$DIR/settings.personal.json"; BUILT="$DIR/settings.built.json"
-SAVED="$DIR/settings-backups"
+SAVED="$DIR/settings-backups"; LOCK="$DIR/settings-build.lock"
 # shellcheck source=lib/settings-files.sh
 . "$LIB/settings-files.sh"
 die() { echo "settings: ${WHY:-}$*" >&2; exit 1; }
@@ -203,7 +204,7 @@ forget_state() { forget previewed; forget said; forget redo; }
 
 cmd_build() {
   local behind left odd
-  plain_saved; sweep
+  take_lock; plain_saved; sweep
   compute
   if stale_preview; then held_back; return 1; fi
   stage private "$W/new-private"; stage target "$W/new-active"
@@ -350,7 +351,7 @@ settled() {   # after a restore
 cmd_undo() {
   local from before first="${1:-}"
   NUMBERED=""
-  plain_saved
+  take_lock; plain_saved
   from="$(pick "$first")"
   fetch "$from"
   take_in
@@ -393,7 +394,7 @@ case "$verb" in
   build|undo) W="$(mktemp -d "$DIR/.settings-build.XXXXXX")" ;;
   *) W="$(mktemp -d "${TMPDIR:-/tmp}/settings.XXXXXX")" ;;
 esac || die "no temporary folder"
-trap 'rm -rf "$W"' EXIT
+trap 'release; rm -rf "$W"' EXIT
 NEW=false; LINKED=false; FLAGS=/dev/null; MODE=build; WHY=""
 case "$verb" in
   build|preview) : > "$W/flags"; read_flags "$@"; "cmd_$verb" ;;

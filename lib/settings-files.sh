@@ -1,6 +1,65 @@
 # shellcheck shell=bash
-# lib/settings-files.sh: the files, their renames and their backups. Sourced by
-# lib/settings-build.sh, which sets the paths and holds jq's verdicts (sift).
+# lib/settings-files.sh: the lock, the files, their renames and their backups.
+# Sourced by lib/settings-build.sh, which sets the paths and holds jq's
+# verdicts (sift).
+
+# The lock is a link whose text is the holder's process number: made in one
+# step, so there is never one without its holder.
+locked_by() { [ "$(readlink "$1" 2>/dev/null)" = "$2" ]; }
+
+# A folder in the way would take the link inside itself.
+new_lock() {   # <path>
+  [ ! -d "$1" ] && ln -sn "$$" "$1" 2>/dev/null && locked_by "$1" "$$"
+}
+
+# kill cannot reach the process of another account, ps sees it.
+alive() { kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1; }
+
+busy() {   # <holder>
+  die "another build or undo is running (process $1), nothing written:" \
+    "run it again when it has ended"
+}
+
+stuck() {   # <what is in the way…>
+  die "nothing written: $* cannot be taken over. Run it again; if that" \
+    "stays, see that no build or undo runs, then remove what is named"
+}
+
+# A try that meets a lock just released is made again.
+take_lock() {
+  local held=""
+  for _ in 1 2 3; do
+    ! new_lock "$LOCK" || return 0
+    held="$(readlink "$LOCK" 2>/dev/null)" || held=""
+    [ -z "$held" ] || break
+    [ ! -e "$LOCK" ] || [ -L "$LOCK" ] || stuck "$LOCK"
+  done
+  [ -n "$held" ] || die "cannot write in $DIR, nothing written"
+  case "$held" in 0*|*[!0-9]*) stuck "$LOCK" ;; esac
+  [ ! -d "$LOCK" ] || stuck "$LOCK"
+  ! alive "$held" || busy "$held"
+  take_over "$held"
+}
+
+# One run only replaces the lock of a dead holder: the one that made the claim,
+# and still reads that number once it has it.
+take_over() {   # <dead holder>
+  local claim="$LOCK.$1" mine=false
+  new_lock "$claim" || stuck "$LOCK, claimed by $claim,"
+  if locked_by "$LOCK" "$1" && ln -s "$$" "$W/lock" \
+    && mv -f "$W/lock" "$LOCK" && locked_by "$LOCK" "$$"
+  then mine=true; fi
+  rm -f "$claim"
+  [ "$mine" = true ] \
+    || die "the lock changed while it was taken, nothing written: run it again"
+}
+
+release() {   # only what holds this run's number
+  local link
+  for link in "$LOCK" "$LOCK".*; do
+    ! locked_by "$link" "$$" || rm -f "$link"
+  done
+}
 
 # A copy that was cut short may still report success.
 dup() { { cp "$1" "$2" && cmp -s "$1" "$2"; } || die "cannot read or copy $1"; }
