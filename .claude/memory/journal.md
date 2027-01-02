@@ -884,3 +884,6 @@ rules:
 
 ## 2026-12-31
 - Wave 2 of Context & Performance open: run-reconcile merged d728867d (83 of 83 suites green on assembly; provider timing test red 3 runs of 4 while other program held cores, 1.9 s calm: load, not change). Trials: session configuration, private repository, isolation between projects, provider profiles, on audit branch. Lot 2 in development.
+
+## 2027-01-02
+- Wave 2 of Context & Performance: four lots merged 2027-01-02, provider reading linear 1d174037, memory mod timing tests 0ca6039e, git hooks run machine-wide ce808438 (live: fake key refused), private names forms 7bd351cc. Preferences branch under last correction (gate red three times, each fix added new defect: subtract, not add). Delivery analysis: user present = work advances 78 % of time, checks find one gap per pass.

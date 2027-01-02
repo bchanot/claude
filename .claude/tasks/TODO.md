@@ -111,9 +111,15 @@ Open children of the shipped phases (History 2026-11-12), text verbatim.
   - [x] doctor residue check covers enabledPlugins + skillOverrides (9c9a024, H7).
 
 ### Actionable
-- [ ] PRIORITY git hooks a repository brings along (user 2026-12-30, risk HIGH, detail kept off this public repository until fixed): tighten what `gitflow init` and the session-start refresh accept and activate, `lib/gitflow.sh` + `lib/gitflow-test.sh`. Same run, same files: a rule for Anthropic keys in the shared pre-commit hook (the installed gitleaks 8.16.0 does not know them; this repository's commit check does), 2 unused variables of the suite (shellcheck SC2034)
+- [x] git hooks a repository brings along: merged ce808438 (2027-01-02), machine-wide folder runs, own or ambiguous setting left alone and said, provider key rule in shared pre-commit; 13 repositories here migrate at next session start; follow-up below
+- [ ] hooks follow-up (Q18), private plan v2 `.superpowers/sdd/2026-12-30-hooks-location/suite-plan-v2.md`: waits user answers Q32 Q33; regeneration of generated hooks by user
+- [ ] docs false since ce808438: README.md:603, docs/MEASURES.md:16, ARCHITECTURE.md:25 (fresh clone: `make link`; install-hook only writes portable copy); CHANGELOG lines of 1d174037 0ca6039e ce808438 7bd351cc owed
+- [ ] `check --names` slow on long lists (20 clients 8 s, 300 names in one entry unfinished in 540 s): compute `declared_as` once, call `held_back` once; two unused imports in provider_test.py; with lot CF
+- [ ] parked (user 2027-01-02): list in small letters `a. b. c. d.` = false alert for name `A.B.C.`, documented, no fix now
+- [ ] provider gate, before any wiring (lot 3B): allow reading a client site without freeing name everywhere (`public_names` frees all questions); package runner then bare program name taken for provider; punycode address not decoded
+- [ ] provider gate: same growth with length in lib/provider/gate.py (one very long word, ten values read eleven times): with lot 3B
 - [x] DONE 2026-12-31 (bugfix/reconcile-clean-worktree, merged d728867d): run-reconcile green in a clean worktree, 32 cases, nothing installed by hand needed
-- [ ] provider suite, `test_a_long_command_is_read_fast` depends on the load of the machine (user 2026-12-31 wants an entirely green reference): elapsed time under 3 s, 1.9 s when calm, up to 3.7 s when another program takes the cores. Measure processor time of the child, and growth with the length; the limit is not raised
+- [x] provider suite, `test_a_long_command_is_read_fast`: reading of leading words linear, merged 1d174037 (2027-01-02), limit not raised
 - [x] DONE 2026-12-30 (bugfix/floor-guard-clear-text, merged 6f078a95): floor-guard, decrypted content no longer goes to the disk
 - [ ] /orchestrate, first real interactive run under the user's eyes (user 2026-12-25), on Routine (repo `~/Documents/sport`): never seen with real agents: `finish` confirmation in a merge series, end of a shared plan after its merge, `( cd <worktree> && git merge … )` approved by a person. Plan: `plan` then 2 lots, one merged by `integrate`; note what differs, fix as `bugfix`
 - [ ] /orchestrate limits to close when met (`docs/ORCHESTRATE.md` § Limites): sudden kill on current version, usage limit reached, Rust / React / Docker lots, macOS and bash 3.2, flaky suite; git guard blind spots (header of `hooks/worktree-guard.sh`)

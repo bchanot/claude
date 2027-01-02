@@ -1,5 +1,7 @@
 """lib/project_policy.py: what cannot be trusted is refused, a repository
 cannot widen its own class."""
+import contextlib
+import io
 import json
 import os
 import re
@@ -7,13 +9,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, LIB)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import commit_shapes
 import project_policy as pp
-from private_names_table import CASES, OFFERED, declared
+from private_names_table import CASES, NOT_OFFERED, OFFERED, declared
 
 
 class Case(unittest.TestCase):
@@ -265,6 +270,30 @@ class Lookup(Case):
             for variant in wanted:
                 self.assertNotRegex(variant, pp.names_pattern(e))
 
+    def test_glued_initials_are_read_in_a_camel_case_word(self):
+        e = self.client('A.B.C.')
+        found = re.compile(pp.names_pattern(e))
+        self.assertIsNone(found.search('parseABCFile'))
+        self.assertTrue(commit_shapes.named('parseABCFile', found))
+        self.assertFalse(commit_shapes.named('parseAbcFile', found))
+
+    def test_a_folder_in_capitals_counts_as_named_by_initials(self):
+        for r in ('clients/ABC', 'clients/xyz'):
+            os.makedirs(f'{self.d}/{r}')
+        e = self.projects({'path': self.d + '/clients', 'class': 'client',
+                           'names': ['A.B.C.', 'X.Y.Z.']})
+        self.assertEqual(pp.lacking(e[0], set()), ['xyz'])
+
+    def test_a_long_text_is_searched_in_linear_time(self):
+        found = re.compile(pp.names_pattern(
+            self.client(['A.B.C.', 'Jo et Fils'])))
+        for unit in ('a ', 'a.', 'a. b. ', 'jo et ', 'joet', 'A', 'x '):
+            text = unit * (65536 // len(unit))
+            begin = time.monotonic()
+            self.assertIsNone(found.search(text), unit)
+            # one pass takes milliseconds, a square one many minutes
+            self.assertLess(time.monotonic() - begin, 2, unit)
+
     def test_public_names_free_the_name_without_its_legal_form(self):
         e = self.client('SCI Les Trois Chênes', public_names=True)
         self.assertEqual(pp.names_pattern(
@@ -358,6 +387,97 @@ class Lookup(Case):
         self.assertNotIn(self.d, pp.unnamed_warning(e))
 
 
+class Measure(Case):
+    """What `check --names` offers, against the text of a repository."""
+
+    def write(self, name, text):
+        with open(f'{self.d}/{name}', 'wb') as h:
+            h.write(text.encode())
+
+    def repository(self):
+        repo = self.d + '/repo'
+        self.git('init', '-q', repo)
+        self.write('outside', 'Nortek\n')
+        os.symlink(self.d + '/outside', repo + '/link.txt')
+        for name, text in (('a.txt', 'chez nous\nChez Zed, chezMoi\nx\n'),
+                           ('b.env', 'Nortek\n'), ('c.bin', 'Nortek\0'),
+                           ('untracked', 'Nortek\n')):
+            self.write('repo/' + name, text)
+        self.git('add', '-f', 'a.txt', 'b.env', 'c.bin', 'link.txt',
+                 cwd=repo)
+        return repo
+
+    def said(self, names, folder, shown=True):
+        entries = self.projects({'path': self.d, 'class': 'client',
+                                 'names': names})
+        out = io.StringIO()
+        with mock.patch.object(pp, 'own_folder', return_value=folder), \
+                contextlib.redirect_stdout(out):
+            pp.tell_clients(entries, shown)
+        return out.getvalue()
+
+    def test_tracked_text_only_is_counted(self):
+        repo = self.repository()
+        self.assertEqual(pp.held(['Chez', 'Nortek'], repo),
+                         {'Chez': 2, 'Nortek': 0})
+        self.assertIsNone(pp.held(['Chez'], self.d))
+
+    def test_a_program_the_repository_names_does_not_run(self):
+        repo, mark = self.repository(), self.d + '/ran'
+        self.write('hook', f'#!/bin/sh\n: > "{mark}"\n')
+        os.chmod(self.d + '/hook', 0o755)
+        self.git('config', 'core.fsmonitor', self.d + '/hook', cwd=repo)
+        self.assertEqual(pp.held(['Nortek'], repo), {'Nortek': 0})
+        self.assertFalse(os.path.exists(mark))
+
+    def test_an_odd_path_stops_the_measure_and_nothing_else(self):
+        repo, odd = self.repository(), os.fsdecode(b'caf\xe9')
+        self.write('repo/' + odd, 'x\n')
+        self.git('add', odd, cwd=repo)
+        self.assertIsNone(pp.held(['Nortek'], repo))
+        # as before for every other caller of git(): an odd path is an
+        # error, never « no repository »
+        away = f'{self.d}/{odd}'
+        self.git('init', '-q', away)
+        os.mkdir(away + '/sub')
+        with self.assertRaises(UnicodeDecodeError):
+            pp.git(away + '/sub', 'rev-parse', '--git-dir')
+
+    def test_a_form_ordinary_text_holds_is_set_apart(self):
+        out = self.said(['Chez Marcel', 'Nortek Conseil'],
+                        self.repository())
+        self.assertIn('entry 1 does not protect: Nortek\n', out)
+        self.assertIn("entry 1: not proposed: Chez (already in this "
+                      "repository's texts, 2 lines)\n", out)
+        out = self.said(['Chez Marcel'], self.d + '/repo')
+        self.assertIn('entry 1 does not protect: nothing to propose\n', out)
+
+    def test_a_name_not_offered_is_listed_apart_with_why(self):
+        repo = self.repository()
+        for name, form, why in NOT_OFFERED:
+            out = self.said([name], repo)
+            self.assertIn('entry 1 does not protect: nothing to propose\n',
+                          out, name)
+            self.assertIn(f'entry 1: not proposed: {form} ({why}, 0 lines)\n',
+                          out, name)
+        out = self.said(['SARL A & B'], self.d)
+        self.assertIn('entry 1: not proposed: A & B (parts too short)\n', out)
+        self.assertIn('could not be measured', out)
+        self.assertNotIn('not proposed',
+                         self.said(['SARL J.P.', 'J.P.'], repo))
+
+    def test_without_a_repository_the_offer_says_so(self):
+        out = self.said(['Chez Marcel'], self.d)
+        self.assertIn('entry 1 does not protect: Chez\n', out)
+        self.assertIn('could not be measured', out)
+
+    def test_plain_check_reads_no_file(self):
+        with mock.patch.object(pp, 'held') as held:
+            out = self.said(['Chez Marcel'], self.d, shown=False)
+        held.assert_not_called()
+        self.assertIn('1 variant of its names', out)
+
+
 class Cli(Case):
     def run_cli(self, *args):
         r = subprocess.run(['bash', f'{LIB}/project-policy.sh', *args],
@@ -387,6 +507,9 @@ class Cli(Case):
         self.assertEqual((rc, 'WARNING' in out), (1, True))
         self.assertIn('entry 1: this folder does not exist', out)
         self.assertIn('WARNING', self.run_cli('class', self.d + '/web')[1])
+        # written in two pieces: no tracked line holds it, this one neither
+        rare = 'zor' + 'bivu'
+        client = rare.capitalize()
         os.makedirs(self.d + '/quokka')
         with open(p, 'w') as h:
             json.dump({'version': 1, 'projects': [
@@ -407,8 +530,8 @@ class Cli(Case):
         self.assertIn('entry 1 leaves out: docs, quokka',
                       self.run_cli('check', '--names')[1])
         self.assertNotIn('variant', out)
-        for names, n in ((['Garage Zorglub'], 1), (['Zorglub'], 0),
-                         (['Garage Zorglub', 'zorglub'], 0)):
+        for names, n in (([f'Garage {client}'], 1), ([client], 0),
+                         ([f'Garage {client}', rare], 0)):
             with open(p, 'w') as h:
                 json.dump({'version': 1, 'projects': [
                     {'path': self.d + '/web', 'class': 'client',
@@ -417,8 +540,8 @@ class Cli(Case):
             rc, out = self.run_cli('check')
             self.assertEqual((rc, 'note entry 1: 1 variant of its names not '
                               'protected' in out), (0, bool(n)), names)
-            self.assertNotIn('orglub', out)
-            self.assertEqual('entry 1 does not protect: Zorglub' in
+            self.assertNotIn(rare[1:], out)
+            self.assertEqual(f'entry 1 does not protect: {client}' in
                              self.run_cli('check', '--names')[1], bool(n))
 
     def test_clients_under_a_folder_with_a_name_of_its_own_are_told(self):
