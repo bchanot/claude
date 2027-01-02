@@ -429,6 +429,155 @@ base_hook() {
 'added by hand: left out')" yes
 }
 
+# ── one level down: a wrong name or entry leaves alone ──
+refused_base_more() {
+  refused_base session '.attribution.sessionUrl = "ZZWRONG"' \
+    attribution.sessionUrl boolean
+  refused_base base-ref '.worktree.baseRef = 4242424' worktree.baseRef string
+  refused_base skill '.skillOverrides.s1 = 4242424' skillOverrides.s1 string
+}
+lone_name() {
+  built; edit '.sandbox = {enabled: "ZZWRONG"}'; run status
+  check E1-lone-name "$RC:$(has "$OUT" 'ignored   active file, sandbox.'\
+'enabled: wrong type, boolean expected, the whole key is left out')" 3:yes
+  built; edit '.statusLine = {type: "command", command: 4242424,
+    padding: 1}'; run status
+  check E2-status-line-goes-whole "$RC:$(has "$OUT" 'statusLine.command: '\
+'wrong type, string expected, the whole key is left out')" 3:yes
+  run build; check E3-gone "$(q 'has("statusLine")')" false
+  built; edit '.sandbox = {enabled: true, excludedCommands: "ZZWRONG"}'
+  run status; check E4-the-rest-waits "$RC:$(has "$OUT" 'whole key'):$(has \
+    "$OUT" 'protection  sandbox: may touch')" 3:no:yes
+  run build; check E5-built "$RC:$(q .sandbox)" '5:{"enabled":true}'
+}
+kept_inner() {
+  built; jq -n '{keep: {sandbox: {enabled: true,
+    excludedCommands: "ZZWRONG"}}}' > "$P"; cp "$P" "$H/p"; run build
+  check E6-kept-rest-applies "$RC:$(q .sandbox):$(cmp "$P" "$H/p" \
+    && echo same)" '0:{"enabled":true}:same'
+  run status; check E7-said-as-protection "$RC:$(has "$OUT" \
+    'keep.sandbox.excludedCommands: wrong type')" 3:yes
+  built; edit '.companyAnnouncements = ["ok", 4242424]'; run build
+  check E8-entry-only "$RC:$(q .companyAnnouncements)" '5:["ok"]'
+}
+
+# ── every place of both tables ──
+# "<place> | <wrong value> | <right neighbour> | <true when it is kept>"
+BESIDE='.besideKey = "b" | .besideKey == "b"'
+every_top() {
+  local k t
+  while read -r k t; do
+    case "$t" in
+      'array of strings') printf '["%s"]|["ok",4242424]|.|.["%s"]==["ok"]\n' \
+        "$k" "$k" ;;
+      string) printf '["%s"]|4242424|%s\n' "$k" "${BESIDE/ | /|}" ;;
+      *) printf '["%s"]|"ZZWRONG"|%s\n' "$k" "${BESIDE/ | /|}" ;;
+    esac
+  done < <(table)
+}
+# Ground of the base: the base wins, whatever stands beside.
+every_ground() {
+  local k
+  for k in hard_deny soft_deny allow environment; do
+    printf '["autoMode","%s"]|["ok",4242424]|%s\n' "$k" "${BESIDE/ | /|}"
+  done
+  for k in allow ask deny additionalDirectories; do
+    printf '["permissions","%s"]|["ok",4242424]|%s\n' "$k" "${BESIDE/ | /|}"
+  done
+  for k in defaultMode disableBypassPermissionsMode disableAutoMode; do
+    printf '["permissions","%s"]|4242424|%s\n' "$k" "${BESIDE/ | /|}"
+  done
+  printf '["hooks","Stop"]|"ZZWRONG"|%s\n' "${BESIDE/ | /|}"
+}
+# One row of the table: <place> <wrong value> <neighbour> <its check>
+row() { printf '%s|%s|%s|%s\n' "$@"; }
+every_inner() {
+  local k
+  row '["sandbox","enabled"]' '"ZZWRONG"' \
+    '.sandbox.excludedCommands=["ok"]' '.sandbox.excludedCommands==["ok"]'
+  row '["sandbox","excludedCommands"]' '["ok",4242424]' \
+    '.sandbox.enabled=true' \
+    '.sandbox=={"enabled":true,"excludedCommands":["ok"]}'
+  row '["sandbox","excludedCommands"]' '"ZZWRONG"' \
+    '.sandbox.enabled=true' '.sandbox=={"enabled":true}'
+  row '["statusLine","type"]' '4242424' \
+    '.statusLine.command="c"' 'has("statusLine")|not'
+  row '["statusLine","command"]' '4242424' \
+    '.statusLine.type="command"' 'has("statusLine")|not'
+  row '["attribution","commit"]' '4242424' \
+    '.attribution.pr="x"' '.attribution=={"pr":"x"}'
+  row '["attribution","pr"]' '4242424' \
+    '.attribution.commit="x"' '.attribution=={"commit":"x"}'
+  row '["attribution","sessionUrl"]' '"ZZWRONG"' \
+    '.attribution.commit="x"' '.attribution=={"commit":"x"}'
+  row '["worktree","symlinkDirectories"]' '["ok",4242424]' \
+    '.' '.worktree.symlinkDirectories==["ok"]'
+  row '["worktree","sparsePaths"]' '"ZZWRONG"' \
+    '.worktree.baseRef="head"' '.worktree=={"baseRef":"head"}'
+  row '["worktree","baseRef"]' '4242424' \
+    '.worktree.sparsePaths=["ok"]' '.worktree=={"sparsePaths":["ok"]}'
+  row '["skillOverrides","s1"]' '4242424' \
+    '.skillOverrides.s2="off"' '.skillOverrides=={"s2":"off"}'
+  row '["enabledPlugins","q@m"]' '"ZZWRONG"' \
+    '.enabledPlugins["z@m"]=true' '.enabledPlugins["z@m"]'
+  row '["extraKnownMarketplaces","mk"]' '"ZZWRONG"' \
+    '.extraKnownMarketplaces.m2={}' '.extraKnownMarketplaces.m2=={}'
+  row '["modelSettings","m1"]' '"ZZWRONG"' \
+    '.modelSettings.m2={}' '.modelSettings.m2=={}'
+  for k in failIfUnavailable autoAllowBashIfSandboxed allowUnsandboxedCommands
+  do row "[\"sandbox\",\"$k\"]" '"ZZWRONG"' '.sandbox.enabled=true' \
+    '.sandbox=={"enabled":true}'; done
+}
+every_place() { every_top; every_ground; every_inner; }
+# What may touch a protection ends status with 3; any other with 4 or 5.
+PROTECTS='^\["(apiKeyHelper|awsAuthRefresh|awsCredentialExport|autoMode'
+PROTECTS+='|availableModels|claudeMdExcludes|disableAllHooks|fastMode|hooks'
+PROTECTS+='|enableAllProjectMcpServers'
+PROTECTS+='|otelHeadersHelper|permissions|sandbox|statusLine|teammateMode)"'
+read -r -d '' HELD <<'JQ' || true
+(.permissions | .deny == ["d1","d2"] and .ask == ["k1"]
+  and .defaultMode == "auto") and .autoMode == {"hard_deny":["h1"]}
+  and .hooks == $b[0].hooks
+JQ
+one_place() {   # <path> <wrong> <neighbour> <its check>
+  local said code
+  built; edit "$3 | setpath($1; $2)"; run status; code=$RC
+  case "$code" in 4|5) said=other ;; *) said=$code ;; esac
+  if grep -qE "$PROTECTS" <<<"$1"; then check "M-code $1" "$said" 3
+  else check "M-code $1" "$said" other; fi
+  run build; said=$(case "$RC" in 0|5) echo ok ;; esac)
+  check "M-built $1 $2" "$said:$(has "$OUT" 'ignored   active file, '):$(
+    quiet)" 'ok:yes:no no '
+  check "M-beside $1 $2" "$(q "$4")" true
+  check "M-backup $1 $2" "$(backups "any(.[]; getpath($1) == $2)")" true
+  said="$(jq --slurpfile b "$R/settings.json" "$HELD" "$A")"
+  check "M-base $1 $2" "$said" true
+}
+places_part() {   # <number of 6>
+  local path wrong beside kept
+  while IFS='|' read -r path wrong beside kept; do
+    one_place "$path" "$wrong" "$beside" "$kept"
+  done < <(every_place | awk -v n="$1" 'NR % 6 == n % 6')
+}
+places_1() { places_part 1; }; places_2() { places_part 2; }
+places_3() { places_part 3; }; places_4() { places_part 4; }
+places_5() { places_part 5; }; places_6() { places_part 6; }
+
+# ── the names of the real base ──
+# Judged by a table, or named in MIGRATION's "Not checked" sentence.
+real_names() {
+  local left name missed=""
+  left="$(sed -n 's/.*Not checked: //p' "$ROOT/MIGRATION.md")"
+  while read -r name; do
+    case "$left" in *"\`$name\`"*) ;; *) missed="$missed $name" ;; esac
+  done < <(jq -r -L "$ROOT/lib" 'include "settings-report"; . as $f
+    | [keys[] | [.]] + [keys[] as $k | select($k != "env")
+      | $f[$k] | objects | keys[] | [$k, .]]
+    | .[] | select(expected(.) == null) | join(".")' "$ROOT/settings.json")
+  check U1-every-name-of-the-real-base "$missed" ''
+  check U2-env-is-named "$(has "$left" "\`env\`")" yes
+}
+
 in_group() {   # <number> <function>: its own repository and machines
   G="$WORK/g$1"; N=0; pass=0; fail=0; mkdir -p "$G"; repo "$G/repo"
   use "$G/seed"; mkdir -p "$C"; run build; cp -pR "$C" "$G/ready"
@@ -458,5 +607,11 @@ total 13 14 15 16 17 18
 group 19 nested_base_b; group 20 nested_base_c; group 21 null_checked
 group 22 null_written_back; group 23 undo_says; group 24 base_hook
 total 19 20 21 22 23 24
+group 25 refused_base_more; group 26 lone_name; group 27 kept_inner
+group 28 real_names
+total 25 26 27 28
+group 31 places_1; group 32 places_2; group 33 places_3
+group 34 places_4; group 35 places_5; group 36 places_6
+total 31 32 33 34 35 36
 
 printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

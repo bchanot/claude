@@ -108,9 +108,9 @@ def known_types: {"string": "advisorModel apiKeyHelper agent
     fallbackModel",
   "object or false": "attribution"}
   | [to_entries[] | .key as $t | .value | splits("[ \n]+") | {(.): $t}] | add;
-# One level down, the same source and the same rule. statusLine takes both of
-# its names: without one it is refused too. Nothing is judged inside a hook nor
-# a marketplace: only that entry is ignored.
+# One level down, the same source and the same rule; "*" stands for any name.
+# statusLine takes both of its names: without one it is refused too. Nothing is
+# judged inside a hook nor a marketplace: only that entry is ignored.
 def inner_types: {
   "autoMode": {hard_deny: "array of strings", soft_deny: "array of strings",
     allow: "array of strings", environment: "array of strings"},
@@ -118,9 +118,11 @@ def inner_types: {
     autoAllowBashIfSandboxed: "boolean", allowUnsandboxedCommands: "boolean",
     excludedCommands: "array of strings"},
   "statusLine": {type: "string", command: "string"},
-  "attribution": {commit: "string", pr: "string"},
+  "attribution": {commit: "string", pr: "string", sessionUrl: "boolean"},
   "worktree": {symlinkDirectories: "array of strings",
-    sparsePaths: "array of strings"}};
+    sparsePaths: "array of strings", baseRef: "string"},
+  "skillOverrides": {"*": "string"}};
+def inner($k; $n): (inner_types[$k // ""] // {}) | .[$n // ""] // .["*"];
 def strings_list($k): ($k | length) == 2 and $k[0] == "permissions"
   and ($k[1] | IN("allow", "ask", "deny", "additionalDirectories"));
 # The type expected at a place; null: not judged, as what sits inside env.
@@ -133,8 +135,8 @@ def expected($k): if ($k | length) == 1 then known_types[$k[0]]
   elif $k[0] == "extraKnownMarketplaces" or $k[0] == "modelSettings"
   then "object"
   elif $k[0] == "keep" and ($k | length) == 2 then known_types[$k[1]]
-  elif $k[0] == "keep" then inner_types[$k[1] // ""][$k[2] // ""]
-  else inner_types[$k[0]][$k[1] // ""] end;
+  elif $k[0] == "keep" then inner($k[1]; $k[2])
+  else inner($k[0]; $k[1]) end;
 def all_strings: type == "array" and all(.[]; type == "string");
 def fits_type($t): type as $y
   | if $t == null then true
@@ -145,7 +147,8 @@ def fits_type($t): type as $y
     else $y == $t end;
 # The names of the second table that the object at $k holds, or must hold.
 def inner_places($k): (getpath($k) | objects) as $o
-  | inner_types[$k[-1]] | keys_unsorted[] as $n
+  | inner_types[$k[-1]] as $t
+  | (if $t["*"] then $o else $t end | keys_unsorted[]) as $n
   | select($k[-1] == "statusLine" or ($o | has($n))) | $k + [$n];
 def judged: . as $f | [keys_unsorted[] | [.]]
   + [("permissions", "hooks", "enabledPlugins", "extraKnownMarketplaces",
@@ -154,9 +157,9 @@ def judged: . as $f | [keys_unsorted[] | [.]]
   + [((keys_unsorted[] | [.]), (.keep | objects | keys_unsorted[]
       | ["keep", .]))
     | select(inner_types[.[-1]]) as $k | $f | inner_places($k)];
-# What the tool leaves out for a wrong place: one level down, the whole key.
-def handled: if .[0] == "keep" then .[:2]
-  elif inner_types[.[0]] then .[:1] else . end;
+# What the tool leaves out for a wrong place: that place, but statusLine goes
+# whole.
+def handled: if length > 1 and .[-2] == "statusLine" then .[:-1] else . end;
 # Every place that holds a wrong type, a null included.
 def wrong_places: . as $f | [judged[] as $k
   | select($f | getpath($k) | fits_type(expected($k)) | not) | $k];
@@ -164,6 +167,22 @@ def wrong_places: . as $f | [judged[] as $k
 def misfits: . as $f | places as $listed | wrong_places
   | map(select(. as $k
     | ($f | getpath($k)) != null or ($listed | index([$k])) == null));
+def left_out($k; $ref): ($ref | try getpath($k) catch null) as $v
+  | if $v == null then delpaths([$k]) else setpath($k; $v) end;
+# A list keeps its right entries; anything else, and a list with none, takes the
+# value of $ref or leaves. A key of the second table emptied that way goes too.
+def without($bad; $ref): reduce ($bad | map(handled) | unique[]) as $k (.;
+    (if expected($k) == "array of strings" and (getpath($k) | type) == "array"
+      then getpath($k) | map(strings) else [] end) as $right
+    | if $right != [] then setpath($k; $right)
+      else left_out($k; $ref)
+        | if ($k | length) > 1 and inner_types[$k[-2]] != null
+            and getpath($k[:-1]) == {}
+          then left_out($k[:-1]; $ref) else . end
+      end)
+  # Settings of no model left: not a choice of {}.
+  | if any($bad[]; .[0] == "modelSettings" and length == 2)
+      and .modelSettings == {} then del(.modelSettings) else . end;
 # A base plugin the person turned off: the active value is not the last result.
 def turned($b; $a; $r): [$b.enabledPlugins // {} | keys[]
   | ["enabledPlugins", .] as $k | ($a | maybe($k)) as $v
@@ -437,12 +456,26 @@ def back_note($c; $k): ($c.ga | at($k)) as $v
 # The place and the type expected, never the value.
 def mistyped($doc; $k): "\(place_name($doc; $k)): wrong type, "
   + "\(expected($k)) expected";
+# A key of the second table of which nothing is left: $k is one of its names.
+def emptied($doc; $bad; $k): ($k | length) > 1 and inner_types[$k[-2]] != null
+  and ($doc | without($bad; {}) | getpath($k[:-1])) == null;
+# The closed list of the private file holds preferences; elsewhere a wrong
+# place may leave a protection out: the base's ground, statusLine, or a name.
+# A preference of the closed list stays one, whatever its name says.
+def wrong_kind($where; $doc; $k):
+  (if $k[0] == "keep" then $k[1:] else $k end) as $p
+  | if ($where == "active" or $k[0] == "keep") and (listed($p[0]) | not)
+      and ((ground | index([$p[0]])) != null or $p[0] == "statusLine"
+        or any($p[], ($doc | getpath($k) | key_names[]); touches))
+    then "protection" else "preference" end;
 def wrong_type($where; $doc; $bad): $bad[] as $k
-  | div("preference"; place_name($doc; $k);
+  | emptied($doc; $bad; $k) as $all
+  | div(wrong_kind($where; $doc; $k); place_name($doc; $k);
       "wrong type, \(expected($k)) expected")
   | .row = "ignored   \($where) file, \(mistyped($doc; $k))"
+    + (if $all then ", the whole key is left out" else "" end)
   # The key that leaves with it is told too.
-  | .whole = place_name($doc; $k | handled);
+  | .whole = place_name($doc; if $all then $k[:-1] else $k | handled end);
 def plugin_notes($b; $gn; $off): ($off[] | . as $p | div("preference";
       place_name($b; ["enabledPlugins", $p]);
       "the base enables \($p | told), you turned it off: say so in the "
