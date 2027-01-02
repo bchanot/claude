@@ -52,7 +52,63 @@ CASES = [
     ('SARL Data Services', 'import data_services', False),
     ('SAS Formation Conseil', 'formation, conseil et suivi', False),
     ('SARL Transport Express', 'transport express', False),
-    # a name made of initials alone is found as written, no other way
+    ('S.A. Duval Frères', 'duval freres', True),
+    # initials of three or more, declared with dots: the usual writings
+    ('A.B.C.', 'devis A.B.C. reçu', True),
+    ('A.B.C.', 'a.b.c', True),
+    ('A.B.C.', 'A-B-C', True),
+    ('A.B.C.', 'a b c', True),
+    ('A.B.C.', 'A. B. C.', True),
+    ('A.B.C.', 'ABC', True),
+    ('A.B.C.', 'devis ABC-2', True),
+    ('A.B.C.', 'envoyé à ABC', True),
+    # another sign than the one inside refuses nothing
+    ('A.B.C.', 'envoyé à A.B.C', True),
+    ('A.B.C.', 'A.B.C à Paris', True),
+    ('A.B.C.', 'il y a A-B-C', True),
+    ('A.B.C.', 'A. B. C. à Paris', True),
+    # glued in capitals only
+    ('A.B.C.', 'abc', False),
+    ('A.B.C.', 'Abc', False),
+    ('A.B.C.', 'ABCD', False),
+    ('A.B.C.', 'XABCX', False),
+    ('A.B.C.', 'ABCÉ', False),
+    # never inside a longer run of the same writing, one writing at a time
+    ('A.B.C.', 'A.B.C.D.', False),
+    ('A.B.C.', 'a b c d', False),
+    ('A.B.C.', 'x.a.b.c', False),
+    ('A.B.C.', 'A-B-C-D', False),
+    ('A.B.C.', 'A. B. C. D.', False),
+    ('A.B.C.', 'A.B-C', False),
+    ('A.B.C.', 'envoyé à A B C', False),  # the hole of the spaces
+    ('S.A.R.', 'S.A.R.L.', False),
+    # no-break spaces and hyphens of a text copied from a page
+    ('A.B.C.', 'A\xa0B\xa0C', True),
+    ('A.B.C.', 'a.\u202fb.\u202fc.', True),
+    ('A.B.C.', 'A\u2011B\u2011C', True),
+    ('A.B.C.', 'A\xa0B\xa0C\xa0D', False),
+    ('A.B.C.', 'A\u2011B\u2011C\u2011D', False),
+    ('A.B.C.', 'A.\xa0B.\xa0C.\xa0D.', False),
+    # what is written as declared is found everywhere, as before
+    ('A.B.C', 'A.B.C.D.', True),
+    ('A.B.C', 'x.a.b.c', True),
+    ('A.B.C', 'ABC', True),
+    ('É.D.F.', 'ÉDF', True),
+    ('É.D.F.', 'EDF', True),
+    ('É.D.F.', 'e.d.f', True),
+    ('É.D.F.', 'édf', False),
+    ('C.A.F.', 'CAFÉ', False),
+    # two letters, spaces in the declaration: as written only
+    ('J.P.', 'JP', False),
+    ('A B C', 'ABC', False),
+    # a joined "et" or "and", as a whole word
+    ('Jo et Fils', 'joetfils.fr', True),
+    ('Jo et Fils', 'JOETFILS', True),
+    ('Jo et Fils', 'banjoetfils', False),
+    ('Jo et Fils', 'joetfilsx', False),
+    ('Li et Wu', 'lietwu', False),
+    ('A et Bertrand', 'aetbertrand', False),
+    # initials joined by "&" are found as written, no other way
     ('C&A', 'ça va', False),
     ('C&A', 'boutique C&A', True),
     ('A & B', 'def add(a, b):', False),
@@ -71,11 +127,29 @@ OFFERED = [
     ('Menuiserie Duval Frères', ['Duval Frères']),
     ('SARL Martin', ['Martin']),
     (('SARL Martin', 'Martin'), []),
-    ('Acme Shop', []),
+    ('Acme Shop', ['Acme']),
+    ('Nortek Conseil', ['Nortek']),
+    ('Nortek Duval Conseil', []),  # the first of two words only
+    ('Duval Frères', ['Duval']),
+    ('Garage Lefèvre-Marchand', ['Lefèvre Marchand']),
+    ('SARL A.B.C.', ['A.B.C.']),
+    ('SARL Jo et Fils', ['Jo et Fils']),
+    ('SARL A et B', []),
+    ('SARL Web et Design', []),
+    ('SARL Formation et Conseil', []),
+    ('SARL J.P.', []),
     ('Nortek', []),
     ('SARL A & B', []),
     ('SARL Web Design', []),
     ('Agence Web Design', []),
+]
+
+# (name declared, without its legal form and not offered, why): listed apart
+NOT_OFFERED = [
+    ('SARL Zu et Vo', 'Zu et Vo', 'parts too short'),
+    ('SARL Groupe et Services', 'Groupe et Services', 'everyday words'),
+    ('SARL Formation et Conseil', 'Formation et Conseil', 'everyday words'),
+    ('SARL J.P.', 'J.P.', 'two initials'),
 ]
 
 

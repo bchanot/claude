@@ -43,6 +43,12 @@ patisserie pharmacie plomberie restaurant salon service societe solutions
 sons source studio traiteur transport transports
 d de des du l la le les the'''.split())
 JOINERS = {'and', 'et'}
+# initials with their dots, `J.P.` or `A.B.C`
+DOTTED = r'(?<!\w)[^\W\d_](?:\.[^\W\d_](?!\w))+\.?'
+# what may stand between spread initials: a sign or a pair, the same all along
+SIGNS = ('.', '-', ' ', *(a + b for a in '.- ' for b in '.- '))
+# a sign as typed, or as a text copied from a page writes it (no-break ones)
+TYPED = {'.': r'\.', '-': '[-\u2011]', ' ': '[ \xa0\u202f]'}
 FLAGS = ('public_names', 'generic_folder')
 KEYS = {'path', 'class', *FLAGS, *LISTS}
 
@@ -139,8 +145,7 @@ def legal_or_initials(dotted):
 
 def words(name):
     """Words of a name, `S.A.R.L.` read as one; "&" stays, it joins two."""
-    dotted = re.sub(r'(?<!\w)[^\W\d_](?:\.[^\W\d_](?!\w))+\.?',
-                    lambda m: legal_or_initials(m[0]), name)
+    dotted = re.sub(DOTTED, lambda m: legal_or_initials(m[0]), name)
     return re.findall(r'[^\W_]+|&', dotted)
 
 
@@ -184,16 +189,151 @@ def variants(name):
         yield said
 
 
+def initials(name):
+    """Letters of a name that is three initials or more with their dots and
+    nothing else, '' for any other."""
+    name = unicodedata.normalize('NFC', name)
+    letters = name.replace('.', '')
+    return letters if len(letters) > 2 and re.fullmatch(DOTTED, name) else ''
+
+
+def joined(said):
+    """Whether an "et" or "and" stands between these words and they are more
+    than initials: two characters or more each, three for one of them."""
+    sizes = [len(w) for w in said if bare(w) not in JOINERS and w != '&']
+    return any(bare(w) in JOINERS for w in said[1:-1]) \
+        and min(sizes, default=0) > 1 and max(sizes) > 2
+
+
+def unsaid(name):
+    """What `check --names` offers beside the variants: the first of two
+    words, and the name without its legal form when it is initials or holds
+    a joiner."""
+    said = without_legal(name)
+    if len(said) == 2 and telling(said[:1]):
+        yield said[:1]
+    if joined(said) and any(bare(w) not in EVERYDAY | GENERIC | TOOLS
+                            for w in said if w != '&'):
+        yield said
+    for dotted in re.findall(DOTTED, name):
+        if list(initials(dotted)) == said:
+            yield [dotted]
+
+
+def declared_as(e):
+    """Patterns of the names of an entry, each one whole."""
+    return [re.compile(whole(word(n, True))) for n in e['names']]
+
+
 def offered(e):
-    """Variants of the names of an entry that nothing protects yet: `check
-    --names` lists them, the user adds to "names" those people write."""
-    known = [re.compile(whole(word(n, True))) for n in e['names']]
+    """Shorter forms of the names of an entry that nothing protects yet:
+    `check --names` lists them, the user adds to "names" those people
+    write."""
+    known = declared_as(e)
     out = {}
-    for said in (v for n in e['names'] for v in variants(n)):
+    for said in (v for n in e['names']
+                 for v in (*filter(telling, variants(n)), *unsaid(n))):
         text = ' '.join(w for w in said if w != '&')
-        if telling(said) and not any(k.fullmatch(text) for k in known):
+        if not any(k.fullmatch(text) for k in known):
             out[text] = None
     return list(out)
+
+
+def why_not(said):
+    """Why a name without its legal form is not offered, in a few words."""
+    parts = [bare(w) for w in said if w != '&' and bare(w) not in JOINERS]
+    if [len(w) for w in parts] == [1, 1] and len(said) == 2:
+        return 'two initials'
+    if set(parts) <= EVERYDAY | GENERIC | TOOLS:
+        return 'everyday words'
+    return 'parts too short'
+
+
+def as_written(name, said):
+    """These words of a name in its own writing: `J.P.` keeps its dots."""
+    dotted = [d for d in re.findall(DOTTED, name)
+              if list(d.replace('.', '')) == said]
+    return (dotted or [' '.join(said)])[0]
+
+
+def held_back(e):
+    """Names without their legal form that are neither protected nor offered,
+    each with why: `check --names` lists them apart."""
+    more, out = set(offered(e)), {}
+    for name in e['names']:
+        said = without_legal(name)
+        if not said or said == words(name):
+            continue
+        form = as_written(name, said)
+        spaced = ' '.join(w for w in said if w != '&')
+        if more.isdisjoint((form, spaced)) \
+                and not any(k.fullmatch(form) for k in declared_as(e)):
+            out[form] = why_not(said)
+    return out
+
+
+def own_folder():
+    """Where this file really is: the repository it belongs to is the
+    ordinary text `check --names` measures against."""
+    return os.path.dirname(os.path.realpath(__file__))
+
+
+def tracked_files(folder):
+    """Files git tracks in the repository holding folder, none when git
+    cannot say. A .env file and whatever goes through a link stay closed."""
+    try:  # a path that is no UTF-8 leaves the repository unmeasured
+        top = git(folder, 'rev-parse', '--show-toplevel')
+        # core.fsmonitor may name a program of that repository: not run
+        names = git(top, '-c', 'core.fsmonitor=false', 'ls-files',
+                    '-z').split('\0') if top else []
+    except UnicodeDecodeError:
+        return []
+    paths = [os.path.join(top, n) for n in names if n and '.env' not in n]
+    return [p for p in paths
+            if os.path.realpath(p) == p and os.path.isfile(p)]
+
+
+def text_of(path):
+    """Content of a text file, '' for a binary or an unreadable one."""
+    try:
+        with open(path, 'rb') as h:
+            data = h.read()
+    except OSError:
+        return ''
+    return '' if b'\0' in data else data.decode('utf-8', 'replace')
+
+
+def count_lines(text, wanted, count):
+    """Add to count the lines of a text that hold each form, read as the
+    commit check reads a line. wanted: form to (its words, its pattern)."""
+    import commit_shapes
+    flat = bare(text)
+    # the pattern is slow, and asked only where every word of the form is
+    here = [f for f, (parts, _) in wanted.items()
+            if all(p in flat for p in parts)]
+    rows = zip(text.split('\n'), flat.split('\n')) if here else ()
+    for line, low in rows:
+        for f in here:
+            parts, found = wanted[f]
+            count[f] += all(p in low for p in parts) and commit_shapes.named(
+                commit_shapes.plain(line), found)
+
+
+def held(forms, folder):
+    """Lines of the tracked text of a repository that hold each form; None
+    when nothing could be measured."""
+    files = tracked_files(folder) if forms else []
+    if forms and not files:
+        return None
+    # `python3 -I` leaves the folder of this file out of the path
+    sys.path.append(os.path.dirname(os.path.realpath(__file__)))
+    wanted = {f: ([w for w in re.split(r'[\W_]+', bare(f))
+                   if w and w not in JOINERS],
+                  re.compile(whole(word(f, True)))) for f in forms}
+    count = dict.fromkeys(forms, 0)
+    for path in files:
+        count_lines(text_of(path), wanted, count)
+    return count
 
 
 def check_entry(e, n):
@@ -388,19 +528,67 @@ BETWEEN = (r'(?:[\W_]|(?<=[\W_])(?:amp|and|et)(?=[\W_])'
            r'|(?<=[^\W_]{3})(?:and|et)(?=[^\W_]{3}))*')
 
 
+def capital(c):
+    """A capital letter, with any of its usual accents or none."""
+    base = unicodedata.normalize('NFD', c.upper())[0]
+    forms = {base, c.upper(), *ACCENTS.get(base.lower(), '').upper()}
+    return f'[{"".join(sorted(forms))}]' + MARK
+
+
+def spread(letters, sign):
+    """These letters with this sign between them, never a part of a longer
+    run of single letters written the same way."""
+    single = r'[^\W\d_]'
+    # after ". " a small letter is a word of the sentence
+    then = r'(?-i:[A-ZÀ-ÖØ-Þ])' if sign == '. ' else single
+    mark = ''.join(TYPED[c] for c in sign)
+    body = mark.join(spelled(bare(c)) for c in letters)
+    return (rf'(?<!(?<![^\W_]){single}{mark}){body}'
+            rf'(?!{mark}{then}(?![^\W_]))')
+
+
+def writings(letters):
+    """The usual writings of initials: glued in capitals only, or spread out
+    in any case."""
+    glued = ''.join(map(capital, letters))
+    # the first letter is looked at once, not once for each sign
+    first = spelled(bare(letters[0]))
+    apart = '|'.join(spread(letters, s) for s in SIGNS)
+    return rf'(?<![^\W_])(?-i:{glued})(?![^\W_])|(?={first})(?:{apart})'
+
+
+def loose(said, declared):
+    """The parts of a name with what may stand between them."""
+    inner = [w for w in said[1:-1] if not declared or w not in JOINERS]
+    parts = map(spelled, [*said[:1], *inner, *said[1:][-1:]])
+    return (BETWEEN if declared else r'[-_.]').join(parts)
+
+
+def plain_words(name):
+    """Words of a name in small letters, without their accents."""
+    plain = ''.join(c for c in unicodedata.normalize('NFC', name.lower())
+                    if not unicodedata.combining(c))
+    return [w for w in re.split(r'[\W_]+', plain) if w]
+
+
 def word(name, declared):
     """A declared name is found whatever separates its parts ("Acme Shop",
     acme-shop, acmeshop, "Acme & Shop"). A folder name keeps a sign between
-    them: with a space, `easy-read` would forbid two ordinary words."""
-    plain = ''.join(c for c in unicodedata.normalize('NFC', name.lower())
-                    if not unicodedata.combining(c))
-    said = [w for w in re.split(r'[\W_]+', plain) if w]
+    them: with a space, `easy-read` would forbid two ordinary words. What is
+    written as the name is always found."""
+    said = plain_words(name)
+    forms = [re.escape(name)]
     if declared and not any(len(w) > 1 for w in said):
-        return re.escape(name)   # initials: as written, no other way
-    inner = [w for w in said[1:-1] if not declared or w not in JOINERS]
-    parts = map(spelled, [*said[:1], *inner, *said[1:][-1:]])
-    loose = (BETWEEN if declared else r'[-_.]').join(parts)
-    return f'{re.escape(name)}|{loose}' if loose else re.escape(name)
+        # initials: no other writing below three, or without dots
+        if initials(name):
+            forms.append(writings(initials(name)))
+    else:
+        body = loose(said, declared)
+        if body:
+            forms.append(body)
+        if declared and joined(said):  # `joetfils`, the "et" glued
+            forms.append(spelled(''.join(said)))
+    return '|'.join(forms)
 
 
 def whole(body):
@@ -450,7 +638,32 @@ def remarks(e, left):
             for serious, n, what in kinds if n]
 
 
-def tell(k, e, listed, shown):
+def apart_line(form, why, count):
+    """A form set apart: why, and its lines when they could be counted."""
+    if count is None:
+        return f'{form} ({why})'
+    return f'{form} ({why}, {count[form]} line{"s" * (count[form] != 1)})'
+
+
+def tell_offers(k, more, back, count):
+    """The shorter forms, for `check --names`: one that ordinary text holds
+    is not proposed, and listed apart with those held back, each with why and
+    its count. count: None when it could not be measured."""
+    apart = {f: "already in this repository's texts"
+             for f in more if count and count[f]}
+    free = [f for f in more if f not in apart]
+    apart.update(back)
+    none = 'nothing to propose' if apart else 'nothing more'
+    print(f'entry {k} does not protect: ' + (', '.join(free) or none))
+    if (more or back) and count is None:
+        print(f'note entry {k}: could not be measured against ordinary text '
+              '(no repository or no git here)')
+    if apart:
+        print(f'entry {k}: not proposed: '
+              + ', '.join(apart_line(f, w, count) for f, w in apart.items()))
+
+
+def tell(k, e, listed, shown, count):
     """What check says of one client entry; whether something is missing."""
     names, left = sorted(names_of(e, listed)), lacking(e, listed)
     print(f'entry {k}, client: {len(names)} protected names')
@@ -466,9 +679,19 @@ def tell(k, e, listed, shown):
     if shown:
         print(f'entry {k} protects: ' + ', '.join(names))
         print(f'entry {k} leaves out: ' + (', '.join(left) or 'nothing'))
-        print(f'entry {k} does not protect: '
-              + (', '.join(more) or 'nothing more'))
+        tell_offers(k, more, held_back(e), count)
     return any(serious for serious, _ in said)
+
+
+def tell_clients(entries, shown):
+    """What check says of each client entry, True for one that misses
+    something. With the words (shown), the repository is read once for all."""
+    listed = {e['path'] for e in entries}
+    clients = [(k, e) for k, e in enumerate(entries, 1)
+               if e['class'] == 'client']
+    count = held({f for _, e in clients for f in (*offered(e), *held_back(e))},
+                 own_folder()) if shown else None
+    return [tell(k, e, listed, shown, count) for k, e in clients]
 
 
 def check(shown=False):
@@ -479,11 +702,9 @@ def check(shown=False):
     except PolicyError as err:
         print(f'refused: {err}. Until it is fixed, every project is unknown')
         return 1
-    listed = {e['path'] for e in entries}
     n = sum(e['class'] == 'client' for e in entries)
     print(f'usable: {len(entries) - n} personal, {n} client')
-    bad = [tell(k, e, listed, shown) for k, e in enumerate(entries, 1)
-           if e['class'] == 'client']
+    bad = tell_clients(entries, shown)
     said = [f'entry {k}: this folder does not exist' for k, e
             in enumerate(entries, 1) if not os.path.isdir(e['path'])]
     said += [unnamed_warning(entries)] if unnamed(entries) else []

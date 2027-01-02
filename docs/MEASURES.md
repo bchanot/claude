@@ -29,12 +29,17 @@ une liste absente ou mal formée donne ce traitement à tous. `project-policy.sh
 ### Les noms protégés
 Déclare dans `names` chaque nom et chaque alias (trois caractères au moins), y compris pour un projet `personal`. Sans
 que tu les déclares, sont aussi trouvés : majuscules, accents, signes entre les mots, « et », `and` ou `&`, et le nom
-sans sa forme juridique quand il reste deux vrais mots, dont un qui n'est pas de tous les jours. Un nom fait de seules
-initiales n'est trouvé que tel quel. Rien d'autre n'est deviné : `check` compte, par entrée client, les variantes que
-rien ne protège, `check --names` les liste, et tu ajoutes à `names` celles que les gens écrivent.
+sans sa forme juridique quand il reste deux vrais mots, dont un qui n'est pas de tous les jours. Trois initiales ou plus
+déclarées avec leurs points (`A.B.C.`) sont aussi trouvées avec des points, des tirets ou des espaces, et collées en
+capitales ; deux initiales, et celles liées par `&`, ne le sont que telles quelles. Un « et » ou un « and » collé est vu
+quand chaque partie a deux caractères et l'une trois. Les limites sont dans [PROVIDERS.md](PROVIDERS.md). Rien d'autre
+n'est deviné : `check` compte, par entrée client, les variantes que rien ne protège, `check --names` les liste (celles
+que le texte de ce dépôt contient déjà sont mises à part), et tu ajoutes à `names` celles que les gens écrivent.
 Avec `"names": ["SARL Boulangerie Marchetti", "Marchetti"]`, « Boulangerie Marchetti » est trouvé (forme juridique
-retirée) et « Marchetti » parce qu'il est déclaré. Avec `"names": ["Cabinet Verdier & Associés"]`, `check --names`
-propose `Verdier Associés`, `Cabinet Verdier` et `Verdier`, non protégés avant leur ajout. Ces noms sont inventés.
+retirée) et « Marchetti » parce qu'il est déclaré. Avec `"names": ["Cabinet Verdier & Associés"]`, les variantes
+`Verdier Associés`, `Cabinet Verdier` et `Verdier` ne sont pas protégées avant leur ajout. `check --names` ne propose
+que les variantes qu'aucune ligne suivie de ce dépôt ne contient : ces trois-là, écrites dans ses tests et ses pages,
+sont listées à part avec leur nombre de lignes. Ces noms sont inventés.
 Pour un client, chaque dossier depuis celui de l'entrée jusqu'à un dépôt (deux niveaux au plus) protège aussi son nom :
 avec `clients/acmecorp/website`, `acmecorp` est protégé. Les noms courants (`web`, `app`, `clients`), de technologie
 (`wordpress`, `nextjs`), de moins de trois caractères ou sans lettre sont laissés de côté. `"generic_folder": true`

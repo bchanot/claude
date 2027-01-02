@@ -7,7 +7,6 @@ import functools
 import json
 import os
 import re
-import urllib.parse
 
 import given
 import outgoing
@@ -623,21 +622,6 @@ def find_tool(cat, name, given):
     return Call(server.replace('_', '-'), 'connector', text)
 
 
-UNSURE = re.compile(r'[\\@\s\x00-\x1f\x7f-\x9f]')
-
-
-def host_of(url):
-    """Host a page is read from, '' when the address names none or two
-    readers of it could differ."""
-    authority = re.match(r'[^/?#]*//([^/?#]*)', url)
-    if not authority or UNSURE.search(authority.group(1)):
-        return ''
-    try:
-        return urllib.parse.urlsplit(url).hostname or ''
-    except ValueError:
-        return ''
-
-
 def models(cat):
     """Every model or generator the catalogue can name."""
     names = {r.get('provider') for r in cat['programs'].values()}
@@ -759,31 +743,18 @@ class Policy:
         return set().union(*(project_policy.public_names(self.entries, r)
                              for r in self.roots))
 
-    def in_host(self, host):
-        """Protected names a site carries in its own address."""
-        said = {n for e in self.entries for n in e.get('names', [])}
-        known = [*project_policy.private_names(self.entries),
-                 *map(os.path.basename, self.roots)]
-        return {n for n in known if n and re.search(
-            rf'(?i)(?<![a-z0-9])({project_policy.word(n, n in said)})'
-            r'(?![a-z0-9])', host)}
-
     def question(self, call):
         if self.broken:  # its client names and its "deny" are lost
             return f'{call.provider} question refused: the private list ' \
                 f'cannot be used ({self.why})'
-        free = own = self.free_names()
-        if call.provider == 'webfetch':  # a site may carry its own name
-            own = free | self.in_host(host_of(call.text))
+        free = self.free_names()
         # what a fetched page is asked is no file: no limit of length
         page = call.provider == 'webfetch'
         clients = [e for e in self.entries if e['class'] == 'client']
-        for text, said, sized in ((call.text, own, True),
-                                  (call.also, free, not page)):
-            names = project_policy.names_pattern(
-                self.entries, said, self.roots)
+        names = project_policy.names_pattern(self.entries, free, self.roots)
+        for text, sized in ((call.text, True), (call.also, not page)):
             why = questions.problem(text, names, functools.partial(
-                project_policy.names_pattern, clients, said, self.roots),
+                project_policy.names_pattern, clients, free, self.roots),
                 sized)
             if why:
                 return f'{call.provider} question refused: {why}'
