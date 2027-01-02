@@ -25,6 +25,26 @@ for t in bash sh cat head tail sed grep awk tr cut git mktemp rm ln mkdir \
 done
 mkdir "$WORK/stub"
 printf '#!/bin/sh\nexit 0\n' > "$WORK/stub/rtk"; chmod +x "$WORK/stub/rtk"
+# An rtk and a claude that write in the settings file, as the real ones do.
+mkdir "$WORK/writers" "$WORK/rtkonly"
+cat > "$WORK/rtkonly/rtk" <<'RTK'
+#!/bin/sh
+[ "$1" = init ] || exit 0
+: > "$HOME/rtk-ran"
+echo '{"written":"by rtk"}' > "$HOME/.claude/settings.json"
+RTK
+cp "$WORK/rtkonly/rtk" "$WORK/writers/rtk"
+{ printf '#!/bin/sh\njq=%q\n' "$(command -v jq)"; cat <<'CLAUDE'
+case "$1 $2" in "plugin install"|"plugin enable") ;; *) exit 0 ;; esac
+: > "$HOME/claude-ran"; f="$HOME/.claude/settings.json"
+[ -e "$f" ] || echo '{}' > "$f"
+"$jq" '.enabledPlugins["w@x"] = true' "$f" > "$HOME/claude-t"
+cat "$HOME/claude-t" > "$f"
+CLAUDE
+} > "$WORK/writers/claude"
+chmod +x "$WORK/rtkonly/rtk" "$WORK/writers/rtk" "$WORK/writers/claude"
+HOOKED="$(jq '.hooks.PreToolUse = [{"matcher": "Bash", "hooks": [{"type":
+  "command", "command": "bash ~/.claude/hooks/rtk-rewrite.sh"}]}]' <<<"$BASE")"
 commit() {   # the base, committed
   jq . <<<"$BASE" > "$R/settings.json"
   git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t.invalid \
@@ -54,7 +74,12 @@ untouched() {
 }
 kind_of() { if [ -L "$A" ]; then echo link; elif [ -f "$A" ]; then echo file
   else echo none; fi; }
-noted() { if [ -f "$S/migrated" ]; then echo noted; else echo no; fi; }
+# "noted": the word is given, a plain file that holds 1.
+noted() {
+  if [ -f "$S/migrated" ] && [ ! -L "$S/migrated" ] \
+    && [ "$(cat "$S/migrated")" = 1 ]
+  then echo noted; else echo no; fi
+}
 run() { OUT="$(HOME="$H" bash "$R/lib/settings-build.sh" "$@" 2>&1)"; RC=$?; }
 edit() { jq "$1" "$A" > "$H/t" && cat "$H/t" > "$A"; }
 # The four lines of a build that waits.
@@ -247,6 +272,208 @@ make_install() { installer install.sh '# ── 5\. '; }
 make_link() { check Z1-make-link "$(grep -A1 '^link:' "$ROOT/Makefile" \
   | grep -c 'bash link.sh')" 1; }
 
+# ── install-plugins.sh: its RTK, plugin and link steps, in their order ──
+steps() {   # <jq | nojq>
+  local path="$WORK/writers:$PATH" script="$ROOT/install-plugins.sh"
+  [ "$1" = jq ] || path="$WORK/rtkonly:$NOJQ"
+  { printf 'set -euo pipefail; REPO=%q\n' "$R"
+    cat <<'SAY'
+info() { :; }; ok() { echo "$1"; }; warn() { echo "$1"; }; err() { echo "$1"; }
+pinned_version() { echo latest; }
+. "$REPO/lib/settings-drift.sh"; drift_save
+trap 'drift_restore || true' EXIT
+SAY
+    sed -n '/^if command -v rtk &>\/dev\/null; then$/,/^# STEP 4/p' "$script"
+    sed -n '/^install_plugin() {$/,/^}$/p;/^enable_plugin() {$/,/^}$/p' \
+      "$script"
+    grep -E '^(install|enable)_plugin +"security-guidance"' "$script"
+    sed -n '/^# STEP 10/,$p' "$script"
+  } > "$R/steps.sh"
+  OUT="$(HOME="$H" PATH="$path" "$BASH" "$R/steps.sh" 2>&1)"; RC=$?
+}
+hooked() {   # the base carries the RTK hook, the files of the person do not
+  jq . <<<"$HOOKED" > "$R/settings.json"
+  git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@t.invalid \
+    commit -qm hooked --allow-empty
+}
+rtk_ran() { if [ -e "$H/rtk-ran" ]; then echo ran; else echo skipped; fi; }
+rtk_waiting() {
+  local state
+  for state in linked real other; do
+    hooked; fresh "$state"; chmod 640 "$A"; seen; steps jq
+    check "T1-$state" "$(rtk_ran):$RC:$(untouched)" skipped:1:same
+    check "T2-$state-claude-wrote-and-rights-stay" "$([ -e \
+      "$H/claude-ran" ] && echo ran):$(find -L "$A" -perm 640 \
+      | grep -c .)" ran:1
+  done
+}
+rtk_new() {
+  local how
+  hooked; fresh empty; steps jq
+  check T3-no-file "$(rtk_ran):$RC:$(kind_of):$(jq -c .written "$A")" \
+    skipped:0:file:null
+  for how in '{}' '{"theme":"light"}'; do
+    fresh empty; echo "$how" > "$A"; steps jq
+    check "T4-jq-$how" "$(rtk_ran):$RC:$(jq -c .written "$A")" skipped:0:null
+    fresh empty; echo "$how" > "$A"; seen; steps nojq
+    check "T5-no-jq-$how" "$(rtk_ran):$RC:$(untouched):$(has "$OUT" \
+      'not rebuilt'):$(has "$OUT" 'first build')" skipped:1:same:yes:no
+  done
+  commit; fresh empty; steps nojq
+  check T6-base-without-the-hook "$(rtk_ran)" ran
+}
+
+# ── link.sh on the two starts of a real file without jq ──
+plain_new() {
+  local how
+  for how in '{}' ' { "theme" : "light" } '; do
+    fresh empty; printf '%s\n' "$how" > "$A"; seen; link nojq
+    check "J1-$how" "$RC:$(untouched):$(has "$OUT" 'not rebuilt'):$(has \
+      "$OUT" 'first build')" 1:same:yes:no
+  done
+  fresh empty; printf '{"theme":"light",\n "model":"m"}\n' > "$A"; link nojq
+  check J2-theme-and-more "$(has "$OUT" 'first build')" yes
+  fresh empty; echo '{"theme":"light"}' > "$H/other"; ln -s "$H/other" "$A"
+  seen; link nojq
+  check J3-theme-through-a-link "$(untouched):$(has "$OUT" 'first build')" \
+    same:yes
+}
+may_miss() { has "$OUT" "the protections of $R/settings.json may be missing"; }
+link_says() {
+  local tool
+  for tool in jq nojq; do
+    fresh real; link "$tool"; check "J4-$tool-real-waits" "$(may_miss)" yes
+  done
+  fresh linked; link jq; check J5-the-shared-link "$(may_miss)" no
+  commit
+}
+
+# ── a base with a wrong type, through link.sh ──
+noted_as() { mkdir -p "$S" && echo "$1" > "$S/migrated"; }
+wrong_base() {
+  jq '.cleanupPeriodDays = "x"' <<<"$BASE" > "$R/settings.json"
+  git -C "$R" -c user.name=t -c user.email=t@t.invalid commit -qam wrong
+}
+link_wrong_base() {
+  wrong_base
+  fresh other; noted_as 1; seen; link jq
+  check B1-link-elsewhere-stays "$RC:$(untouched):$(has "$OUT" \
+    "$H/other"):$(has "$OUT" 'holds a wrong type')" 1:same:yes:yes
+  fresh empty; link jq
+  check B2-no-file "$RC:$(kind_of):$(has "$OUT" \
+    'Claude Code may not load it until')" 1:link:yes
+  fresh empty; ln -s "$H/nothing" "$A"; link jq
+  check B3-link-to-nothing "$(kind_of):$([ "$A" -ef "$R/settings.json" ] \
+    && echo ours):$(has "$OUT" 'may not load it')" link:ours:yes
+  commit
+  fresh empty; echo '{"hooks":{}}' > "$P"; link jq
+  check B4-a-sound-base-says-nothing "$(has "$OUT" 'may not load it')" no
+}
+
+# ── the word taken back by an undo ──
+note() { cat "$S/migrated" 2>/dev/null; }
+restored() { git -C "$R" checkout -q settings.json; }
+taken_back() {
+  fresh linked; run preview; run build --first
+  check N1-noted-one "$(note)" 1
+  run undo --first; check N2-noted-undone "$RC:$(note)" 0:undone
+  restored; seen; run
+  check N3-link-looks-new "$RC:$(untouched)" 6:same
+  link jq; check N4-link-sh "$RC:$(untouched)" 1:same
+  link nojq; check N5-link-sh-no-jq "$RC:$(untouched):$(has "$OUT" \
+    'first build')" 1:same:yes
+  run preview; run build --first; check N6-noted-again "$RC:$(note)" 0:1
+  run undo --first; rm "$A"; run
+  check N7-no-file-needs-no-word "$RC:$(kind_of):$(note)" 0:file:1
+  fresh empty; echo '{"theme":"light"}' > "$A"; run; run undo --first; seen
+  run; check N8-theme-only-after-undo "$RC:$(untouched)" 6:same
+  link nojq; check N9-theme-only-no-jq "$(untouched):$(has "$OUT" \
+    'first build')" same:yes
+  fresh other; noted_as undone; seen; link jq
+  check N10-link-elsewhere-waits "$RC:$(untouched)" 1:same
+}
+
+# Anything but a plain file holding 1: the configuration waits, new-looking or
+# not.
+odd_note() {   # <kind>: that note beside a theme-only file
+  fresh empty; echo '{"theme":"light"}' > "$A"; mkdir -p "$S"
+  case "$1" in
+    empty) : > "$S/migrated" ;;
+    other) echo yes > "$S/migrated" ;;
+    padded) echo '1 ' > "$S/migrated" ;;
+    link) echo 1 > "$H/one"; ln -s "$H/one" "$S/migrated" ;;
+    dangling) ln -s "$H/nothing" "$S/migrated" ;;
+    folder) mkdir "$S/migrated" ;;
+    unreadable) echo 1 > "$S/migrated"; chmod 000 "$S/migrated" ;;
+  esac
+  seen
+}
+odd_notes() {
+  local kind
+  for kind in empty other padded link dangling folder unreadable; do
+    odd_note "$kind"; run; check "O1-$kind-build" "$RC:$(untouched)" 6:same
+    link jq; check "O2-$kind-link-sh" "$RC:$(untouched)" 1:same
+    link nojq; check "O3-$kind-link-sh-no-jq" "$(untouched):$(has "$OUT" \
+      'first build')" same:yes
+  done
+  odd_note link; run preview; run build --first; run undo --first
+  check O4-undo-writes-a-plain-note "$RC:$([ -L "$S/migrated" ] \
+    || cat "$S/migrated"):$(cat "$H/one")" 0:undone:1
+}
+
+# ── the first build killed at each rename ──
+mkdir "$WORK/killmv"
+{ printf '#!/bin/sh\nmv=%q\n' "$(command -v mv)"; cat <<'MV'
+echo x >> "$HOME/renames"; n=$(grep -c . "$HOME/renames")
+[ "$n:before" != "$AT:$WHEN" ] || { kill -9 "$PPID"; exit 1; }
+"$mv" "$@"; rc=$?
+[ "$n:after" != "$AT:$WHEN" ] || kill -9 "$PPID"
+exit "$rc"
+MV
+} > "$WORK/killmv/mv"; chmod +x "$WORK/killmv/mv"
+begin() {   # <linked | real>: that start, changed, previewed
+  fresh "$1"; jq '.mine = 1 | .theme = "light"
+    | .permissions.deny = ["d1"]' "$A" > "$H/t"
+  cat "$H/t" > "$A"; run preview
+}
+first_killed() {   # <at> <before | after>
+  (HOME="$H" AT="$1" WHEN="$2" PATH="$WORK/killmv:$PATH" bash \
+    "$R/lib/settings-build.sh" build --first; :) >/dev/null 2>&1
+}
+result() { jq -cS . "$A" "$P" | tr '\n' ' '; }
+cut_first() {   # <linked | real>
+  local want at when n bad=""
+  begin "$1"; first_killed 0 before; want="$(result)"
+  n="$(grep -c . "$H/renames")"
+  for at in $(seq "$n"); do
+    for when in before after; do
+      commit; begin "$1"; first_killed "$at" "$when"
+      run preview; run build --first
+      [ "$RC:$(result):$(note)" = "5:$want:1" ] || bad="$bad $at-$when"
+    done
+  done
+  check "X1-$1-renames" "$([ "$n" -ge 4 ] && echo some)" some
+  check "X2-$1-same-result" "$bad" ''
+}
+cut_linked() { cut_first linked; }
+cut_real() { cut_first real; }
+
+# ── a jq that fails on the digest ──
+no_digest() {
+  mkdir "$G/nod"
+  { printf '#!/bin/sh\ncase "$*" in *%s*) exit 1 ;; esac\n' \
+      "'\"settings-report\"; canon '"
+    printf 'exec %q "$@"\n' "$(command -v jq)"; } > "$G/nod/jq"
+  chmod +x "$G/nod/jq"
+  fresh real; PATH="$G/nod:$PATH" run preview; edit '.theme = "light"'; seen
+  PATH="$G/nod:$PATH" run build --first
+  check H1-gate "$RC:$(untouched)" 1:same
+  fresh real; run preview; run build --first
+  PATH="$G/nod:$PATH" run preview; edit '.theme = "light"'; seen
+  PATH="$G/nod:$PATH" run
+  check H2-stale-preview "$RC:$(untouched)" 1:same
+}
+
 # ── doctor.sh: its settings part, extracted ──
 doctor_says() {
   { echo 'set -euo pipefail'; printf 'REPO=%q\n' "$R"
@@ -289,7 +516,12 @@ group 7 not_new; group 8 waiting_too; group 9 undone; group 10 link_jq
 group 11 link_nojq; group 12 link_rest
 total 7 8 9 10 11 12
 group 13 make_update; group 14 make_plugin; group 15 make_install
-group 16 make_link; group 17 doctor_says
-total 13 14 15 16 17
+group 16 make_link; group 17 doctor_says; group 18 rtk_waiting
+total 13 14 15 16 17 18
+group 19 rtk_new; group 20 plain_new; group 21 link_says
+group 22 link_wrong_base; group 23 taken_back; group 24 cut_linked
+total 19 20 21 22 23 24
+group 25 cut_real; group 26 no_digest; group 27 odd_notes
+total 25 26 27
 
 printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

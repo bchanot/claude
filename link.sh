@@ -23,10 +23,26 @@ link_file "$REPO/CLAUDE.global.md" "$CLAUDE/CLAUDE.md"
 # link brings the refusals and the hooks, unless a real file is in place.
 SETTINGS_RC=0
 MIGRATED="$CLAUDE/settings-backups/migrated"
+# The note of settings-build.sh: a plain file that holds 1, and nothing else,
+# gives the word. Without any note the content says whether a file is new.
+migrated() {
+  [ -f "$MIGRATED" ] && [ ! -L "$MIGRATED" ] \
+    && [ "$(cat "$MIGRATED" 2>/dev/null)" = 1 ]
+}
+noted() { [ -e "$MIGRATED" ] || [ -L "$MIGRATED" ]; }
+
+# A real file holding nothing of the person: {}, or what the first login leaves.
+new_text() {   # <active file>
+  local empty='^[{]("theme":"[^"\]*")?[}]$'
+  [ ! -L "$1" ] && [[ "$(tr -d ' \t\r\n' < "$1")" =~ $empty ]]
+}
+
 # Without jq nothing is read: a configuration that exists is a file of its own,
 # or not what is committed. It waits for its first build.
 existing_config() {   # <active file>
-  [ ! -e "$MIGRATED" ] && [ -e "$1" ] || return 1
+  [ -e "$1" ] && ! migrated || return 1
+  ! noted || return 0
+  ! new_text "$1" || return 1
   [ "$1" -ef "$REPO/settings.json" ] && [ -e "$REPO/.git" ] || return 0
   ! git -C "$REPO" diff --quiet HEAD -- settings.json 2>/dev/null
 }
@@ -39,18 +55,46 @@ say_first() {   # what to run once jq is there
     "build --first"
 }
 
+# Claude Code loads nothing of a file with a wrong type. Without a jq that
+# answers, nothing can be said of it.
+base_sound() {
+  [ "$(jq -n 1 2>/dev/null)" = 1 ] || return 0
+  [ "$(jq -r -L "$REPO/lib" 'include "settings-report";
+    wrong_places == []' "$REPO/settings.json" 2>/dev/null)" = true ]
+}
+
+link_base() {   # <active file>: where nothing is in place
+  link_file "$REPO/settings.json" "$1"
+  base_sound || echo "⚠️  $REPO/settings.json holds a wrong type or cannot be" \
+    "read: Claude Code may not load it until the base is corrected"
+}
+
 # A refused build must not leave a machine without protections: a link to
 # another file than the repository's is replaced. Before the first build, such
-# a link is the person's configuration, and stays.
+# a link is the person's configuration, and stays; and a base that would not
+# load takes the place of nothing.
 replace_elsewhere() {   # <active file>
-  if [ -e "$1" ] && [ ! -e "$MIGRATED" ]; then
+  if [ -e "$1" ] && ! migrated; then
     echo "⚠️  $1 points to $(readlink "$1"): left as it is, the" \
       "protections of $REPO/settings.json are not in it until the first build"
     return
   fi
+  if [ -e "$1" ] && ! base_sound; then
+    echo "⚠️  $1 points to $(readlink "$1"): left as it is," \
+      "$REPO/settings.json holds a wrong type or cannot be read: correct it," \
+      "then make link"
+    return
+  fi
   echo "⚠️  $1 pointed to $(readlink "$1"): now a link to" \
     "$REPO/settings.json, the other file is not touched"
-  link_file "$REPO/settings.json" "$1"
+  link_base "$1"
+}
+
+# A real file that waits may lack what the base refuses.
+say_unprotected() {   # <active file>
+  [ "$SETTINGS_RC" = 6 ] && [ -f "$1" ] && [ ! -L "$1" ] || return 0
+  echo "⚠️  $1: left as it is, the protections of $REPO/settings.json may be" \
+    "missing in it until the first build"
 }
 
 link_settings() {
@@ -71,7 +115,8 @@ link_settings() {
   # Nor with no file at all.
   if [ -L "$dst" ] && [ ! "$dst" -ef "$REPO/settings.json" ]; then
     replace_elsewhere "$dst"
-  elif [ ! -e "$dst" ]; then link_file "$REPO/settings.json" "$dst"; fi
+  elif [ ! -e "$dst" ]; then link_base "$dst"; fi
+  say_unprotected "$dst"
 }
 link_settings
 
