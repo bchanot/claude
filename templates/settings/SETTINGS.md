@@ -178,11 +178,17 @@ fourth hook, `reference-transaction`, vetoes any deletion or rename of
 `main`/`develop` at the ref layer (in a vendor fork `alphalink/latest` and
 `upstream/latest`, lib/gitflow-vendor.md); a fifth, `commit-msg`, writes the
 vendor trailers.
-The hooks
-reach every repo two ways: `make link` generates `githooks/` from the lib
-and sets git's global `core.hooksPath` to `~/.claude/githooks` (a repo's own
-local `core.hooksPath` wins, by git's rules), and `hooks/session-start.sh`
-refreshes a repo's `.githooks/` when it lags the lib. Per-repo opt-outs, set
+What
+runs in every repo is the machine-wide folder: `make link` generates
+`githooks/` from the lib and sets git's global `core.hooksPath` to
+`~/.claude/githooks`. A repo's `.githooks/` is the portable copy, written by
+`init` and `install-hook` and refreshed by `hooks/session-start.sh` when it
+lags the lib; an entry there that the lib did not write is never overwritten.
+The lib never sets a local `core.hooksPath`. It removes one it set earlier once
+the machine-wide hooks are whole and git would use them without it, else it
+says the setting is kept. Any other value (the repository's own, or one from a
+worktree, included, system or command-line setting) wins by git's rules, is
+left alone and is said. Per-repo opt-outs, set
 by a human: `git config gitflow.protect false` (branch model, foreign clone)
 and `git config gitflow.autopush false` (manual-push mode: the hooks,
 `start` and `finish` push nothing, and `delete` leaves the `origin/` copy in
@@ -215,9 +221,9 @@ An invalid value (not a boolean, or a read that fails) is manual push mode
 for every reader: the hooks, `start`, `finish` and `delete` push nothing and
 say why on stderr, push-guard refuses, the banner shows
 `🔒 push : manual (autopush bad)` and the SessionStart line names the value.
-Exception: a repo with its own committed `.githooks/` runs its old hooks,
-which still push on an invalid value, until a session start refreshes them;
-commit the refresh.
+Exception: a repo whose local setting still names its committed `.githooks/`
+runs those hooks, which may be old, until a session start removes the setting
+or refreshes the copy; commit the refresh.
 
 ## managed-settings.json (enterprise)
 

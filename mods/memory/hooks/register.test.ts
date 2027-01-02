@@ -303,6 +303,56 @@ test('FAILOPEN: a rejecting session.root still returns the answer',
 const A = 'A'.repeat(40)
 const now = () =>
   typeof performance === 'undefined' ? Date.now() : performance.now()
+// A work of fixed size that uses no product code: its time now, against
+// its time at rest, says how much the machine slows everything.
+const REF_TEXT = 'fatal: at /a/b.ts 42 '.repeat(3121) // 64 KiB
+const REF_RULES = [/\d+/g, /\s+/g, /[a-z]+:/g]
+// Least of 3000 runs under `claude plugin test`, 16 cores, 2026-12-31, load
+// 15 to 20 (medians 5 to 7 ms). Too high a figure only makes tests stricter.
+const REF_AT_REST_MS = 3.6
+const reference = () => {
+  let size = 0
+  for (const rule of REF_RULES) size += REF_TEXT.replace(rule, '#').length
+  for (let i = 0; i < REF_TEXT.length; i++) size += REF_TEXT.charCodeAt(i) & 1
+  return size
+}
+const timed = (work: () => void) => {
+  const t0 = now()
+  work()
+  return now() - t0
+}
+const referenceTime = () => {
+  let size = 0
+  const taken = timed(() => { size = reference() })
+  expect(size).toBeGreaterThan(0) // the result is used: the work is done
+  return taken
+}
+const TRIES = 5
+const MAX_SLOWDOWN = 8 // never allow for more, however slow the reference
+const UNSCALED_MS = 500 // limits from here up are wide enough as they are
+// A time under the limit passes. Else the least time of the work is judged
+// against the least time of the reference: a pause spoils some readings,
+// never the least of either. Returns the work's time brought back to rest.
+const quickest = (work: () => void, limit: number) => {
+  let least = timed(work)
+  if (least < limit) return least
+  const scaled = limit < UNSCALED_MS
+  let ref = scaled ? referenceTime() : REF_AT_REST_MS
+  for (let i = 1; i < TRIES; i++) {
+    least = Math.min(least, timed(work))
+    if (least < limit) return least
+    if (scaled) ref = Math.min(ref, referenceTime())
+  }
+  const slow = Math.max(1, ref / REF_AT_REST_MS)
+  const factor = Math.min(MAX_SLOWDOWN, slow)
+  if (least / factor >= limit) {
+    // thrown, not logged: the tests' types have no console
+    throw new Error(`slow: least work ${least.toFixed(1)} ms, least ` +
+      `reference ${scaled ? ref.toFixed(1) + ' ms' : 'not read'}, factor ` +
+      `${factor.toFixed(2)}, limit ${limit} ms`)
+  }
+  return least / factor
+}
 const PEM = '-----'
 
 const REDACT_CASES: [string, string, string][] = [
@@ -369,9 +419,7 @@ test('normalize collapses paths, hashes, numbers and spaces', () => {
 test('TIME1: redact and normalize stay fast on 64 KiB of letters', () => {
   const text = 'a'.repeat(65536)
   for (const fn of [redact, normalize]) {
-    const t0 = now()
-    fn(text)
-    expect(now() - t0).toBeLessThan(500)
+    expect(quickest(() => fn(text), 500)).toBeLessThan(500)
   }
 })
 
@@ -383,9 +431,7 @@ test('TIME1: redact stays fast on adversarial 64 KiB inputs', () => {
     'a://b:'.repeat(10922),
   ]
   for (const text of inputs) {
-    const t0 = now()
-    redact(text)
-    expect(now() - t0).toBeLessThan(500)
+    expect(quickest(() => redact(text), 500)).toBeLessThan(500)
   }
 })
 
@@ -950,9 +996,8 @@ test('the tool never writes the store', async ($, on) => {
 test('TIME1: an index over 80000 newlines builds in under 500 ms', () => {
   const body = '## BLK-001 x\n' + '\n'.repeat(80000) + '- **Status**: open\n' +
     '\r\n'.repeat(40000) + '`fatal: unable to access remote`\n'
-  const t0 = now()
-  const index = idxOf(body)
-  expect(now() - t0).toBeLessThan(500)
+  let index = new Map<string, string>()
+  expect(quickest(() => { index = idxOf(body) }, 500)).toBeLessThan(500)
   expect(index.size).toBe(2)
 })
 
@@ -1399,9 +1444,7 @@ test('I2: a JWT is redacted alone and inside an env value', () => {
 })
 
 test('TIME1: redact stays fast on 64 KiB of eyJ repeats', () => {
-  const t0 = now()
-  redact('eyJ'.repeat(21845))
-  expect(now() - t0).toBeLessThan(500)
+  expect(quickest(() => redact('eyJ'.repeat(21845)), 500)).toBeLessThan(500)
 })
 
 test('I2: a long credential leaves no tail in clear', () => {
@@ -1577,17 +1620,15 @@ test('TIME1: each 6-bis rule stays fast on 64 KiB adversarial input', () => {
   ]
   for (const text of inputs) {
     redact(text.slice(0, 1024)) // warm-up: regex compilation is not the cost
-    const t0 = now()
-    redact(text)
-    expect(now() - t0).toBeLessThan(30) // measured 1-3 ms; slack for load
+    expect(quickest(() => redact(text), 30))
+      .toBeLessThan(30) // measured 1-3 ms; slack for load
   }
 })
 
 test('the registry index caps a 1 MiB span before normalize', () => {
   const body = '## BLK-001 x\n`' + 'fatal word '.repeat(95326) + '`\n'
-  const t0 = now()
-  const index = idxOf(body)
-  expect(now() - t0).toBeLessThan(50)
+  let index = new Map<string, string>()
+  expect(quickest(() => { index = idxOf(body) }, 50)).toBeLessThan(50)
   expect(index.size).toBeGreaterThan(0)
 })
 
@@ -1628,9 +1669,8 @@ test('JSON keys carry affixes: access_token, client_secret, apiKey', () => {
 })
 
 test('TIME1: redact on 64 KiB of plain letters stays under 50 ms', () => {
-  const t0 = now()
-  redact('lorem ipsum dolor sit amet '.repeat(2521))
-  expect(now() - t0).toBeLessThan(50)
+  expect(quickest(() => redact('lorem ipsum dolor sit amet '.repeat(2521)), 50))
+    .toBeLessThan(50)
 })
 
 test('a switch file without a boolean enabled logs one line', async (
@@ -1672,9 +1712,7 @@ test('TIME1: round 3 shapes stay fast on 64 KiB', () => {
   const inputs = ['curl -b '.repeat(8192), "';".repeat(32768),
     'x-api-'.repeat(10922), 'a'.repeat(65536), 'ab://'.repeat(13107)]
   for (const text of inputs) {
-    const t0 = now()
-    redact(text)
-    expect(now() - t0).toBeLessThan(50)
+    expect(quickest(() => redact(text), 50)).toBeLessThan(50)
   }
 })
 
@@ -1697,9 +1735,7 @@ test('TIME1: curl prefix shapes stay fast on 64 KiB', () => {
   for (const unit of ['x=$(curl -b a;', 'sudo '.repeat(3) + 'x=1 ', 'X=1 ']) {
     const text = unit.repeat(Math.ceil(65536 / unit.length))
     redact(text.slice(0, 1024))
-    const t0 = now()
-    redact(text)
-    expect(now() - t0).toBeLessThan(30)
+    expect(quickest(() => redact(text), 30)).toBeLessThan(30)
   }
 })
 
@@ -1810,9 +1846,8 @@ test('TIMEindex: parseIndex on 64 KiB stays under 50 ms', () => {
     ('| LRN-002 | 2026-01-01 | t | open |\n').repeat(2000),
   ]
   for (const text of rows) {
-    const t0 = now()
-    parseIndex(text.slice(0, 65536))
-    expect(now() - t0).toBeLessThan(50)
+    expect(quickest(() => parseIndex(text.slice(0, 65536)), 50))
+      .toBeLessThan(50)
   }
 })
 
@@ -1883,9 +1918,10 @@ test('TIMEentries: entriesOf, lessonOf on 64 KiB fields, under 50 ms', () => {
     '## BLK-001 x\n' + '- '.repeat(32768),
   ]
   for (const text of bodies) {
-    const t0 = now()
-    for (const part of entriesOf(text)) lessonOf('BLK', part.body)
-    expect(now() - t0).toBeLessThan(50)
+    const best = quickest(() => {
+      for (const part of entriesOf(text)) lessonOf('BLK', part.body)
+    }, 50)
+    expect(best).toBeLessThan(50)
   }
 })
 
@@ -1933,9 +1969,8 @@ test('ER5: input/output error becomes <errno> despite the path rule', () => {
 })
 
 test('TIMEerrno: deErrno on 64 KiB of a phrase prefix, under 50 ms', () => {
-  const t0 = now()
-  deErrno('no such file or '.repeat(4096))
-  expect(now() - t0).toBeLessThan(50)
+  expect(quickest(() => deErrno('no such file or '.repeat(4096)), 50))
+    .toBeLessThan(50)
 })
 
 const mk = (id: string, title: string, lesson: string, body = ''): Entry =>
@@ -2005,11 +2040,12 @@ test('RB6b: a secret straddling char 2000 of the query is redacted', () => {
 })
 
 test('TIMErank: tokensOf and parseIds on 64 KiB, under 50 ms', () => {
-  const t0 = now()
-  tokensOf('ab '.repeat(21000))
-  tokensOf('x'.repeat(65536))
-  parseIds('BDR-1 '.repeat(10000) + 'LRN-'.repeat(15000), [], 3)
-  expect(now() - t0).toBeLessThan(50)
+  const best = quickest(() => {
+    tokensOf('ab '.repeat(21000))
+    tokensOf('x'.repeat(65536))
+    parseIds('BDR-1 '.repeat(10000) + 'LRN-'.repeat(15000), [], 3)
+  }, 50)
+  expect(best).toBeLessThan(50)
 })
 
 // ---- the rows of `memory.sh find` and the query words ------------------
@@ -2064,18 +2100,17 @@ test('FD2: queryWords are the redacted content words, each once', () => {
 })
 
 test('TIMEfind: parseFind on 64 KiB, under 50 ms', () => {
-  const t0 = now()
-  parseFind('| BLK-1 | d | ' + 'x | '.repeat(16000))
-  parseFind(('| BLK-1 | d | t | open | 1.0' + ' |'.repeat(300) + '\n')
-    .repeat(100))
-  expect(now() - t0).toBeLessThan(50)
+  const best = quickest(() => {
+    parseFind('| BLK-1 | d | ' + 'x | '.repeat(16000))
+    parseFind(('| BLK-1 | d | t | open | 1.0' + ' |'.repeat(300) + '\n')
+      .repeat(100))
+  }, 50)
+  expect(best).toBeLessThan(50)
 })
 
 // redact alone gets 50 ms on 64 KiB of words (TIME1); the word split adds
 test('TIMEwords: queryWords on 64 KiB, under 100 ms', () => {
-  const t0 = now()
-  queryWords('ab '.repeat(21000))
-  expect(now() - t0).toBeLessThan(100)
+  expect(quickest(() => queryWords('ab '.repeat(21000)), 100)).toBeLessThan(100)
 })
 
 // ---- recall: switch key, injection log, per-context ledger -------------
@@ -2790,11 +2825,22 @@ test('IR11: an injection leaves one log record; 205 keep 200', async (
     { at: 1000, session: 's1', agent: 'main', channel: 'prompt',
       ids: ['BLK-001'], trigger: 'fresh', outcome: 'injected', engine: 'find' },
   ])
-  for (let i = 0; i < 204; i++) {
-    await start($, 'clear')
-    await say($, GO)
+  // records 2 to 204 go through the module's own appendLog, which the flow
+  // calls too: replaying 203 session starts proves nothing more
+  const st = newState()
+  for (let at = 1; at <= 203; at++) {
+    await appendLog(storeApi(w), st, ROOT, REC(at))
   }
-  expect(await loadLog(storeApi(w), ROOT)).toHaveLength(200)
+  await w.clock.advance(5000)
+  await start($, 'clear')
+  await say($, GO) // record 205, through the real flow again
+  const log = await loadLog(storeApi(w), ROOT)
+  expect(log).toHaveLength(200)
+  expect(log[199]).toMatchObject(
+    { at: 6000, session: 's1', agent: 'main', channel: 'prompt',
+      ids: ['BLK-001'], outcome: 'injected', engine: 'find' })
+  expect(log.some(r => r.at === 1000)).toBe(false) // the first one is gone
+  expect(log[0]?.at).toBe(5)
 })
 
 /** The key set of a log record is pinned: a text field must fail. */
@@ -2999,11 +3045,12 @@ test('RP3: timeouts and throws count like failures', async ($, on) => {
 
 test('TIMErules: both rules on 64 KiB of letters, under 50 ms', () => {
   const text = 'a'.repeat(65536)
-  const t0 = now()
-  expect(DESIGN_RULE.test(text)).toBe(false)
-  expect(ANALYSIS_RULE.test(text)).toBe(false)
-  expect(isTrigger(text, false, 0)).toBe(false)
-  expect(now() - t0).toBeLessThan(50)
+  const best = quickest(() => {
+    expect(DESIGN_RULE.test(text)).toBe(false)
+    expect(ANALYSIS_RULE.test(text)).toBe(false)
+    expect(isTrigger(text, false, 0)).toBe(false)
+  }, 50)
+  expect(best).toBeLessThan(50)
 })
 
 test('isTrigger: rules, fresh, idle, slash and length', () => {

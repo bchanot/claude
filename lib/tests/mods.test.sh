@@ -58,6 +58,27 @@ cli_unavailable() {
   return 1
 }
 
+# failed_names OUTPUT: one line per `(fail) <name> [<time>]` of plugin test,
+# then its "slow:" figures when the next line holds them.
+failed_names() {
+  printf '%s\n' "$1" | awk '
+    /^\(fail\) / {
+      sub(/^\(fail\) /, ""); sub(/ \[[^]]*\]$/, "")
+      print "  failed: " $0; named = 1; next
+    }
+    named && /^ *(Error: )?slow: / {
+      sub(/^ *(Error: )?/, ""); print "    " $0
+    }
+    { named = 0 }'
+}
+
+# observed_times OUTPUT: each TIME test with the duration plugin test prints
+# beside it (the whole test, as observed).
+observed_times() {
+  printf '%s\n' "$1" | sed -nE \
+    's/^\((pass|fail)\) (TIME.*) \[([0-9.]+m?s)\]$/  time: \3 \2 (\1)/p'
+}
+
 check_cli() {
   local name="$1" dir="$2" out rc=0
   validate_strict "$dir" || rc=$?
@@ -74,7 +95,9 @@ check_cli() {
   if [ "$rc" -eq 124 ]; then ko "$name: plugin test timed out after ${CLI_TIMEOUT}s"
   elif [ "$rc" -ne 0 ]; then
     ko "$name: plugin test rc=$rc: $(printf '%s' "$out" | tail -3 | tr '\n' ' ')"
-  else ok "$name: plugin test passed"; fi
+    failed_names "$out"
+    observed_times "$out"
+  else ok "$name: plugin test passed"; observed_times "$out"; fi
 }
 
 # strict_discriminates: --strict must fail per-file warnings, pass a clean one.
@@ -92,6 +115,46 @@ strict_discriminates() {
   else check "strict control: per-file warnings fail --strict" "$rc" 1; fi
 }
 
+# fixture_run NAME TEST...: check_cli over a throwaway mod holding TEST lines.
+# The caller takes it in a subshell: the fixture's FAIL is not ours.
+fixture_run() {
+  local name="$1" dir="$WORK/$1"; shift
+  mkdir -p "$dir/.claude-plugin" "$dir/hooks"
+  echo "{\"name\":\"$name\"}" > "$dir/.claude-plugin/plugin.json"
+  echo '{"modules":["./register.ts"]}' > "$dir/hooks/hooks.json"
+  echo 'export default function register() {}' > "$dir/hooks/register.ts"
+  printf '%s\n' "import { test, expect } from 'claude-code/testing'" "$@" \
+    > "$dir/hooks/register.test.ts"
+  check_cli "$name" "$dir"
+}
+
+# shown PREFIX OUTPUT: the lines starting with PREFIX, durations blanked.
+shown() {
+  printf '%s\n' "$2" | grep "^$1" | sed -E 's/: [0-9.]+m?s /: N /'
+}
+
+# failures_are_reported: a failing test is named, with its "slow:" figures;
+# every TIME test shows its duration, on a red run and on a green one.
+failures_are_reported() {
+  local out
+  out=$(fixture_run failfix \
+    "test('fixture passes', () => { expect(1).toBe(1) })" \
+    "test('fixture fails on purpose', () => { expect(1).toBe(2) })" \
+    "test('TIME over', () => { throw new Error('slow: least work 9 ms') })")
+  check "failing control: the failing test is named" \
+    "$(shown '  failed: ' "$out")" \
+    $'  failed: fixture fails on purpose\n  failed: TIME over'
+  check "failing control: the slow figures follow the name" \
+    "$(shown '    slow: ' "$out")" "    slow: least work 9 ms"
+  check "failing control: a red run shows the durations" \
+    "$(shown '  time: ' "$out")" "  time: N TIME over (fail)"
+  out=$(fixture_run timefix \
+    "test('plain', () => { expect(1).toBe(1) })" \
+    "test('TIME quick', () => { expect(1).toBe(1) })")
+  check "passing control: a green run shows the durations" \
+    "$(shown '  time: ' "$out")" "  time: N TIME quick (pass)"
+}
+
 manifests=()
 for m in "$ROOT"/mods/*/.claude-plugin/plugin.json; do
   [ -f "$m" ] && manifests+=("$m")
@@ -103,7 +166,7 @@ if reason=$(cli_unavailable); then
   use_cli=0
   echo "SKIP: claude plugin test unavailable ($reason) — validate/test not run"
 fi
-[ "$use_cli" -eq 1 ] && strict_discriminates
+if [ "$use_cli" -eq 1 ]; then strict_discriminates; failures_are_reported; fi
 
 for m in ${manifests[@]+"${manifests[@]}"}; do
   dir="$(dirname "$(dirname "$m")")"; name="$(basename "$dir")"
