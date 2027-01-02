@@ -81,15 +81,20 @@ def missing($have): . as $b
 # ── types ──
 # The documented top-level keys, their JSON type only: a word a later version
 # adds is not refused, and a key that is not here is not judged.
+# Source: Claude Code 2.1.358, "claude doctor" on invented settings files in a
+# throwaway CLAUDE_CONFIG_DIR, one wrong type per key; redo it that way. Here:
+# the keys it reports as invalid. Left out since it does not object to them:
+# bashOutputMaxChars, disabledMcpjsonServers, editorMode,
+# enabledMcpjsonServers, forceLoginMethod, maxEffortLevel, maxProseWidth,
+# preferredNotifChannel, promptCacheTtl, viewMode. It does not object to
+# autoCompactWindow, effortLevel and theme either: they stay, as the personal
+# places (types) judge them.
 def known_types: {"string": "advisorModel apiKeyHelper agent
     attributionProject autoMemoryDirectory autoUpdatesChannel awsAuthRefresh
-    awsCredentialExport crossSessionInbound defaultShell editorMode
-    effortLevel feedbackDrafts forceLoginMethod language maxEffortLevel
-    minimumVersion model otelHeadersHelper outputStyle plansDirectory
-    preferredNotifChannel promptCacheTtl teammateMode theme timeFormat
-    timeZone tui viewMode",
-  "number": "autoCompactWindow bashOutputMaxChars cleanupPeriodDays
-    maxProseWidth skillListingMaxDescChars",
+    awsCredentialExport crossSessionInbound defaultShell effortLevel
+    feedbackDrafts language minimumVersion model otelHeadersHelper
+    outputStyle plansDirectory teammateMode theme timeFormat timeZone tui",
+  "number": "autoCompactWindow cleanupPeriodDays skillListingMaxDescChars",
   "boolean": "alwaysThinkingEnabled autoCompactEnabled autoMemoryEnabled
     disableAllHooks enableAllProjectMcpServers fastMode
     fileCheckpointingEnabled includeCoAuthoredBy includeGitInstructions
@@ -100,7 +105,7 @@ def known_types: {"string": "advisorModel apiKeyHelper agent
     skillOverrides statusLine worktree enabledPlugins extraKnownMarketplaces
     modelSettings",
   "array": "availableModels claudeMdExcludes companyAnnouncements
-    disabledMcpjsonServers enabledMcpjsonServers fallbackModel",
+    fallbackModel",
   "object or false": "attribution"}
   | [to_entries[] | .key as $t | .value | splits("[ \n]+") | {(.): $t}] | add;
 def strings_list($k): ($k | length) == 2 and $k[0] == "permissions"

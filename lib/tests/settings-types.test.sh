@@ -38,15 +38,13 @@ backups() {   # <jq program>, over all the numbered backups at once
 shows() { has "$1" ZZWRONG; has "$1" 4242424; }
 quiet() { shows "$OUT" | tr '\n' ' '; }
 
-# ── the table, written again from the documentation ──
+# ── the table: the documented keys that claude doctor reports as invalid ──
 STRINGS='advisorModel apiKeyHelper agent attributionProject autoMemoryDirectory
 autoUpdatesChannel awsAuthRefresh awsCredentialExport crossSessionInbound
-defaultShell editorMode effortLevel feedbackDrafts forceLoginMethod language
-maxEffortLevel minimumVersion model otelHeadersHelper outputStyle
-plansDirectory preferredNotifChannel promptCacheTtl teammateMode theme
-timeFormat timeZone tui viewMode'
-NUMBERS='autoCompactWindow bashOutputMaxChars cleanupPeriodDays maxProseWidth
-skillListingMaxDescChars'
+defaultShell effortLevel feedbackDrafts language minimumVersion model
+otelHeadersHelper outputStyle plansDirectory teammateMode theme timeFormat
+timeZone tui'
+NUMBERS='autoCompactWindow cleanupPeriodDays skillListingMaxDescChars'
 BOOLEANS='alwaysThinkingEnabled autoCompactEnabled autoMemoryEnabled
 disableAllHooks enableAllProjectMcpServers fastMode fileCheckpointingEnabled
 includeCoAuthoredBy includeGitInstructions inputNeededNotifEnabled
@@ -54,8 +52,7 @@ remoteControlAtStartup respectGitignore showThinkingSummaries
 skipAutoPermissionPrompt spinnerTipsEnabled switchModelsOnFlag verbose'
 OBJECTS='autoMode env hooks modelOverrides permissions sandbox skillOverrides
 statusLine worktree enabledPlugins extraKnownMarketplaces modelSettings'
-ARRAYS='availableModels claudeMdExcludes companyAnnouncements
-disabledMcpjsonServers enabledMcpjsonServers fallbackModel'
+ARRAYS='availableModels claudeMdExcludes companyAnnouncements fallbackModel'
 # "<key> <type expected>", one a line.
 table() {
   local k
@@ -212,13 +209,16 @@ keep_refused() {
 
 # ── what is not judged ──
 not_judged() {
-  local odd='{"anUnknownKey":4242424,"otherKey":null,"env":{"E":"1",
-    "N":5,"O":{"a":[1]}}}'
+  # editorMode: documented, but a wrong type disables nothing
+  local odd='{"anUnknownKey":4242424,"otherKey":null,"editorMode":4242424,
+    "env":{"E":"1","N":5,"O":{"a":[1]}}}'
   built; edit ". + $odd"
   run status; check N1-no-wrong-type "$(has "$OUT" 'wrong type')" no
   run build
   check N2-untouched "$RC:$(q '[.anUnknownKey, .otherKey, has("otherKey"),
-    .env]')" '5:[4242424,null,true,{"E":"1","N":5,"O":{"a":[1]}}]'
+    .editorMode, .env]')" \
+    '5:[4242424,null,true,4242424,{"E":"1","N":5,"O":{"a":[1]}}]'
+  check N3-carried-like-any "$(has "$OUT" 'protection  editorMode:')" yes
 }
 
 # ── no protection is lost ──
