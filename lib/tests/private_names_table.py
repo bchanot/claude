@@ -144,6 +144,14 @@ OFFERED = [
     ('Agence Web Design', []),
 ]
 
+# (name declared, without its legal form and not offered, why): listed apart
+NOT_OFFERED = [
+    ('SARL Zu et Vo', 'Zu et Vo', 'parts too short'),
+    ('SARL Groupe et Services', 'Groupe et Services', 'everyday words'),
+    ('SARL Formation et Conseil', 'Formation et Conseil', 'everyday words'),
+    ('SARL J.P.', 'J.P.', 'two initials'),
+]
+
 
 def declared(names):
     return [names] if isinstance(names, str) else list(names)

@@ -130,7 +130,10 @@ Limites des sigles :
 Un nom déclaré avec « et » ou « and » est aussi trouvé collé en un mot (`joetfils.fr` pour `Jo et Fils`) si chaque
 partie a au moins deux caractères et l'une au moins trois : ni `A et Bertrand` ni `Li et Wu`. `check --names` propose en
 plus, sans rien ajouter, le premier mot d'un nom de deux mots s'il peut désigner quelqu'un, et le nom sans sa forme
-juridique quand ce sont des initiales ou qu'il tient un « et » entre de telles parties, pas toutes d'usage courant.
+juridique quand ce sont trois initiales ou plus avec leurs points, ou qu'il tient un « et » entre de telles parties, pas
+toutes d'usage courant. Un nom sans sa forme juridique qui n'est ni protégé ni proposé (deux initiales, mots courants,
+parties trop courtes) est listé à part avec sa raison et son nombre de lignes. Pour un nom `A.B.C.`, une liste en
+petites lettres `a. b. c. d.` déclenche une fausse alerte.
 
 Avant de proposer une forme, quelle qu'elle soit, `check --names` la cherche dans les fichiers texte suivis du dépôt où
 se trouve cette configuration, comme le ferait le contrôle avant commit (les fichiers `.env` et les liens sont laissés

@@ -220,11 +220,16 @@ def unsaid(name):
             yield [dotted]
 
 
+def declared_as(e):
+    """Patterns of the names of an entry, each one whole."""
+    return [re.compile(whole(word(n, True))) for n in e['names']]
+
+
 def offered(e):
     """Shorter forms of the names of an entry that nothing protects yet:
     `check --names` lists them, the user adds to "names" those people
     write."""
-    known = [re.compile(whole(word(n, True))) for n in e['names']]
+    known = declared_as(e)
     out = {}
     for said in (v for n in e['names']
                  for v in (*filter(telling, variants(n)), *unsaid(n))):
@@ -232,6 +237,39 @@ def offered(e):
         if not any(k.fullmatch(text) for k in known):
             out[text] = None
     return list(out)
+
+
+def why_not(said):
+    """Why a name without its legal form is not offered, in a few words."""
+    parts = [bare(w) for w in said if w != '&' and bare(w) not in JOINERS]
+    if [len(w) for w in parts] == [1, 1] and len(said) == 2:
+        return 'two initials'
+    if set(parts) <= EVERYDAY | GENERIC | TOOLS:
+        return 'everyday words'
+    return 'parts too short'
+
+
+def as_written(name, said):
+    """These words of a name in its own writing: `J.P.` keeps its dots."""
+    dotted = [d for d in re.findall(DOTTED, name)
+              if list(d.replace('.', '')) == said]
+    return (dotted or [' '.join(said)])[0]
+
+
+def held_back(e):
+    """Names without their legal form that are neither protected nor offered,
+    each with why: `check --names` lists them apart."""
+    more, out = set(offered(e)), {}
+    for name in e['names']:
+        said = without_legal(name)
+        if not said or said == words(name):
+            continue
+        form = as_written(name, said)
+        spaced = ' '.join(w for w in said if w != '&')
+        if more.isdisjoint((form, spaced)) \
+                and not any(k.fullmatch(form) for k in declared_as(e)):
+            out[form] = why_not(said)
+    return out
 
 
 def own_folder():
@@ -607,21 +645,29 @@ def remarks(e, left):
             for serious, n, what in kinds if n]
 
 
-def tell_offers(k, more, count):
+def apart_line(form, why, count):
+    """A form set apart: why, and its lines when they could be counted."""
+    if count is None:
+        return f'{form} ({why})'
+    return f'{form} ({why}, {count[form]} line{"s" * (count[form] != 1)})'
+
+
+def tell_offers(k, more, back, count):
     """The shorter forms, for `check --names`: one that ordinary text holds
-    is not proposed, and listed apart with its count. count: None when it
-    could not be measured."""
-    found = [f for f in more if count and count[f]]
-    free = [f for f in more if f not in found]
-    none = 'nothing to propose' if found else 'nothing more'
+    is not proposed, and listed apart with those held back, each with why and
+    its count. count: None when it could not be measured."""
+    apart = {f: "already in this repository's texts"
+             for f in more if count and count[f]}
+    free = [f for f in more if f not in apart]
+    apart.update(back)
+    none = 'nothing to propose' if apart else 'nothing more'
     print(f'entry {k} does not protect: ' + (', '.join(free) or none))
-    if more and count is None:
+    if (more or back) and count is None:
         print(f'note entry {k}: could not be measured against ordinary text '
               '(no repository or no git here)')
-    if found:
-        print(f'entry {k}: not proposed, already found in ordinary text here: '
-              + ', '.join(f'{f} ({count[f]} line{"s" * (count[f] > 1)})'
-                          for f in found))
+    if apart:
+        print(f'entry {k}: not proposed: '
+              + ', '.join(apart_line(f, w, count) for f, w in apart.items()))
 
 
 def tell(k, e, listed, shown, count):
@@ -640,7 +686,7 @@ def tell(k, e, listed, shown, count):
     if shown:
         print(f'entry {k} protects: ' + ', '.join(names))
         print(f'entry {k} leaves out: ' + (', '.join(left) or 'nothing'))
-        tell_offers(k, more, count)
+        tell_offers(k, more, held_back(e), count)
     return any(serious for serious, _ in said)
 
 
@@ -650,7 +696,7 @@ def tell_clients(entries, shown):
     listed = {e['path'] for e in entries}
     clients = [(k, e) for k, e in enumerate(entries, 1)
                if e['class'] == 'client']
-    count = held({f for _, e in clients for f in offered(e)},
+    count = held({f for _, e in clients for f in (*offered(e), *held_back(e))},
                  own_folder()) if shown else None
     return [tell(k, e, listed, shown, count) for k, e in clients]
 

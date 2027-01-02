@@ -18,7 +18,7 @@ sys.path.insert(0, LIB)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import commit_shapes
 import project_policy as pp
-from private_names_table import CASES, OFFERED, declared
+from private_names_table import CASES, NOT_OFFERED, OFFERED, declared
 
 
 class Case(unittest.TestCase):
@@ -447,10 +447,24 @@ class Measure(Case):
         out = self.said(['Chez Marcel', 'Nortek Conseil'],
                         self.repository())
         self.assertIn('entry 1 does not protect: Nortek\n', out)
-        self.assertIn('entry 1: not proposed, already found in ordinary '
-                      'text here: Chez (2 lines)\n', out)
+        self.assertIn("entry 1: not proposed: Chez (already in this "
+                      "repository's texts, 2 lines)\n", out)
         out = self.said(['Chez Marcel'], self.d + '/repo')
         self.assertIn('entry 1 does not protect: nothing to propose\n', out)
+
+    def test_a_name_not_offered_is_listed_apart_with_why(self):
+        repo = self.repository()
+        for name, form, why in NOT_OFFERED:
+            out = self.said([name], repo)
+            self.assertIn('entry 1 does not protect: nothing to propose\n',
+                          out, name)
+            self.assertIn(f'entry 1: not proposed: {form} ({why}, 0 lines)\n',
+                          out, name)
+        out = self.said(['SARL A & B'], self.d)
+        self.assertIn('entry 1: not proposed: A & B (parts too short)\n', out)
+        self.assertIn('could not be measured', out)
+        self.assertNotIn('not proposed',
+                         self.said(['SARL J.P.', 'J.P.'], repo))
 
     def test_without_a_repository_the_offer_says_so(self):
         out = self.said(['Chez Marcel'], self.d)
