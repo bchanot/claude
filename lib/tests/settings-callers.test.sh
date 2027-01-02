@@ -229,7 +229,8 @@ undone() {   # <what runs between save and restore> [PATH of the restore]
 }
 said_told() { echo "$(has "$OUT" 'plugin changes not put back'):$(has "$OUT" \
   told)"; }
-moving="jq '.enabledPlugins = {} | .moved = 1' \"\$HOME/.claude/settings.json\" \
+moving="jq '.enabledPlugins = {} | .moved = 1' \
+  \"\$HOME/.claude/settings.json\" \
   > \"\$HOME/t\"; cat \"\$HOME/t\" > \"\$HOME/.claude/settings.json\""
 read -r keeping <<'KEEP'
 cp "$HOME/.claude/settings.json" "$HOME/before"
@@ -465,8 +466,8 @@ info() { echo -e "info $1"; }
 INFO
     sed -n '/^settings_label() {/,/^echo "── Permissions ──"$/p' \
       "$ROOT/doctor.sh" | sed '$d'
-    printf '%s\n' "settings_kinds 'outside change: x; first build waits: y' \\" \
-      "  '  outside  x'"
+    printf '%s\n' "settings_kinds \\" \
+      "  'outside change: x; first build waits: y' '  outside  x'"
   } > "$WORK/spaced.sh"; OUT="$(bash "$WORK/spaced.sh" 2>&1)"
   check D26-apply-quoted "$(has "$OUT" "info apply: bash $q preview")" yes
   check D27-status-quoted "$(has "$OUT" "decisions: bash $q status")" yes
