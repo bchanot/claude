@@ -273,6 +273,7 @@ _gitflow_sync_base() {
 # rc 2 refused, nothing created · rc 3 base missing · rc 1 git failure.
 gitflow_start() {
   local type="${1:-}" name="${2:-}" base br model rt LC_ALL=C
+  _gitflow_release_first || return 1
   model="$(gitflow_model)"
   base="$(gitflow_base_for "$type")" || return 2
   [ -n "$name" ] || { echo "gitflow_start: missing <name>" >&2; return 2; }
@@ -481,6 +482,7 @@ _gitflow_checkout_containing_base() {
 # patch branch (permanent).
 gitflow_delete() {
   local br="${1:-}"
+  _gitflow_release_first || return 1
   if [ -z "$br" ] || ! git rev-parse --verify -q "refs/heads/$br" >/dev/null; then
     echo "gitflow_delete: no local branch '${br:-<missing>}'" >&2; return 2
   fi
@@ -523,6 +525,7 @@ gitflow_delete() {
 # is never swept in. Opt out with GITFLOW_PURGE_TRANSIENT=0.
 _gitflow_purge_transient() {
   [ "${GITFLOW_PURGE_TRANSIENT:-1}" = 1 ] || return 0
+  _gitflow_release_first || return 1
   local p; local -a tracked=()
   for p in "${GITFLOW_TRANSIENT_PATHS[@]}"; do
     [ -n "$(git ls-files -- "$p")" ] && tracked+=("$p")
@@ -621,6 +624,7 @@ _gitflow_finish_vendor() {
 # branch — args were silently ignored. See BLK-015 / LRN-089.) No args = unchanged.
 gitflow_finish() {
   local br type model req_type="${1:-}" req_name="${2:-}"
+  _gitflow_release_first || return 1
   br="$(git symbolic-ref --short -q HEAD)" || { echo "gitflow_finish: detached HEAD" >&2; return 3; }
   model="$(gitflow_model)"
   if [ -n "$req_type" ] || [ -n "$req_name" ]; then
@@ -1250,6 +1254,7 @@ _gitflow_wt_release() {
 # argument · rc 1 git refused.
 gitflow_worktree_remove() {
   local top reasons line
+  _gitflow_release_first || return 1
   top="$(_gitflow_wt_resolve "${1:-}")" || return 2
   reasons="$(_gitflow_wt_lock_reason "$top"; _gitflow_wt_operation "$top"
              _gitflow_wt_unsaved "$top"; _gitflow_wt_readonly "$top"
@@ -1393,6 +1398,7 @@ _gitflow_assemble_note_origin() {
 # rc 1 git failure or too old · rc 4 conflict; nothing on stdout on any of them.
 gitflow_assemble() {
   local tip br
+  _gitflow_release_first || return 1          # its temporary index runs a hook
   _gitflow_assemble_check "$@" || return $?
   tip="$(git rev-parse "refs/heads/$GITFLOW_DEVELOP")" || return 1
   _gitflow_assemble_note_origin
@@ -1457,6 +1463,7 @@ _gitflow_lags_upstream() {
 # stdout: the tag. rc 2 refused · rc 1 git failure.
 gitflow_deliver() {
   local ver="${1:-}" v="$GITFLOW_VENDOR" latest="$GITFLOW_VENDOR_LATEST" tagv out rc old first clver LC_ALL=C
+  _gitflow_release_first || return 1
   [ "$(gitflow_model)" = vendor ] || { echo "gitflow_deliver: not a vendor fork (no $latest) — a standard repo releases with /release-candidate" >&2; return 2; }
   case "$ver" in [0-9]*) ;; *) echo "gitflow_deliver: version '$ver' must start with a digit" >&2; return 2 ;; esac
   case "$ver" in *[!A-Za-z0-9.+~:-]*) echo "gitflow_deliver: version '$ver' — Debian version characters only (A-Z a-z 0-9 . + ~ : -)" >&2; return 2 ;; esac
@@ -1526,10 +1533,12 @@ _gitflow_init_existing() {         # has commits → ensure main (rename master)
   # The socle (.gitignore + versioned hooks) reaches main through a MERGE: the
   # pre-commit hook is global on the machine (BDR-095), so a direct commit on
   # main is refused even during init, while a merge commit is hook-exempt.
-  # Any failure aborts BEFORE develop/hook activation so a partial run can't
-  # activate the hook and self-block every re-run.
-  git add -- .gitignore .githooks 2>/dev/null || true
-  if ! git diff --cached --quiet -- .gitignore .githooks 2>/dev/null; then
+  # Any failure aborts BEFORE develop is created and before a value the lib set
+  # is released, so a partial run stays recoverable.
+  # one at a time: a path that matches nothing fails the whole add
+  git add -- .gitignore 2>/dev/null || true
+  git add -- :/.githooks 2>/dev/null || true
+  if ! git diff --cached --quiet -- .gitignore :/.githooks 2>/dev/null; then
     _gitflow_adopt_socle || return 1
   fi
   git rev-parse --verify -q "refs/heads/$GITFLOW_DEVELOP" >/dev/null \
@@ -1568,6 +1577,7 @@ _gitflow_adopt_socle() {
 # rc 2 refused (nothing changed) · rc 1 transaction failed.
 _gitflow_init_vendor() {
   local head url latest="$GITFLOW_VENDOR_LATEST" ubase="$GITFLOW_VENDOR_UPSTREAM"
+  _gitflow_release_first || return 1
   head="$(git rev-parse -q --verify HEAD)" || { echo "gitflow_init --vendor: no commit yet" >&2; return 2; }
   if [ "$(gitflow_model)" = vendor ] || git rev-parse -q --verify "refs/heads/$ubase" >/dev/null 2>&1; then
     echo "gitflow_init --vendor: already a vendor fork ($latest or $ubase exists) — nothing done" >&2; return 2
@@ -1582,8 +1592,9 @@ _gitflow_init_vendor() {
 
 # gitflow_init [msg] → idempotent. Order matters (full BLK-010 closure):
 # reconcile .gitignore + write the versioned hook FIRST, so the fresh root
-# commit / existing adoption commit EMBED them; activate the hook LAST so the
-# bootstrap commits are never self-blocked by the hook they install.
+# commit / existing adoption commit EMBED them; release a value the lib set LAST,
+# so the bootstrap commits run under whatever ran before. It ends well where the
+# machine-wide hooks are missing (rc 3 below): said, the repository is set up.
 gitflow_init() {
   git rev-parse --git-dir >/dev/null 2>&1 || { echo "gitflow_init: not a git repo" >&2; return 1; }
   if [ "${1:-}" = --vendor ]; then
@@ -1598,14 +1609,19 @@ gitflow_init() {
   # guard in _gitflow_init_existing). Fail loud up front instead of half-applying.
   { [ -n "$(git config user.name)" ] && [ -n "$(git config user.email)" ]; } \
     || { echo "gitflow_init: git identity unset (user.name/user.email) — set it first" >&2; return 1; }
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
+    || { echo "gitflow_init: no work tree here, nothing written" >&2; return 1; }
   gitflow_reconcile_gitignore || return $?   # socle into .gitignore BEFORE any commit
-  _gitflow_write_hook .githooks . || return $?  # write .githooks/ (inactive)
+  _gitflow_release_first || return 1         # BEFORE any command that runs a hook
+  # .githooks/ at the top of the repository: a copy, git is never pointed at it
+  _gitflow_write_copy "$top" || return $?
   if ! git rev-parse --verify -q HEAD >/dev/null 2>&1; then
     _gitflow_init_fresh "$@" || return $?     # root commit embeds scaffold + socle + hook
   else
-    _gitflow_init_existing || return $?       # adoption commit (hook still inactive)
+    _gitflow_init_existing || return $?       # adoption commit
   fi
-  gitflow_activate_hook || return $?          # activate LAST
+  gitflow_activate_hook || [ $? -eq 3 ]       # LAST
 }
 
 # Additive reconcile: ensure every non-comment template line is present; append
@@ -1613,6 +1629,8 @@ gitflow_init() {
 gitflow_reconcile_gitignore() {
   local tmpl="$GITFLOW_GITIGNORE_TEMPLATE" gi=".gitignore" line
   local -a missing=()
+  [ ! -L "$gi" ] \
+    || { echo "gitflow: .gitignore is a link, refused: nothing written" >&2; return 1; }
   [ -f "$tmpl" ] || { echo "gitflow: gitignore template missing: $tmpl" >&2; return 1; }
   [ -e "$gi" ] || : > "$gi"
   while IFS= read -r line; do
@@ -1628,14 +1646,10 @@ gitflow_reconcile_gitignore() {
   echo "gitflow: appended ${#missing[@]} socle line(s) to $gi" >&2
 }
 
-# Emit the content check of the pre-commit hook, in a repository that tracks
-# .commit-check.json and nowhere else: the hook of every other repository
-# keeps its text, the machine-wide one included, so no project gets a refresh
-# commit out of this. $1 = root of the repository, empty = the plain hook.
+# Emit the content check of the pre-commit hook. One text for every
+# repository: the hook asks at run time whether .commit-check.json is there,
+# so the machine-wide hook checks a fresh clone at once.
 _gitflow_content_check_block() {
-  [ -n "$1" ] || return 0
-  [ -f "$1/.commit-check.json" ] \
-    || git -C "$1" cat-file -e HEAD:.commit-check.json 2>/dev/null || return 0
   cat <<'CHECK'
 
 # Content check (lib/commit_check.py), any branch and the first commit of an
@@ -1660,10 +1674,38 @@ fi
 CHECK
 }
 
+# Emit the provider-key rule of the pre-commit hook. It needs no gitleaks,
+# which may not know these keys.
+_gitflow_key_block() {
+  cat <<'KEYS'
+
+# Provider keys, any branch, first commit included: the added lines of the
+# staged diff, long runs of filler characters set aside. The file is named,
+# never the value. Merges are not read.
+if [ ! -f "$gd/MERGE_HEAD" ]; then
+  seen=$({ git diff --cached -U0 --text --no-color --no-ext-diff --no-textconv
+           echo "rc=$?"; } | LC_ALL=C sed -nE -e '/^diff --git /h' \
+    -e 's/[xX0*._-]{20,}//g' \
+    -e '/^\+.*sk-ant-[a-z]+[0-9]+-[A-Za-z0-9_-]{40,}/{g;s/sk-ant-.*//;p;}' \
+    -e '/^rc=[0-9]+$/p')
+  case "$seen" in
+    rc=0) ;;
+    *"
+rc=0")
+      echo "gitflow pre-commit: BLOCKED — a provider key is staged, in:" >&2
+      printf '%s\n' "$seen" | sed -n 's/^diff --git /  /p' >&2
+      echo "  Use an environment variable. An example: cut the string, or build it at run time. A real key: revoke it." >&2
+      exit 1 ;;
+    *) echo "gitflow pre-commit: cannot read the staged changes: BLOCKED" >&2
+       exit 1 ;;
+  esac
+fi
+KEYS
+}
+
 # Emit the self-contained pre-commit hook. The protected-base test is INLINED
 # (mirror of gitflow_protected_base) because the hook runs in arbitrary project
 # repos with no access to this lib. Coherence guaranteed by gitflow-test.sh T10.
-# $1 (optional) = root of the repository the hook is for.
 _gitflow_emit_pre_commit() {
 cat <<HOOK
 #!/bin/sh
@@ -1671,7 +1713,8 @@ cat <<HOOK
 # Mirrors gitflow_protected_base (lib/gitflow.sh). Drift caught by T10.
 gd=\$(git rev-parse --git-dir)
 br=\$(git symbolic-ref --short -q HEAD 2>/dev/null)
-$(_gitflow_content_check_block "${1:-}")
+$(_gitflow_content_check_block)
+$(_gitflow_key_block)
 git rev-parse --verify -q HEAD >/dev/null 2>&1 || exit 0   # root commit — allow
 [ -f "\$gd/MERGE_HEAD" ] && exit 0                          # merge in progress — allow
 
@@ -1915,9 +1958,9 @@ exit 0
 HOOK
 }
 
-_gitflow_emit_hook() {             # <name> [root] — one of GITFLOW_HOOKS
+_gitflow_emit_hook() {             # <name> — one of GITFLOW_HOOKS
   case "$1" in
-    pre-commit) _gitflow_emit_pre_commit "${2:-}" ;;
+    pre-commit) _gitflow_emit_pre_commit ;;
     post-commit|post-merge) _gitflow_emit_push_hook "$1" ;;
     reference-transaction) _gitflow_emit_reference_transaction ;;
     commit-msg) _gitflow_emit_commit_msg ;;
@@ -1925,49 +1968,456 @@ _gitflow_emit_hook() {             # <name> [root] — one of GITFLOW_HOOKS
   esac
 }
 
-# write the versioned hook files into $1 (default .githooks) — does NOT
-# activate (see gitflow_activate_hook / gitflow_global_hooks).
-# $2 (optional) = root of the repository they are for.
+# A file the lib generated: a plain file, the marker in its first two lines.
+_gitflow_ours() {
+  [ -f "$1" ] && [ ! -L "$1" ] \
+    && grep -q 'generated by gitflow_init' <<<"$(head -n 2 "$1" 2>/dev/null)"
+}
+
+# <top>: the repository holds a portable copy of ours.
+_gitflow_copy_ours() {
+  [ ! -L "$1/.githooks" ] && _gitflow_ours "$1/.githooks/pre-commit"
+}
+
+# <dir> <name>: in a repository's copy (a folder named .githooks), an entry the
+# lib did not write: another file, a link, a folder.
+_gitflow_left_alone() {
+  case "$1" in .githooks|*/.githooks) ;; *) return 1 ;; esac
+  { [ -e "$1/$2" ] || [ -L "$1/$2" ]; } && ! _gitflow_ours "$1/$2"
+}
+
+# write the hook files into $1 (default .githooks) — does NOT activate (only
+# gitflow_global_hooks points git at a folder). Prints the number of entries
+# left alone, nothing when none; the status is for errors only.
 _gitflow_write_hook() {
-  local hd="${1:-.githooks}" name
-  mkdir -p "$hd"
+  local hd="${1:-.githooks}" name left=0
+  mkdir -p "$hd" || return 1
   for name in "${GITFLOW_HOOKS[@]}"; do
-    _gitflow_emit_hook "$name" "${2:-}" > "$hd/$name" || return 1
+    if _gitflow_left_alone "$hd" "$name"; then left=$((left+1)); continue; fi
+    _gitflow_emit_hook "$name" > "$hd/$name" || return 1
     chmod +x "$hd/$name" || return 1
   done
+  [ "$left" -eq 0 ] || echo "$left"
 }
 
-# point git at the versioned hook dir. Run LAST in init so the bootstrap commits
-# (socle / adoption / root) are never blocked by the hook they install.
+# <top>: the value git uses is someone else's and names the portable copy, in
+# whatever form and from whatever source. Nothing is written there then.
+_gitflow_copy_named() {
+  local value hd="$1/.githooks"
+  value=$(git -C "$1" config --type=path --get core.hooksPath \
+    2>/dev/null) || return 1
+  value=${value#./}
+  value=${value%/}
+  case "$value" in /*) ;; *) value="$1/$value" ;; esac
+  [ "$value" = "$hd" ] || [ "$value" -ef "$hd" ] || return 1
+  [ "$(_gitflow_hooks_case "$1")" = custom ]
+}
+
+# <top>: write the repository's portable copy and say what was left.
+_gitflow_write_copy() {
+  local hd="$1/.githooks" left
+  ! _gitflow_copy_named "$1" || return 0
+  if [ -L "$hd" ]; then
+    echo "git hooks: .githooks is a link, not used"
+    return 0
+  fi
+  left=$(_gitflow_write_hook "$hd") || return 1
+  [ -z "$left" ] \
+    || echo "git hooks: $left file(s) of .githooks/ are not ours, left as they are"
+}
+
+# ── where a repository's hooks run ───────────────────────────────────────────
+# The machine-wide folder runs (git's global core.hooksPath, `make link`). The
+# lib never sets a local value: a repository's folder is never activated. It
+# removes the value it once set, where the machine-wide hooks can take over.
+GITFLOW_NO_MACHINE_HOOKS="git hooks: machine-wide hooks missing or old → make link"
+GITFLOW_OWN_HOOKS="git hooks: this repository uses its own (core.hooksPath), gitflow hooks do not run here"
+GITFLOW_INSTALL="make link in the configuration repository"
+
+_gitflow_machine_dir() {
+  git config --global --type=path core.hooksPath 2>/dev/null
+}
+
+# <dir>: what a hooks folder lacks, as "missing: <hooks>" and "old: <hooks>".
+# Empty when it is whole.
+_gitflow_hooks_gaps() {
+  local name gone="" old="" out=""
+  for name in "${GITFLOW_HOOKS[@]}"; do
+    if [ ! -f "$1/$name" ] || [ ! -x "$1/$name" ]; then
+      gone="$gone $name"
+    elif ! diff -q <(_gitflow_emit_hook "$name") "$1/$name" >/dev/null 2>&1; then
+      old="$old $name"
+    fi
+  done
+  [ -z "$gone" ] || out="missing:$gone"
+  [ -z "$old" ] || out="${out:+$out; }old:$old"
+  [ -z "$out" ] || echo "$out"
+}
+
+_gitflow_machine_ok() {
+  local dir
+  dir=$(_gitflow_machine_dir) || return 1
+  case "$dir" in /*) ;; *) return 1 ;; esac
+  [ -z "$(_gitflow_hooks_gaps "$dir")" ]
+}
+
+# <top> → every registered worktree that is not bare; rc 1 when git cannot say.
+_gitflow_worktrees() {
+  local listing
+  listing=$(git -C "$1" worktree list --porcelain 2>/dev/null) || return 1
+  [ -n "$listing" ] || return 1
+  printf '%s\n\n' "$listing" | sed -n -e '/^worktree /{s///;h;}' \
+    -e '/^bare$/{s/.*//;h;}' -e '/^$/{x;/./p;s/.*//;x;}'
+}
+
+# <top> <value>: the folder a local value names, when it has a form the lib
+# sets: .githooks, a worktree's, or one that no longer exists. None of the two
+# last when git cannot list the worktrees.
+_gitflow_value_folder() {
+  local wt list
+  case "$2" in
+    .githooks) echo "$1/.githooks"; return 0 ;;
+    /*/.githooks) ;;
+    *) return 1 ;;
+  esac
+  list=$(_gitflow_worktrees "$1") || return 1
+  while IFS= read -r wt; do
+    [ "$2" != "$wt/.githooks" ] || { echo "$2"; return 0; }
+  done <<<"$list"
+  [ ! -e "$2" ] && [ ! -L "$2" ] && echo "$2"
+}
+
+# <top>: the pre-commit tracked by HEAD, develop or main carries our marker.
+_gitflow_tracked_ours() {
+  local ref at=.githooks/pre-commit
+  for ref in HEAD refs/heads/develop refs/heads/main; do
+    case "$(git -C "$1" ls-tree "$ref" -- "$at" 2>/dev/null)" in
+      100*) ;;
+      *) continue ;;
+    esac
+    grep -q 'generated by gitflow_init' \
+      <<<"$(git -C "$1" cat-file -p "$ref:$at" 2>/dev/null | head -n 2)" \
+      && return 0
+  done
+  return 1
+}
+
+# <top> <folder>: proof that the folder a setting names came from the lib.
+_gitflow_proven() {
+  [ ! -L "$2" ] || return 1
+  if [ -e "$2/pre-commit" ] || [ -L "$2/pre-commit" ]; then
+    _gitflow_ours "$2/pre-commit"
+  else
+    _gitflow_tracked_ours "$1"
+  fi
+}
+
+# <top>: the relative value serves every worktree, so one pre-commit that is
+# not ours in any of them and it is not proven.
+_gitflow_worktrees_ours() {
+  local wt hook list
+  list=$(_gitflow_worktrees "$1") || return 1
+  while IFS= read -r wt; do
+    hook="$wt/.githooks/pre-commit"
+    [ -e "$hook" ] || [ -L "$hook" ] || continue
+    _gitflow_copy_ours "$wt" || return 1
+  done <<<"$list"
+}
+
+# ── the setting git really uses ──────────────────────────────────────────────
+# <config options>...: every core.hooksPath they reach, three lines each
+# (scope, origin, value), in git's order: the last one wins. rc 1 none, another
+# status: this git cannot say.
+_gitflow_settings() {
+  git "$@" -z --show-scope --show-origin --type=path \
+    --get-all core.hooksPath 2>/dev/null | tr '\0' '\n'
+  return "${PIPESTATUS[0]}"
+}
+
+# <top> <origin>: that origin is the repository's own config file.
+_gitflow_own_file() {
+  local file=${2#file:} common
+  [ "$file" != "$2" ] || return 1
+  case "$file" in /*) ;; *) file="$1/$file" ;; esac
+  common=$(git -C "$1" rev-parse --git-common-dir) || return 1
+  case "$common" in /*) ;; *) common="$1/$common" ;; esac
+  [ "$file" -ef "$common/config" ]
+}
+
+# <top> <scope> <origin> <global origin>: local (the repository's own file),
+# global (the global file's own value), else the name of the other source.
+_gitflow_source() {
+  if _gitflow_own_file "$1" "$3"; then echo local; return 0; fi
+  case "$2" in
+    global) if [ "$3" = "$4" ]; then echo global; else echo included file; fi ;;
+    local) echo included file ;;
+    *) echo "$2" ;;
+  esac
+}
+
+# <top> [without-local] → "<source><TAB><value>" of the setting git uses there,
+# or would use without the repository's own file. "none" when unset, "unknown"
+# when git cannot say.
+_gitflow_effective() {
+  local out rc=0 scope origin value global found="none" used=""
+  out=$(_gitflow_settings -C "$1" config) || rc=$?
+  if [ "$rc" -gt 1 ]; then printf 'unknown\t\n'; return 0; fi
+  global=$(_gitflow_settings config --global | sed -n 2p)
+  while [ "$rc" -eq 0 ] && IFS= read -r scope; do
+    IFS= read -r origin; IFS= read -r value
+    [ -z "${2:-}" ] || ! _gitflow_own_file "$1" "$origin" || continue
+    found=$(_gitflow_source "$1" "$scope" "$origin" "$global"); used=$value
+  done <<<"$out"
+  printf '%s\t%s\n' "$found" "$used"
+}
+
+# <top>: the source of the setting git uses. Where git cannot say, the
+# repository's own value or else the global one, as before.
+_gitflow_used_source() {
+  local source
+  IFS=$'\t' read -r source _ <<<"$(_gitflow_effective "$1")"
+  if [ "$source" = unknown ]; then
+    source=global
+    ! git -C "$1" config --local --get core.hooksPath >/dev/null 2>&1 \
+      || source=local
+  fi
+  echo "$source"
+}
+
+# <worktree> <machine-wide folder>: without the repository's own setting, git
+# takes the hooks from that folder there.
+_gitflow_takes_over() {
+  local source value
+  IFS=$'\t' read -r source value <<<"$(_gitflow_effective "$1" without-local)"
+  [ "$source" != none ] && [ "$source" != unknown ] && [ "$value" -ef "$2" ]
+}
+
+# <top>: removing the repository's own setting takes no protection away, in any
+# worktree: the machine-wide hooks are whole and git would use them.
+_gitflow_releasable() {
+  local wt dir list
+  _gitflow_machine_ok || return 1
+  dir=$(_gitflow_machine_dir)
+  list=$(_gitflow_worktrees "$1") || return 1
+  while IFS= read -r wt; do
+    [ ! -d "$wt" ] || _gitflow_takes_over "$wt" "$dir" || return 1
+  done <<<"$list"
+}
+
+# <top>: machine | ours | custom | none. Every command reads this one answer.
+_gitflow_hooks_case() {
+  case "$(_gitflow_used_source "$1")" in
+    none|global)
+      if _gitflow_machine_ok; then echo machine; else echo none; fi ;;
+    local) _gitflow_local_case "$1" ;;
+    *) echo custom ;;
+  esac
+}
+
+# <top>: ours | custom, for the value of the repository's own file.
+_gitflow_local_case() {
+  local value folder
+  value=$(git -C "$1" config --local --get core.hooksPath 2>/dev/null)
+  if folder=$(_gitflow_value_folder "$1" "$value") \
+    && [ "$(git -C "$1" config --local --get-all core.hooksPath | wc -l)" -eq 1 ] \
+    && _gitflow_proven "$1" "$folder" \
+    && { [ "$value" != .githooks ] || _gitflow_worktrees_ours "$1"; }; then
+    echo ours
+  else
+    echo custom
+  fi
+}
+
+# <dir>: the entries the lib did not write: anything under one of the five
+# names, any other file git would run.
+_gitflow_foreign_count() {
+  local entry n=0
+  for entry in "$1"/* "$1"/.[!.]*; do
+    case " ${GITFLOW_HOOKS[*]} " in
+      *" ${entry##*/} "*) [ -e "$entry" ] || [ -L "$entry" ] || continue ;;
+      *) [ -f "$entry" ] && [ -x "$entry" ] || continue ;;
+    esac
+    _gitflow_ours "$entry" || n=$((n+1))
+  done
+  echo "$n"
+}
+
+# <top>: remove the value the lib set, and say what stops running with it.
+_gitflow_release_value() {
+  local value folder others=0
+  local said="git hooks: now run from the machine-wide folder"
+  value=$(git -C "$1" config --local --get core.hooksPath) || return 1
+  folder=$(_gitflow_value_folder "$1" "$value") || return 1
+  [ ! -d "$folder" ] || others=$(_gitflow_foreign_count "$folder")
+  if ! git -C "$1" config --local --unset core.hooksPath 2>/dev/null; then
+    echo "git hooks: the local setting could not be removed"
+    return 1
+  fi
+  [ "$others" -eq 0 ] \
+    || said="$said, $others other file(s) of .githooks/ no longer run"
+  echo "$said"
+}
+
+_gitflow_runs() {                  # <dir> <hook>: git would run ours there
+  [ -x "$1/$2" ] && _gitflow_ours "$1/$2"
+}
+
+_gitflow_runs_gitflow() {          # <dir>: git would run a gitflow hook there
+  local name
+  for name in "${GITFLOW_HOOKS[@]}"; do
+    ! _gitflow_runs "$1" "$name" || return 0
+  done
+  return 1
+}
+
+# <dir git takes the hooks from>: the protections it does not give, in words,
+# nothing when all are there.
+_gitflow_unavailable() {
+  local out=""
+  _gitflow_runs "$1" pre-commit \
+    || out="commit on main or develop, content check before a commit"
+  { _gitflow_runs "$1" post-commit && _gitflow_runs "$1" post-merge; } \
+    || out="${out:+$out, }automatic push"
+  _gitflow_runs "$1" reference-transaction \
+    || out="${out:+$out, }veto on the deletion of main and develop"
+  [ -z "$out" ] || echo "$out"
+}
+
+# <top>: an unproven value of the lib's form under which no gitflow hook runs.
+_gitflow_note_idle_value() {
+  local value folder
+  value=$(git -C "$1" config --local --get core.hooksPath) || return 0
+  folder=$(_gitflow_value_folder "$1" "$value") || return 0
+  _gitflow_runs_gitflow "$folder" || echo "$GITFLOW_OWN_HOOKS"
+}
+
+# <top>: why the value the lib set stays.
+_gitflow_say_held() {
+  if _gitflow_machine_ok; then
+    echo "git hooks: setting kept, the machine-wide folder is not proven to" \
+      "take over without it"
+  else
+    echo "$GITFLOW_NO_MACHINE_HOOKS"
+  fi
+}
+
+# <top> <source>: a setting from neither the repository's file nor the global
+# one's own value: named, with what it leaves out.
+_gitflow_say_source() {
+  local off
+  echo "git hooks: core.hooksPath comes from another source ($2), left alone"
+  off=$(_gitflow_unavailable "$(_gitflow_hooks_dir "$1")")
+  [ -z "$off" ] || echo "git hooks: protections that do not run here: $off"
+}
+
+# <top>: someone else's setting, where there is something to say about it.
+_gitflow_note_custom() {
+  local source
+  source=$(_gitflow_used_source "$1")
+  case "$source" in
+    none|global|local) _gitflow_note_idle_value "$1" ;;
+    *) _gitflow_say_source "$1" "$source" ;;
+  esac
+}
+
+# <top>: what a session start does with the setting. It never sets a value.
+_gitflow_session_value() {
+  case "$(_gitflow_hooks_case "$1")" in
+    ours) if _gitflow_releasable "$1"; then _gitflow_release_value "$1"
+          else _gitflow_say_held; fi ;;
+    none) echo "$GITFLOW_NO_MACHINE_HOOKS" ;;
+    custom) _gitflow_note_custom "$1" ;;
+  esac
+}
+
+# Before any git command that could run a hook: release the value the lib set,
+# where that is safe. rc 1 (said) when the removal fails: the caller stops.
+_gitflow_release_first() {
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] || return 0
+  [ "$(_gitflow_hooks_case "$top")" = ours ] && _gitflow_releasable "$top" \
+    || return 0
+  _gitflow_release_value "$top" >&2
+}
+
+# <folder>: the value an earlier lib set stays: it is all the protection there.
+_gitflow_say_kept() {
+  local out="git hooks: setting kept" theirs
+  ! _gitflow_has_hooks "$1" || out="$out, git still runs the folder it names"
+  theirs=$(_gitflow_foreign_count "$1")
+  [ "$theirs" -eq 0 ] || out="$out, $theirs file(s) there are not ours"
+  echo "$out"
+}
+
+# <top> <case>: the machine-wide hooks are missing or old: what that leaves out
+# here and how they are installed.
+_gitflow_say_incomplete() {
+  local dir off
+  dir=$(_gitflow_hooks_dir "$1")
+  [ "$2" != ours ] || _gitflow_say_kept "$dir"
+  off=$(_gitflow_unavailable "$dir")
+  [ -z "$off" ] \
+    || echo "git hooks: protections that do not run here until make link is" \
+      "run in the configuration repository: $off"
+  echo "$GITFLOW_NO_MACHINE_HOOKS"
+}
+
+# <top>: what init and install-hook say of a setting that is not theirs.
+_gitflow_say_custom() {
+  local source
+  source=$(_gitflow_used_source "$1")
+  case "$source" in
+    none|global|local) echo "$GITFLOW_OWN_HOOKS" ;;
+    *) _gitflow_say_source "$1" "$source" ;;
+  esac
+}
+
+# Run LAST in init and install-hook. Never sets a value: releases the one the
+# lib set, where that is safe. rc 0 done, 1 another setting is in use or the
+# removal failed, 3 the lib's value or missing machine-wide hooks stay (said).
 gitflow_activate_hook() {
-  git config core.hooksPath .githooks
+  local top kind
+  top=$(git rev-parse --show-toplevel) || return 1
+  kind=$(_gitflow_hooks_case "$top")
+  case "$kind" in
+    machine) return 0 ;;
+    custom) _gitflow_say_custom "$top"; return 1 ;;
+    ours) if _gitflow_releasable "$top"; then
+            _gitflow_release_value "$top"; return
+          fi
+          ! _gitflow_machine_ok || { _gitflow_say_held; return 3; } ;;
+  esac
+  _gitflow_say_incomplete "$top" "$kind"
+  return 3
 }
 
-# convenience: write + activate in one call (re-install / CLI 'install-hook').
+# CLI 'install-hook': write the repository's copy, then the same as init's last
+# step. rc 1 whenever gitflow's machine-wide hooks are not what runs.
 gitflow_install_hook() {
   local root
   root=$(git rev-parse --show-toplevel 2>/dev/null) || {
     echo "gitflow: install-hook wants a git repository, nothing written" >&2
     return 1
   }
-  _gitflow_write_hook "$root/.githooks" "$root" && gitflow_activate_hook
+  _gitflow_write_copy "$root" || return 1
+  gitflow_activate_hook || return 1
 }
 
 # gitflow_reconcile_hooks → refresh a repo's .githooks/ when it lags the lib
 # (LRN-114: a generator edit never reaches installed hooks by itself; the
-# session-start hook calls this once per session), then say when the content
-# check the repository asks for will not run. Silent when all is current.
-# Never fails the caller.
+# session-start hook calls this once per session), remove the setting the lib
+# made, then say when the content check the repository asks for will not run.
+# Silent when all is current. Never fails the caller.
 gitflow_reconcile_hooks() {
   local root
   root=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
   _gitflow_refresh_hooks "$root"
+  _gitflow_session_value "$root"
   _gitflow_note_unchecked "$root"
 }
 
-# A fresh clone has the machine-wide hooks only, without the content check: a
-# line when .commit-check.json is tracked and the pre-commit hook git will run
-# does not call it. A foreign clone (gitflow.protect false) gets none. The
+# A line when .commit-check.json is tracked and the pre-commit hook git will
+# run does not call the content check. A foreign clone (gitflow.protect false) gets none. The
 # command names the installed lib, never a script of the repository looked at.
 # $1 = root of the repository.
 _gitflow_note_unchecked() {
@@ -1979,34 +2429,153 @@ _gitflow_note_unchecked() {
     cd "$1" || exit 0
     hook=$(git rev-parse --git-path hooks/pre-commit) || exit 0
     [ -x "$hook" ] && grep -qF commit-check.sh "$hook" && exit 0
-    echo "commit check: not active in this clone" \
-      "→ bash ~/.claude/lib/gitflow.sh install-hook"
+    fix="bash ~/.claude/lib/gitflow.sh install-hook"
+    _gitflow_machine_ok || fix=$GITFLOW_INSTALL
+    echo "commit check: not active in this clone → $fix"
   )
 }
 
-# Only for repos that opted into the per-repo layout (.githooks/pre-commit
-# present, or local core.hooksPath = .githooks); others are covered by the
-# global hooks dir. Prints "gitflow hooks refreshed: <names>" when it wrote
-# something. $1 = root of the repository.
-_gitflow_refresh_hooks() {
-  local root="$1" hd name stale=""
-  hd="$root/.githooks"
-  [ -f "$hd/pre-commit" ] \
-    || [ "$(git config --local core.hooksPath 2>/dev/null)" = ".githooks" ] \
-    || return 0
+# <top>: the hooks of our copy that lag the lib, each after a space. Only a
+# repository whose pre-commit carries the marker has a copy.
+_gitflow_copy_lag() {
+  local hd="$1/.githooks" name
+  _gitflow_copy_ours "$1" || return 0
   for name in "${GITFLOW_HOOKS[@]}"; do
-    diff -q <(_gitflow_emit_hook "$name" "$root") "$hd/$name" >/dev/null 2>&1 || stale="$stale $name"
+    _gitflow_left_alone "$hd" "$name" && continue
+    diff -q <(_gitflow_emit_hook "$name") "$hd/$name" >/dev/null 2>&1 \
+      || printf ' %s' "$name"
   done
+}
+
+# <top>: what a session start refreshes: the lag of the copy, unless someone
+# else's local value names it.
+_gitflow_copy_stale() {
+  ! _gitflow_copy_named "$1" || return 0
+  _gitflow_copy_lag "$1"
+}
+
+# <top>: refresh the portable copy, never the setting. Prints "gitflow hooks
+# refreshed: <names>" when it wrote something.
+_gitflow_refresh_hooks() {
+  local stale
+  stale=$(_gitflow_copy_stale "$1")
   [ -n "$stale" ] || return 0
-  (cd "$root" && gitflow_install_hook) || return 0
+  _gitflow_write_copy "$1" || return 0
   echo "gitflow hooks refreshed:$stale"
+}
+
+# ── hooks-status: which hooks run, read only ─────────────────────────────────
+# <top>: the folder git takes the hooks from.
+_gitflow_hooks_dir() {
+  local dir
+  dir=$(git -C "$1" config --type=path --get core.hooksPath 2>/dev/null) \
+    || dir="$(git -C "$1" rev-parse --git-common-dir)/hooks"
+  case "$dir" in /*) echo "$dir" ;; *) echo "$1/$dir" ;; esac
+}
+
+_gitflow_has_hooks() {             # <dir>: git would run something there
+  local entry
+  for entry in "$1"/*; do
+    case "$entry" in *.sample) continue ;; esac
+    [ ! -f "$entry" ] || [ ! -x "$entry" ] || return 0
+  done
+  return 1
+}
+
+# <case> <folder git takes the hooks from> <source of the setting>
+_gitflow_status_runs() {
+  local wide source=$3
+  wide=$(_gitflow_machine_dir)
+  case "$wide" in /*) ;; *) wide="" ;; esac
+  if ! _gitflow_has_hooks "$2"; then echo nothing
+  elif [ "$1" = ours ]; then echo "the project's .githooks, set by gitflow"
+  elif [ "$1" != custom ] && [ "$2" -ef "$wide" ] \
+    && _gitflow_runs_gitflow "$2"; then echo machine-wide
+  else
+    case "$source" in
+      none|global|local) echo "its own folder" ;;
+      *) echo "another source's folder ($source)" ;;
+    esac
+  fi
+}
+
+_gitflow_status_copy() {           # <top>: the portable copy
+  local hd="$1/.githooks" others out=""
+  if [ -L "$hd" ] || [ ! -d "$hd" ]; then echo none; return 0; fi
+  others=$(_gitflow_foreign_count "$hd")
+  if _gitflow_copy_ours "$1"; then
+    out="up to date"
+    [ -z "$(_gitflow_copy_lag "$1")" ] || out=behind
+  fi
+  [ "$others" -eq 0 ] || out="${out:+$out, }$others file(s) not ours"
+  echo "${out:-none}"
+}
+
+# <top> <case>: what is left to do, from what a session start decides on.
+_gitflow_status_next() {
+  local out="" step=""
+  [ -z "$(_gitflow_copy_stale "$1")" ] || out="copy to refresh, then commit"
+  case "$2" in
+    ours)
+      if ! _gitflow_machine_ok; then step="setting kept, run $GITFLOW_INSTALL"
+      elif _gitflow_releasable "$1"; then
+        step="session start removes the local setting"
+      else step="setting kept, the machine-wide folder would not take over"
+      fi ;;
+    none) step="run $GITFLOW_INSTALL" ;;
+    custom) step="your own setting, left alone" ;;
+  esac
+  [ -z "$step" ] || out="${out:+$out; }$step"
+  echo "${out:-nothing}"
+}
+
+# <path> → its report. rc 0 nothing to do, 1 otherwise, 2 no repository.
+_gitflow_status_one() {
+  local top kind dir
+  if ! top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null); then
+    printf '%s\n  not a git repository\n' "$1"
+    return 2
+  fi
+  kind=$(_gitflow_hooks_case "$top")
+  dir=$(_gitflow_hooks_dir "$top")
+  _gitflow_status_print "$top" \
+    "$(_gitflow_status_runs "$kind" "$dir" "$(_gitflow_used_source "$top")")" \
+    "$dir" "$(_gitflow_status_next "$top" "$kind")"
+}
+
+# <top> <runs> <folder> <next>: the report; rc 0 when nothing is to do.
+_gitflow_status_print() {
+  local gaps off
+  gaps=$(_gitflow_hooks_gaps "$3")
+  off=$(_gitflow_unavailable "$3")
+  printf '%s\n  runs     : %s\n  complete : %s\n' "$1" "$2" "${gaps:-yes}"
+  [ -z "$off" ] || printf '  inactive : %s\n' "$off"
+  printf '  copy     : %s\n  next     : %s\n' \
+    "$(_gitflow_status_copy "$1")" "$4"
+  [ "$4" = nothing ]
+}
+
+# gitflow_hooks_status [<repository>...] → which hooks run, where they come
+# from, what a session start would do. Writes nothing, not even an index
+# refresh, runs no hook, names no file of the project.
+gitflow_hooks_status() {
+  local path rc=0 one
+  local -x GIT_OPTIONAL_LOCKS=0
+  [ $# -gt 0 ] || set -- .
+  for path in "$@"; do
+    one=0
+    _gitflow_status_one "$path" || one=$?
+    [ "$one" -le "$rc" ] || rc=$one
+  done
+  return "$rc"
 }
 
 # gitflow_global_hooks <dir> [config-value] → write the hooks (GITFLOW_HOOKS) into <dir>
 # and point git's GLOBAL core.hooksPath at it (value defaults to <dir>; link.sh
 # passes '~/.claude/githooks' so the setting is machine-agnostic). Every repo
 # on the machine is then protected and auto-pushed, whether or not it ever ran
-# gitflow init; a repo's own local core.hooksPath still wins, by git's rules.
+# gitflow init; a repo's own local core.hooksPath still wins, by git's rules,
+# and the lib leaves such a value alone unless it set it itself.
 gitflow_global_hooks() {
   local dir="${1:-}" value="${2:-${1:-}}"
   [ -n "$dir" ] || { echo "gitflow_global_hooks: missing <dir>" >&2; return 2; }
@@ -2040,9 +2609,10 @@ if [ "${BASH_SOURCE[0]}" = "${0}" ]; then
     purge-transient) _gitflow_purge_transient ;;
     install-hook)   gitflow_install_hook "$@" ;;
     reconcile-hooks) gitflow_reconcile_hooks ;;
+    hooks-status)   gitflow_hooks_status "$@" ;;
     global-hooks)   gitflow_global_hooks "$@" ;;
-    emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" "${2:-}" \
+    emit-hook)      _gitflow_emit_hook "${1:-pre-commit}" \
                       || { echo "gitflow.sh emit-hook {$(IFS='|'; echo "${GITFLOW_HOOKS[*]}")}" >&2; exit 2; } ;;
-    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start <type> <name> [--at <commit>]|finish|deliver <version>|delete <br>|worktree-remove <path>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|global-hooks <dir> [value]|hooks|emit-hook <name> [root]}" >&2; exit 2 ;;
+    *) echo "usage: gitflow.sh {type|model|protected-base|base-for|release-open|start <type> <name> [--at <commit>]|finish|deliver <version>|delete <br>|worktree-remove <path>|assemble <br>...|merged <br>|push-mode|init [--vendor]|reconcile|purge-transient|install-hook|reconcile-hooks|hooks-status [<repository>...]|global-hooks <dir> [value]|hooks|emit-hook <name>}" >&2; exit 2 ;;
   esac
 fi

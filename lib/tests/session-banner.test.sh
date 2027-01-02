@@ -251,6 +251,8 @@ git -C "$WORK/pcheck" add .commit-check.json || exit 1
 out="$(banner h1 pcheck)"
 check SB18-unchecked-said "$(grep -c \
   '^commit check: not active in this clone' <<<"$out")" 1
+check SB20-hooks-line-whole "$(grep -cxF \
+  'git hooks: machine-wide hooks missing or old → make link' <<<"$out")" 1
 printf '#!/bin/sh\n# commit-check.sh\n' >"$WORK/pcheck/.git/hooks/pre-commit"
 chmod +x "$WORK/pcheck/.git/hooks/pre-commit" || exit 1
 out="$(banner h1 pcheck)"

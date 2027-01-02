@@ -155,7 +155,10 @@ The bump stays a project runbook. Around it:
   --prune` in every clone. (3) Create and push `upstream/latest`. (4) Delete
   the other old base names. Never `git branch -m` a base. Non-base branches
   (patch, archived, deprecated) may be renamed into `alphalink/`. Remove a
-  repo-local `.githooks/` and its local `core.hooksPath` so the global hooks
+  repo-local `.githooks/`, but first the clone's own `core.hooksPath` if it has
+  one (`git config --local core.hooksPath`), by hand (`git config --local
+  --unset core.hooksPath`): once the folder is gone the lib may no longer
+  recognise the setting as its own, and it stays. The machine-wide hooks then
   apply. Rename upstream's remote to `upstreamvcs` (`git remote rename
   upstream upstreamvcs`), DEP-14's name.
 - Skills other than the aiguillage, capitalize and gitflow do not know this

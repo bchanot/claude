@@ -25,6 +25,7 @@ HOOK, LAUNCHER = f'{ROOT}/hooks/provider-guard.sh', f'{ROOT}/lib/provider.sh'
 sys.path[:0] = [f'{ROOT}/lib', f'{ROOT}/lib/provider']
 import reach
 import rights
+import shell
 
 FAKES = ('codex', 'gemini', 'ollama', 'higgsfield', 'hf', '21st', 'ctx7',
          'graphify', 'npx', 'design')
@@ -807,6 +808,43 @@ class Commands(Case):
             for unit, took in ex.map(seconds, units):
                 # well before the hook's own 6 s, to see a slowdown
                 self.assertLess(took, 3, unit)
+
+    def test_a_long_run_of_leading_words_is_read_once(self):
+        def seconds(unit, size):
+            words = unit.split() * (size // len(unit.split()))
+            best = float('inf')
+            for _ in range(3):
+                begin = time.thread_time()
+                left = shell.bare(words + ['codex', 'x'])
+                best = min(best, time.thread_time() - begin)
+                self.assertEqual(left, ['codex', 'x'], unit)
+            return best
+        for unit in ('{', 'A=1', 'env', 'nice', 'uvx', 'npm exec', 'flock f'):
+            with self.subTest(unit=unit):
+                short, long = seconds(unit, 6000), seconds(unit, 48000)
+                # eight times the words: far from the 64 of a square
+                self.assertLess(long / short, 20,
+                                f'{short:.4f} s then {long:.4f} s')
+
+    def test_the_view_of_leading_words_reads_forwards_only(self):
+        words = list('abcde')
+        view, left = shell.Rest(words, 1), words[1:]
+        for k in range(7):
+            self.assertEqual((len(view[k:]), list(view[k:])),
+                             (len(left[k:]), left[k:]), k)
+            for j in range(7):
+                self.assertEqual(view[j:k], left[j:k], (j, k))
+        for k in range(len(left)):
+            self.assertEqual(view[k], left[k], k)
+        with self.assertRaises(IndexError):
+            view[len(left)]
+        for bad in (-1, slice(-1, None), slice(0, -1), slice(None, None, 2),
+                    slice(None, None, 0), slice(0, 2, 0),
+                    slice(None, None, 1)):
+            with self.assertRaises(IndexError, msg=bad):
+                view[bad]
+        with self.assertRaises(TypeError):
+            view == left
 
     def test_a_failed_check_refuses(self):
         self.fake_first()
