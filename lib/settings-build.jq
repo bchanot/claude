@@ -13,6 +13,17 @@
 # minus what neither of them nor the closed list knows.
 include "settings-report";
 include "settings-preview";
+# A list of rules keeps its strings; anything else takes the value of $ref, or
+# leaves.
+def without($bad; $ref): reduce ($bad | map(handled) | unique[]) as $k (.;
+    if strings_list($k) and (getpath($k) | type) == "array"
+    then setpath($k; getpath($k) | map(strings))
+    else ($ref | try getpath($k) catch null) as $v
+      | if $v == null then delpaths([$k]) else setpath($k; $v) end
+    end)
+  # Settings of no model left: not a choice of {}.
+  | if any($bad[]; .[0] == "modelSettings" and length == 2)
+      and .modelSettings == {} then del(.modelSettings) else . end;
 # ── the private file ──
 def may_keep($k; $v): $k != ["env"]
   and (treatment($k; $v) | IN("guarded", "ordinary"))
@@ -168,8 +179,7 @@ def stop_keeping($n): "\($n) is kept by your decision. To stop keeping it, "
   + "delete it in ~/.claude/settings.personal.json, or remove it from the "
   + "settings file, then build. Nothing written";
 # Why the key $n, left out for a wrong type, cannot be kept; else null.
-def wrong_keep($n; $a): [$a | misfits[]
-    | select(handled | name == $n or (name | startswith($n + ".")))][0]
+def wrong_keep($n; $a): [$a | misfits[] | select(handled | name == $n)][0]
   | if . == null then null
     elif name == $n then "wrong type, \(expected(.)) expected"
     else "wrong type at \(name | told), \(expected(.)) expected" end;
@@ -194,9 +204,6 @@ def bad_one($op; $n; $c; $waiting): [$waiting[] | select(name == $n)] as $ks
     as $both
   | if ($ks | length) > 1 or $both then "ambiguous name: \($n | told) is the "
       + "name of more than one waiting place, nothing written"
-    # What is right beside a wrong name waits; the key is not kept yet.
-    elif $op == "keep" and wrong_keep($n; $c.a)
-    then bad_other($op; $n; $c)
     elif $ks == [] then bad_other($op; $n; $c)
     elif $op == "keep"
       and any($ks[]; . as $k | may_take($k; $c.ga | getpath($k)) | not)

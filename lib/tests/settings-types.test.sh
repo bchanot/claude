@@ -72,6 +72,7 @@ named() {   # <file> < lines of the table: those the output does not name
   local k t missed=""
   while read -r k t; do
     case "$OUT" in *"ignored   $1 file, $2$k: wrong type, $t expected"*) ;;
+      *"protection  $2$k: wrong type, $t expected"*) ;;
       *) missed="$missed $k" ;;
     esac
   done
@@ -429,7 +430,7 @@ base_hook() {
 'added by hand: left out')" yes
 }
 
-# ── one level down: a wrong name or entry leaves alone ──
+# ── one level down: the whole key leaves, the line names it ──
 refused_base_more() {
   refused_base session '.attribution.sessionUrl = "ZZWRONG"' \
     attribution.sessionUrl boolean
@@ -438,27 +439,30 @@ refused_base_more() {
 }
 lone_name() {
   built; edit '.sandbox = {enabled: "ZZWRONG"}'; run status
-  check E1-lone-name "$RC:$(has "$OUT" 'ignored   active file, sandbox.'\
-'enabled: wrong type, boolean expected, the whole key is left out')" 3:yes
+  check E1-lone-name "$RC:$(has "$OUT" 'protection  sandbox.'\
+'enabled: wrong type, boolean expected, the whole key sandbox is left out')" \
+    3:yes
   built; edit '.statusLine = {type: "command", command: 4242424,
     padding: 1}'; run status
   check E2-status-line-goes-whole "$RC:$(has "$OUT" 'statusLine.command: '\
-'wrong type, string expected, the whole key is left out')" 3:yes
+'wrong type, string expected, the whole key statusLine is left out')" 3:yes
   run build; check E3-gone "$(q 'has("statusLine")')" false
   built; edit '.sandbox = {enabled: true, excludedCommands: "ZZWRONG"}'
-  run status; check E4-the-rest-waits "$RC:$(has "$OUT" 'whole key'):$(has \
-    "$OUT" 'protection  sandbox: may touch')" 3:no:yes
-  run build; check E5-built "$RC:$(q .sandbox)" '5:{"enabled":true}'
+  cp "$A" "$H/a"; run status
+  check E4-whole-no-keep "$RC:$(has "$OUT" 'the whole key sandbox is left '\
+'out'):$(has "$OUT" '--keep')" 3:yes:no
+  run build; check E5-built "$RC:$(q 'has("sandbox")'):$(backups --slurpfile a \
+    "$H/a" 'any(.[]; . == $a[0])')" 0:false:true
 }
 kept_inner() {
   built; jq -n '{keep: {sandbox: {enabled: true,
     excludedCommands: "ZZWRONG"}}}' > "$P"; cp "$P" "$H/p"; run build
-  check E6-kept-rest-applies "$RC:$(q .sandbox):$(cmp "$P" "$H/p" \
-    && echo same)" '0:{"enabled":true}:same'
+  check E6-kept-goes-whole "$RC:$(q 'has("sandbox")'):$(cmp "$P" "$H/p" \
+    && echo same)" 0:false:same
   run status; check E7-said-as-protection "$RC:$(has "$OUT" \
-    'keep.sandbox.excludedCommands: wrong type')" 3:yes
-  built; edit '.companyAnnouncements = ["ok", 4242424]'; run build
-  check E8-entry-only "$RC:$(q .companyAnnouncements)" '5:["ok"]'
+    'protection  keep.sandbox.excludedCommands: wrong type'):$(
+    has "$OUT" 'the whole key keep.sandbox is left out'):$(has "$OUT" \
+    '--keep')" 3:yes:yes:no
 }
 
 # ── every place of both tables ──
@@ -468,7 +472,7 @@ every_top() {
   local k t
   while read -r k t; do
     case "$t" in
-      'array of strings') printf '["%s"]|["ok",4242424]|.|.["%s"]==["ok"]\n' \
+      'array of strings') printf '["%s"]|["ok",4242424]|.|has("%s")|not\n' \
         "$k" "$k" ;;
       string) printf '["%s"]|4242424|%s\n' "$k" "${BESIDE/ | /|}" ;;
       *) printf '["%s"]|"ZZWRONG"|%s\n' "$k" "${BESIDE/ | /|}" ;;
@@ -492,32 +496,31 @@ every_ground() {
 # One row of the table: <place> <wrong value> <neighbour> <its check>
 row() { printf '%s|%s|%s|%s\n' "$@"; }
 every_inner() {
-  local k
+  local k gone='has("sandbox")|not'
   row '["sandbox","enabled"]' '"ZZWRONG"' \
-    '.sandbox.excludedCommands=["ok"]' '.sandbox.excludedCommands==["ok"]'
+    '.sandbox.excludedCommands=["ok"]' "$gone"
   row '["sandbox","excludedCommands"]' '["ok",4242424]' \
-    '.sandbox.enabled=true' \
-    '.sandbox=={"enabled":true,"excludedCommands":["ok"]}'
+    '.sandbox.enabled=true' "$gone"
   row '["sandbox","excludedCommands"]' '"ZZWRONG"' \
-    '.sandbox.enabled=true' '.sandbox=={"enabled":true}'
+    '.sandbox.enabled=true' "$gone"
   row '["statusLine","type"]' '4242424' \
     '.statusLine.command="c"' 'has("statusLine")|not'
   row '["statusLine","command"]' '4242424' \
     '.statusLine.type="command"' 'has("statusLine")|not'
   row '["attribution","commit"]' '4242424' \
-    '.attribution.pr="x"' '.attribution=={"pr":"x"}'
+    '.attribution.pr="x"' 'has("attribution")|not'
   row '["attribution","pr"]' '4242424' \
-    '.attribution.commit="x"' '.attribution=={"commit":"x"}'
+    '.attribution.commit="x"' 'has("attribution")|not'
   row '["attribution","sessionUrl"]' '"ZZWRONG"' \
-    '.attribution.commit="x"' '.attribution=={"commit":"x"}'
+    '.attribution.commit="x"' 'has("attribution")|not'
   row '["worktree","symlinkDirectories"]' '["ok",4242424]' \
-    '.' '.worktree.symlinkDirectories==["ok"]'
+    '.' 'has("worktree")|not'
   row '["worktree","sparsePaths"]' '"ZZWRONG"' \
-    '.worktree.baseRef="head"' '.worktree=={"baseRef":"head"}'
+    '.worktree.baseRef="head"' 'has("worktree")|not'
   row '["worktree","baseRef"]' '4242424' \
-    '.worktree.sparsePaths=["ok"]' '.worktree=={"sparsePaths":["ok"]}'
+    '.worktree.sparsePaths=["ok"]' 'has("worktree")|not'
   row '["skillOverrides","s1"]' '4242424' \
-    '.skillOverrides.s2="off"' '.skillOverrides=={"s2":"off"}'
+    '.skillOverrides.s2="off"' 'has("skillOverrides")|not'
   row '["enabledPlugins","q@m"]' '"ZZWRONG"' \
     '.enabledPlugins["z@m"]=true' '.enabledPlugins["z@m"]'
   row '["extraKnownMarketplaces","mk"]' '"ZZWRONG"' \
@@ -526,7 +529,7 @@ every_inner() {
     '.modelSettings.m2={}' '.modelSettings.m2=={}'
   for k in failIfUnavailable autoAllowBashIfSandboxed allowUnsandboxedCommands
   do row "[\"sandbox\",\"$k\"]" '"ZZWRONG"' '.sandbox.enabled=true' \
-    '.sandbox=={"enabled":true}'; done
+    "$gone"; done
 }
 every_place() { every_top; every_ground; every_inner; }
 # What may touch a protection ends status with 3; any other with 4 or 5.
@@ -546,7 +549,7 @@ one_place() {   # <path> <wrong> <neighbour> <its check>
   if grep -qE "$PROTECTS" <<<"$1"; then check "M-code $1" "$said" 3
   else check "M-code $1" "$said" other; fi
   run build; said=$(case "$RC" in 0|5) echo ok ;; esac)
-  check "M-built $1 $2" "$said:$(has "$OUT" 'ignored   active file, '):$(
+  check "M-built $1 $2" "$said:$(has "$OUT" ': wrong type, '):$(
     quiet)" 'ok:yes:no no '
   check "M-beside $1 $2" "$(q "$4")" true
   check "M-backup $1 $2" "$(backups "any(.[]; getpath($1) == $2)")" true

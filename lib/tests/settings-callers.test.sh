@@ -430,6 +430,19 @@ check D8-one-line-a-kind "$(verdicts)" \
 fresh built; echo '{"hooks": {}}' > "$P"; doctor
 check D9-invalid "$RC:$(verdicts):$(has "$OUT" 'may not: hooks')" \
   '1:fail invalid configuration;:yes'
+# A key left out for a wrong type that may touch a protection fails.
+left_out() {   # <name> <place named>
+  doctor
+  check "D9b-$1" "$(verdicts):$(has "$OUT" "$2")" \
+    'fail protection missing or out of date;:yes'
+}
+fresh built; edit '.statusLine = {type: "command"}'
+left_out status-line statusLine.command
+fresh built; edit '.sandbox = {enabled: "x"}'; left_out sandbox sandbox.enabled
+fresh built; edit '.apiKeyHelper = 5'; left_out helper apiKeyHelper
+fresh built; echo '{"keep": {"sandbox": {"enabled": "x"}}}' > "$P"
+left_out kept-sandbox keep.sandbox.enabled
+
 fresh built; build --keep 'Bash(invented run)'
 echo '{"permissions": {"allow": ["Bash(invented run)"]},
 "enabledPlugins": {"mine@x": true}, "keep": {"env": {"INVENTED": "1"}}}' > "$P"
