@@ -417,9 +417,9 @@ _gh_cfg=$(git config --global core.hooksPath 2>/dev/null || true)
 # literal tilde accepted: git expands it itself (see link.sh)
 # shellcheck disable=SC2088
 if [ "$_gh_cfg" = '~/.claude/githooks' ] || [ "$_gh_cfg" = "$HOME/.claude/githooks" ]; then
-  pass "global core.hooksPath → $_gh_cfg (every repo protected + auto-pushed)"
+  pass "global core.hooksPath → $_gh_cfg (machine-wide; a repository's own setting wins)"
 else
-  warn "global core.hooksPath is '${_gh_cfg:-unset}' — expected ~/.claude/githooks (run: make link)"
+  warn "global core.hooksPath is '${_gh_cfg:-unset}' — expected ~/.claude/githooks (run: make link); until then not covered machine-wide: commit on main or develop, content check before a commit, automatic push, veto on the deletion of main and develop"
 fi
 while IFS= read -r _h; do   # hook set owned by lib/gitflow.sh
   if [ ! -f "$REPO/githooks/$_h" ]; then
@@ -430,7 +430,17 @@ while IFS= read -r _h; do   # hook set owned by lib/gitflow.sh
     pass "githooks/$_h matches lib/gitflow.sh"
   fi
 done < <(bash "$REPO/lib/gitflow.sh" hooks)
-unset _gh_cfg _h
+# which hooks run in the repository doctor is started from (read only)
+_hs_rc=0
+_hs=$(bash "$REPO/lib/gitflow.sh" hooks-status 2>/dev/null) || _hs_rc=$?
+case "$_hs_rc" in
+  0) pass "hooks of this repository: nothing to do" ;;
+  1) warn "hooks of this repository: see the next line below" ;;
+  *) info "not in a git repository: no hooks to report" ;;
+esac
+[ "$_hs_rc" -gt 1 ] || printf '%s\n' "$_hs" | sed 's/^/    /'
+info "other repositories: bash ~/.claude/lib/gitflow.sh hooks-status <repository>..."
+unset _gh_cfg _h _hs _hs_rc
 echo ""
 
 # ────────────────────────────────────────────────────────────

@@ -62,11 +62,11 @@ fi
 
 # G5 — installed pre-commit hook must match the generator (catches the A2 silent drift:
 # editing _gitflow_emit_pre_commit without re-installing). Degrade if emit-hook absent.
-if emitted=$(bash lib/gitflow.sh emit-hook pre-commit . 2>/dev/null) && [ -n "$emitted" ]; then
+if emitted=$(bash lib/gitflow.sh emit-hook pre-commit 2>/dev/null) && [ -n "$emitted" ]; then
   if [ -f .githooks/pre-commit ] && diff -q <(printf '%s\n' "$emitted") .githooks/pre-commit >/dev/null 2>&1; then
     ok "G5 hook-drift: installed .githooks/pre-commit == generator emit-hook"
   else
-    no "G5 hook-drift: installed hook diverges from generator (run 'gitflow.sh install-hook')"
+    no "G5 hook-drift: installed hook diverges from generator (run 'bash lib/gitflow.sh emit-hook pre-commit > .githooks/pre-commit')"
   fi
 else
   warn "G5 hook-drift: gitflow.sh emit-hook unavailable — skipped"

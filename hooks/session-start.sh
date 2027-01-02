@@ -103,13 +103,16 @@ unset _lib
 # A repo's .githooks/ lags lib/gitflow.sh until someone re-runs install-hook
 # (LRN-114). Do it here, once per session, silently when current; the lib
 # prints the refreshed names, shown in the banner with a commit reminder, and
-# a line of its own when the repository's content check will not run.
+# lines of its own on where the hooks run ("git hooks: …") and when the
+# repository's content check will not run.
 GF_REFRESHED=""
+GF_WHERE=""
 GF_UNCHECKED=""
 _gf_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/gitflow.sh"
 if [ -f "$_gf_lib" ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   _gf_said=$(bash "$_gf_lib" reconcile-hooks 2>/dev/null)
   GF_REFRESHED=$(sed -n 's/^gitflow hooks refreshed: *//p' <<<"$_gf_said")
+  GF_WHERE=$(sed -n '/^git hooks: /p' <<<"$_gf_said")
   GF_UNCHECKED=$(sed -n '/^commit check: /p' <<<"$_gf_said")
   unset _gf_said
 fi
@@ -463,6 +466,7 @@ _orchestration_line() {
   return 0
 }
 _orchestration_line
+[ -z "$GF_WHERE" ] || echo "$GF_WHERE"
 [ -z "$GF_UNCHECKED" ] || echo "$GF_UNCHECKED"
 # Text-free measures (docs/MEASURES.md): a detached reading, inert before
 # the user ran a first `measures.sh collect`; a line when something is late.

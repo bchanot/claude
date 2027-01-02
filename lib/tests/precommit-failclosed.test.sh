@@ -26,7 +26,7 @@ mkdir "$WORK/shim"
 export REAL_GIT="$REAL"
 cat > "$WORK/shim/git" <<'S'
 #!/bin/sh
-case "$*" in *"diff --cached"*) exit 128 ;; esac
+case "$*" in *"--name-only"*) exit 128 ;; esac
 exec "$REAL_GIT" "$@"
 S
 chmod +x "$WORK/shim/git"
@@ -34,6 +34,18 @@ git reset -q code.sh; rm code.sh   # only the allowlisted path is staged
 out=$(PATH="$WORK/shim:$PATH" bash "$HOOK" 2>&1); rc=$?
 check PC3-git-error-blocks "$rc/$(printf '%s' "$out" \
   | grep -c 'cannot list staged paths: BLOCKED')" 1/1
+
+# PC5: the key rule's own diff failing blocks
+mkdir "$WORK/shim3"
+cat > "$WORK/shim3/git" <<'S'
+#!/bin/sh
+case "$*" in *" -U0 "*) exit 128 ;; esac
+exec "$REAL_GIT" "$@"
+S
+chmod +x "$WORK/shim3/git"
+out=$(PATH="$WORK/shim3:$PATH" bash "$HOOK" 2>&1); rc=$?
+check PC5-unreadable-diff-blocks "$rc/$(printf '%s' "$out" \
+  | grep -c 'cannot read the staged changes: BLOCKED')" 1/1
 
 # PC4: the filter stage (grep rc >= 2) blocks too
 mkdir "$WORK/shim2"
