@@ -25,7 +25,7 @@ repo() {   # <folder>: a repository of its own; R
 use() { H="$1"; C="$H/.claude"; A="$C/settings.json"
   P="$C/settings.personal.json"; S="$C/settings-backups"; }
 # A machine already migrated, as every build below finds it.
-migrated() { (umask 077; mkdir -p "$S" && : > "$S/migrated"); }
+migrated() { (umask 077; mkdir -p "$S" && echo 1 > "$S/migrated"); }
 fresh() { N=$((N+1)); use "$G/h$N"; mkdir -p "$C"; }
 built() { fresh; cp -pR "$G/ready/." "$C/"; }
 run() { OUT="$(HOME="$H" bash "$R/lib/settings-build.sh" "$@" 2>&1)"; RC=$?; }
@@ -60,7 +60,7 @@ table() {
   for k in $NUMBERS; do echo "$k number"; done
   for k in $BOOLEANS; do echo "$k boolean"; done
   for k in $OBJECTS; do echo "$k object"; done
-  for k in $ARRAYS; do echo "$k array"; done
+  for k in $ARRAYS; do echo "$k array of strings"; done
   echo 'attribution object or false'
 }
 # {key: a value of another type}
@@ -101,7 +101,7 @@ permissions.deny array of strings
 permissions.additionalDirectories array of strings
 permissions.defaultMode string
 hooks.Stop array
-enabledPlugins.p@m boolean or array
+enabledPlugins.p@m boolean or array of strings
 extraKnownMarketplaces.mk object
 modelSettings.m1 object'
 BAD_INNER='.permissions.allow = [4242424] | .permissions.ask = "ZZWRONG"
@@ -138,7 +138,7 @@ private_places() {
   cp "$P" "$H/p"; cp "$A" "$H/a"
   run status; check P1-named "$(listed_table | named private '')" ''
   check P2-inner-named "$(named private '' <<'INNER'
-enabledPlugins.q@m boolean or array
+enabledPlugins.q@m boolean or array of strings
 extraKnownMarketplaces.mk object
 permissions.allow array of strings
 INNER
@@ -257,7 +257,7 @@ base_cases_b() {
     'array of strings'
   refused_base hook '.hooks.Stop = "ZZWRONG"' hooks.Stop array
   refused_base plugin '.enabledPlugins["p@m"] = "ZZWRONG"' \
-    enabledPlugins.p@m 'boolean or array'
+    enabledPlugins.p@m 'boolean or array of strings'
 }
 base_cases_c() {
   refused_base attribution '.attribution = true' attribution 'object or false'
@@ -304,6 +304,131 @@ FAKE
   staged L3-another-answer "$G/odd"
 }
 
+# ── one level down: the second table ──
+# "<key.name> <type expected>", one a line; claude doctor reports each.
+NESTED='autoMode.hard_deny array of strings
+autoMode.soft_deny array of strings
+autoMode.allow array of strings
+autoMode.environment array of strings
+permissions.disableBypassPermissionsMode string
+permissions.disableAutoMode string
+sandbox.enabled boolean
+sandbox.failIfUnavailable boolean
+sandbox.autoAllowBashIfSandboxed boolean
+sandbox.allowUnsandboxedCommands boolean
+sandbox.excludedCommands array of strings
+statusLine.type string
+statusLine.command string
+attribution.commit string
+attribution.pr string
+worktree.symlinkDirectories array of strings
+worktree.sparsePaths array of strings'
+BAD_NESTED='.autoMode = {hard_deny: [4242424], soft_deny: "ZZWRONG",
+    allow: [4242424], environment: null}
+  | .permissions.disableBypassPermissionsMode = 4242424
+  | .permissions.disableAutoMode = 4242424
+  | .sandbox = {enabled: "ZZWRONG", failIfUnavailable: 4242424,
+    autoAllowBashIfSandboxed: null, allowUnsandboxedCommands: "ZZWRONG",
+    excludedCommands: [4242424]}
+  | .statusLine = {type: 4242424}
+  | .attribution = {commit: 4242424, pr: null}
+  | .worktree = {symlinkDirectories: [4242424], sparsePaths: "ZZWRONG"}'
+LEFT='[.autoMode, .permissions.disableBypassPermissionsMode,
+  .permissions.disableAutoMode, .sandbox, .statusLine, .attribution,
+  .worktree]'
+nested_active() {
+  built; edit "$BAD_NESTED"; cp "$A" "$H/a"
+  run status; check S1-named "$(named active '' <<<"$NESTED")" ''
+  check S2-never-the-value "$(quiet)" 'no no '
+  check S3-one-kind-a-place "$(grep -cE '^  update ' <<<"$OUT")" 0
+  run preview; check S4-preview-says-no-value "$(quiet)" 'no no '
+  run build; check S5-built "$RC:$(quiet)" '0:no no '
+  check S6-the-base-or-none "$(q "$LEFT")" \
+    '[{"hard_deny":["h1"]},null,null,null,null,null,null]'
+  check S7-backup-holds-it "$(backups --slurpfile a "$H/a" \
+    "any(.[]; . == \$a[0])")" true
+}
+# The whole key goes when one name in it is wrong; the private file stays.
+nested_private() {
+  local kept
+  kept="$(grep -E '^(sandbox|statusLine|attribution|worktree)' <<<"$NESTED")"
+  built; jq -n "{} | $BAD_NESTED | {keep: {sandbox, statusLine, attribution,
+    worktree}}" > "$P"; cp "$P" "$H/p"
+  run status; check S8-named "$(named private keep. <<<"$kept")" ''
+  run build; check S9-built "$RC:$(quiet):$(q '[.sandbox, .statusLine,
+    .attribution, .worktree]')" '0:no no :[null,null,null,null]'
+  check S10-untouched "$(cmp "$P" "$H/p" && echo same)" same
+}
+nested_keep() {
+  built; edit '.sandbox = {enabled: "ZZWRONG"}'; cp "$A" "$H/a"
+  run build --keep sandbox
+  check S11-keep-refused "$RC:$(has "$OUT" 'cannot keep sandbox: wrong type '\
+'at sandbox.enabled, boolean expected; nothing written'):$(quiet):$(cmp "$A" \
+    "$H/a" && echo same)" '1:yes:no no :same'
+  # right types are carried as before; inside hooks and marketplaces, nothing
+  built; edit '.sandbox = {enabled: true, excludedCommands: ["x"]}
+    | .extraKnownMarketplaces.mk = {source: 4242424}'
+  run status; check S12-right-types "$(has "$OUT" 'wrong type')" no
+}
+nested_base_a() {
+  refused_base status-no-command '.statusLine = {type: "command"}' \
+    statusLine.command string
+  refused_base sandbox '.sandbox.enabled = "ZZWRONG"' sandbox.enabled boolean
+  refused_base commit '.attribution.commit = null' attribution.commit string
+}
+nested_base_b() {
+  refused_base auto '.autoMode.hard_deny = [4242424]' autoMode.hard_deny \
+    'array of strings'
+  refused_base bypass '.permissions.disableAutoMode = 4242424' \
+    permissions.disableAutoMode string
+  refused_base versions '.enabledPlugins["p@m"] = [4242424]' \
+    enabledPlugins.p@m 'boolean or array of strings'
+}
+nested_base_c() {
+  refused_base news '.companyAnnouncements = [4242424]' \
+    companyAnnouncements 'array of strings'
+  refused_base sparse '.worktree.sparsePaths = [4242424]' \
+    worktree.sparsePaths 'array of strings'
+}
+
+# ── no null is ever carried ──
+null_checked() {
+  fake_jq "$G/nul" '".target "*' <<'FAKE'
+"$real" '.target | .enabledPlugins["n@m"] = null' "$2"; exit
+FAKE
+  staged Z1-null-plugin-staged "$G/nul"
+  fake_jq "$G/nulm" '".target "*' <<'FAKE'
+"$real" '.target | .model = null' "$2"; exit
+FAKE
+  staged Z2-null-preference-staged "$G/nulm"
+}
+# A plugin the base retired, written back as null by an old session.
+null_written_back() {
+  commit '.enabledPlugins["old@m"] = true'; commit .
+  built; edit '.enabledPlugins["old@m"] = null'; run build
+  check Z3-not-carried "$RC:$(q '.enabledPlugins | has("old@m")')" 0:false
+}
+
+# ── undo to a file with a wrong type ──
+undo_says() {
+  built; edit '.cleanupPeriodDays = "ZZWRONG"'; run build; run undo
+  check V1-says-so "$RC:$(has "$OUT" "$A holds a wrong type, \
+cleanupPeriodDays (number expected): Claude Code may load nothing of it"):$(
+    quiet)" '0:yes:no no '
+  run build; run undo; run undo
+  check V2-a-sound-one-says-nothing "$(has "$OUT" 'wrong type')" no
+}
+
+# ── a hook of a wrong shape in the base ──
+base_hook() {
+  built; commit '.hooks.Stop = [{"hooks": "x"}]'; run build; run status
+  check W1-the-base-is-named "$(has "$OUT" 'hooks.Stop: not a list of hooks '\
+'in the base: fix it by a commit'):$(has "$OUT" 'added by hand')" yes:no
+  built; edit '.hooks.Other = [5]'; run status
+  check W2-added-by-hand "$(has "$OUT" 'hooks.Other: not a list of hooks, '\
+'added by hand: left out')" yes
+}
+
 in_group() {   # <number> <function>: its own repository and machines
   G="$WORK/g$1"; N=0; pass=0; fail=0; mkdir -p "$G"; repo "$G/repo"
   use "$G/seed"; mkdir -p "$C"; run build; cp -pR "$C" "$G/ready"
@@ -327,7 +452,11 @@ total 1 2 3 4 5 6
 group 7 keep_refused; group 8 not_judged; group 9 protections
 group 10 base_cases_a; group 11 base_cases_b; group 12 base_cases_c
 total 7 8 9 10 11 12
-group 13 real_base; group 14 last_check
-total 13 14
+group 13 real_base; group 14 last_check; group 15 nested_active
+group 16 nested_private; group 17 nested_keep; group 18 nested_base_a
+total 13 14 15 16 17 18
+group 19 nested_base_b; group 20 nested_base_c; group 21 null_checked
+group 22 null_written_back; group 23 undo_says; group 24 base_hook
+total 19 20 21 22 23 24
 
 printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

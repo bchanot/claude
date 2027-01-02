@@ -68,9 +68,17 @@ new_content() {
       or ($plain and ($a | keys) == ["theme"])')" = true ]
 }
 
-# The first build of an existing configuration waits for a word.
+# The word is given by a plain file that holds 1, and by nothing else.
+migrated() {
+  [ -f "$SAVED/migrated" ] && [ ! -L "$SAVED/migrated" ] \
+    && [ "$(recall migrated)" = 1 ]
+}
+
+# The first build of an existing configuration waits for it. Without any note
+# the content judges; any other note, "undone" included, waits.
 first_waits() {
-  [ ! -e "$SAVED/migrated" ] && [ -e "$ACTIVE" ] && ! new_content
+  [ -e "$ACTIVE" ] && ! migrated || return 1
+  [ -e "$SAVED/migrated" ] || [ -L "$SAVED/migrated" ] || ! new_content
 }
 
 compute() {
@@ -143,7 +151,8 @@ say_unread() {   # after a compute: the history was asked for and not read
 }
 
 # Judged by what jq prints too: what replaces the active file is one object
-# with every refusal, question and hook event of the base, and no wrong type.
+# with every refusal, question and hook event of the base, no wrong type and no
+# null for a plugin or a preference.
 sound_result() {   # <staged result>
   local said
   said="$(jq -rs -L "$LIB" --slurpfile b "$W/base" '
@@ -152,6 +161,7 @@ sound_result() {   # <staged result>
       - (.[0].permissions[$k] // []);
     if length == 1 and (.[0] | type) == "object"
       and (.[0] | misfits) == [] and gap("deny") == [] and gap("ask") == []
+      and (.[0] | [places[] as $k | getpath($k)] | all(. != null))
       and ($b[0].hooks // {} | keys) - (.[0].hooks // {} | keys) == []
     then "sound" else empty end' "$1")" || said=""
   [ "$said" = sound ] || die "the result does not hold the refusals of the" \
@@ -405,11 +415,20 @@ pick() {   # [--first]: the backup asked for, or why there is none
 # The link, or what first.json holds: the next build asks again.
 first_state() { [ -L "$ACTIVE" ] || cmp -s "$ACTIVE" "$SAVED/first.json"; }
 
+# What cannot be written over is removed first. A note that stays, and is no
+# plain 1, makes the next build wait all the same.
+take_back() {
+  remember undone migrated && return 0
+  forget migrated
+  remember undone migrated || true
+}
+
 settled() {   # after a restore
   forget_state
-  ! first_state || forget migrated
+  ! first_state || take_back
   offer_back
   say_protections
+  say_types
 }
 
 cmd_undo() {

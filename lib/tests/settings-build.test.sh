@@ -30,7 +30,7 @@ fresh() {   # [link]: a new HOME, linked as today or empty
 # is not: settings-first.test.sh). Marked just before a build, never through a
 # linked backups folder.
 migrated() {
-  [ -L "$S" ] || { (umask 077; mkdir -p "$S" && : > "$S/migrated"); } \
+  [ -L "$S" ] || { (umask 077; mkdir -p "$S" && echo 1 > "$S/migrated"); } \
     2>/dev/null
 }
 run() {
@@ -278,7 +278,7 @@ done
 edit '.sandbox = {"a":1} | .apiKeyHelper = "1" | .includeCoAuthoredBy = true'
 # statusLine is guarded by its name, even with no word of the list in it.
 edit '.outer = {"a":[{"enableSandbox":1}]} | .env.MINE = "1"
-  | .statusLine = {"type":"other"}'
+  | .statusLine = {"type":"other","command":"sl.sh"}'
 sorted() { printf '%s\n' "$@" | LC_ALL=C sort | tr '\n' ' '; }
 want="$(sorted "${GUARDED[@]}" env.MINE statusLine)"
 run status; check W1-guarded-names "$RC:$(waits protection)" "3:$want"

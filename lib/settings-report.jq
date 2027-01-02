@@ -104,33 +104,59 @@ def known_types: {"string": "advisorModel apiKeyHelper agent
   "object": "autoMode env hooks modelOverrides permissions sandbox
     skillOverrides statusLine worktree enabledPlugins extraKnownMarketplaces
     modelSettings",
-  "array": "availableModels claudeMdExcludes companyAnnouncements
+  "array of strings": "availableModels claudeMdExcludes companyAnnouncements
     fallbackModel",
   "object or false": "attribution"}
   | [to_entries[] | .key as $t | .value | splits("[ \n]+") | {(.): $t}] | add;
+# One level down, the same source and the same rule. statusLine takes both of
+# its names: without one it is refused too. Nothing is judged inside a hook nor
+# a marketplace: only that entry is ignored.
+def inner_types: {
+  "autoMode": {hard_deny: "array of strings", soft_deny: "array of strings",
+    allow: "array of strings", environment: "array of strings"},
+  "sandbox": {enabled: "boolean", failIfUnavailable: "boolean",
+    autoAllowBashIfSandboxed: "boolean", allowUnsandboxedCommands: "boolean",
+    excludedCommands: "array of strings"},
+  "statusLine": {type: "string", command: "string"},
+  "attribution": {commit: "string", pr: "string"},
+  "worktree": {symlinkDirectories: "array of strings",
+    sparsePaths: "array of strings"}};
 def strings_list($k): ($k | length) == 2 and $k[0] == "permissions"
   and ($k[1] | IN("allow", "ask", "deny", "additionalDirectories"));
 # The type expected at a place; null: not judged, as what sits inside env.
 def expected($k): if ($k | length) == 1 then known_types[$k[0]]
   elif strings_list($k) then "array of strings"
-  elif $k == ["permissions", "defaultMode"] then "string"
+  elif $k[0] == "permissions" and ($k[1] | IN("defaultMode",
+    "disableBypassPermissionsMode", "disableAutoMode")) then "string"
   elif $k[0] == "hooks" then "array"
-  elif $k[0] == "enabledPlugins" then "boolean or array"
+  elif $k[0] == "enabledPlugins" then "boolean or array of strings"
   elif $k[0] == "extraKnownMarketplaces" or $k[0] == "modelSettings"
   then "object"
-  elif $k[0] == "keep" then known_types[$k[1]]
-  else null end;
+  elif $k[0] == "keep" and ($k | length) == 2 then known_types[$k[1]]
+  elif $k[0] == "keep" then inner_types[$k[1] // ""][$k[2] // ""]
+  else inner_types[$k[0]][$k[1] // ""] end;
+def all_strings: type == "array" and all(.[]; type == "string");
 def fits_type($t): type as $y
   | if $t == null then true
-    elif $t == "array of strings"
-    then $y == "array" and all(.[]; type == "string")
-    elif $t == "boolean or array" then $y == "boolean" or $y == "array"
+    elif $t == "array of strings" then all_strings
+    elif $t == "boolean or array of strings"
+    then $y == "boolean" or all_strings
     elif $t == "object or false" then $y == "object" or . == false
     else $y == $t end;
-def judged: [keys_unsorted[] | [.]]
+# The names of the second table that the object at $k holds, or must hold.
+def inner_places($k): (getpath($k) | objects) as $o
+  | inner_types[$k[-1]] | keys_unsorted[] as $n
+  | select($k[-1] == "statusLine" or ($o | has($n))) | $k + [$n];
+def judged: . as $f | [keys_unsorted[] | [.]]
   + [("permissions", "hooks", "enabledPlugins", "extraKnownMarketplaces",
       "modelSettings", "keep") as $n
-    | .[$n] | objects | keys_unsorted[] | [$n, .]];
+    | .[$n] | objects | keys_unsorted[] | [$n, .]]
+  + [((keys_unsorted[] | [.]), (.keep | objects | keys_unsorted[]
+      | ["keep", .]))
+    | select(inner_types[.[-1]]) as $k | $f | inner_places($k)];
+# What the tool leaves out for a wrong place: one level down, the whole key.
+def handled: if .[0] == "keep" then .[:2]
+  elif inner_types[.[0]] then .[:1] else . end;
 # Every place that holds a wrong type, a null included.
 def wrong_places: . as $f | [judged[] as $k
   | select($f | getpath($k) | fits_type(expected($k)) | not) | $k];
@@ -250,6 +276,9 @@ def place_name($doc; $k):
       | ([$doc | getpath($k[:$i]) | objects | keys_unsorted][0] // []
         | index([$k[$i]]) // 0) as $n
       | "\($in), key \($n + 1) (name withheld)" end;
+# Every wrong place of a file, with the type expected there.
+def wrong_list: . as $f | [wrong_places[] as $k
+    | "\(place_name($f; $k)) (\(expected($k)) expected)"] | join(", ");
 def utf8: if . < 128 then [.]
   elif . < 2048 then [192 + (. / 64 | floor), 128 + . % 64]
   elif . < 65536
@@ -331,8 +360,10 @@ def odd_hooks($b; $a): ($b | hooks_of) as $base | ($a | hooks_of) as $have
   | (($base - $have) + ($have - $base) | map(.[0])) as $counted
   | $a.hooks | objects | to_entries[] | .key as $e
   | select((.value | hook_list | not) and ($counted | index([$e])) == null)
+  | ($b.hooks[$e] | . != null and (hook_list | not)) as $base_too
   | div("protection"; place_name($a; ["hooks", $e]);
-    "not a list of hooks, added by hand: left out");
+    if $base_too then "not a list of hooks in the base: fix it by a commit"
+    else "not a list of hooks, added by hand: left out" end);
 def ground_other($b; $a): (([$b, $a | .permissions | objects | keys[]]
     | unique - ["deny", "ask", "allow"]
     | map(["permissions", .]))
@@ -409,7 +440,9 @@ def mistyped($doc; $k): "\(place_name($doc; $k)): wrong type, "
 def wrong_type($where; $doc; $bad): $bad[] as $k
   | div("preference"; place_name($doc; $k);
       "wrong type, \(expected($k)) expected")
-  | .row = "ignored   \($where) file, \(mistyped($doc; $k))";
+  | .row = "ignored   \($where) file, \(mistyped($doc; $k))"
+  # The key that leaves with it is told too.
+  | .whole = place_name($doc; $k | handled);
 def plugin_notes($b; $gn; $off): ($off[] | . as $p | div("preference";
       place_name($b; ["enabledPlugins", $p]);
       "the base enables \($p | told), you turned it off: say so in the "
@@ -522,4 +555,4 @@ def divergences($ground; $keys; $behind; $linked; $past): . as $c | .b as $b
     plugin_notes($b; $c.gn; turned($b; $c.ga; $c.r)),
     kept_notes($b; $c.gn; $c.gp)]
   | . + [. as $first | $c
-    | updates($first | map(.place); $behind; $linked)];
+    | updates($first | map(.place, (.whole // empty)); $behind; $linked)];

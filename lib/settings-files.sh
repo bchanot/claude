@@ -157,10 +157,16 @@ tighten() {   # rights of what is kept, even where someone widened them
 # The small state: digests only, kept beside the backups.
 # Of what was read, whatever the flags: an order that a build does not count
 # does not count here either.
+# A jq that fails gives none, and none is ever equal to one.
 digest() {
-  { echo "$LINKED"
-    jq -cS -L "$LIB" 'include "settings-report"; canon' \
-      "$W/base" "$W/private" "$W/active" "$W/ref"; } | cksum
+  local seen
+  seen="$(jq -cS -L "$LIB" 'include "settings-report"; canon' \
+    "$W/base" "$W/private" "$W/active" "$W/ref")" || return 0
+  printf '%s\n' "$LINKED" "$seen" | cksum
+}
+
+unmoved_since() {   # <digest>: what the last preview read is what is there
+  [ -n "$1" ] && [ "$(recall previewed)" = "$1" ]
 }
 
 # A folder made read-only stays so: nothing is kept, and that is said. Nothing
@@ -179,11 +185,11 @@ forget() { [ -L "$SAVED" ] || rm -f "$SAVED/$1" 2>/dev/null || true; }
 of_today() { [ -n "$(find "$SAVED/previewed" -mmin -1440 2>/dev/null)" ]; }
 
 previewed_today() {   # a preview of the day read what is there now
-  of_today && [ "$(recall previewed)" = "$(digest)" ]
+  of_today && unmoved_since "$(digest)"
 }
 
 stale_preview() {   # a preview of the day, and what it read has moved since
-  of_today && [ "$(recall previewed)" != "$(digest)" ]
+  of_today && ! unmoved_since "$(digest)"
 }
 
 keep_as() {   # <checked file> <backup>: the reference first, then the content
@@ -343,6 +349,16 @@ restore() {   # <the backup it comes from>
   else rm -f "$BUILT"; fi
   mv -f "$W/back" "$ACTIVE" || die "cannot replace $ACTIVE"
   echo "settings: $1 is back in $ACTIVE"
+}
+
+# Said by place and type, never by value; without jq it cannot be seen.
+say_types() {
+  local wrong
+  jq_works || return 0
+  wrong="$(jq -r -L "$LIB" 'include "settings-report"; wrong_list' \
+    "$ACTIVE" 2>/dev/null)" || return 0
+  [ -z "$wrong" ] || echo "settings: $ACTIVE holds a wrong type, $wrong:" \
+    "Claude Code may load nothing of it"
 }
 
 protected() {   # the file put back is seen to hold the base's protections

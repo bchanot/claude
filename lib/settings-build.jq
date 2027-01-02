@@ -15,7 +15,7 @@ include "settings-report";
 include "settings-preview";
 # A list of rules keeps its strings; anything else takes the value of $ref, or
 # leaves.
-def without($bad; $ref): reduce $bad[] as $k (.;
+def without($bad; $ref): reduce ($bad | map(handled) | unique[]) as $k (.;
     if strings_list($k) and (getpath($k) | type) == "array"
     then setpath($k; getpath($k) | map(strings))
     else ($ref | try getpath($k) catch null) as $v
@@ -152,7 +152,8 @@ def unlisted($c; $past): strange($c) as $new
     | ($unheld and ($c.unread or any($past[]; at($k) != []))) as $old
     | ($k[0] == "enabledPlugins" and $v == false
         and ($unheld or ($c.new | not))) as $off
-    | select(($old or $off) and storable($k; [$v])) | $k];
+    # A null is never carried: Claude Code would load nothing of the file.
+    | select(($old or $off) and $v != null and storable($k; [$v])) | $k];
 # The private file keeps what it had at these places: nothing is taken in.
 def as_before($p; $keys): reduce $keys[] as $k (.; ($p | maybe($k)) as $old
     | if $old != [] then setpath($k; $old[0])
@@ -177,6 +178,11 @@ def said_as($n; $seen): if ($n | secret_text | not) then $n | told
 def stop_keeping($n): "\($n) is kept by your decision. To stop keeping it, "
   + "delete it in ~/.claude/settings.personal.json, or remove it from the "
   + "settings file, then build. Nothing written";
+# Why the key $n, left out for a wrong type, cannot be kept; else null.
+def wrong_keep($n; $a): [$a | misfits[] | select(handled | name == $n)][0]
+  | if . == null then null
+    elif name == $n then "wrong type, \(expected(.)) expected"
+    else "wrong type at \(name | told), \(expected(.)) expected" end;
 # A name that is no waiting place: a permission, or nothing known.
 def bad_other($op; $n; $c): [$c.a | entries(.; "allow")[]] as $seen
   | said_as($n; $seen) as $called
@@ -184,9 +190,8 @@ def bad_other($op; $n; $c): [$c.a | entries(.; "allow")[]] as $seen
       and (any($c.gn | kept | .[]; name == $n)
         or ($c.gn | allows | index([$n])) != null)
     then stop_keeping($called)
-    elif $op == "keep" and any($c.a | misfits[]; name == $n)
-    then "cannot keep \($called): wrong type, "
-      + "\(expected($n / ".")) expected; nothing written"
+    elif $op == "keep" and wrong_keep($n; $c.a)
+    then "cannot keep \($called): \(wrong_keep($n; $c.a)); nothing written"
     elif ($n | is_permission | not)
     then "unknown name: \($called), nothing written"
     elif $op == "keep" then ($n | refusal($c.b | guards)) as $why
@@ -244,7 +249,7 @@ def left: ((.gp | kept) - (.np | kept)) as $gone
 def ignored: . as $c
   | [.p | misfits[] as $k
     | select(($c.np | try getpath($k) catch null) != ($c.p | getpath($k)))
-    | $k]
+    | $k | handled] | unique
   | if . == [] then null
     else reduce .[] as $k ($c.a; . as $now
       | try setpath(if $k[0] == "keep" then $k[1:] else $k end;
@@ -325,10 +330,8 @@ def build($b; $p; $a; $last; $new): ($p | without($p | misfits; {})) as $gp
   | if $bad then {$bad, history: ($c | wants_history)}
     else $c | settle($all) end;
 # A base with a wrong type builds nothing, whatever would hide it.
-def base_wrong($b): [$b | wrong_places[] as $k
-    | "\(place_name($b; $k)) (\(expected($k)) expected)"]
-  | if . == [] then null
-    else "the base holds a wrong type: \(join(", ")), nothing written" end;
+def base_wrong($b): $b | wrong_list | if . == "" then null
+  else "the base holds a wrong type: \(.), nothing written" end;
 if $mode == "reference" then $a[0] | reference($b[0] // {}; $r[0] // {})
 else ($p[0] | refused) as $no | base_wrong($b[0]) as $bad
   | if $no != [] then {refused: $no}
