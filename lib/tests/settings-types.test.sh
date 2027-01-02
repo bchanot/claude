@@ -586,35 +586,43 @@ FATE_KEYS='verbose|boolean|"ZZWRONG"|ignored   active file, |
 cleanupPeriodDays|number|"ZZWRONG"|ignored   active file, |
 apiKeyHelper|string|4242424|protection  |'
 fate_of() {   # <suffix>: preview, status, then the build, for each key
-  local k t v head line
+  local k t v head line seen=""
   while IFS='|' read -r k t v head _; do
     line="$k: wrong type, $t expected, $1"
     built; edit ".$k = $v"
     run preview; check "O1-preview $k $1" "$(has "$OUT" "  $line"):$(has \
       "${OUT%%$'\n'*}" 'would be lost'):$(quiet)" 'yes:yes:no no '
+    seen+="$OUT"
     run status; check "O2-status $k $1" "$(has "$OUT" "$head$line")" yes
+    seen+="$OUT"
     run build; check "O3-build $k $1" "$(has "$OUT" "$head$line"):$(
       quiet)" 'yes:no no '
+    seen+="$OUT"
   done <<<"$FATE_KEYS"
+  check "O8-no-value-applies $1" "$(has "$seen" 'value applies')" no
 }
 fate_alone() { fate_of 'left out'; }
 fate_based() {
   commit '.verbose = true | .cleanupPeriodDays = 7 | .apiKeyHelper = "h"'
-  fate_of "left out, the base's value applies"
+  fate_of 'left out'
 }
 fate_elsewhere() {
   built; echo '{"theme":"light"}' > "$P"; edit '.theme = 4242424'; run status
-  check O4-private-applies "$(has "$OUT" 'theme: wrong type, string '\
-"expected, left out, your private file's value applies")" yes
+  local seen="$OUT"
+  check O4-private-holds "$(has "$OUT" 'theme: wrong type, string '\
+'expected, left out')" yes
   built; echo '{"theme":4242424}' > "$P"; run preview
   check O5-private-preview "$(has "$OUT" '  theme: wrong type, string '\
-'expected, ignored in your private file')" yes
+'expected, the wrong value is ignored in your private file')" yes
+  seen+="$OUT"
   run status; check O6-private-row-as-before "$(grep -cx \
     '  ignored   private file, theme: wrong type, string expected' <<<"$OUT")" 1
   commit '.sandbox = {enabled: true}'; built
   edit '.sandbox = {enabled: "ZZWRONG"}'; run status
-  check O7-whole-key-base "$(has "$OUT" 'the whole key sandbox is left out, '\
-"the base's value applies")" yes
+  check O7-whole-key-base "$(has "$OUT" \
+    'the whole key sandbox is left out')" yes
+  seen+="$OUT"; run build; seen+="$OUT"
+  check O8-no-value-applies-elsewhere "$(has "$seen" 'value applies')" no
 }
 
 in_group() {   # <number> <function>: its own repository and machines

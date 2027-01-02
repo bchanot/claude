@@ -446,32 +446,22 @@ def wrong_kind($where; $doc; $k):
       and ((ground | index([$p[0]])) != null or $p[0] == "statusLine"
         or any($p[], ($doc | getpath($k | handled) | key_names[]); touches))
     then "protection" else "preference" end;
-# What holds the place $p once a wrong value there is gone; "" when nothing
-# does, or when what stands there waits for a decision. $c: the report's input.
-def instead($c; $p): ($c.t | at($p)) as $after | ($c.b | at($p)) as $base
-  | if $after == [] or ($c.keys | index([$p])) then ""
-    elif $base == [] or ($after != $base and (($c.gn | maybe($p)) != []
-      or ($c.gn | kept | index([$p]))))
-    then ", your private file's value applies"
-    else ", the base's value applies" end;
 # A wrong value of the private file is only ignored there: the file stays.
-def fate($where; $c; $k; $whole): ($k | handled) as $top
-  | (if $top[0] == "keep" then $top[1:] else $top end) as $p
-  | if $top != $k
-    then ", the whole key \($whole) is left out" + instead($c; $p)
-    elif $where == "active" then ", left out" + instead($c; $p)
+def fate($where; $k; $whole): ($k | handled) as $top
+  | if $top != $k then ", the whole key \($whole) is left out"
+    elif $where == "active" then ", left out"
     else "" end;
 # The place and the type expected, never the value.
-def wrong_type($where; $c; $doc): ($doc | misfits)[] as $k
+def wrong_type($where; $doc): ($doc | misfits)[] as $k
   | place_name($doc; $k | handled) as $whole
   | div(wrong_kind($where; $doc; $k); place_name($doc; $k);
-      "wrong type, \(expected($k)) expected" + fate($where; $c; $k; $whole))
+      "wrong type, \(expected($k)) expected" + fate($where; $k; $whole))
   # A protection row is printed as the others, which make doctor reads.
   | if .kind == "protection" then .
     else .row = "ignored   \($where) file, \(.place): \(.what)" end
   # The row says "ignored" already; the preview prints .what alone.
   | if $where == "private" and ($k | handled) == $k
-    then .what += ", ignored in your private file" else . end
+    then .what += ", the wrong value is ignored in your private file" else . end
   # The key that leaves with it is told too.
   | .whole = $whole;
 def plugin_notes($b; $gn; $off): ($off[] | . as $p | div("preference";
@@ -581,8 +571,8 @@ def divergences($ground; $keys; $behind; $linked; $past): . as $c | .b as $b
       | carried($c.ga; $k; [$names[] | select(. == $n)] | length > 1;
         $c.unread)),
     ($c.back[] as $k | back_note($c; $k)),
-    wrong_type("active"; $c; $c.a),
-    wrong_type("private"; $c; $c.p),
+    wrong_type("active"; $c.a),
+    wrong_type("private"; $c.p),
     plugin_notes($b; $c.gn; turned($b; $c.ga; $c.r)),
     kept_notes($b; $c.gn; $c.gp)]
   | . + [. as $first | $c
