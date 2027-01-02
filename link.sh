@@ -57,21 +57,18 @@ say_first() {   # what to run once jq is there
     "build --first"
 }
 
-# Claude Code loads nothing of a file that is no strict JSON or holds a wrong
-# type: read as the build reads it. Only a clear answer says so: without a jq
-# that reads, nothing can be said of it.
-base_sound() {
-  local to="$REPO/settings.json"
-  [ "$(echo 1 | jq . 2>/dev/null)" = 1 ] || return 0
-  jq -s . "$to" >/dev/null 2>&1 && strict_json "$to" || return 1
-  [ "$(jq -r -L "$REPO/lib" 'include "settings-report";
-    wrong_places == []' "$to" 2>/dev/null)" != false ]
+# Claude Code may load nothing of an unusable base (judge_base). Only a clear
+# answer says so: without a jq that reads, nothing is said of it.
+unusable_base() {
+  local rc=0
+  judge_base "$REPO/settings.json" "$REPO/lib" >/dev/null || rc=$?
+  [ "$rc" = 1 ]
 }
 
 link_base() {   # <active file>: where nothing is in place
   link_file "$REPO/settings.json" "$1"
-  base_sound || echo "⚠️  $REPO/settings.json holds a wrong type or cannot be" \
-    "read: Claude Code may not load it until the base is corrected"
+  ! unusable_base || echo "⚠️  $REPO/settings.json holds a wrong type or" \
+    "cannot be read: Claude Code may not load it until the base is corrected"
 }
 
 # A refused build must not leave a machine without protections: a link to
@@ -84,7 +81,7 @@ replace_elsewhere() {   # <active file>
       "protections of $REPO/settings.json are not in it until the first build"
     return
   fi
-  if [ -e "$1" ] && ! base_sound; then
+  if [ -e "$1" ] && unusable_base; then
     echo "⚠️  $1 points to $(readlink "$1"): left as it is," \
       "$REPO/settings.json holds a wrong type or cannot be read: correct it," \
       "then make link"

@@ -329,11 +329,7 @@ def build($b; $p; $a; $last; $new): ($p | without($p | misfits; {})) as $gp
   | ($f | bad_flag($c; $all)) as $bad
   | if $bad then {$bad, history: ($c | wants_history)}
     else $c | settle($all) end;
-# A base with a wrong type builds nothing, whatever would hide it.
-def base_wrong($b): $b | wrong_list | if . == "" then null
-  else "the base holds a wrong type: \(.), nothing written" end;
 if $mode == "reference" then $a[0] | reference($b[0] // {}; $r[0] // {})
-else ($p[0] | refused) as $no | base_wrong($b[0]) as $bad
+else ($p[0] | refused) as $no
   | if $no != [] then {refused: $no}
-    elif $bad then {$bad, history: false}
     else build($b[0]; $p[0]; $a[0]; $r[0]; $new == "true") end end

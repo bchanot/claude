@@ -452,7 +452,7 @@ lone_name() {
   check E4-whole-no-keep "$RC:$(has "$OUT" 'the whole key sandbox is left '\
 'out'):$(has "$OUT" '--keep')" 3:yes:no
   run build; check E5-built "$RC:$(q 'has("sandbox")'):$(backups --slurpfile a \
-    "$H/a" 'any(.[]; . == $a[0])')" 0:false:true
+    "$H/a" "any(.[]; . == \$a[0])")" 0:false:true
 }
 kept_inner() {
   built; jq -n '{keep: {sandbox: {enabled: true,

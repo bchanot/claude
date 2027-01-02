@@ -28,17 +28,14 @@ SAVED="$DIR/settings-backups"; LOCK="$DIR/settings-build.lock"
 # shellcheck source=lib/settings-files.sh
 . "$LIB/settings-files.sh"
 die() { echo "settings: ${WHY:-}$*" >&2; exit 1; }
-# By what it prints: a jq that says nothing and exits 0 does not work.
-jq_works() { [ "$(jq -n 1 2>/dev/null)" = 1 ]; }
-is_json() { jq -es 'length == 1 and (.[0] | type) == "object"' "$1" \
-  >/dev/null 2>&1 && strict_json "$1"; }
-
 read_base() {   # a repository answers with its last commit, or nothing does
+  local why
   if [ -e "$REPO/.git" ]; then
     git -C "$REPO" show HEAD:./settings.json > "$W/base" \
       || die "git gave no settings.json, nothing written"
   else dup "$REPO/settings.json" "$W/base"; fi
-  is_json "$W/base" || die "the base is not a valid JSON object"
+  why="$(judge_base "$W/base" "$LIB")" \
+    || die "${why:-jq is required, and it has to answer: nothing written}"
 }
 
 # The reference: the base for a link to the shared file, else the last result.

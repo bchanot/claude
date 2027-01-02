@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # lib/settings-files.sh: the lock, the files, their renames and their backups.
 # Sourced by lib/settings-build.sh, which sets the paths and holds jq's
-# verdicts (sift), and by link.sh for strict_json: functions only.
+# verdicts (sift), and by link.sh for judge_base: functions only.
 
 # The lock is a link whose text is the holder's process number: made in one
 # step, so there is never one without its holder.
@@ -90,6 +90,28 @@ strict_json() {   # <file>
         if (word[i] != "" && word[i] !~ /^(true|false|null)$/ \
             && word[i] !~ num) exit 1
       inside = 1 }' "$1" 2>/dev/null
+}
+
+# By what it prints: a jq that says nothing and exits 0 does not work.
+jq_works() { [ "$(jq -n 1 2>/dev/null)" = 1 ]; }
+is_json() { jq -es 'length == 1 and (.[0] | type) == "object"' "$1" \
+  >/dev/null 2>&1 && strict_json "$1"; }
+
+# The one judge of a base, for the build and for link.sh: 0 usable; 1 unusable,
+# and why is printed; 2 cannot say. The shape is closed by default; the types
+# make it unusable on a clear answer only.
+judge_base() {   # <file> <lib folder>
+  local said
+  [ "$(echo 1 | jq . 2>/dev/null)" = 1 ] || return 2
+  is_json "$1" || { echo "the base is not a valid JSON object"; return 1; }
+  said="$(jq -r -L "$2" 'include "settings-report";
+    if wrong_places == [] then "sound" else "the base holds a wrong type: "
+      + "\(wrong_list), nothing written" end' "$1" 2>/dev/null)" || return 2
+  case "$said" in
+    sound) return 0 ;;
+    "the base "*) printf '%s\n' "$said"; return 1 ;;
+  esac
+  return 2
 }
 
 read_file() {   # <file> <copy>: a missing file reads as {}

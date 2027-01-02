@@ -568,6 +568,60 @@ pipes() {
   check Q4-said "$RC:$([ -p "$S/said" ] && echo pipe)" 0:pipe
 }
 
+# ── one judge of the base: build and link.sh agree ──
+# "<name>|<the text of the base>|<usable | unusable>"
+BASES='empty||unusable
+blank|   |unusable
+list|[]|unusable
+null|null|unusable
+text|"x"|unusable
+two|{} {}|unusable
+octal|{"cleanupPeriodDays":030}|unusable
+nan|{"a":nan}|unusable
+cut|{|unusable
+type|{"cleanupPeriodDays":"x"}|unusable
+object|{"theme":"dark"}|usable'
+base_is() {   # <text>: committed as it is
+  printf '%s\n' "$1" > "$R/settings.json"
+  git -C "$R" -c user.name=t -c user.email=t@t.invalid commit -qam base \
+    --allow-empty
+}
+# Both set a global: fresh counts its machines, a subshell would not.
+built_by() {   # ANSWER: what build says of this base
+  fresh real; noted_as 1; seen; run
+  case "$RC:$(untouched)" in
+    1:same) ANSWER=unusable ;; 0:*|5:*) ANSWER=usable ;; *) ANSWER="$RC" ;;
+  esac
+}
+linked_by() {   # ANSWER: link.sh on a link elsewhere, then on nothing
+  fresh other; noted_as 1; seen; link jq
+  ANSWER="$(untouched):$(has "$OUT" 'holds a wrong type or cannot be')"
+  ANSWER+=":$(jq -c . "$H/other")"
+  fresh empty; link jq
+  ANSWER+=" $(kind_of):$(has "$OUT" 'may not load it')"
+}
+one_judge() {
+  local name text want link_want
+  while IFS='|' read -r name text want; do
+    base_is "$text"
+    link_want='same:yes:{"model":"mine"} link:yes'
+    [ "$want" = unusable ] || link_want=':no:{"model":"mine"} file:no'
+    built_by; check "U6-$name-build" "$ANSWER" "$want"
+    linked_by; check "U6-$name-link-sh" "$ANSWER" "$link_want"
+  done <<<"$BASES"
+  commit
+}
+# A jq that answers nothing says nothing of the base: treated as none.
+no_jq_answer() {
+  mkdir "$G/dead"; printf '#!/bin/sh\nexit 1\n' > "$G/dead/jq"
+  chmod +x "$G/dead/jq"
+  base_is '[]'; fresh other; noted_as 1
+  OUT="$(HOME="$H" PATH="$G/dead:$WORK/stub:$PATH" bash "$R/link.sh" 2>&1)"
+  check U7-cannot-say "$([ "$A" -ef "$R/settings.json" ] && echo ours):$(has \
+    "$OUT" 'wrong type')" ours:no
+  commit
+}
+
 in_group() {   # <number> <function>: its own repository and machines
   G="$WORK/g$1"; N=0; pass=0; fail=0; mkdir -p "$G"; repo "$G/repo"; "$2"
   echo "$pass $fail" > "$G/count"
@@ -600,5 +654,7 @@ total 25 26 27
 group 28 link_strict_base; group 29 refused_says; group 30 mute_digest
 group 31 killed_undos; group 32 pipes
 total 28 29 30 31 32
+group 33 one_judge; group 34 no_jq_answer
+total 33 34
 
 printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]
