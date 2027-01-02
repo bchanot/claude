@@ -494,6 +494,80 @@ VERBS
     '^warn .*first build waits' <<<"$OUT")" 0
 }
 
+# ── link.sh judges the base as the build does ──
+link_strict_base() {
+  printf '{"cleanupPeriodDays":030}\n' > "$R/settings.json"
+  git -C "$R" -c user.name=t -c user.email=t@t.invalid commit -qam strict
+  fresh other; noted_as 1; seen; link jq
+  check B5-not-strict-json "$RC:$(untouched):$(has "$OUT" \
+    'holds a wrong type or cannot be')" 1:same:yes
+  echo '{' > "$R/settings.json"; fresh empty; link jq
+  check B6-no-json "$(kind_of):$(has "$OUT" 'may not load it')" link:yes
+  commit; mkdir "$G/mute"
+  { printf '#!/bin/sh\ncase "$*" in *wrong_places*) exit 0 ;; esac\n'
+    printf 'exec %q "$@"\n' "$(command -v jq)"; } > "$G/mute/jq"
+  chmod +x "$G/mute/jq"
+  fresh other; noted_as 1; echo '{"hooks":{}}' > "$P"
+  OUT="$(HOME="$H" PATH="$G/mute:$WORK/stub:$PATH" bash "$R/link.sh" 2>&1)"
+  check B7-no-answer-blames-nothing "$(kind_of):$([ "$A" -ef \
+    "$R/settings.json" ] && echo ours):$(has "$OUT" 'wrong type')" link:ours:no
+}
+refused_says() {
+  local tool
+  for tool in jq nojq; do
+    fresh real; noted_as 1; echo '{"hooks":{}}' > "$P"; link "$tool"
+    check "J6-$tool-refused-real" "$(may_miss):$(has "$OUT" \
+      'until a build goes through')" yes:yes
+  done
+}
+
+# ── a digest that says nothing ──
+mute_digest() {
+  mkdir "$G/nod"
+  { printf '#!/bin/sh\ncase "$*" in *%s*) exit 0 ;; esac\n' \
+      "'\"settings-report\"; canon '"
+    printf 'exec %q "$@"\n' "$(command -v jq)"; } > "$G/nod/jq"
+  chmod +x "$G/nod/jq"
+  fresh real; PATH="$G/nod:$PATH" run preview; edit '.theme = "light"'; seen
+  PATH="$G/nod:$PATH" run build --first
+  check H3-empty-answer-no-digest "$RC:$(untouched)" 1:same
+}
+
+# ── undo to the first state, killed before its last rename ──
+killed_undo() {   # <linked | real>
+  mkdir -p "$G/kill"
+  { printf '#!/bin/sh\nmv=%q\n' "$(command -v mv)"; cat <<'MV'
+for last; do :; done
+[ "$last" != "$HOME/.claude/settings.json" ] || { kill -9 "$PPID"; exit 1; }
+exec "$mv" "$@"
+MV
+  } > "$G/kill/mv"; chmod +x "$G/kill/mv"
+  fresh "$1"; [ "$1" = linked ] || edit '.permissions.deny = ["d1"]'
+  run preview; run build --first; seen
+  (HOME="$H" PATH="$G/kill:$PATH" bash "$R/lib/settings-build.sh" undo --first
+    :) >/dev/null 2>&1
+  check "N11-$1-noted-first" "$(untouched):$(note)" same:undone
+  run; check "N12-$1-next-build-waits" "$RC:$(untouched)" 6:same
+  commit
+}
+killed_undos() { killed_undo linked; killed_undo real; }
+
+# ── a named pipe where a note goes: nothing is written nor read through it ──
+limited() {   # <verb…>: 124 when it hangs
+  OUT="$(HOME="$H" timeout 20 bash "$R/lib/settings-build.sh" "$@" 2>&1)"; RC=$?
+}
+pipes() {
+  fresh real; mkdir -p "$S"; mkfifo "$S/previewed"; limited preview
+  check Q1-preview "$RC:$([ -p "$S/previewed" ] && echo pipe):$(has "$OUT" \
+    'preview not recorded')" 0:pipe:yes
+  limited build --first; check Q2-gate-does-not-hang "$RC" 1
+  rm "$S/previewed"; mkfifo "$S/migrated"; limited build
+  check Q3-note-pipe-waits "$RC" 6
+  rm "$S/migrated"; run preview; run build --first; rm -f "$S/said"
+  mkfifo "$S/said"; edit '.invented = 1'; limited start
+  check Q4-said "$RC:$([ -p "$S/said" ] && echo pipe)" 0:pipe
+}
+
 in_group() {   # <number> <function>: its own repository and machines
   G="$WORK/g$1"; N=0; pass=0; fail=0; mkdir -p "$G"; repo "$G/repo"; "$2"
   echo "$pass $fail" > "$G/count"
@@ -523,5 +597,8 @@ group 22 link_wrong_base; group 23 taken_back; group 24 cut_linked
 total 19 20 21 22 23 24
 group 25 cut_real; group 26 no_digest; group 27 odd_notes
 total 25 26 27
+group 28 link_strict_base; group 29 refused_says; group 30 mute_digest
+group 31 killed_undos; group 32 pipes
+total 28 29 30 31 32
 
 printf 'PASS=%s FAIL=%s\n' "$pass" "$fail"; [ "$fail" -eq 0 ]

@@ -387,6 +387,7 @@ say_link() {
 back_to_link() {
   ln -s "$REPO/settings.json" "$W/link" || die "cannot replace $ACTIVE"
   unmoved
+  take_back
   mv -f "$W/link" "$ACTIVE" || die "cannot replace $ACTIVE"
   say_link
 }
@@ -412,20 +413,8 @@ pick() {   # [--first]: the backup asked for, or why there is none
   fi
 }
 
-# The link, or what first.json holds: the next build asks again.
-first_state() { [ -L "$ACTIVE" ] || cmp -s "$ACTIVE" "$SAVED/first.json"; }
-
-# What cannot be written over is removed first. A note that stays, and is no
-# plain 1, makes the next build wait all the same.
-take_back() {
-  remember undone migrated && return 0
-  forget migrated
-  remember undone migrated || true
-}
-
 settled() {   # after a restore
   forget_state
-  ! first_state || take_back
   offer_back
   say_protections
   say_types

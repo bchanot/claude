@@ -403,8 +403,7 @@ settings_kinds() {  # <head> <status output>: one verdict per kind with a row
   case "$1" in *"; make link" | *"; make link; to decide: "*)
     info "apply: make link" ;;
     *"; first build waits: "*)
-      info "apply: bash $(settings_command) preview, then" \
-        "build --first" ;;
+      info "apply: bash $(settings_command) preview, then build --first" ;;
   esac
   info "details and decisions: bash $(settings_command) status"
 }

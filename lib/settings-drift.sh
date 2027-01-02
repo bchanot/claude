@@ -60,9 +60,11 @@ drift_only() {   # <settings file>
     | .[0] == .[1]' >/dev/null 2>&1
 }
 
-# Then the saved bytes go back whole: the file is as it was before.
+# Then the saved bytes go back whole: the file is as it was before. Judged on
+# the copy that is replaced: something written meanwhile stays.
 drift_back() {   # <settings file> <staged file>
-  cat "$DRIFT" > "$2"
+  if drift_only "$1"; then cat "$DRIFT" > "$2"
+  else drift_write "$1" "$2"; fi
 }
 
 # One rename beside the file a link leads to: the link stays one, and no

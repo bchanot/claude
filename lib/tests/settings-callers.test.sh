@@ -359,6 +359,32 @@ undone "jq . \"\$HOME/.claude/settings.json\" | jq -c . > \"\$HOME/t\"
 check R20-only-reformatted "$(cmp "$A" "$H/before" && echo same)" same
 commit .
 
+# A refusal written between the look at the file and its copy is not lost.
+mkdir "$WORK/latejq"
+cat > "$WORK/latejq/jq" <<'LATE'
+#!/bin/sh
+case "$*" in *canon*)
+  "$REAL" "$@"; rc=$?
+  if [ ! -e "$HOME/late" ]; then
+    "$REAL" '.permissions.deny += ["d-late"]' "$HOME/.claude/settings.json" \
+      > "$HOME/late"; cat "$HOME/late" > "$HOME/.claude/settings.json"
+  fi
+  exit "$rc" ;;
+esac
+exec "$REAL" "$@"
+LATE
+chmod +x "$WORK/latejq/jq"
+for how in built link; do
+  fresh "$how"
+  REAL="$(command -v jq)" undone "jq '.enabledPlugins = {}' \
+    \"\$HOME/.claude/settings.json\" > \"\$HOME/t\"
+    cat \"\$HOME/t\" > \"\$HOME/.claude/settings.json\"" "$WORK/latejq:$PATH"
+  check "R21-late-refusal-$how" "$(jq -c '[.enabledPlugins,
+    (.permissions.deny | index("d-late") != null)]' "$A"):$(left)" \
+    '[{"p@m":true},true]:0'
+  commit .
+done
+
 # ── doctor.sh: its settings part, extracted ──
 verbs() {   # doctor.sh's four verdicts, each saying its name
   cat <<'VERBS'
@@ -471,6 +497,12 @@ INFO
   } > "$WORK/spaced.sh"; OUT="$(bash "$WORK/spaced.sh" 2>&1)"
   check D26-apply-quoted "$(has "$OUT" "info apply: bash $q preview")" yes
   check D27-status-quoted "$(has "$OUT" "decisions: bash $q status")" yes
+  printf '%s\n' "settings_kinds \\" \
+    "  'update: x; first build waits: y' '  update  x'" > "$WORK/tail"
+  sed '$d' "$WORK/spaced.sh" | sed '$d' > "$WORK/whole.sh"
+  cat "$WORK/tail" >> "$WORK/whole.sh"; OUT="$(bash "$WORK/whole.sh" 2>&1)"
+  check D28-whole-advice "$(grep -cxF \
+    "info apply: bash $q preview, then build --first" <<<"$OUT")" 1
 }
 spaced
 

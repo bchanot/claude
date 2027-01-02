@@ -22,6 +22,8 @@ link_file "$REPO/CLAUDE.global.md" "$CLAUDE/CLAUDE.md"
 # settings.json is built, a real file. Without jq nothing can be built: the
 # link brings the refusals and the hooks, unless a real file is in place.
 SETTINGS_RC=0
+# shellcheck source=lib/settings-files.sh
+. "$REPO/lib/settings-files.sh"
 MIGRATED="$CLAUDE/settings-backups/migrated"
 # The note of settings-build.sh: a plain file that holds 1, and nothing else,
 # gives the word. Without any note the content says whether a file is new.
@@ -55,12 +57,15 @@ say_first() {   # what to run once jq is there
     "build --first"
 }
 
-# Claude Code loads nothing of a file with a wrong type. Without a jq that
-# answers, nothing can be said of it.
+# Claude Code loads nothing of a file that is no strict JSON or holds a wrong
+# type: read as the build reads it. Only a clear answer says so: without a jq
+# that reads, nothing can be said of it.
 base_sound() {
-  [ "$(jq -n 1 2>/dev/null)" = 1 ] || return 0
+  local to="$REPO/settings.json"
+  [ "$(echo 1 | jq . 2>/dev/null)" = 1 ] || return 0
+  jq -s . "$to" >/dev/null 2>&1 && strict_json "$to" || return 1
   [ "$(jq -r -L "$REPO/lib" 'include "settings-report";
-    wrong_places == []' "$REPO/settings.json" 2>/dev/null)" = true ]
+    wrong_places == []' "$to" 2>/dev/null)" != false ]
 }
 
 link_base() {   # <active file>: where nothing is in place
@@ -90,11 +95,14 @@ replace_elsewhere() {   # <active file>
   link_base "$1"
 }
 
-# A real file that waits may lack what the base refuses.
+# A real file left alone may lack what the base refuses.
 say_unprotected() {   # <active file>
-  [ "$SETTINGS_RC" = 6 ] && [ -f "$1" ] && [ ! -L "$1" ] || return 0
+  local until="the first build"
+  case "$SETTINGS_RC" in 0|5) return 0 ;; 6) ;;
+    *) until="a build goes through" ;; esac
+  [ -f "$1" ] && [ ! -L "$1" ] || return 0
   echo "⚠️  $1: left as it is, the protections of $REPO/settings.json may be" \
-    "missing in it until the first build"
+    "missing in it until $until"
 }
 
 link_settings() {

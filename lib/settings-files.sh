@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # lib/settings-files.sh: the lock, the files, their renames and their backups.
 # Sourced by lib/settings-build.sh, which sets the paths and holds jq's
-# verdicts (sift).
+# verdicts (sift), and by link.sh for strict_json: functions only.
 
 # The lock is a link whose text is the holder's process number: made in one
 # step, so there is never one without its holder.
@@ -161,7 +161,8 @@ tighten() {   # rights of what is kept, even where someone widened them
 digest() {
   local seen
   seen="$(jq -cS -L "$LIB" 'include "settings-report"; canon' \
-    "$W/base" "$W/private" "$W/active" "$W/ref")" || return 0
+    "$W/base" "$W/private" "$W/active" "$W/ref")" && [ -n "$seen" ] \
+    || return 0
   printf '%s\n' "$LINKED" "$seen" | cksum
 }
 
@@ -169,20 +170,26 @@ unmoved_since() {   # <digest>: what the last preview read is what is there
   [ -n "$1" ] && [ "$(recall previewed)" = "$1" ]
 }
 
+# A note is a plain file or nothing: a named pipe would hang.
+plain_note() { [ ! -L "$1" ] && { [ ! -e "$1" ] || [ -f "$1" ]; }; }
+
 # A folder made read-only stays so: nothing is kept, and that is said. Nothing
 # is written nor removed through a linked folder, nor through a linked file.
 remember() {   # <digest> <name>
-  [ ! -L "$SAVED" ] && [ ! -L "$SAVED/$2" ] \
+  [ ! -L "$SAVED" ] && plain_note "$SAVED/$2" \
     && { [ -d "$SAVED" ] || mkdir -p "$SAVED"; } 2>/dev/null \
     && { printf '%s\n' "$1" > "$SAVED/$2"; } 2>/dev/null \
     && chmod 600 "$SAVED/$2"
 }
 
-recall() { cat "$SAVED/$1" 2>/dev/null || true; }
+recall() { [ ! -f "$SAVED/$1" ] || cat "$SAVED/$1" 2>/dev/null || true; }
 
 forget() { [ -L "$SAVED" ] || rm -f "$SAVED/$1" 2>/dev/null || true; }
 
-of_today() { [ -n "$(find "$SAVED/previewed" -mmin -1440 2>/dev/null)" ]; }
+of_today() {
+  [ -f "$SAVED/previewed" ] \
+    && [ -n "$(find "$SAVED/previewed" -mmin -1440 2>/dev/null)" ]
+}
 
 previewed_today() {   # a preview of the day read what is there now
   of_today && unmoved_since "$(digest)"
@@ -341,12 +348,22 @@ unmoved() {   # the file about to be replaced is the one that was kept
   [ ! -e "$W/kept" ] || still "$ACTIVE" "$W/kept"
 }
 
+# What cannot be written over is removed first. A note that stays, and is no
+# plain 1, makes the next build wait all the same.
+take_back() {
+  remember undone migrated && return 0
+  forget migrated
+  remember undone migrated || true
+}
+
 restore() {   # <the backup it comes from>
   unmoved
   # The reference first: a cut in between must not read as choices. Without
   # one, the next build asks anew, which hides nothing.
   if [ -e "$W/back-ref" ]; then put "$W/back-ref" "$BUILT"
   else rm -f "$BUILT"; fi
+  # Noted before the rename: a kill in between still makes the next build wait.
+  ! cmp -s "$W/back" "$SAVED/first.json" || take_back
   mv -f "$W/back" "$ACTIVE" || die "cannot replace $ACTIVE"
   echo "settings: $1 is back in $ACTIVE"
 }
