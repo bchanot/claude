@@ -55,6 +55,7 @@ petits chantiers ; L, plusieurs chantiers.
 | 18. Configuration figée par session | 2 | haute | M | préférences séparées | une fusion ne change plus les sessions ouvertes | démontrée sur un prototype |
 | 19. Observation adaptative | 6 | basse | S | 4, 5, 9 | données pour choisir plus tard | à prouver |
 | 20. floor-guard : contenu déchiffré, puis vitesse | 1 | haute | M | rien | plus de contenu en clair sur disque | démontrée |
+| 21. Composants externes : origines et veille | après les optimisations | basse | à estimer | 2, préférences séparées | moins de retard, de doublons et de dette | à prouver |
 
 ```mermaid
 flowchart LR
@@ -612,6 +613,64 @@ Aucun développement avant validation de la conception.
 | Validation | arrêts forcés avec une phrase témoin ; rejeu de l'historique, avant et après |
 | Retour arrière | commun |
 | Ta décision | aucune |
+
+## Lot 21. Composants externes : origines et veille
+
+Ajouté au backlog le 2 janvier 2027. **Ni étude approfondie, ni développement, ni audit pour l'instant** : la
+priorité reste aux optimisations de performance, de contexte et d'autonomie.
+
+| | |
+|---|---|
+| Objectif | suivre ce que nous utilisons, adaptons ou remplaçons, sans accumuler de retard ni de dette |
+| Problème résolu | les projets d'origine évoluent sans nous ; adaptations obsolètes, doublons, mécanismes devenus natifs dans Claude Code |
+| Priorité | basse, après les optimisations en cours |
+| Dépend de | lot 2 et préférences séparées, qui changent les mêmes fichiers |
+| Risques | bruit, contexte en plus, code externe lancé sans contrôle |
+| Ta décision | le lancement de l'étude, puis chaque mise à jour |
+
+**1. Inventaire des origines.** Pour chaque composant externe ou dérivé : dépôt d'origine, version ou commit de référence,
+mode d'intégration, adaptations locales, fonctions remplacées ou réimplémentées, raisons historiques, dépendances et
+protections associées. Point de départ : `plugins.lock.json`, `.gitmodules`, les registres de `.claude/memory/`.
+
+**2. Veille.** Étudier une vérification quotidienne légère, locale et déterministe, sans aucun token quand rien de pertinent
+n'a changé : nouvelles versions, changements importants, dépréciations, correctifs de sécurité, modification des fichiers
+dont nous dépendons. Deux catégories, listées plus bas : dépendances utilisées, projets à surveiller.
+
+**3. Analyse comparative**, seulement quand une évolution pertinente existe. Cinq éléments comparés : ancienne version externe,
+nouvelle version, notre configuration, nos adaptations, fonctions natives de Claude Code. Les fonctions externes remplacées par nos
+workflows sont comprises. Issues possibles : mettre à jour, reprendre une seule amélioration, simplifier notre version,
+revenir à l'original, supprimer une adaptation, conserver, reporter ou ignorer.
+
+**4. Dette technique.** À chaque évolution de Claude Code ou d'une dépendance : mécanismes maison redondants, protections devenues
+natives, doublons, scripts obsolètes. Une suppression ou un remplacement garde les garanties de fonction et de
+sécurité, avec des preuves de non-régression.
+
+**5. Rapports.** Alerte immédiate si c'est important et urgent, synthèse hebdomadaire sinon, rien quand il n'y a rien d'utile. Les
+décisions prises sont mémorisées : une version déjà étudiée n'est pas reproposée, sauf changement significatif.
+
+**6. Contraintes.**
+- Aucun code externe récupéré n'est lancé automatiquement.
+- Aucune donnée privée envoyée.
+- Aucune mise à jour automatique d'un composant actif, aucune version épinglée changée en silence.
+- Aucune protection diminuée.
+- Aucun contexte permanent ajouté aux sessions ordinaires quand la veille n'a rien à signaler.
+
+**À étudier plus tard :** place dans `make doctor`, `make update` ou une commande dédiée ; planification indépendante des sessions
+Claude Code.
+
+**Dépendances utilisées**, d'après `plugins.lock.json` : [superpowers](https://github.com/obra/superpowers),
+[gstack](https://github.com/garrytan/gstack), [rtk](https://github.com/rtk-ai/rtk),
+[agent-skills](https://github.com/addyosmani/agent-skills), [emil-design-eng](https://github.com/emilkowalski/skill),
+[mengto-skills](https://github.com/MengTo/Skills),
+[modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance),
+[impeccable](https://www.npmjs.com/package/impeccable), [21st](https://www.npmjs.com/package/@21st-dev/cli),
+[ctx7](https://www.npmjs.com/package/ctx7), [gsd](https://www.npmjs.com/package/gsd-pi),
+[higgsfield](https://www.npmjs.com/package/@higgsfield/cli), [graphify](https://pypi.org/project/graphifyy/),
+[semgrep](https://pypi.org/project/semgrep/). Les plugins venus d'une place de marché restent à inventorier.
+
+**Projets à surveiller**, non installés : [Headroom](https://github.com/headroomlabs-ai/headroom),
+[TokenEconomizer](https://github.com/microsoft/TokenEconomizer), [Ruflo](https://github.com/ruvnet/ruflo), déjà lu au commit
+`497369ce` (document 04, partie 9). Headroom et TokenEconomizer ont de nombreuses copies : suivre ces adresses seulement.
 
 ---
 
