@@ -74,7 +74,7 @@ check L4-refused-new-machine "$RC:$(kind_of):$(same "$A" "$R/settings.json")" \
   1:link:true
 # A link to elsewhere holds no refusal: a refused build does not keep it.
 migrated() {
-  mkdir -p "$C/settings-backups" && : > "$C/settings-backups/migrated"
+  mkdir -p "$C/settings-backups" && echo 1 > "$C/settings-backups/migrated"
 }
 elsewhere() {   # a migrated HOME linked to another file, its build refused
   fresh; migrated; echo '{"model":"m"}' > "$H/other"; ln -s "$H/other" "$A"
@@ -229,7 +229,7 @@ undone() {   # <what runs between save and restore> [PATH of the restore]
 }
 said_told() { echo "$(has "$OUT" 'plugin changes not put back'):$(has "$OUT" \
   told)"; }
-moving="jq '.enabledPlugins = {}' \"\$HOME/.claude/settings.json\" \
+moving="jq '.enabledPlugins = {} | .moved = 1' \"\$HOME/.claude/settings.json\" \
   > \"\$HOME/t\"; cat \"\$HOME/t\" > \"\$HOME/.claude/settings.json\""
 read -r keeping <<'KEEP'
 cp "$HOME/.claude/settings.json" "$HOME/before"
@@ -248,7 +248,8 @@ check R7-cut-file-not-taken "$(cmp "$A" "$H/before" && echo same):$(said_told
   ):$(left)" same:yes:yes:0
 fresh link; cp "$R/settings.json" "$H/before"
 undone "$moving" "$WORK/cutjq:$PATH"
-cp "$H/before" "$H/linked"; jq '.enabledPlugins = {}' "$H/linked" > "$H/before"
+cp "$H/before" "$H/linked"
+jq '.enabledPlugins = {} | .moved = 1' "$H/linked" > "$H/before"
 check R7-nor-through-a-link "$(kind_of):$(same "$A" "$H/before"):$(said_told
   ):$(left)" link:true:yes:yes:0
 commit .
@@ -336,6 +337,26 @@ fresh built; OUT="$(HOME="$H" TMPDIR="$WORK/shared" bash -c "
   PATH='$NOJQ'; drift_restore" 2>&1)"
 check R18-removed-after-a-failure "$(find "$WORK/shared" -mindepth 1 \
   | grep -c .)" 0
+
+# Only plugins and marketplaces moved: the saved bytes are back, whatever the
+# command line rewrote around them.
+back_bytes() {   # <built | link>
+  fresh "$1"; jq -c . "$A" > "$H/t" && cat "$H/t" > "$A"; chmod 640 "$A"
+  cp "$A" "$H/before"
+  undone "jq '.enabledPlugins = {\"new@x\": true} | .permissions.deny
+    |= reverse' \"\$HOME/.claude/settings.json\" > \"\$HOME/t\"
+    cat \"\$HOME/t\" > \"\$HOME/.claude/settings.json\""
+  check "R19-bytes-back-$1" "$(kind_of):$(cmp "$A" "$H/before" && echo same
+    ):$(find -L "$A" -perm 640 | grep -c .):$OUT:$(left)" \
+    "$([ "$1" = link ] && echo link || echo file):same:1::0"
+  commit .
+}
+back_bytes built; back_bytes link
+fresh built; cp "$A" "$H/before"
+undone "jq . \"\$HOME/.claude/settings.json\" | jq -c . > \"\$HOME/t\"
+  cat \"\$HOME/t\" > \"\$HOME/.claude/settings.json\""
+check R20-only-reformatted "$(cmp "$A" "$H/before" && echo same)" same
+commit .
 
 # ── doctor.sh: its settings part, extracted ──
 verbs() {   # doctor.sh's four verdicts, each saying its name
@@ -431,6 +452,26 @@ echo 'exit 9' > "$R/lib/settings-build.sh"; doctor
 check D13-no-answer "$RC:$(verdicts)" '1:fail not checked;'
 cp "$ROOT/lib/settings-build.sh" "$R/lib/"; doctor "$NOJQ"
 check D14-no-jq "$RC:$(of fail):$(has "$OUT" 'jq is missing')" 1:1:yes
+
+# A clone whose path holds a space: the two printed commands quote it.
+spaced() {
+  local S2="$WORK/a clone" q
+  mkdir -p "$S2/lib"; cp "$R"/lib/settings-* "$S2/lib/"
+  printf -v q %q "$S2/lib/settings-build.sh"
+  { echo 'set -euo pipefail'; printf 'REPO=%q\n' "$S2"
+    verbs
+    cat <<'INFO'
+info() { echo -e "info $1"; }
+INFO
+    sed -n '/^settings_label() {/,/^echo "── Permissions ──"$/p' \
+      "$ROOT/doctor.sh" | sed '$d'
+    printf '%s\n' "settings_kinds 'outside change: x; first build waits: y' \\" \
+      "  '  outside  x'"
+  } > "$WORK/spaced.sh"; OUT="$(bash "$WORK/spaced.sh" 2>&1)"
+  check D26-apply-quoted "$(has "$OUT" "info apply: bash $q preview")" yes
+  check D27-status-quoted "$(has "$OUT" "decisions: bash $q status")" yes
+}
+spaced
 
 # ── doctor.sh: the old checks, and the active file elsewhere ──
 check O1-no-link-check "$(grep -c '^check_symlink "settings.json"' \

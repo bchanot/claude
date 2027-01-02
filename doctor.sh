@@ -382,6 +382,12 @@ settings_places() {  # <kind> <head> <kinds that follow>
   printf '%s\n' "${rest%; make link}"
 }
 
+settings_command() {   # the script, quoted; info reads backslashes
+  local at
+  printf -v at %q "$REPO/lib/settings-build.sh"
+  printf '%s\n' "${at//\\/\\\\}"
+}
+
 settings_kinds() {  # <head> <status output>: one verdict per kind with a row
   local kind places said found=""
   for kind in protection outside preference update; do
@@ -397,10 +403,10 @@ settings_kinds() {  # <head> <status output>: one verdict per kind with a row
   case "$1" in *"; make link" | *"; make link; to decide: "*)
     info "apply: make link" ;;
     *"; first build waits: "*)
-      info "apply: bash $REPO/lib/settings-build.sh preview, then" \
+      info "apply: bash $(settings_command) preview, then" \
         "build --first" ;;
   esac
-  info "details and decisions: bash $REPO/lib/settings-build.sh status"
+  info "details and decisions: bash $(settings_command) status"
 }
 
 settings_added() {  # <status output>: what comes on top of the base

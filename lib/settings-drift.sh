@@ -7,6 +7,7 @@
 # at a guessable name in the shared temporary folder, another account could
 # create the file first, then read it or change it.
 DRIFT=""; DRIFT_DIR=""
+DRIFT_LIB="${BASH_SOURCE[0]%/*}"
 
 drift_drop() {   # by name, then the empty folder: never a recursive delete
   [ -n "$DRIFT_DIR" ] || return 0
@@ -51,18 +52,32 @@ drift_target() {   # <path>: the file a chain of links leads to, or non-zero
   printf '%s\n' "$at"
 }
 
+# Order aside, only plugins and marketplaces may differ from what was saved.
+drift_only() {   # <settings file>
+  jq -ne -L "$DRIFT_LIB" --slurpfile s "$DRIFT" --slurpfile d "$1" \
+    'include "settings-report"; [$s[0], $d[0]
+      | del(.enabledPlugins, .extraKnownMarketplaces) | canon]
+    | .[0] == .[1]' >/dev/null 2>&1
+}
+
+# Then the saved bytes go back whole: the file is as it was before.
+drift_back() {   # <settings file> <staged file>
+  cat "$DRIFT" > "$2"
+}
+
 # One rename beside the file a link leads to: the link stays one, and no
 # reader sees the file half written. The content is read once and compared
 # just before the rename: a write made meanwhile is not overwritten.
-drift_apply() {   # <settings file>
+drift_apply() {   # <settings file> <drift_write | drift_back>
   local to stage seen="$DRIFT_DIR/seen" rc=0
   to="$(drift_target "$1")" || return 1
   # Beside its target, for one rename; a name nobody can take beforehand.
   stage="$(mktemp "$to.restore.XXXXXX")" || return 1
-  # A linked file keeps its rights; the active real file is written private.
+  # A linked file keeps its rights, as one put back whole; else the active real
+  # file is written private.
   if (umask 077; cp "$to" "$seen") \
-    && { [ "$to" = "$1" ] || cp -p "$to" "$stage"; } \
-    && drift_write "$seen" "$stage" && cmp -s "$seen" "$to" \
+    && { [ "$to:$2" = "$1:drift_write" ] || cp -p "$to" "$stage"; } \
+    && "$2" "$seen" "$stage" && cmp -s "$seen" "$to" \
     && mv -f "$stage" "$to"
   then :; else rc=1; fi
   rm -f "$stage" "$seen"
@@ -75,7 +90,8 @@ drift_restore() {
   [ -n "$DRIFT" ] || return 0   # nothing saved, or already dealt with
   if [ ! -e "$dst" ] || cmp -s "$DRIFT" "$dst"; then :
   elif [ ! -s "$DRIFT" ] || ! command -v jq >/dev/null 2>&1; then rc=1
-  elif drift_moved "$dst"; then drift_apply "$dst" || rc=1
+  elif drift_only "$dst"; then drift_apply "$dst" drift_back || rc=1
+  elif drift_moved "$dst"; then drift_apply "$dst" drift_write || rc=1
   fi
   [ "$rc" = 0 ] || echo "settings: plugin changes not put back in $dst" >&2
   drift_drop

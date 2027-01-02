@@ -427,13 +427,20 @@ else
   export PATH="$PATH:$HOME/.cargo/bin"
 fi
 # Its place in ~/.local/bin is made by link.sh (Step 10).
-# Only init if not already configured (avoids overwriting custom RTK config)
-if ! grep -q "rtk" "$HOME/.claude/settings.json" 2>/dev/null; then
+# Only init if the hook is nowhere. The shared base carries it, and `rtk init`
+# writes the active file itself: one that waits for its first build would move.
+rtk_hooked() {
+  local hook='rtk-rewrite|rtk hook'
+  grep -qsE "$hook" "$HOME/.claude/settings.json" "$REPO/settings.json" \
+    || grep -qE "$hook" \
+      <<<"$(git -C "$REPO" show HEAD:./settings.json 2>/dev/null)"
+}
+if ! rtk_hooked; then
   info "Configuring RTK PreToolUse hook (global)..."
   rtk init -g --auto-patch
   ok "RTK configured"
 else
-  ok "RTK hook already present in settings.json — skipping init"
+  ok "RTK hook already present — skipping init"
 fi
 echo ""
 
