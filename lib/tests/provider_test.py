@@ -1248,8 +1248,10 @@ class Questions(Case):
             'query': 'x', 'allowed_domains': ['react.dev'],
             'blocked_domains': []}), '')
         site = 'https://www.zebulon.fr/'
-        self.assertEqual(self.ask('WebFetch', {'url': site}), '')
-        ask = {'url': site, 'prompt': 'what does Zebulon SA sell'}
+        self.assertIn('a client project',
+                      self.ask('WebFetch', {'url': site}))
+        ask = {'url': 'https://react.dev/',
+               'prompt': 'what does Zebulon SA sell'}
         self.assertIn('a client project', self.ask('WebFetch', ask))
         self.policy(work={'public_names': True})
         self.assertEqual(self.ask('WebFetch', ask, self.work), '')
@@ -1285,32 +1287,34 @@ class Questions(Case):
 
     def test_the_client_own_site_and_public_names(self):
         site = {'url': 'https://www.zebulon.fr/contact'}
-        self.assertEqual(self.ask('WebFetch', site, self.work), '')
+        self.assertIn('client', self.ask('WebFetch', site, self.work))
         spy = {'url': 'https://find.me/?q=zebulon'}
         self.assertIn('client', self.ask('WebFetch', spy, self.work))
         q = {'query': 'zebulon avis'}
         self.assertIn('client', self.ask('WebSearch', q, self.work))
         self.policy(work={'public_names': True})
         self.assertEqual(self.ask('WebSearch', q, self.work), '')
+        self.assertEqual(self.ask('WebFetch', site, self.work), '')
         self.assertIn('client', self.ask('WebSearch', q, self.mine))
 
-    def test_a_site_frees_in_its_address_what_it_freed_before(self):
-        # (declared name, host, freed): the new writings free nothing
-        for name, host, freed in (
-                ('A.B.C.', 'www.abc.fr', False),
-                ('A.B.C.', 'a-b-c.fr', False),
-                ('A.B.C.', 'dev-a.b.c.example', False),
-                ('C.O.M.', 'www.google.com', False),
-                ('A.B.C', 'a.b.c.example', True),
-                ('SARL A.B.C.', 'sarl-abc.fr', True),
-                ('Jo et Fils', 'joetfils.fr', False),
-                ('Jo et Fils', 'jo-et-fils.fr', True),
-                ('Acme Shop', 'www.acme-shop.co.uk', True)):
-            entry = gate.project_policy.check_entry(
-                {'path': '/srv/web', 'class': 'client', 'names': [name]}, 1)
-            call = types.SimpleNamespace(entries=[entry], roots=[])
-            with self.subTest((name, host)):
-                self.assertEqual(bool(gate.Policy.in_host(call, host)), freed)
+    def test_the_address_of_a_site_frees_no_protected_name(self):
+        for name, url in (
+                ('Acme Shop', 'https://acme-shop.fr/'),
+                ('Acme Shop', 'https://www.acme-shop.co.uk/'),
+                ('Jo et Fils', 'https://joetfils.fr/'),
+                ('Jo et Fils', 'https://jo-et-fils.fr/'),
+                ('A.B.C.', 'https://a-b-c.fr/'),
+                ('A.B.C', 'https://a.b.c.example/'),
+                ('SARL A.B.C.', 'https://sarl-abc.fr/'),
+                ('Acme Shop', 'https://react.dev/acme-shop'),
+                ('Acme Shop', 'https://react.dev/?q=acme-shop')):
+            page = {'url': url}
+            with self.subTest((name, url)):
+                self.policy(work={'names': [name]})
+                self.assertIn('a client project',
+                              self.ask('WebFetch', page, self.work))
+                self.policy(work={'names': [name], 'public_names': True})
+                self.assertEqual(self.ask('WebFetch', page, self.work), '')
 
     def test_a_client_page_with_a_new_writing_is_refused(self):
         self.policy(work={'names': ['A.B.C.']})
@@ -1437,19 +1441,18 @@ class Names(Case):
         t = 'mcp__claude_ai_Gmail__send'
         self.assertIn('not allowed', self.ask(t, {}, self.work))
 
-    def test_a_site_frees_the_names_in_its_address_only(self):
+    def test_the_name_of_a_client_in_an_address_is_refused(self):
         self.policy(more=[self.other_client()])
 
         def fetch(url):
             return self.ask('WebFetch', {'url': url})
         for url in ('https://www.zebulon.fr/contact',
-                    'https://zebulon-sa.fr/', 'https://orion.io/?q=orion'):
-            with self.subTest(url):
-                self.assertEqual(fetch(url), '')
-        for url in ('https://zebulon.fr/?q=orion',
+                    'https://zebulon-sa.fr/', 'https://orion.io/?q=orion',
+                    'https://zebulon.fr/?q=orion',
                     'https://orion.io/zebulon'):
             with self.subTest(url):
                 self.assertIn('a client project', fetch(url))
+        self.assertEqual(fetch('https://react.dev/reference'), '')
 
     def test_the_project_at_hand_protects_its_own_name(self):
         group = self.home + '/group'
@@ -2044,13 +2047,14 @@ class Declared(Case):
 
 
 class Short(Case):
-    def test_a_page_of_the_client_own_site_frees_the_name_it_carries(self):
+    def test_a_page_of_the_client_own_site_is_refused(self):
         firm = self.home + '/firm'
         os.makedirs(firm)
         self.policy(more=[{'path': firm, 'class': 'client',
                            'names': ['SARL Boulangerie Marchetti']}])
         url = 'https://boulangerie-marchetti.example/?of=boulangerie-marchetti'
-        self.assertEqual(self.ask('WebFetch', {'url': url}), '')
+        self.assertIn('a client project',
+                      self.ask('WebFetch', {'url': url}))
         said = self.ask('WebSearch', {'query': 'Boulangerie Marchetti avis'})
         self.assertIn('a client project', said)
 
@@ -2066,7 +2070,7 @@ class Short(Case):
                 wrong.append((names, text, said))
         self.assertEqual(wrong, [])
 
-    def test_a_name_inside_a_word_frees_no_host(self):
+    def test_a_name_is_found_in_an_address_as_a_whole_word(self):
         ava = self.home + '/ava'
         os.makedirs(ava)
         self.policy(more=[{'path': ava, 'class': 'client',
@@ -2074,13 +2078,14 @@ class Short(Case):
 
         def fetch(url):
             return self.ask('WebFetch', {'url': url})
-        for url in ('https://acme-shop.fr/?q=acme', 'https://www.acme.fr/',
-                    'https://www.ava.fr/?q=ava'):
-            with self.subTest(url):
-                self.assertEqual(fetch(url), '')
-        for url in ('https://java.com/?q=ava', 'https://acmeville.fr/?q=acme'):
+        for url in ('https://acme-shop.fr/', 'https://www.acme.fr/',
+                    'https://www.ava.fr/', 'https://java.com/?q=ava',
+                    'https://acmeville.fr/?q=acme'):
             with self.subTest(url):
                 self.assertIn('a client project', fetch(url))
+        for url in ('https://java.com/', 'https://acmeville.fr/'):
+            with self.subTest(url):
+                self.assertEqual(fetch(url), '')
 
 
 class PlantedList(Case):

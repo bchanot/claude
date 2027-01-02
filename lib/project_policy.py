@@ -571,31 +571,24 @@ def plain_words(name):
     return [w for w in re.split(r'[\W_]+', plain) if w]
 
 
-def usual_word(name, declared):
-    """A name as written, or its words with what may stand between them;
-    initials alone as written only. A page of a site frees these writings of
-    its names, and no other."""
-    said = plain_words(name)
-    if declared and not any(len(w) > 1 for w in said):
-        return re.escape(name)
-    body = loose(said, declared)
-    return f'{re.escape(name)}|{body}' if body else re.escape(name)
-
-
 def word(name, declared):
     """A declared name is found whatever separates its parts ("Acme Shop",
     acme-shop, acmeshop, "Acme & Shop"). A folder name keeps a sign between
     them: with a space, `easy-read` would forbid two ordinary words. What is
     written as the name is always found."""
     said = plain_words(name)
-    more = []
+    forms = [re.escape(name)]
     if declared and not any(len(w) > 1 for w in said):
         # initials: no other writing below three, or without dots
         if initials(name):
-            more = [writings(initials(name))]
-    elif declared and joined(said):  # `joetfils`, the "et" glued
-        more = [spelled(''.join(said))]
-    return '|'.join([usual_word(name, declared), *more])
+            forms.append(writings(initials(name)))
+    else:
+        body = loose(said, declared)
+        if body:
+            forms.append(body)
+        if declared and joined(said):  # `joetfils`, the "et" glued
+            forms.append(spelled(''.join(said)))
+    return '|'.join(forms)
 
 
 def whole(body):

@@ -101,9 +101,10 @@ Les noms et leurs alias se déclarent dans `names`. Sans autre déclaration, un 
 casse, avec ou sans accents, avec d'autres signes ou collé, avec `&`, `et` ou `and`, et sans sa forme juridique quand
 il reste deux vrais mots dont un n'est pas d'usage courant. Rien d'autre n'est deviné : `project-policy.sh check
 --names` liste les variantes possibles, tu ajoutes à `names` celles que les gens écrivent. Un dossier au nom banal ou
-de technologie (`web`, `wordpress`) n'est pas un nom protégé. `public_names` libère les noms d'un projet dans ses
-propres questions, jamais ceux d'un autre, ni un secret ni un modèle. `"generic_folder": true` retire les noms de
-dossiers et tu gardes ceux que tu écris.
+de technologie (`web`, `wordpress`) n'est pas un nom protégé. Les formes juridiques viennent d'une liste fixe et sont
+reconnues écrites entières ou avec des points collés (`SARL`, `S.A.R.L.`) ; sinon déclare le nom sans elles.
+`public_names` libère les noms d'un projet dans ses propres questions, jamais ceux d'un autre, ni un secret ni un
+modèle. `"generic_folder": true` retire les noms de dossiers et tu gardes ceux que tu écris.
 Ce que tu écris dans `names` est toujours trouvé tel quel, à la casse près. Les sigles ont leur règle. Un nom fait
 seulement de trois initiales ou plus, déclarées avec leurs points (`A.B.C.` ou `A.B.C`), est aussi trouvé dans ces
 écritures :
@@ -145,11 +146,10 @@ sont proposées avec la mention qu'elles n'ont pas pu être mesurées. `check` s
 fichier.
 
 Le nom du dossier d'un client est trouvé avec `-`, `_` ou `.` entre ses mots, ni avec une espace ni collé
-(`dupont-renov`, pas « dupont renov ») : déclare-le dans `names` pour davantage. La lecture d'une page libère, dans son
-adresse, les noms que porte le nom du site, écrits tels que déclarés ou avec leurs mots collés ou séparés par des
-signes. Les écritures nouvelles n'y libèrent rien, ni les initiales avec un signe ou collées, ni le « et » collé d'un
-nom à partie courte : une page du propre site du client est refusée aussi quand la question, ou l'adresse, porte les
-initiales dans l'une de ces écritures (`a-b-c.fr` ou `?q=ABC` pour `A.B.C.`, `joetfils.fr` pour `Jo et Fils`).
+(`dupont-renov`, pas « dupont renov ») : déclare-le dans `names` pour davantage.
+
+La lecture d'une page ne laisse passer aucun nom protégé dans son adresse, même celle du propre site du client. Pour
+l'autoriser, marque le projet `public_names`.
 
 La liste privée se modifie à la main : une commande autre qu'une lecture qui la nomme est refusée, et la ligne
 `permissions.deny` du raccordement, une fois acceptée, fermera Edit et Write.
