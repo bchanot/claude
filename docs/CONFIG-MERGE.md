@@ -6,7 +6,8 @@ la configuration de toutes les sessions ouvertes, à l'instant même. Rien n'iso
 Une exception : `~/.claude/settings.json` est un fichier à part, que `make link` construit depuis le
 dernier commit du `settings.json` du dépôt et depuis `~/.claude/settings.personal.json`. Une fusion qui
 touche `settings.json` n'agit donc qu'après `make link` : d'ici là, un hook retiré est encore appelé et
-un nouveau refus manque.
+un nouveau refus manque. Sur une machine pas encore migrée, `make link` ne construit rien : il attend
+`preview` puis `build --first` (`MIGRATION.md`, « Personal preferences »).
 
 ## Ce qu'une session ouverte reçoit, et quand
 

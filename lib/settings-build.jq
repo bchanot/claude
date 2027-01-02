@@ -4,7 +4,8 @@
 # reference a choice of the interface differs from, $h [past bases], $f
 # [[keep|drop, name]]; $new "true" without reference, then the private file
 # wins; $linked "false", "shared" or "other" (the file a link leads to);
-# $self the script the printed commands run. Out: {refused}, {bad}, or
+# $self the script the printed commands run, $first " --first" while the first
+# build waits, else "". Out: {refused}, {bad}, or
 # {private, target, built, left, odd, clean, waiting, divergences, code, head,
 # said, spoken, rows, after, broken, behind, history}, and "preview"
 # (settings-preview.jq) in that mode.
@@ -263,26 +264,31 @@ def leaks($b): . as $f
 # The base's own ground that differs: any of it rebuilds.
 def ground_of: [ground_lists(.b; .a; .t; .r), ground_hooks(.b; .a; .r),
   odd_hooks(.b; .a), ground_other(.b; .a), removed(.b; .ga; .r; .gn)];
-def report($keys; $self): . as $c | ground_of as $ground
+# While the first build waits, the commands say so and no make link is named.
+def report($keys; $run): . as $c | ground_of as $ground
   | ((.t | canon) != (.a | canon)) as $moved
   | ($ground != [] or $moved) as $behind
-  | divergences($ground; $keys; $behind; $linked != "false"; $h[0] // []) as $d
-  | [$d | keep_all($self)] as $all
+  | ($run.first != "") as $waits
+  | (divergences($ground; $keys; $behind; $linked != "false"; $h[0] // [])
+    + if $waits
+      then [late("settings.json"; "waits for your first build")] else [] end)
+    as $d
+  | [$d | keep_all($run)] as $all
   | {waiting: ($keys | map(name)), carried: [$keys[] | place_name($c.ga; .)],
     divergences: $d, code: ($d | code),
-    head: ($d | head($self; $behind; $keys != []; {})), $behind,
-    said: ($d | head($self; $behind or $linked != "false"; $keys != [];
-      plain_kinds)),
+    head: ($d | head($run; $behind or $waits; $keys != []; {})), $behind,
+    said: ($d | head($run; $behind or $waits or $linked != "false";
+      $keys != []; plain_kinds)),
     spoken: spoken($keys),
     clean: ($keys == [] and ($moved | not) and ($c.a | leaks($c.b) | not)),
-    rows: (mine(.b; .gn; .gp; .a | allows) + [$d[] | row($self)] + $all),
+    rows: (mine(.b; .gn; .gp; .a | allows) + [$d[] | row($run)] + $all),
     after: (mine(.b; .gn; .gp; .t | allows)
       + [$d[] | select(.done | not)
         | if has("did") then .what = .did | .choices = [] else . end
-        | row($self)]
+        | row($run)]
       + $all)}
   + if $mode != "preview" then {}
-    else {preview: preview($keys; $d; $self; $behind; $linked)} end;
+    else {preview: preview($keys; $d; $run; $behind; $linked)} end;
 # The flags applied, then the result and all that is said about it.
 def wants_history: asks_history(.b; .ga; .gn) or strange(.) != []
   or loose(.) != [];
@@ -299,7 +305,8 @@ def settle($all): . as $c
     ignored: ignored,
     built: (.b as $b | .t | without_carried($b; $keys)),
     history: wants_history,
-    broken: (. as $now | .b | missing($now.t))} + report($keys; $self);
+    broken: (. as $now | .b | missing($now.t))}
+    + report($keys; {at: $self, $first});
 # The files read, without their wrong types, and the private file to be.
 def taken($past): . as $c | unlisted($c; $past) as $wait
   | .np = (.p | capture($c.b; $c.gp; $c.ga; $c.r; $c.new)

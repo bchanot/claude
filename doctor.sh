@@ -378,6 +378,7 @@ settings_places() {  # <kind> <head> <kinds that follow>
   rest="${rest#*"; $1: "}"
   for next in $3; do rest="${rest%%"; $next: "*}"; done
   rest="${rest%; to decide: *}"
+  rest="${rest%; first build waits: *}"
   printf '%s\n' "${rest%; make link}"
 }
 
@@ -394,7 +395,11 @@ settings_kinds() {  # <head> <status output>: one verdict per kind with a row
   done
   [ -n "$found" ] || fail "settings: not checked: ${1//\\/\\\\}"
   case "$1" in *"; make link" | *"; make link; to decide: "*)
-    info "apply: make link" ;; esac
+    info "apply: make link" ;;
+    *"; first build waits: "*)
+      info "apply: bash $REPO/lib/settings-build.sh preview, then" \
+        "build --first" ;;
+  esac
   info "details and decisions: bash $REPO/lib/settings-build.sh status"
 }
 

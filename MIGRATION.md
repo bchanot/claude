@@ -332,10 +332,12 @@ Also part of 3.0.0, each with its own section above: "Memory registries v2" (opt
 
 ### First time on a machine
 
-Get the code with `git pull`, not `make update`, which builds without a preview. Close the other sessions, then, from the clone (`cd "$(dirname "$(readlink -f ~/.claude/CLAUDE.md)")"`):
+Where a `settings.json` with a content of its own is already in place, nothing builds it before your word. `make link`, `make update`, `make plugin`, `make install` and a plain `build` leave it byte for byte as it is, name the two commands below and end with 1 (`build` alone: 6). `start`, `status` and `make doctor` name `preview` in that state. A new machine needs neither: no file or a link to nothing, `{}`, the content of the base itself, or a file of its own holding only `theme` (what the first login may write; it is kept).
+
+Close the other sessions, get the code (`git pull`, or `make update`, which stops at the settings and does the rest), then, from the clone (`cd "$(dirname "$(readlink -f ~/.claude/CLAUDE.md)")"`):
 
 1. `bash ~/.claude/lib/settings-build.sh preview` writes no setting. Read it.
-2. Decide what it asks (next heading), then `make link`.
+2. Decide what it asks (next heading), then `bash ~/.claude/lib/settings-build.sh build --first`, with your `--keep` and `--drop` in the same command. It needs a preview less than a day old of the same content; without one it shows it, writes nothing and asks to be run again. `make link` works as usual afterwards.
 3. `make doctor`. Compare if you like: `diff <(jq -S . settings.json) <(jq -S . ~/.claude/settings.json)`.
 4. Only once the active file is a file of its own: `[ ! -L ~/.claude/settings.json ] && git restore settings.json`.
 5. `claude doctor`, which starts no session and calls no model, says whether Claude Code accepts the whole file. The build does not call it: it ends with 0 even on a refused value, its text may change and it uses the network.
@@ -358,15 +360,16 @@ Base update:
   settings.json: a link to the shared file today, a real file after
 To decide:
   spinnerTipsEnabled: not what the base gives, left as it is until you decide
-    bash '/home/me/claude/lib/settings-build.sh' build --keep 'spinnerTipsEnabled'
-    bash '/home/me/claude/lib/settings-build.sh' build --drop 'spinnerTipsEnabled'
+    bash '/home/me/claude/lib/settings-build.sh' build --first --keep 'spinnerTipsEnabled'
+    bash '/home/me/claude/lib/settings-build.sh' build --first --drop 'spinnerTipsEnabled'
     or set it in the base, by a commit
   env.EDITOR_HINT: may touch a protection, left as it is until you decide
-    bash '/home/me/claude/lib/settings-build.sh' build --keep 'env.EDITOR_HINT'
-    bash '/home/me/claude/lib/settings-build.sh' build --drop 'env.EDITOR_HINT'
+    bash '/home/me/claude/lib/settings-build.sh' build --first --keep 'env.EDITOR_HINT'
+    bash '/home/me/claude/lib/settings-build.sh' build --first --drop 'env.EDITOR_HINT'
     or set it in the base, by a commit
   Bash(make test *): left out unless you keep it
-    bash '/home/me/claude/lib/settings-build.sh' build --keep 'Bash(make test *)'
+    bash '/home/me/claude/lib/settings-build.sh' build --first --keep 'Bash(make test *)'
+settings: to apply it: bash /home/me/claude/lib/settings-build.sh build --first
 ```
 
 The first line says whether a build would go through and what would still wait. Each section names what moves and why; `lost` means the value leaves your settings and the backup keeps it. `preview` ends with 0, 5 (something would still wait) or 1 (a build would be refused, with the reason). If the private file, the active file or the base moves in the 24 hours after a preview, the next build writes nothing, shows the new preview and ends with 1; run it again.
@@ -374,11 +377,11 @@ The first line says whether a build would go through and what would still wait. 
 ### Deciding
 
 ```bash
-bash ~/.claude/lib/settings-build.sh build --keep 'env.EDITOR_HINT' \
+bash ~/.claude/lib/settings-build.sh build --first --keep 'env.EDITOR_HINT' \
   --keep 'Bash(make test *)' --drop spinnerTipsEnabled
 ```
 
-It applies at once; the flags repeat, and `preview` accepts them too. A `build --keep` or `--drop` that was killed: run `build`. It finishes the work when the decision was already recorded, and asks again when the kill came before that. `build` and `undo` run one at a time: a second one writes nothing, ends with 1 and names the process that holds `~/.claude/settings-build.lock`. The next one takes over the lock of a killed run. If the process it names is no build or undo (after a power cut, its number may belong to another program), remove that file. The lock serves one machine: two containers or computers that share one home folder are not protected from each other. `make link` alone decides nothing. A key nobody decided stays exactly as it is in the active file and is asked again. `--keep` of a key or of `env.NAME` records it in the private file, over whatever the base says; to stop keeping it, delete it there, then build. `--drop` acts once.
+It applies at once; the flags repeat, and `preview` accepts them too. `--first` is only needed for the first build of a machine and does nothing later. A `build --keep` or `--drop` that was killed: run `build`. It finishes the work when the decision was already recorded, and asks again when the kill came before that. `build` and `undo` run one at a time: a second one writes nothing, ends with 1 and names the process that holds `~/.claude/settings-build.lock`. The next one takes over the lock of a killed run. If the process it names is no build or undo (after a power cut, its number may belong to another program), remove that file. The lock serves one machine: two containers or computers that share one home folder are not protected from each other. `make link` alone decides nothing. A key nobody decided stays exactly as it is in the active file and is asked again. `--keep` of a key or of `env.NAME` records it in the private file, over whatever the base says; to stop keeping it, delete it there, then build. `--drop` acts once.
 
 A kept key follows the changes made in the interface, and each one is named. A kept key that may touch a protection (`sandbox`, `statusLine`, any `env.NAME`) does not: a new value, or its removal, is reported as `protection`, and the next build puts your kept value back. To take the new value, run `build --keep NAME` before that build; after it, the new value is only in the backup.
 
@@ -390,7 +393,7 @@ Claude Code loads nothing of a settings file that holds a value its schema rejec
 
 The three files (private, active and base) must be strict JSON: `030`, `.5`, `+1` or `nan` make a file invalid, even though `jq` reads them.
 
-`make link` ends with 1 when the build leaves something waiting or is refused, after doing everything else. If it is refused and the active file was a link to some other file, that link now points at the clone's `settings.json`, the other file untouched and named in the output.
+`make link` ends with 1 when the build leaves something waiting or is refused, after doing everything else. If it is refused on a machine already migrated and the active file was a link to some other file, that link now points at the clone's `settings.json`, the other file untouched and named in the output. Before the first build such a link is left in place and said: the protections of the base are not in it.
 
 ### When `make doctor` names a kind
 
@@ -415,11 +418,11 @@ bash ~/.claude/lib/settings-build.sh undo --first  # the very first state
 
 Both need neither `jq` nor Git, and leave the private file as it is (choices made in the interface are taken into it first, when that can be done). A second `undo` brings back what the first replaced. Without `jq`, a replaced file that the tool did not write is not put back, since nothing can check it: that second `undo` changes nothing, names the file and ends with 1. Install `jq` and run `undo` again. `undo --first` gives the link to the clone again where the machine started from it or from no file; after `git restore`, that link reads the committed file, so the output lists what no longer applies, with a `cp` command to put it back when the backup holds nothing that must stay out of the repository.
 
-An undo does not last past the next `make link`, `make update` or `make plugin` (or `make install`): each rebuilds from the base and the private file, and turns a link back into a real file. To stay on the old state, run none of them, or correct the private file first. Before going back to an older version of this repository, run `undo --first`: its `link.sh` replaces the real file with a link.
+An `undo` that brings back the very first state also takes back your word: the next build waits for a `preview` and `build --first` again. Otherwise an undo does not last past the next `make link`, `make update` or `make plugin` (or `make install`): each rebuilds from the base and the private file, and turns a link back into a real file. To stay on the old state, run none of them, or correct the private file first. Before going back to an older version of this repository, run `undo --first`: its `link.sh` replaces the real file with a link.
 
 ### A new machine
 
-Without a private file, `make link` gives the base alone. To carry your choices: `make link` on the old machine, then copy `~/.claude/settings.personal.json` to the new one and `make link` there. Without `jq` nothing is built: `make link` links the clone's file, or leaves an existing real file and ends with 1.
+Without a private file, `make link` gives the base alone. To carry your choices: `make link` on the old machine, then copy `~/.claude/settings.personal.json` to the new one and `make link` there. Without `jq` nothing is built: `make link` links the clone's file, or leaves an existing real file and ends with 1. The note that a machine is migrated is `~/.claude/settings-backups/migrated`.
 
 ### What stays private
 

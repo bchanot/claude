@@ -3,7 +3,8 @@
 # commit + ~/.claude/settings.personal.json + the keys that wait for a
 # decision. This file holds the verbs; lib/settings-files.sh the files.
 #   build    take in what the interface chose, then rebuild the active file;
-#            --keep NAME, --drop NAME decide a key it carries
+#            --keep NAME, --drop NAME decide a key it carries; --first: the
+#            word the first build of an existing configuration waits for
 #   preview  what that build would do, in plain words; writes a digest of
 #            what it read, and a build stops once if that moved since
 #   status   what a build would do, by key name; start: its line in the words
@@ -12,6 +13,7 @@
 #            backup only: a choice that cannot be taken in is said and passed
 # Exit: 0 up to date · 1 refused · 3 protection · 5 a key waits · 4 other.
 # build, preview: 0, 1 (nothing written), 5 (something still waits).
+# build: 6, the first build of this machine waits, nothing written.
 # build, undo: one at a time, behind a lock (lib/settings-files.sh).
 # shortcut: Claude Code takes no lock, the files are compared again just before
 # each replace (a write in that instant is lost). Upgrade: its lock, if any.
@@ -55,9 +57,27 @@ read_all() {
   fi
 }
 
+# What the first login leaves, or nothing of the person: a new machine. Only a
+# clear "true" says so.
+new_content() {
+  local plain=true
+  [ ! -L "$ACTIVE" ] || plain=false
+  [ "$(jq -n -L "$LIB" --argjson plain "$plain" --slurpfile a "$W/active" \
+    --slurpfile b "$W/base" 'include "settings-report";
+    $a[0] as $a | $a == {} or ($a | canon) == ($b[0] | canon)
+      or ($plain and ($a | keys) == ["theme"])')" = true ]
+}
+
+# The first build of an existing configuration waits for a word.
+first_waits() {
+  [ ! -e "$SAVED/migrated" ] && [ -e "$ACTIVE" ] && ! new_content
+}
+
 compute() {
   rm -f "$W/history"
   read_all
+  # What the printed commands carry while it waits.
+  WAITS=""; ! first_waits || WAITS=" --first"
   judge /dev/null
   # The history is read only when something is unknown, and before a flag is
   # refused: it may be what makes the name one that waits. Not read: false.
@@ -85,7 +105,8 @@ filter() {
   local private=/dev/null
   [ "$1" = reference ] || private="$W/private"
   jq -n -L "$LIB" --arg mode "$1" --arg new "$NEW" --arg linked "$LINKED" \
-    --arg self "$LIB/settings-build.sh" --slurpfile b "$2" \
+    --arg self "$LIB/settings-build.sh" --arg first "$WAITS" \
+    --slurpfile b "$2" \
     --slurpfile p "$private" --slurpfile a "$3" --slurpfile r "$4" \
     --slurpfile h "$5" --slurpfile f "$FLAGS" -f "$LIB/settings-build.jq"
 }
@@ -193,6 +214,23 @@ show_preview() {   # printed, then what it read is remembered
   remember "$(digest)" previewed \
     || echo "settings: preview not recorded in $SAVED: a build will not stop" \
       "on a change"
+  [ -z "$WAITS" ] || printf 'settings: to apply it: bash %q build --first\n' \
+    "$LIB/settings-build.sh"
+}
+
+say_waits() {
+  local self
+  self="$(printf %q "$LIB/settings-build.sh")"
+  echo "settings: the first build on this machine waits for your decision"
+  echo "  see what it would change: bash $self preview"
+  echo "  then apply it: bash $self build --first (add your --keep and --drop)"
+  echo "  nothing has changed"
+}
+
+show_first() {
+  echo "settings: no preview of today shows this content, here it is"
+  MODE=preview; compute; show_preview
+  echo "settings: nothing written, run it again to apply"
 }
 
 cmd_preview() {
@@ -215,6 +253,10 @@ cmd_build() {
   local behind left odd ignored
   take_lock; plain_saved; sweep
   compute
+  if [ -n "$WAITS" ]; then
+    [ -n "$FIRST" ] || { say_waits; return 6; }
+    if ! previewed_today; then show_first; return 1; fi
+  fi
   if stale_preview; then held_back; return 1; fi
   stage private "$W/new-private"; stage target "$W/new-active"
   sound_result "$W/new-active"
@@ -228,7 +270,14 @@ cmd_build() {
   else keep_active; fi
   say_unread
   forget_state
+  note_migrated
   ! waiting || return 5
+}
+
+# Written once a build has gone through: the next one asks nothing.
+note_migrated() {
+  remember 1 migrated || echo "settings: $SAVED/migrated not written: the" \
+    "next build waits again"
 }
 
 cmd_status() {
@@ -353,8 +402,12 @@ pick() {   # [--first]: the backup asked for, or why there is none
   fi
 }
 
+# The link, or what first.json holds: the next build asks again.
+first_state() { [ -L "$ACTIVE" ] || cmp -s "$ACTIVE" "$SAVED/first.json"; }
+
 settled() {   # after a restore
   forget_state
+  ! first_state || forget migrated
   offer_back
   say_protections
 }
@@ -381,10 +434,11 @@ add_flag() {   # <--keep | --drop> <name>
     || die "cannot write in $DIR"
 }
 
-read_flags() {   # [--keep NAME | --drop NAME]…
+read_flags() {   # [--first] [--keep NAME | --drop NAME]…
   while [ "$#" -gt 0 ]; do
     case "$1:$#" in --keep:1|--drop:1) die "$usage" ;; esac
     case "$1" in --keep|--drop) add_flag "$1" "$2"; shift 2 ;;
+      --first) [ "$verb" = build ] || die "$usage"; FIRST=1; shift ;;
       *) die "$usage" ;;
     esac
   done
@@ -393,8 +447,8 @@ read_flags() {   # [--keep NAME | --drop NAME]…
 
 verb="${1:-build}"
 [ "$#" -eq 0 ] || shift
-usage="usage: settings-build.sh build | preview [--keep NAME] [--drop NAME] |"
-usage="$usage status | start | undo [--first]"
+usage="usage: settings-build.sh build [--first] | preview, both with"
+usage="$usage [--keep NAME] [--drop NAME] | status | start | undo [--first]"
 case "$verb:$#:${1:-}" in
   undo:0:|undo:1:--first) ;;
   build:*|preview:*|status:0:|start:0:)
@@ -406,7 +460,7 @@ case "$verb" in
   *) W="$(mktemp -d "${TMPDIR:-/tmp}/settings.XXXXXX")" ;;
 esac || die "no temporary folder"
 trap 'release; rm -rf "$W"' EXIT
-NEW=false; LINKED=false; FLAGS=/dev/null; MODE=build; WHY=""
+NEW=false; LINKED=false; FLAGS=/dev/null; MODE=build; WHY=""; WAITS=""; FIRST=""
 case "$verb" in
   build|preview) : > "$W/flags"; read_flags "$@"; "cmd_$verb" ;;
   *) "cmd_$verb" "${1:-}" ;;

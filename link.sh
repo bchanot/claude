@@ -22,10 +22,43 @@ link_file "$REPO/CLAUDE.global.md" "$CLAUDE/CLAUDE.md"
 # settings.json is built, a real file. Without jq nothing can be built: the
 # link brings the refusals and the hooks, unless a real file is in place.
 SETTINGS_RC=0
+MIGRATED="$CLAUDE/settings-backups/migrated"
+# Without jq nothing is read: a configuration that exists is a file of its own,
+# or not what is committed. It waits for its first build.
+existing_config() {   # <active file>
+  [ ! -e "$MIGRATED" ] && [ -e "$1" ] || return 1
+  [ "$1" -ef "$REPO/settings.json" ] && [ -e "$REPO/.git" ] || return 0
+  ! git -C "$REPO" diff --quiet HEAD -- settings.json 2>/dev/null
+}
+
+say_first() {   # what to run once jq is there
+  local self
+  self="$(printf %q "$REPO/lib/settings-build.sh")"
+  echo "⚠️  jq not found, and the first build on this machine waits for your" \
+    "decision: install it, then bash $self preview, then bash $self" \
+    "build --first"
+}
+
+# A refused build must not leave a machine without protections: a link to
+# another file than the repository's is replaced. Before the first build, such
+# a link is the person's configuration, and stays.
+replace_elsewhere() {   # <active file>
+  if [ -e "$1" ] && [ ! -e "$MIGRATED" ]; then
+    echo "⚠️  $1 points to $(readlink "$1"): left as it is, the" \
+      "protections of $REPO/settings.json are not in it until the first build"
+    return
+  fi
+  echo "⚠️  $1 pointed to $(readlink "$1"): now a link to" \
+    "$REPO/settings.json, the other file is not touched"
+  link_file "$REPO/settings.json" "$1"
+}
+
 link_settings() {
   local dst="$CLAUDE/settings.json"
   if command -v jq >/dev/null 2>&1; then
     bash "$REPO/lib/settings-build.sh" build || SETTINGS_RC=$?
+  elif existing_config "$dst"; then
+    say_first; SETTINGS_RC=6
   elif [ -f "$dst" ] && [ ! -L "$dst" ]; then
     echo "⚠️  jq not found: $dst not rebuilt, install it, then make link"
     SETTINGS_RC=1
@@ -35,12 +68,9 @@ link_settings() {
     echo "⚠️  jq not found: settings.json linked, not built: install it," \
       "then make link"
   fi
-  # A refused build must not leave a machine without protections: with no
-  # file, or with a link to another file than the repository's.
+  # Nor with no file at all.
   if [ -L "$dst" ] && [ ! "$dst" -ef "$REPO/settings.json" ]; then
-    echo "⚠️  $dst pointed to $(readlink "$dst"): now a link to" \
-      "$REPO/settings.json, the other file is not touched"
-    link_file "$REPO/settings.json" "$dst"
+    replace_elsewhere "$dst"
   elif [ ! -e "$dst" ]; then link_file "$REPO/settings.json" "$dst"; fi
 }
 link_settings
@@ -237,5 +267,7 @@ case "$SETTINGS_RC" in
   0) ;;
   5) echo "⚠️  settings.json written, something still waits, see above" >&2
     exit 1 ;;
+  6) echo "❌ settings.json was left as it is: the first build on this machine" \
+    "waits for your decision, see above" >&2; exit 1 ;;
   *) echo "❌ settings.json was not rebuilt, see above" >&2; exit 1 ;;
 esac

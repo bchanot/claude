@@ -281,11 +281,11 @@ def rest_lines($named; $behind): unnamed($named) as $rest
       + (if $rest == [] then "settings.json" else $rest | join(", ") end)
       + " (the backup keeps what is there now)") end;
 # ── to decide, and the first line ──
-def decide_lines($d; $self):
-  ($d[] | select(has("arg")) | "  \(.place): \(.what)", commands($self)),
+def decide_lines($d; $run):
+  ($d[] | select(has("arg")) | "  \(.place): \(.what)", commands($run)),
   ([$d[] | .add | strings] | if . == [] then empty
     else (.[] | "  \(printed): left out unless you keep it") end),
-  ($d | keep_all($self));
+  ($d | keep_all($run));
 def left_out($n): if $n == 0 then ""
   else "; \(many($n; "added permission")) "
     + (if $n == 1 then "is left out unless you keep it"
@@ -318,7 +318,7 @@ def sections($keys; $d; $linked):
   | [link_line($linked), update_lines($keys; $named)] as $upd
   | {$prot, $pref, $perm, $plug, $kept, $upd,
      named: ($named + ($upd | map(.at)))};
-def preview($keys; $d; $self; $behind; $linked):
+def preview($keys; $d; $run; $behind; $linked):
   ($behind or $linked != "false" or (.np | canon) != (.p | canon)) as $changes
   | sections($keys; $d; $linked) as $s
   | [first_line($keys; $d; $changes; $s | names_loss),
@@ -329,5 +329,5 @@ def preview($keys; $d; $self; $behind; $linked):
     ($s.kept | title("Kept keys")),
     ($s.upd | title("Base update")),
     ([rest_lines($s.named; $behind)] | title("Other changes")),
-    ([decide_lines($d; $self)] | if . == [] then empty
+    ([decide_lines($d; $run)] | if . == [] then empty
       else "To decide:", .[] end)];

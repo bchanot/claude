@@ -73,8 +73,11 @@ fresh; echo '{"hooks":{}}' > "$P"; link
 check L4-refused-new-machine "$RC:$(kind_of):$(same "$A" "$R/settings.json")" \
   1:link:true
 # A link to elsewhere holds no refusal: a refused build does not keep it.
-elsewhere() {   # a new HOME linked to another file, its build refused
-  fresh; echo '{"model":"m"}' > "$H/other"; ln -s "$H/other" "$A"
+migrated() {
+  mkdir -p "$C/settings-backups" && : > "$C/settings-backups/migrated"
+}
+elsewhere() {   # a migrated HOME linked to another file, its build refused
+  fresh; migrated; echo '{"model":"m"}' > "$H/other"; ln -s "$H/other" "$A"
   echo '{"hooks":{}}' > "$P"
 }
 elsewhere; link
@@ -92,7 +95,8 @@ fresh built; cp "$A" "$H/before"; link "$NOJQ"
 check L7-no-jq-real-file "$RC:$REST:$(kind_of):$(has "$OUT" \
   'not rebuilt'):$(cmp "$A" "$H/before")" 1:yes:file:yes:
 # A link to elsewhere holds no refusal: the link to the repository replaces it.
-fresh; echo '{"model":"m"}' > "$H/other"; ln -s "$H/other" "$A"; link "$NOJQ"
+fresh; migrated; echo '{"model":"m"}' > "$H/other"; ln -s "$H/other" "$A"
+link "$NOJQ"
 check L8-no-jq-link-elsewhere "$RC:$(kind_of):$(same "$A" \
   "$R/settings.json"):$(cat "$H/other")" '0:link:true:{"model":"m"}'
 

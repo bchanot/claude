@@ -45,6 +45,7 @@ live config — and `git log` is the audit trail of your entire setup.
 `settings.json` is the exception: `make link` builds the active file, a real
 one, from the last commit of the repo's file and your own
 `~/.claude/settings.personal.json` ([`MIGRATION.md`](./MIGRATION.md), "Personal preferences").
+Where a `settings.json` is already in place, the first build waits for a `preview` and `build --first`.
 Day to day:
 
 ```bash

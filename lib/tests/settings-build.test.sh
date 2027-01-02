@@ -26,7 +26,17 @@ fresh() {   # [link]: a new HOME, linked as today or empty
   A="$C/settings.json"; P="$C/settings.personal.json"; S="$C/settings-backups"
   [ "${1:-}" != link ] || ln -s "$R/settings.json" "$A"
 }
-run() { OUT="$(HOME="$H" bash "$R/lib/settings-build.sh" "$@" 2>&1)"; RC=$?; }
+# This suite speaks of a machine already migrated (the first build of one that
+# is not: settings-first.test.sh). Marked just before a build, never through a
+# linked backups folder.
+migrated() {
+  [ -L "$S" ] || { (umask 077; mkdir -p "$S" && : > "$S/migrated"); } \
+    2>/dev/null
+}
+run() {
+  case "${1:-build}" in build|-*) migrated ;; esac
+  OUT="$(HOME="$H" bash "$R/lib/settings-build.sh" "$@" 2>&1)"; RC=$?
+}
 q() { jq -c "$1" "$A"; }                                 # read the active file
 p() { jq -cS "${1:-.}" "$P"; }                           # the private one
 edit() { jq "$1" "$A" > "$H/t" && cat "$H/t" > "$A"; }   # the interface
@@ -169,7 +179,7 @@ cut_from() {   # <link | real | built> <late edit> <file of the result>
   local at want seen="" kept="" keep=(build --keep 'Bash(invented one)')
   start "$1"; run "${keep[@]}"; edit "$2"; run "${keep[@]}"; want="$(state)"
   for at in 1 2 3 4 5 6 7 8; do
-    start "$1"; : > "$H/cut"
+    start "$1"; : > "$H/cut"; migrated
     (HOME="$H" CUT="$H/cut" AT=$at PATH="$WORK/bin:$PATH" bash \
       "$R/lib/settings-build.sh" "${keep[@]}"; :) >/dev/null 2>&1
     seen="$seen$(jq -r '.model' "$A")"; edit "$2"; run "${keep[@]}"
@@ -384,7 +394,7 @@ check H2-never-held "$RC:$(q '[.gone, .env.GONE]'):$(waits outside)" \
   '5:["new",null]:gone '
 git clone -q --depth 2 "file://$R" "$WORK/shallow"; mkdir -p "$WORK/shallow/lib"
 cp "$R"/lib/settings-* "$WORK/shallow/lib/"
-fresh; jq "$KB | $old" <<<"$BASE" > "$A"
+fresh; jq "$KB | $old" <<<"$BASE" > "$A"; migrated
 OUT="$(HOME="$H" bash "$WORK/shallow/lib/settings-build.sh" 2>&1)"
 check H3-shallow-asks "$?:$(q .gone)" '5:"ZZ_old"'
 }
@@ -1877,7 +1887,7 @@ check N28-nojq-unchecked-target "$RC:$(real):$(has "$OUT" \
   'cannot be checked as settings'):$(has "$OUT" 'not readable')" 0:file:yes:no
 commit .
 # ── a build cut before the replace, then an undo ──
-commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; : > "$WORK/cut"
+commit .; fresh; echo '{"mine":1,"model":"m"}' > "$A"; : > "$WORK/cut"; migrated
 (CUT="$WORK/cut" AT=7 via "$WORK/bin" build; :) >/dev/null 2>&1
 check N7-cut-reference "$(jq -c 'has("mine")' "$C/settings.built.json"):$(q \
   .mine)" false:1

@@ -149,7 +149,7 @@ tighten() {   # rights of what is kept, even where someone widened them
   [ -d "$SAVED" ] || return 0
   chmod 700 "$SAVED"
   for f in "$SAVED"/*.json "$SAVED"/unchecked-* "$SAVED"/previewed \
-    "$SAVED"/said "$SAVED"/redo; do
+    "$SAVED"/said "$SAVED"/redo "$SAVED"/migrated; do
     if [ -f "$f" ] && [ ! -L "$f" ]; then chmod 600 "$f"; fi
   done
 }
@@ -176,9 +176,14 @@ recall() { cat "$SAVED/$1" 2>/dev/null || true; }
 
 forget() { [ -L "$SAVED" ] || rm -f "$SAVED/$1" 2>/dev/null || true; }
 
+of_today() { [ -n "$(find "$SAVED/previewed" -mmin -1440 2>/dev/null)" ]; }
+
+previewed_today() {   # a preview of the day read what is there now
+  of_today && [ "$(recall previewed)" = "$(digest)" ]
+}
+
 stale_preview() {   # a preview of the day, and what it read has moved since
-  [ -n "$(find "$SAVED/previewed" -mmin -1440 2>/dev/null)" ] \
-    && [ "$(recall previewed)" != "$(digest)" ]
+  of_today && [ "$(recall previewed)" != "$(digest)" ]
 }
 
 keep_as() {   # <checked file> <backup>: the reference first, then the content

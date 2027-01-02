@@ -455,11 +455,13 @@ def updates($told; $behind; $linked):
     "choices of the interface not taken in yet") else empty end),
   (if $behind and $told == [] then late("settings.json";
     "not what a build gives") else empty end);
-def commands($self): . as $d | .choices[]
+# $run: {at: the script, first: " --first" while the first build waits}.
+def commands($run): . as $d | .choices[]
   | if . == "base" then "    or set it in the base, by a commit"
-    else "    bash \($self | @sh) build --\(.) \($d.arg | quoted)" end;
-def row($self): "  " + (.row // "\(.kind)  \(.place): \(.what)"),
-  commands($self);
+    else "    bash \($run.at | @sh) build\($run.first) --\(.) "
+      + ($d.arg | quoted) end;
+def row($run): "  " + (.row // "\(.kind)  \(.place): \(.what)"),
+  commands($run);
 def kinds: ["protection", "outside", "preference", "update"];
 def code: map(.kind) as $k | if $k | index(["protection"]) then 3
   elif $k | index(["outside"]) then 5 elif $k == [] then 0 else 4 end;
@@ -468,13 +470,14 @@ def plain_kinds: {protection: "protection missing or out of date",
   outside: "outside change", update: "ordinary update available",
   preference: "personal preference that cannot apply"};
 # $words: a name for each kind, else the kind itself (doctor.sh reads those).
-def head($self; $behind; $waiting; $words): . as $all
+def head($run; $behind; $waiting; $words): . as $all
   | if . == [] then "up to date" else
     ([kinds[] as $k | [$all[] | select(.kind == $k) | .head // .place]
       | select(. != []) | "\($words[$k] // $k): \(unique | join(", "))"]
       | join("; "))
-    + (if $behind then "; make link" else "" end)
-    + (if $waiting then "; to decide: bash \($self | @sh) status" else "" end)
+    + (if $behind | not then "" elif $run.first == "" then "; make link"
+      else "; first build waits: bash \($run.at | @sh) preview" end)
+    + (if $waiting then "; to decide: bash \($run.at | @sh) status" else "" end)
   end;
 def allow_line($has): . as $t | "personal  permissions.allow: \(printed)"
   + (if $has | index([$t]) then " (skips the auto mode check)"
@@ -494,8 +497,8 @@ def mine($b; $gn; $gp; $has): [personal($b; $gn; $gp; $has)[],
     + "decision" + (if treatment($k; $gn.keep | getpath($k)) == "guarded"
       then ", may touch a protection" else "" end))];
 # One command that keeps every permission that can be.
-def keep_all($self): [.[] | .add | strings] | if . == [] then empty
-  else "    bash \($self | @sh) build "
+def keep_all($run): [.[] | .add | strings] | if . == [] then empty
+  else "    bash \($run.at | @sh) build\($run.first) "
     + (map("--keep \(quoted)") | join(" ")) end;
 # Input: the files and what they became. $ground: what of the base's own
 # differs. $keys: the places that wait. $past: the history of the base.
