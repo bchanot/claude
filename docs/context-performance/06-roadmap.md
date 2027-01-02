@@ -256,6 +256,10 @@ aussi gêner `git push` et les installations : à essayer avant de le proposer.
 | Retour arrière | lanceur fermé : aucun fournisseur accessible |
 | Ta décision | le niveau visé et la seule voie avant le développement ; puis l'activation, à part |
 
+**Ajouté le 2 janvier 2027 :** affiner l'autorisation de lire le site d'un client. Aujourd'hui, l'adresse d'un site ne laisse
+passer aucun nom protégé, et `public_names` libère le nom dans toutes les questions du projet : il faut une autorisation limitée au
+site. Le hook reste non branché d'ici là.
+
 ## Lot 4. Mesures durables et conservation
 
 | | |
