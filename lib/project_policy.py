@@ -245,7 +245,7 @@ def tracked_files(folder):
     cannot say. A .env file and whatever goes through a link stay closed."""
     try:  # a path that is no UTF-8 leaves the repository unmeasured
         top = git(folder, 'rev-parse', '--show-toplevel')
-        # no program the configuration of that repository names is run
+        # core.fsmonitor may name a program of that repository: not run
         names = git(top, '-c', 'core.fsmonitor=false', 'ls-files',
                     '-z').split('\0') if top else []
     except UnicodeDecodeError:
