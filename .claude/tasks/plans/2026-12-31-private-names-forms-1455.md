@@ -1,0 +1,29 @@
+# Private names: the forms people write (lot NM, first part of 15A)
+
+Accepted by the user on 2026-12-31 (choices 1 and 2 of the design). Every name below is invented.
+
+DIAGNOSIS
+- BUG: a protected name is missed in three usual forms. `A.B.C.` is found only as declared; `Jo et Fils` is not found in `joetfils.fr`; `check --names` never offers the first word of a two-word name.
+- ROOT CAUSE, lib/project_policy.py: `word()` returns `re.escape(name)` alone when every part has one letter; `BETWEEN` accepts a glued "et" or "and" only with three characters on each side; `variants()` cuts a legal form, a trade, an article and what follows "&", never the last word.
+- BLAST RADIUS: the pattern (`names_pattern`, `whole`) is read by the commit check, which also searches the text split at its capitals (`named()`, lib/commit_shapes.py), and by the provider gate; `in_host` (lib/provider/gate.py) uses `word()` directly on a host name, always in small letters. The measures do not read it.
+
+FIX PLAN (version 2, after the three readings)
+1. **Initials.** Three single letters or more separated by dots, with or without the last dot (`A.B.C.`, `A.B.C`): one shared constant with the expression `words()` already has. Found, in any case, with one or two signs among dot, dash and space between the letters; glued, in CAPITALS only, with `(?-i:…)` built from capital letters, accents optional (`É.D.F.`: `ÉDF` and `EDF`, never `édf`). **Never inside a longer run of the same writing**: a single letter joined just before or just after by the SAME sign as the one inside the match refuses it (`A.B.C.D.`, `a b c d`, `S.A.R.L.` for `S.A.R.`, `x.a.b.c`, `A-B-C-D`). Another sign refuses nothing: `envoyé à A.B.C`, `A.B.C à Paris`, `il y a A-B-C` are found. The writing with spaces keeps a hole (`envoyé à A B C`): said in the page. What is declared stays found as written, as today. Two letters, names with "&" (`C&A`, `A & B`, `A & B & C`) and letters declared with spaces or dashes keep today's rule.
+2. **Joined "et", "and".** When the name holds the joiner, its exact glued form as a whole word is accepted (`joetfils`), if each part has two characters or more and one has three. Per name, `BETWEEN` unchanged.
+3. **`check --names`** offers two more things and adds neither: the first word, when the name without its legal form has exactly two words and the first is telling (`Nortek Conseil`, `Acme Shop`, `Duval Frères`; not `SCI Les Trois Chênes`, not `Garage Lefèvre-Marchand`); and the name without its legal form when nothing protects it yet and it is initials of three or more (dots kept) or holds "et" or "and" (`SARL A.B.C.`, `SARL Jo et Fils`); "&" is no joiner here, `SARL A & B` still offers nothing. `protected()` is not widened.
+4. **`in_host`** also searches the host in capitals, so that a page of the client's own site still frees the name it carries (`https://www.abc.example/?q=ABC`).
+5. **Pages**: docs/PROVIDERS.md (rule, exceptions, limits, the legal form to leave out, initials equal to a common acronym will block and how to declare them otherwise) and docs/MEASURES.md lines 32 and 33. Comments that state the old rule: project_policy.py near line 399, private_names_table.py near line 55.
+6. **Count**, through `named()`, on the tracked files and the commit messages, all three-letter strings, each form before and after bounding: figures in the report. The forms are kept, the first counts are low (bounded: 17 lines with spaces, 0 with dashes, `x.y.z` for dots); more than 40 lines of ordinary text for one form is NEED-DECISION.
+
+7. **After the confirmation reading.**
+   - [accepted by the user 2026-12-31] "`A.B.C` declared without its last dot is found in `A.B.C.D.` and `x.a.b.c` today, and stays so". Proposed: what is written exactly as declared stays found everywhere, as today, no protection narrowed; the bound of step 1 is for the new writings only. Said in the page and in criterion 1.
+   - [accepted by the user 2026-12-31] "`check --names` would offer `A et B` for `SARL A et B`, which blocks ordinary text". Proposed: the form without "SARL" is offered only when each part has two characters or more, one has three, and the parts are not all everyday or generic words (`Jo et Fils` is offered: its short part belongs to nobody's vocabulary; `Web et Design`, `Formation et Conseil`, `A et B` are not).
+   - Glued capitals: Unicode bounds (`CAFÉ` is not `CAF`); the commit check still splits `COMPLÉTER` at its accent: said in the page.
+   - One writing at a time: the same sign or the same pair of signs all along (`A. B. C.`), mixed ones not searched. After ". " only a following CAPITAL single letter refuses (`A. B. C. D.`); `A. B. C. à Paris` is found.
+   - `lacking()` and `offered()` read the pattern too: a folder `ABC` counts as named by `A.B.C.`, a folder `abc` does not.
+   - The shared expression stays at two letters or more, the count of three is apart; the offered initials keep their dots, from the raw name. Row `S.A. Duval Frères` / `duval freres`.
+
+TESTS, red first, each row said found or not found. Table CASES: the forms of step 1 both ways, the four sentences of step 1 with another sign, found; `ABCD`, `XABCX`, `abc`, `Abc` not found; `joetfils.fr`, `JOETFILS` found, `banjoetfils`, `joetfilsx` not. Table OFFERED: `Acme Shop` becomes `['Acme']` (the choice the user accepted), the others keep their result, new rows for step 3. Apart from the table: camelCase (`parseABCFile` found by the commit check only), the provider test of step 4, a timed row on 64 KiB with initials and a held joiner in project_policy_test.py.
+
+RISK: medium. Too wide blocks ordinary commits, too narrow lets a name out.
+OUT OF SCOPE: the check before writing, commit messages and branch names (lot CF); lib/tests/commit_check_test.py (shared with HK): a camelCase check goes in project_policy_test.py by calling `named()`.
