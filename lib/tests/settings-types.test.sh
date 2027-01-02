@@ -581,6 +581,42 @@ real_names() {
   check U2-env-is-named "$(has "$left" "\`env\`")" yes
 }
 
+# ── what becomes of a wrong value: every line says it ──
+FATE_KEYS='verbose|boolean|"ZZWRONG"|ignored   active file, |
+cleanupPeriodDays|number|"ZZWRONG"|ignored   active file, |
+apiKeyHelper|string|4242424|protection  |'
+fate_of() {   # <suffix>: preview, status, then the build, for each key
+  local k t v head line
+  while IFS='|' read -r k t v head _; do
+    line="$k: wrong type, $t expected, $1"
+    built; edit ".$k = $v"
+    run preview; check "O1-preview $k $1" "$(has "$OUT" "  $line"):$(has \
+      "${OUT%%$'\n'*}" 'would be lost'):$(quiet)" 'yes:yes:no no '
+    run status; check "O2-status $k $1" "$(has "$OUT" "$head$line")" yes
+    run build; check "O3-build $k $1" "$(has "$OUT" "$head$line"):$(
+      quiet)" 'yes:no no '
+  done <<<"$FATE_KEYS"
+}
+fate_alone() { fate_of 'left out'; }
+fate_based() {
+  commit '.verbose = true | .cleanupPeriodDays = 7 | .apiKeyHelper = "h"'
+  fate_of "left out, the base's value applies"
+}
+fate_elsewhere() {
+  built; echo '{"theme":"light"}' > "$P"; edit '.theme = 4242424'; run status
+  check O4-private-applies "$(has "$OUT" 'theme: wrong type, string '\
+"expected, left out, your private file's value applies")" yes
+  built; echo '{"theme":4242424}' > "$P"; run preview
+  check O5-private-preview "$(has "$OUT" '  theme: wrong type, string '\
+'expected, ignored in your private file')" yes
+  run status; check O6-private-row-as-before "$(grep -cx \
+    '  ignored   private file, theme: wrong type, string expected' <<<"$OUT")" 1
+  commit '.sandbox = {enabled: true}'; built
+  edit '.sandbox = {enabled: "ZZWRONG"}'; run status
+  check O7-whole-key-base "$(has "$OUT" 'the whole key sandbox is left out, '\
+"the base's value applies")" yes
+}
+
 in_group() {   # <number> <function>: its own repository and machines
   G="$WORK/g$1"; N=0; pass=0; fail=0; mkdir -p "$G"; repo "$G/repo"
   use "$G/seed"; mkdir -p "$C"; run build; cp -pR "$C" "$G/ready"
@@ -611,8 +647,9 @@ group 19 nested_base_b; group 20 nested_base_c; group 21 null_checked
 group 22 null_written_back; group 23 undo_says; group 24 base_hook
 total 19 20 21 22 23 24
 group 25 refused_base_more; group 26 lone_name; group 27 kept_inner
-group 28 real_names
-total 25 26 27 28
+group 28 real_names; group 29 fate_alone; group 30 fate_based
+total 25 26 27 28 29 30
+group 37 fate_elsewhere; total 37
 group 31 places_1; group 32 places_2; group 33 places_3
 group 34 places_4; group 35 places_5; group 36 places_6
 total 31 32 33 34 35 36
